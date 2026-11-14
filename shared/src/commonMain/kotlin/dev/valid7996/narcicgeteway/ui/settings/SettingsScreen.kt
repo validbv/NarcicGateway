@@ -371,6 +371,7 @@ private fun RootPage(
                             MasonrySettingTile(title = stringResource(Res.string.tile_tor_title), subtitle = stringResource(Res.string.tile_tor_sub), icon = Res.drawable.ic_encrypted, accentColor = Color(0xFFA855F7), gradientColors = listOf(Color(0xFF2B1044), Color(0xFF170825)), borderColor = Color(0x60A855F7), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.Tor) })
                             MasonrySettingTile(title = stringResource(Res.string.tile_mux_title), subtitle = stringResource(Res.string.tile_mux_sub), icon = Res.drawable.ic_sync, accentColor = Color(0xFFEAB308), gradientColors = listOf(Color(0xFF332607), Color(0xFF1A1303)), borderColor = Color(0x60EAB308), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightMid, onClick = { onOpen(SettingsPage.Mux) })
                             MasonrySettingTile(title = stringResource(Res.string.tile_advanced_title), subtitle = stringResource(Res.string.tile_advanced_sub), icon = Res.drawable.ic_settings, accentColor = Color(0xFF64748B), gradientColors = listOf(Color(0xFF1E293B), Color(0xFF0F172A)), borderColor = Color(0x6064748B), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.Advanced) })
+                            MasonrySettingTile(title = stringResource(Res.string.support_title), subtitle = "حمایت مالی", icon = Res.drawable.ic_favorite, accentColor = Color(0xFFFF2D55), gradientColors = listOf(Color(0xFF380E1C), Color(0xFF1F0710)), borderColor = Color(0x60FF2D55), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightMid, onClick = { onOpen(SettingsPage.Support) })
                         }
                     }
                 }
@@ -398,6 +399,7 @@ private fun RootPage(
                         MasonryWideTile(title = stringResource(Res.string.tile_mux_title), subtitle = stringResource(Res.string.tile_mux_sub), icon = Res.drawable.ic_sync, accentColor = Color(0xFFEAB308), gradientColors = listOf(Color(0xFF332607), Color(0xFF1A1303)), borderColor = Color(0x60EAB308), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Mux) })
                         MasonryWideTile(title = stringResource(Res.string.tile_observatory_title), subtitle = stringResource(Res.string.tile_observatory_sub), icon = Res.drawable.ic_schedule, accentColor = Color(0xFF10B981), gradientColors = listOf(Color(0xFF0D2E20), Color(0xFF061811)), borderColor = Color(0x6010B981), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Observatory) })
                         MasonryWideTile(title = stringResource(Res.string.tile_advanced_title), subtitle = stringResource(Res.string.tile_advanced_sub), icon = Res.drawable.ic_settings, accentColor = Color(0xFF64748B), gradientColors = listOf(Color(0xFF1E293B), Color(0xFF0F172A)), borderColor = Color(0x6064748B), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Advanced) })
+                        MasonryWideTile(title = stringResource(Res.string.support_title), subtitle = "حمایت مالی از پروژه نرسیس", icon = Res.drawable.ic_favorite, accentColor = Color(0xFFFF2D55), gradientColors = listOf(Color(0xFF380E1C), Color(0xFF1F0710)), borderColor = Color(0x60FF2D55), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Support) })
                     }
                 }
                 SettingsTileLayout.MasonryGrid -> {
@@ -689,6 +691,20 @@ private fun RootPage(
                     onClick = { showLogs = true },
                 )
             }
+
+            Spacer(Modifier.height(12.dp))
+
+            // Support & Donate
+            MasonryWideTile(
+                title = stringResource(Res.string.support_title),
+                subtitle = "حمایت مالی از پروژه نرسیس برای بقای سرورها و توسعه برنامه",
+                icon = Res.drawable.ic_favorite,
+                accentColor = Color(0xFFFF2D55),
+                gradientColors = listOf(Color(0xFF380E1C), Color(0xFF1F0710)),
+                borderColor = Color(0x60FF2D55),
+                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 8.dp, bottomEnd = 22.dp),
+                onClick = { onOpen(SettingsPage.Support) },
+            )
 
             Spacer(Modifier.height(12.dp))
 

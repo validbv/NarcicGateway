@@ -241,13 +241,7 @@ fun HomeScreen(
     val botBg = personalization.bgGradientBottom ?: if (themeDark) Color(0xFF050308) else Color(0xFFF1F5F9)
     val staticBg = Brush.verticalGradient(listOf(topBg, botBg))
 
-    var showDonateDialog by remember { mutableStateOf(true) }
-    if (showDonateDialog) {
-        BentoDonateDialog(
-            onDismiss = { showDonateDialog = false },
-            personalization = personalization,
-        )
-    }
+    // Donate dialog removed as requested - moved to Settings
 
     Box(
         modifier = modifier

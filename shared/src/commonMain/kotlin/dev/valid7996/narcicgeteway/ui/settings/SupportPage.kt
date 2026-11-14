@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.*
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
@@ -69,8 +70,8 @@ fun SupportPage(
             ) {
                 Box(
                     Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFFFF2D55)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -78,12 +79,12 @@ fun SupportPage(
                         painterResource(Res.drawable.ic_favorite),
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
                 Text(
-                    stringResource(Res.string.support_intro),
-                    style = MaterialTheme.typography.bodyMedium,
+                    "برای زنده نگه‌داشتن سرورها و آپدیت‌های مداوم نرسیس، می‌توانید از هر یک از راه‌های زیر حمایت کنید:",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                     color = if (isDark) Color(0xFFF2F2F7) else Color(0xFF000000),
                 )
             }
@@ -92,31 +93,34 @@ fun SupportPage(
         SettingsGroup {
             WalletRow(
                 icon = Res.drawable.ic_coin_tether,
-                label = stringResource(Res.string.support_usdt),
-                address = "TRxVSHcoADZnBfztFmFb2TQopusAwWYEVR",
-                onCopy = { platform.copyToClipboard(it); platform.toast(copied) },
-            )
-            SettingsDivider()
-            WalletRow(
-                icon = Res.drawable.ic_coin_ton,
-                label = stringResource(Res.string.support_ton),
-                address = "UQAH75bXaaRUhZMwiF0ZujOXFDDmvLSPASKoOsWF0HNasiaM",
+                label = "USDT (BEP20)",
+                address = "0x1d033c99F40cF9c3D1C418174a9E2883887d860A",
+                accentColor = Color(0xFF26A17B),
                 onCopy = { platform.copyToClipboard(it); platform.toast(copied) },
             )
             SettingsDivider()
             WalletRow(
                 icon = Res.drawable.ic_coin_tron,
-                label = stringResource(Res.string.support_tron),
-                address = "TRxVSHcoADZnBfztFmFb2TQopusAwWYEVR",
+                label = "TRX (TRC20)",
+                address = "TAPVr6SsZwVZFY985SDTypqYAqeTA8DwKT",
+                accentColor = Color(0xFFEF0027),
+                onCopy = { platform.copyToClipboard(it); platform.toast(copied) },
+            )
+            SettingsDivider()
+            WalletRow(
+                icon = Res.drawable.ic_coin_ton,
+                label = "TON (The Open Network)",
+                address = "UQDMVgbXRWoFRYU5BZOtPkbFvoeTMnuYbK_HG81KbA6z4ohv",
+                accentColor = Color(0xFF0098EA),
                 onCopy = { platform.copyToClipboard(it); platform.toast(copied) },
             )
         }
 
         Text(
-            stringResource(Res.string.support_usdt_note),
-            style = MaterialTheme.typography.bodySmall,
+            "با لمس هر آدرس، به راحتی در حافظه کپی می‌شود. صمیمانه از حمایت و همراهی شما سپاسگزاریم.",
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
             color = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),
         )
     }
 }
@@ -126,6 +130,7 @@ private fun WalletRow(
     icon: DrawableResource,
     label: String,
     address: String,
+    accentColor: Color = Color.Unspecified,
     onCopy: (String) -> Unit,
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -133,21 +138,21 @@ private fun WalletRow(
         Modifier
             .fillMaxWidth()
             .clickable { onCopy(address) }
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .background(if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painterResource(icon),
                 contentDescription = null,
-                tint = Color.Unspecified,
-                modifier = Modifier.size(22.dp),
+                tint = accentColor,
+                modifier = Modifier.size(24.dp),
             )
         }
         Spacer(Modifier.width(14.dp))
@@ -155,10 +160,10 @@ private fun WalletRow(
             Text(
                 label,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 color = if (isDark) Color(0xFFF2F2F7) else Color(0xFF000000),
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 address,
                 style = MaterialTheme.typography.bodySmall,
@@ -173,7 +178,7 @@ private fun WalletRow(
             painterResource(Res.drawable.ic_content_paste),
             contentDescription = stringResource(Res.string.action_copy),
             tint = Color(0xFF007AFF),
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(20.dp),
         )
     }
 }
