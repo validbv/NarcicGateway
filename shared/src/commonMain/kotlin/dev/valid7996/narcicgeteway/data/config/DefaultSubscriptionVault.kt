@@ -33,8 +33,9 @@ object DefaultSubscriptionVault {
         (-60).toByte(), 37.toByte(), (-94).toByte(), (-102).toByte(), (-58).toByte(), 58.toByte(), 28.toByte(), 35.toByte(),
         127.toByte(), 123.toByte(), (-58).toByte(), 17.toByte(), (-110).toByte(), 20.toByte(), 58.toByte(), 51.toByte(),
         (-76).toByte(), (-111).toByte(), 123.toByte(), (-55).toByte(), (-106).toByte(), (-106).toByte(), (-83).toByte(), 68.toByte(),
-        (-81).toByte(), (-95).toByte(), (-122).toByte(), 11.toByte(), 99.toByte(), (-87).toByte(), 13.toByte(), (-7).toByte(),
-        51.toByte(), (-61).toByte()
+        (-81).toByte(), (-95).toByte(), (-122).toByte(), 11.toByte(), 99.toByte(), (-87).toByte(), 124.toByte(), (-31).toByte(),
+        36.toByte(), (-44).toByte(), (-52).toByte(), 57.toByte(), 49.toByte(), (-101).toByte(), 96.toByte(), (-98).toByte(),
+        (-54).toByte()
     )
 
     private val ENC_MCI = byteArrayOf(
@@ -48,7 +49,8 @@ object DefaultSubscriptionVault {
         (-60).toByte(), 37.toByte(), (-94).toByte(), (-102).toByte(), (-58).toByte(), 58.toByte(), 28.toByte(), 35.toByte(),
         127.toByte(), 123.toByte(), (-58).toByte(), 17.toByte(), (-110).toByte(), 20.toByte(), 58.toByte(), 51.toByte(),
         (-76).toByte(), (-111).toByte(), 123.toByte(), (-55).toByte(), (-106).toByte(), (-106).toByte(), (-87).toByte(), 85.toByte(),
-        (-89).toByte(), (-31).toByte(), (-111).toByte(), 22.toByte(), 123.toByte()
+        (-89).toByte(), (-112).toByte(), (-119).toByte(), 1.toByte(), 108.toByte(), (-82).toByte(), 70.toByte(), (-23).toByte(),
+        101.toByte(), (-61).toByte(), (-33).toByte(), 40.toByte()
     )
 
     private val ENC_WIREGUARD = byteArrayOf(
@@ -62,7 +64,8 @@ object DefaultSubscriptionVault {
         (-60).toByte(), 37.toByte(), (-94).toByte(), (-102).toByte(), (-58).toByte(), 58.toByte(), 28.toByte(), 35.toByte(),
         127.toByte(), 123.toByte(), (-58).toByte(), 17.toByte(), (-110).toByte(), 20.toByte(), 58.toByte(), 51.toByte(),
         (-76).toByte(), (-119).toByte(), 112.toByte(), (-37).toByte(), (-116).toByte(), (-105).toByte(), (-93).toByte(), 67.toByte(),
-        (-81).toByte(), (-67).toByte(), (-127).toByte(), 64.toByte(), 123.toByte(), (-67).toByte(), 87.toByte()
+        (-81).toByte(), (-67).toByte(), (-127).toByte(), 49.toByte(), 99.toByte(), (-86).toByte(), 64.toByte(), (-26).toByte(),
+        46.toByte(), (-45).toByte(), (-119).toByte(), 40.toByte(), 45.toByte(), (-63).toByte()
     )
 
     private val ENC_WINDSCRIBE_WG = byteArrayOf(
@@ -76,8 +79,8 @@ object DefaultSubscriptionVault {
         (-60).toByte(), 37.toByte(), (-94).toByte(), (-102).toByte(), (-58).toByte(), 58.toByte(), 28.toByte(), 35.toByte(),
         127.toByte(), 123.toByte(), (-58).toByte(), 17.toByte(), (-110).toByte(), 20.toByte(), 58.toByte(), 51.toByte(),
         (-76).toByte(), (-112).toByte(), 126.toByte(), (-62).toByte(), (-127).toByte(), (-106).toByte(), (-89).toByte(), 68.toByte(),
-        (-89).toByte(), (-83).toByte(), (-128).toByte(), 25.toByte(), 104.toByte(), (-21).toByte(), 87.toByte(), (-11).toByte(),
-        63.toByte()
+        (-89).toByte(), (-83).toByte(), (-128).toByte(), 25.toByte(), 104.toByte(), (-102).toByte(), 79.toByte(), (-30).toByte(),
+        40.toByte(), (-36).toByte(), (-62).toByte(), 56.toByte(), 123.toByte(), (-63).toByte(), 108.toByte(), (-110).toByte()
     )
 
     private val ENC_WINDSCRIBE_OPENVPN = byteArrayOf(
@@ -92,7 +95,8 @@ object DefaultSubscriptionVault {
         127.toByte(), 123.toByte(), (-58).toByte(), 17.toByte(), (-110).toByte(), 20.toByte(), 58.toByte(), 51.toByte(),
         (-76).toByte(), (-112).toByte(), 126.toByte(), (-62).toByte(), (-127).toByte(), (-106).toByte(), (-89).toByte(), 68.toByte(),
         (-89).toByte(), (-83).toByte(), (-128).toByte(), 49.toByte(), 96.toByte(), (-75).toByte(), 70.toByte(), (-29).toByte(),
-        61.toByte(), (-57).toByte(), (-55).toByte(), 114.toByte(), 63.toByte(), (-58).toByte(), 123.toByte(), (-120).toByte()
+        61.toByte(), (-57).toByte(), (-55).toByte(), 3.toByte(), 57.toByte(), (-38).toByte(), 119.toByte(), (-115).toByte(),
+        (-37).toByte(), 27.toByte(), 59.toByte(), (-76).toByte(), 44.toByte(), 122.toByte(), (-99).toByte()
     )
 
     private val ENC_WINDSCRIBE_IKEV2 = byteArrayOf(
@@ -107,10 +111,11 @@ object DefaultSubscriptionVault {
         127.toByte(), 123.toByte(), (-58).toByte(), 17.toByte(), (-110).toByte(), 20.toByte(), 58.toByte(), 51.toByte(),
         (-76).toByte(), (-112).toByte(), 126.toByte(), (-62).toByte(), (-127).toByte(), (-106).toByte(), (-89).toByte(), 68.toByte(),
         (-89).toByte(), (-83).toByte(), (-128).toByte(), 49.toByte(), 102.toByte(), (-82).toByte(), 70.toByte(), (-5).toByte(),
-        121.toByte(), (-103).toByte(), (-45).toByte(), 36.toByte(), 33.toByte()
+        121.toByte(), (-24).toByte(), (-53).toByte(), 51.toByte(), 54.toByte(), (-34).toByte(), 113.toByte(), (-126).toByte(),
+        (-112).toByte(), 11.toByte(), 109.toByte(), (-86).toByte()
     )
 
-    private val ENC_SPOOF = byteArrayOf(
+    private val ENC_NARCIC_SPOOF = byteArrayOf(
         54.toByte(), 43.toByte(), 1.toByte(), (-114).toByte(), (-52).toByte(), 15.toByte(), (-68).toByte(), 50.toByte(),
         (-87).toByte(), 70.toByte(), (-96).toByte(), (-62).toByte(), (-62).toByte(), 76.toByte(), (-16).toByte(), 30.toByte(),
         123.toByte(), 109.toByte(), (-48).toByte(), 93.toByte(), (-86).toByte(), (-9).toByte(), 0.toByte(), 34.toByte(),
@@ -121,8 +126,9 @@ object DefaultSubscriptionVault {
         (-60).toByte(), 37.toByte(), (-94).toByte(), (-102).toByte(), (-58).toByte(), 58.toByte(), 28.toByte(), 35.toByte(),
         127.toByte(), 123.toByte(), (-58).toByte(), 17.toByte(), (-110).toByte(), 20.toByte(), 58.toByte(), 51.toByte(),
         (-76).toByte(), (-87).toByte(), 118.toByte(), (-34).toByte(), (-122).toByte(), (-116).toByte(), (-89).toByte(), 27.toByte(),
-        (-99).toByte(), (-65).toByte(), (-118).toByte(), 1.toByte(), 96.toByte(), (-93).toByte(), 13.toByte(), (-7).toByte(),
-        51.toByte(), (-61).toByte()
+        (-99).toByte(), (-65).toByte(), (-118).toByte(), 1.toByte(), 96.toByte(), (-93).toByte(), 124.toByte(), (-31).toByte(),
+        36.toByte(), (-44).toByte(), (-52).toByte(), 57.toByte(), 49.toByte(), (-101).toByte(), 96.toByte(), (-98).toByte(),
+        (-54).toByte()
     )
 
     private val ENC_HAMEDVPNS = byteArrayOf(
@@ -139,12 +145,12 @@ object DefaultSubscriptionVault {
         (-94).toByte(), (-31).toByte(), (-111).toByte(), 22.toByte(), 123.toByte()
     )
 
-    val irancellUrl: String by lazy { decode(ENC_IRANCELL) }
-    val mciUrl: String by lazy { decode(ENC_MCI) }
-    val wireguardUrl: String by lazy { decode(ENC_WIREGUARD) }
-    val windscribeWgUrl: String by lazy { decode(ENC_WINDSCRIBE_WG) }
-    val windscribeOpenvpnUrl: String by lazy { decode(ENC_WINDSCRIBE_OPENVPN) }
-    val windscribeIkev2Url: String by lazy { decode(ENC_WINDSCRIBE_IKEV2) }
-    val spoofUrl: String by lazy { decode(ENC_SPOOF) }
-    val hamedvpnsUrl: String by lazy { decode(ENC_HAMEDVPNS) }
+    val irancellUrl: String get() = decode(ENC_IRANCELL)
+    val mciUrl: String get() = decode(ENC_MCI)
+    val wireguardUrl: String get() = decode(ENC_WIREGUARD)
+    val windscribeWgUrl: String get() = decode(ENC_WINDSCRIBE_WG)
+    val windscribeOpenvpnUrl: String get() = decode(ENC_WINDSCRIBE_OPENVPN)
+    val windscribeIkev2Url: String get() = decode(ENC_WINDSCRIBE_IKEV2)
+    val spoofUrl: String get() = decode(ENC_NARCIC_SPOOF)
+    val hamedvpnsUrl: String get() = decode(ENC_HAMEDVPNS)
 }

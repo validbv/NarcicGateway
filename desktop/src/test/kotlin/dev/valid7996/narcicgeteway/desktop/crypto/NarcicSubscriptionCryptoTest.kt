@@ -12,31 +12,31 @@ class NarcicSubscriptionCryptoTest {
     @Test
     fun default_subscription_vault_decodes_all_endpoints_correctly() {
         assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/vlessirancell.txt",
+            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/vlessirancell_locked.txt",
             DefaultSubscriptionVault.irancellUrl
         )
         assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/vlessmci.txt",
+            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/vlessmci_locked.txt",
             DefaultSubscriptionVault.mciUrl
         )
         assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/ngwirguard.txt",
+            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/ngwirguard_locked.txt",
             DefaultSubscriptionVault.wireguardUrl
         )
         assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/windscribewg.txt",
+            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/windscribewg_locked.txt",
             DefaultSubscriptionVault.windscribeWgUrl
         )
         assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/windscribe_openvpn.json",
+            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/windscribe_openvpn_locked.json",
             DefaultSubscriptionVault.windscribeOpenvpnUrl
         )
         assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/windscribe_ikev2.txt",
+            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/windscribe_ikev2_locked.txt",
             DefaultSubscriptionVault.windscribeIkev2Url
         )
         assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/Narcic-Spooof.txt",
+            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/Narcic-Spooof_locked.txt",
             DefaultSubscriptionVault.spoofUrl
         )
         assertEquals(

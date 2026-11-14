@@ -61,3 +61,5 @@ ref*.png
 
 __pycache__/
 *.pyc
+
+encrypted_subscriptions/
