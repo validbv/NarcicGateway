@@ -41,7 +41,9 @@ jobs:
           set -e
           V='${{ needs.version.outputs.name }}'
           ls -l dist
-          for f in "NarcicGetway-$V-arm64-v8a-clean.apk" "NarcicGetway-$V-armeabi-v7a-clean.apk" \
+          for f in "NarcicGetway-$V-arm64-v8a.apk" "NarcicGetway-$V-armeabi-v7a.apk" \
+                   "NarcicGetway-$V-universal.apk" "NarcicGetway-$V-x86_64.apk" \
+                   "NarcicGetway-$V-arm64-v8a-clean.apk" "NarcicGetway-$V-armeabi-v7a-clean.apk" \
                    "NarcicGetway-$V-universal-clean.apk" "NarcicGetway-$V-x86_64-clean.apk"; do
             [ -f "dist/$f" ] || { echo "::error::$f is missing"; exit 1; }
           done
