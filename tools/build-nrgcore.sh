@@ -60,8 +60,8 @@ cd "$ROOT/vendor/AndroidLibXrayLite"
 # refuses to run without it ("missing golang.org/x/mobile dependency"). Add it only when missing.
 # Deliberately not "go mod tidy": the go.mod keeps modules that only gomobile imports.
 if ! go list -m golang.org/x/mobile >/dev/null 2>&1; then
-  go get -tool golang.org/x/mobile/cmd/gobind
-  go get golang.org/x/mobile/bind
+  go get -tool golang.org/x/mobile/cmd/gobind@v0.0.0-20261011034528-197770444867
+  go get golang.org/x/mobile/bind@v0.0.0-20261011034528-197770444867
 fi
 
 # In Go >= 1.27, psiphon-tls panics in init() because crypto/tls.ConnectionState has changed layout.
