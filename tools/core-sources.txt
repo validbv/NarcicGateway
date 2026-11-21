@@ -1,7 +1,7 @@
 # Lines marked HEAD follow the newest commit of that repo. The old pinned commits are kept at the bottom
 # as comments: to go back, put a line's old commit in place of HEAD.
-vendor/AndroidLibXrayLite       https://github.com/CluvexStudio/AndroidLibXrayLite.git    HEAD
-vendor/xray-core                https://github.com/CluvexStudio/Xray-core.git             HEAD
+vendor/AndroidLibXrayLite       https://github.com/CluvexStudio/AndroidLibXrayLite.git    b5a377087e74eaa34e86718710b04c50f4b767f5
+vendor/xray-core                https://github.com/CluvexStudio/Xray-core.git             676eaf66f8f05d4d558ee7a74b4736623d3feeb9
 vendor/qpack-patched            https://github.com/CluvexStudio/qpack.git                 HEAD
 reference/psiphon-tunnel-core   https://github.com/CluvexStudio/psiphon-tunnel-core.git   HEAD
 reference/sing-openvpn          https://github.com/CluvexStudio/sing-openvpn.git          HEAD
