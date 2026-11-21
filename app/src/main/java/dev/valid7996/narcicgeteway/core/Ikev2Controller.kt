@@ -338,11 +338,13 @@ object Ikev2Controller {
 
     @RequiresApi(Build.VERSION_CODES.R)
     private fun tune(builder: Ikev2VpnProfile.Builder, profile: Ikev2Profile) {
-        builder.setMaxMtu(profile.mtu.coerceIn(1280, 1500))
+        val mtu = profile.mtu.coerceIn(1280, 1360)
+        builder.setMaxMtu(mtu)
 
         builder.setMetered(false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            builder.setRequiresInternetValidation(true)
+            builder.setRequiresInternetValidation(false)
+            builder.setBypassable(false)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             builder.setAutomaticNattKeepaliveTimerEnabled(true)
