@@ -285,7 +285,7 @@
     <string name="about_github">گیت‌هاب</string>
     <string name="about_thanks_valid7996">تشکر ویژه از RobinHood</string>
     <string name="about_app_description_title">توضیحات و راهنمای برنامه</string>
-    <string name="about_app_description_body">نارسیسوس گیت‌وی (Narcissus Gateway) یک کلاینت پیشرفته چند‌هسته‌ای فیلترشکن و تونل امن است که از پروتکل‌های مختلف نظیر V2Ray (VLESS، VMess، Trojan، Shadowsocks)، Aether، هیستریا ۲، سایفون، وایرگارد و تونل‌های DNS پشتیبانی می‌کند. می‌توانید لینک‌های کانفیگ و اشتراک را با فرمت narcicgeteway://، کلیپ‌بورد یا اسکن بارکد QR وارد کرده و از اینترنت پرسرعت، پایدار و ایمن لذت ببرید.</string>
+    <string name="about_app_description_body">Narcissus Gateway یک کلاینت پیشرفته چند‌هسته‌ای فیلترشکن و تونل امن است که از پروتکل‌های مختلف نظیر V2Ray (VLESS، VMess، Trojan، Shadowsocks)، Aether، هیستریا ۲، سایفون، وایرگارد و تونل‌های DNS پشتیبانی می‌کند. می‌توانید لینک‌های کانفیگ و اشتراک را با فرمت narcicgeteway://، کلیپ‌بورد یا اسکن بارکد QR وارد کرده و از اینترنت پرسرعت، پایدار و ایمن لذت ببرید.</string>
     <string name="about_source_title">هستهٔ اوپن‌سورس</string>
     <string name="about_source_body">هسته‌ای که ترافیک شما را می‌برد روی پروژه‌های اوپن‌سورس با لایسنس‌های GPL-3.0، LGPL-3.0 و MPL-2.0 ساخته شده. سورس پچ‌شدهٔ ما، همان‌طور که این لایسنس‌ها لازم دارند، منتشر شده است.</string>
     <string name="about_source_xray">هستهٔ Xray — پچ‌های ما</string>
