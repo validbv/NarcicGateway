@@ -47,10 +47,6 @@ import dev.valid7996.narcicgeteway.ui.theme.NrgLime
 import dev.valid7996.narcicgeteway.ui.theme.NrgViolet
 
 private const val TELEGRAM_URL = "https://t.me/Narcic_team"
-private const val GITHUB_URL = "https://github.com/valid7996/Narcic-Getway"
-
-private const val XRAY_SOURCE_URL = "https://github.com/CluvexStudio/Xray-core"
-private const val LIB_SOURCE_URL = "https://github.com/CluvexStudio/AndroidLibXrayLite"
 
 @Composable
 fun AboutSheet(onDismiss: () -> Unit) {
@@ -100,13 +96,6 @@ fun AboutSheet(onDismiss: () -> Unit) {
                 isDark = isDark,
                 onClick = { platform.openUri(TELEGRAM_URL) },
             )
-            LinkRow(
-                iconRes = Res.drawable.ic_description,
-                title = stringResource(Res.string.about_github),
-                subtitle = "github.com/valid7996/Narcic-Getway",
-                isDark = isDark,
-                onClick = { platform.openUri(GITHUB_URL) },
-            )
 
             Spacer(Modifier.size(8.dp))
 
@@ -136,37 +125,6 @@ fun AboutSheet(onDismiss: () -> Unit) {
                         lineHeight = MaterialTheme.typography.bodySmall.lineHeight * 1.25,
                     )
                 }
-            }
-
-            Spacer(Modifier.size(8.dp))
-
-            if (dev.valid7996.narcicgeteway.ui.navigation.NavConfig.SHOW_ALL_SETTINGS) {
-                Text(
-                    stringResource(Res.string.about_source_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isDark) Color(0xFF60E0B0) else Color(0xFF0D9488),
-                )
-                Text(
-                    stringResource(Res.string.about_source_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (isDark) Color(0xFFA0B0C4) else Color(0xFF64748B),
-                    textAlign = TextAlign.Center,
-                )
-                LinkRow(
-                    iconRes = Res.drawable.ic_description,
-                    title = stringResource(Res.string.about_source_xray),
-                    subtitle = "github.com/valid7996/Xray-core",
-                    isDark = isDark,
-                    onClick = { platform.openUri(XRAY_SOURCE_URL) },
-                )
-                LinkRow(
-                    iconRes = Res.drawable.ic_description,
-                    title = stringResource(Res.string.about_source_lib),
-                    subtitle = "github.com/valid7996/AndroidLibXrayLite",
-                    isDark = isDark,
-                    onClick = { platform.openUri(LIB_SOURCE_URL) },
-                )
             }
 
             Spacer(Modifier.size(4.dp))

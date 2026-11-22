@@ -7,7 +7,7 @@ object AppInfo {
     @Volatile
     var versionName: String = "4.1.13"
 
-    val userAgent: String get() = "NarcicGeteway/$versionName"
+    val userAgent: String get() = "NarcissusGateway/$versionName"
 }
 
 object DeviceIdentity {

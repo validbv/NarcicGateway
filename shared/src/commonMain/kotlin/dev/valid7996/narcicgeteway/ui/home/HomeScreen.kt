@@ -801,7 +801,7 @@ private fun BrandHeader(
                 Spacer(Modifier.width(9.dp))
                 Row {
                     Text(
-                        text = "Narcic ",
+                        text = "Narcissus ",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
