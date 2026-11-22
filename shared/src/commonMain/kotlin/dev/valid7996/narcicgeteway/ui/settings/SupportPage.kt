@@ -83,7 +83,7 @@ fun SupportPage(
                     )
                 }
                 Text(
-                    "برای زنده نگه‌داشتن سرورها و آپدیت‌های مداوم نرسیس، می‌توانید از هر یک از راه‌های زیر حمایت کنید:",
+                    "برای زنده نگه‌داشتن سرورها و آپدیت‌های مداوم Narcissus، می‌توانید از هر یک از راه‌های زیر حمایت کنید:",
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                     color = if (isDark) Color(0xFFF2F2F7) else Color(0xFF000000),
                 )

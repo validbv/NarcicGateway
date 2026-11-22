@@ -234,7 +234,7 @@
     <string name="zsx_wrong_password">رمز نادرست است</string>
     <string name="zsx_imported">کانفیگ قفل‌شده وارد شد</string>
     <string name="zsx_invalid">فایل ‎.zsx‎ معتبر نیست</string>
-    <string name="zsx_legacy">این کانفیگ قفل‌شده با نسخهٔ قدیمی‌تر Narcic Getway ساخته شده است. از فرستنده بخواهید نسخهٔ تازه‌ای بفرستد.</string>
+    <string name="zsx_legacy">این کانفیگ قفل‌شده با نسخهٔ قدیمی‌تر Narcissus Gateway ساخته شده است. از فرستنده بخواهید نسخهٔ تازه‌ای بفرستد.</string>
 
     <string name="cd_app_logo">نشان زدسکیور</string>
     <string name="cd_connection_status">وضعیت اتصال</string>
@@ -672,8 +672,8 @@
     <string name="engine_invalid_config_dnstunnel">پیکربندی تونل DNS نامعتبر است</string>
     <string name="engine_invalid_config_masterdns">پیکربندی MasterDNS نامعتبر است</string>
     <string name="engine_invalid_config_openconnect">پیکربندی OpenConnect نامعتبر است</string>
-    <string name="deeplink_open_label">وارد کردن در Narcic Getway</string>
-    <string name="engine_ikev2_needs_app">پروفایل IKEv2 را VPN همیشه‌روشن نمی‌تواند راه بیندازد. برای اتصال، Narcic Getway را باز کنید.</string>
+    <string name="deeplink_open_label">وارد کردن در Narcissus Gateway</string>
+    <string name="engine_ikev2_needs_app">پروفایل IKEv2 را VPN همیشه‌روشن نمی‌تواند راه بیندازد. برای اتصال، Narcissus Gateway را باز کنید.</string>
     <string name="auto_notif_remark">خودکار · %1$s</string>
     <string name="auto_no_members">هیچ سروری در این گروه برای حالت خودکار قابل استفاده نیست</string>
     <string name="auto_group_all_short">همهٔ سرورها</string>
@@ -797,7 +797,7 @@
     <string name="lock_share_text">اشتراک متنی</string>
     <string name="lock_qr_code">کد QR</string>
     <string name="lock_expired">منقضی شده</string>
-    <string name="scanner_title">اسکنر Narcic Scanner</string>
+    <string name="scanner_title">اسکنر Narcissus Scanner</string>
     <string name="scanner_cdn_type">ارائه‌دهنده CDN (CDN Type)</string>
     <string name="scanner_custom_ip_range">Custom IP Range (اختیاری)</string>
     <string name="scanner_custom_ip_placeholder">مثال: 104.16.0.0/16</string>
@@ -922,7 +922,7 @@
     <string name="lock_toast_created_public">کانفیگ قفل‌شده عمومی با موفقیت تولید شد</string>
     <string name="lock_err_generating">خطا در ساخت کانفیگ قفل‌شده: %1$s</string>
     <string name="lock_btn_generating">در حال ساخت…</string>
-    <string name="lock_share_header">🔒 کانفیگ اختصاصی و قفل‌شده Narcic Gateway</string>
+    <string name="lock_share_header">🔒 کانفیگ اختصاصی و قفل‌شده Narcissus Gateway</string>
     <string name="lock_share_name">🏷️ نام کانفیگ: %1$s</string>
     <string name="lock_share_validity">⏳ مدت اعتبار: %1$s</string>
     <string name="lock_share_permanent">دائمی (بدون انقضا)</string>
@@ -932,7 +932,7 @@
     <string name="lock_share_public_info">ℹ️ اطلاعات سرور و کانفیگ کاملاً پنهان بوده و برای تمامی کاربران برنامه قابل اتصال است.</string>
     <string name="lock_share_note">📝 یادداشت: %1$s</string>
     <string name="lock_share_link">🔗 لینک کانفیگ:</string>
-    <string name="lock_share_instructions">جهت فعال‌سازی، لینک بالا یا فایل کانفیگ را در برنامه Narcic Gateway وارد نمایید (کانفیگ به صورت خودکار متصل می‌شود).</string>
+    <string name="lock_share_instructions">جهت فعال‌سازی، لینک بالا یا فایل کانفیگ را در برنامه Narcissus Gateway وارد نمایید (کانفیگ به صورت خودکار متصل می‌شود).</string>
     <string name="card_countdown_days_hours_mins">%1$d روز %2$d س %3$d د</string>
     <string name="card_countdown_days_mins">%1$d روز %2$d د</string>
     <string name="card_countdown_hours_mins_secs">%1$d س %2$d د %3$d ث</string>
@@ -958,7 +958,7 @@
     <string name="theme_android8_name">کلاسیک اندروید ۸ (کم‌مصرف)</string>
     <string name="onboarding_theme_noir_desc">مشکی مونوکروم دارک و مینیمال</string>
     <string name="onboarding_theme_blossom_desc">صورتی و رز پاستلی دخترونه</string>
-    <string name="onboarding_theme_default_desc">سبز زمردی کلاسیک نارسیس</string>
+    <string name="onboarding_theme_default_desc">سبز زمردی کلاسیک Narcissus</string>
     <string name="onboarding_dark_system_desc">هماهنگ با حالت تیره یا روشن تنظیمات گوشی شما</string>
     <string name="onboarding_dark_dark_desc">رنگ‌های تیره برای راحتی چشم و مصرف باتری کمتر</string>
     <string name="onboarding_dark_light_desc">رنگ‌های روشن برای دید واضح در نور روز</string>
@@ -977,13 +977,13 @@
     <string name="tg_test_ping_btn">تست پینگ</string>
     <string name="widget_download">دانلود</string>
     <string name="widget_upload">آپلود</string>
-    <string name="widget_toggle_label">سوئیچ سریع نارسیس</string>
+    <string name="widget_toggle_label">سوئیچ سریع Narcissus</string>
     <string name="widget_toggle_description">اتصال و قطع سریع با یک لمس بیرون از برنامه.</string>
-    <string name="widget_small_label">سوئیچ سریع نارسیس</string>
+    <string name="widget_small_label">سوئیچ سریع Narcissus</string>
     <string name="widget_small_description">اتصال و قطع سریع با یک لمس بیرون از برنامه.</string>
-    <string name="widget_medium_label">وضعیت سرور نارسیس</string>
+    <string name="widget_medium_label">وضعیت سرور Narcissus</string>
     <string name="widget_medium_description">مشاهده سرور، پرچم و سوئیچ سریع اتصال.</string>
-    <string name="widget_large_label">داشبورد بنتو نارسیس</string>
+    <string name="widget_large_label">داشبورد بنتو Narcissus</string>
     <string name="widget_large_description">داشبورد کامل با ترافیک زنده، زمان و جزئیات سرور.</string>
     <string name="no_active_server">سرور فعال انتخاب نشده</string>
     <string name="protected_server_desc">پروتکل امن • سرور محافظت‌شده</string>

@@ -143,7 +143,7 @@
 
     <string name="vault_title">گاوصندوق</string>
     <string name="vault_intro_title">کانفیگ‌های قفل‌شده</string>
-    <string name="vault_intro_body">یک سرور را به‌صورت فایل ‎.zsx‎ به اشتراک بگذارید. برنامه بدون نشان دادن کانفیگ وصل می‌شود، ولی Narcic Getway متن‌باز است، پس این کار کانفیگ را فقط از دید پنهان می‌کند و محرمانه نگه نمی‌دارد. با رمز تعیین می‌کنید چه کسی بتواند آن را وارد کند.</string>
+    <string name="vault_intro_body">یک سرور را به‌صورت فایل ‎.zsx‎ به اشتراک بگذارید. برنامه بدون نشان دادن کانفیگ وصل می‌شود، ولی Narcissus Gateway متن‌باز است، پس این کار کانفیگ را فقط از دید پنهان می‌کند و محرمانه نگه نمی‌دارد. با رمز تعیین می‌کنید چه کسی بتواند آن را وارد کند.</string>
     <string name="vault_create">ساخت کانفیگ قفل‌شده</string>
     <string name="vault_import">وارد کردن فایل ‎.zsx‎</string>
     <string name="vault_empty_title">گاوصندوق شما خالی است</string>
@@ -270,7 +270,7 @@
     <string name="zsx_wrong_password">رمز نادرست است</string>
     <string name="zsx_imported">کانفیگ قفل‌شده وارد شد</string>
     <string name="zsx_invalid">فایل ‎.zsx‎ معتبر نیست</string>
-    <string name="zsx_legacy">این کانفیگ قفل‌شده با نسخهٔ قدیمی‌تر Narcic Getway ساخته شده است. از فرستنده بخواهید نسخهٔ تازه‌ای بفرستد.</string>
+    <string name="zsx_legacy">این کانفیگ قفل‌شده با نسخهٔ قدیمی‌تر Narcissus Gateway ساخته شده است. از فرستنده بخواهید نسخهٔ تازه‌ای بفرستد.</string>
 
     <string name="cd_app_logo">نشان زدسکیور</string>
     <string name="cd_connection_status">وضعیت اتصال</string>
@@ -285,7 +285,7 @@
     <string name="about_github">گیت‌هاب</string>
     <string name="about_thanks_valid7996">تشکر ویژه از RobinHood</string>
     <string name="about_app_description_title">توضیحات و راهنمای برنامه</string>
-    <string name="about_app_description_body">نرسیس گیت‌وی (Narcic Gateway) یک کلاینت پیشرفته چند‌هسته‌ای فیلترشکن و تونل امن است که از پروتکل‌های مختلف نظیر V2Ray (VLESS، VMess، Trojan، Shadowsocks)، Aether، هیستریا ۲، سایفون، وایرگارد و تونل‌های DNS پشتیبانی می‌کند. می‌توانید لینک‌های کانفیگ و اشتراک را با فرمت narcicgeteway://، کلیپ‌بورد یا اسکن بارکد QR وارد کرده و از اینترنت پرسرعت، پایدار و ایمن لذت ببرید.</string>
+    <string name="about_app_description_body">نارسیسوس گیت‌وی (Narcissus Gateway) یک کلاینت پیشرفته چند‌هسته‌ای فیلترشکن و تونل امن است که از پروتکل‌های مختلف نظیر V2Ray (VLESS، VMess، Trojan، Shadowsocks)، Aether، هیستریا ۲، سایفون، وایرگارد و تونل‌های DNS پشتیبانی می‌کند. می‌توانید لینک‌های کانفیگ و اشتراک را با فرمت narcicgeteway://، کلیپ‌بورد یا اسکن بارکد QR وارد کرده و از اینترنت پرسرعت، پایدار و ایمن لذت ببرید.</string>
     <string name="about_source_title">هستهٔ اوپن‌سورس</string>
     <string name="about_source_body">هسته‌ای که ترافیک شما را می‌برد روی پروژه‌های اوپن‌سورس با لایسنس‌های GPL-3.0، LGPL-3.0 و MPL-2.0 ساخته شده. سورس پچ‌شدهٔ ما، همان‌طور که این لایسنس‌ها لازم دارند، منتشر شده است.</string>
     <string name="about_source_xray">هستهٔ Xray — پچ‌های ما</string>
@@ -897,9 +897,9 @@
     <string name="update_checking">در حال بررسی…</string>
     <string name="update_up_to_date">آخرین نسخه را دارید</string>
     <string name="update_check_failed">بررسی به‌روزرسانی ناموفق بود</string>
-    <string name="rate_title">امتیاز به Narcic Getway</string>
+    <string name="rate_title">امتیاز به Narcissus Gateway</string>
     <string name="rate_summary">ثبت امتیاز و نظر در گوگل‌پلی</string>
-    <string name="rate_prompt_title">از Narcic Getway راضی هستید؟</string>
+    <string name="rate_prompt_title">از Narcissus Gateway راضی هستید؟</string>
     <string name="rate_prompt_body">یک امتیاز در گوگل‌پلی کمک می‌کند بقیه هم اپ را پیدا کنند. فقط چند لحظه وقت می‌برد.</string>
     <string name="rate_action_rate">امتیاز می‌دهم</string>
     <string name="rate_action_later">الان نه</string>
@@ -910,7 +910,7 @@
     <string name="personalize_upload_tile_sub">رنگ مستطیلی که پشت آن‌هاست</string>
     <string name="subs_ua_preset">یوزر ایجنت</string>
     <string name="subs_ua_v2rayng">v2rayNG (پیشنهادی)</string>
-    <string name="subs_ua_narcicgeteway">Narcic Getway</string>
+    <string name="subs_ua_narcicgeteway">Narcissus Gateway</string>
     <string name="subs_ua_custom">دلخواه</string>
     <string name="subs_ua_hint">خیلی از ارائه‌دهنده‌ها کانفیگ‌های JSON سفارشی خود را فقط به یوزر ایجنت v2rayNG می‌دهند و به بقیه لینک ساده می‌دهند.</string>
     <string name="subs_edit">ویرایش سابسکریپشن</string>
@@ -968,8 +968,8 @@
     <string name="add_group_subscription">سابسکریپشن</string>
 
     <string name="battery_opt_title">بهینه‌سازی باتری</string>
-    <string name="battery_opt_on">بهینه‌سازی باتری برای Narcic Getway روشن است و می‌تواند تونل را در پس‌زمینه قطع کند. برای باز کردن فهرست سیستم و انتخاب «بهینه نشود» بزنید.</string>
-    <string name="battery_opt_off">Narcic Getway مستثنا شده است. تونل برای صرفه‌جویی در باتری متوقف نمی‌شود.</string>
+    <string name="battery_opt_on">بهینه‌سازی باتری برای Narcissus Gateway روشن است و می‌تواند تونل را در پس‌زمینه قطع کند. برای باز کردن فهرست سیستم و انتخاب «بهینه نشود» بزنید.</string>
+    <string name="battery_opt_off">Narcissus Gateway مستثنا شده است. تونل برای صرفه‌جویی در باتری متوقف نمی‌شود.</string>
     <string name="chain_search">جست‌وجوی سرور</string>
     <string name="chain_search_clear">پاک کردن جست‌وجو</string>
     <string name="chain_group_xray">سرورهای Xray</string>
@@ -1043,7 +1043,7 @@
     <string name="privacy_subtitle">خلاصه‌ای کوتاه و دقیق — متن کامل آنلاین است</string>
     <string name="privacy_headline">بدون حساب کاربری. بدون سرور ما. بدون آنالیتیکس.</string>
     <string name="privacy_client_title">یک کلاینت، نه سرویس VPN</string>
-    <string name="privacy_client_body">Narcic Getway به سرورها، سابسکریپشن‌ها و شبکه‌هایی وصل می‌شود که خودت اضافه می‌کنی. هیچ‌کدام را ما اداره نمی‌کنیم و ترافیک تو هرگز به ما نمی‌رسد.</string>
+    <string name="privacy_client_body">Narcissus Gateway به سرورها، سابسکریپشن‌ها و شبکه‌هایی وصل می‌شود که خودت اضافه می‌کنی. هیچ‌کدام را ما اداره نمی‌کنیم و ترافیک تو هرگز به ما نمی‌رسد.</string>
     <string name="privacy_device_title">روی دستگاه تو می‌ماند</string>
     <string name="privacy_device_body">کانفیگ‌ها، رمزها، تنظیمات، آمار و لاگ‌ها در فضای خصوصی اپ ذخیره می‌شوند و با حذف اپ پاک می‌شوند. کانفیگ‌های گاوصندوق با AES-256-GCM رمزنگاری می‌شوند.</string>
     <string name="privacy_nocollect_title">جمع‌آوری نمی‌شود</string>
@@ -1157,7 +1157,7 @@
     <string name="title_pref_lan_port">پورت اشتراک در شبکهٔ محلی</string>
     <string name="title_pref_lan_username">نام کاربری اشتراک در شبکهٔ محلی</string>
     <string name="title_pref_lan_password">رمز اشتراک در شبکهٔ محلی</string>
-    <string name="toast_lan_port_invalid">پورتی بین ۱۰۲۴ و ۶۵۵۳۴ انتخاب کنید که خود Narcic Getway از آن استفاده نمی‌کند</string>
+    <string name="toast_lan_port_invalid">پورتی بین ۱۰۲۴ و ۶۵۵۳۴ انتخاب کنید که خود Narcissus Gateway از آن استفاده نمی‌کند</string>
     <string name="toast_lan_credential_required">اشتراک در شبکهٔ محلی هم نام کاربری لازم دارد و هم رمز</string>
     <string name="dns_prevent_fallback_always">همیشه فعال است. همهٔ resolverهای تونل‌های مبتنی بر DNS از داخل تونل عبور می‌کنند، پس هیچ پرس‌وجویی به شبکهٔ عادی شما برنمی‌گردد.</string>
     <string name="settings_sub_interval_hour">هر ساعت</string>
@@ -1211,7 +1211,7 @@
     <string name="auto_members">سرورها</string>
     <string name="auto_history">جابه‌جایی‌های اخیر</string>
     <string name="auto_how_title">خودکار چطور کار می‌کند</string>
-    <string name="auto_how_body">سریع‌ترین سرورِ گروه اتصال‌های تازه را حمل می‌کند. اگر پاسخ ندهد، اتصال‌هایی که به آن خورده‌اند ظرف یکی‌دو ثانیه روی سرور بعدی ادامه پیدا می‌کنند، و خودکار همان‌جا می‌ماند تا سروری به‌وضوح سریع‌تر پیدا شود — پس آدرس شما پشت‌سرهم عوض نمی‌شود. خودکار از تنظیمات مسیریابی و DNS خودِ Narcic Getway استفاده می‌کند، حتی برای کانفیگ‌های سفارشی.</string>
+    <string name="auto_how_body">سریع‌ترین سرورِ گروه اتصال‌های تازه را حمل می‌کند. اگر پاسخ ندهد، اتصال‌هایی که به آن خورده‌اند ظرف یکی‌دو ثانیه روی سرور بعدی ادامه پیدا می‌کنند، و خودکار همان‌جا می‌ماند تا سروری به‌وضوح سریع‌تر پیدا شود — پس آدرس شما پشت‌سرهم عوض نمی‌شود. خودکار از تنظیمات مسیریابی و DNS خودِ Narcissus Gateway استفاده می‌کند، حتی برای کانفیگ‌های سفارشی.</string>
     <string name="auto_ago_now">همین حالا</string>
     <string name="auto_ago_minutes">%1$s دقیقه پیش</string>
     <string name="auto_ago_hours">%1$s ساعت پیش</string>
@@ -1256,13 +1256,13 @@
     <string name="summary_singbox_ntp">VMess و REALITY دستگاهی را که ساعتش جابه‌جا شده قبول نمی‌کنند</string>
     <string name="title_singbox_ntp_server">سرور زمان</string>
 
-    <string name="onb_welcome_title">به نارسیس خوش آمدید</string>
+    <string name="onb_welcome_title">به Narcissus خوش آمدید</string>
     <string name="onb_welcome_body">اتصال امن، پرسرعت و پایدار. قبل از شروع، بیایید در چند مرحله کوتاه برنامه را مطابق سلیقه شما تنظیم کنیم.</string>
     <string name="onb_get_started">شروع و ورود به برنامه</string>
     <string name="onb_next">بعدی</string>
     <string name="onb_back">قبلی</string>
     <string name="onb_theme_title">روشن یا تیره؟</string>
-    <string name="onb_theme_body">انتخاب کن Narcic Getway چطور دیده شود. هر وقت خواستی در تنظیمات عوضش کن.</string>
+    <string name="onb_theme_body">انتخاب کن Narcissus Gateway چطور دیده شود. هر وقت خواستی در تنظیمات عوضش کن.</string>
     <string name="onb_preset_title">یک پوسته انتخاب کن</string>
     <string name="onb_preset_body">یک ست رنگ آماده. بعداً همهٔ رنگ‌ها قابل تغییرند.</string>
     <string name="onb_preset_stock">پیش‌فرض</string>
@@ -1405,7 +1405,7 @@
     <string name="rendering_sub_auto_nvidia">خودکار: رندر نرم‌افزاری، چون درایورهای NVIDIA قبل از ۵۵۵ زیر Wayland پنجره‌ای را که کارت گرافیک رسم می‌کند به‌هم‌ریخته و برفکی نشان می‌دهند. تغییرات بعد از اجرای دوباره اعمال می‌شوند.</string>
     <string name="rendering_sub_manual">تغییرات بعد از اجرای دوباره اعمال می‌شوند. اگر پنجره چشمک می‌زند، برفکی است یا متن ندارد، «نرم‌افزاری» را انتخاب کنید. می‌توانید برنامه را با --software-rendering یا --gpu-rendering هم اجرا کنید.</string>
     <string name="update_check_summary_github">جست‌وجوی نسخهٔ جدیدتر در گیت‌هاب</string>
-    <string name="rate_title_github">Narcic Getway در گیت‌هاب</string>
+    <string name="rate_title_github">Narcissus Gateway در گیت‌هاب</string>
     <string name="rate_summary_github">صفحهٔ پروژه را باز کنید تا ستاره بدهید، مشکلی را گزارش کنید یا کد را ببینید</string>
     <string name="preset_setting_final_mask">الگوی نهایی ماسک (Final Mask)</string>
     <string name="preset_picker_title">انتخاب %1$s</string>
@@ -1580,8 +1580,8 @@
     <string name="tools_group_network">ابزارهای شبکه و اسکنر</string>
     <string name="tools_cdn_scanner_title">اسکنر آی‌پی تمیز (CDN Scanner)</string>
     <string name="tools_cdn_scanner_sub">یافتن آی‌پی‌های بدون فیلتر کلادفلر و CDNها بر اساس اپراتور</string>
-    <string name="tools_narcic_scanner_title">اسکنر Narcic Scanner</string>
-    <string name="tools_narcic_scanner_sub">اسکنر پیشرفته CDN و دامنه (Narcic Scanner)</string>
+    <string name="tools_narcic_scanner_title">اسکنر Narcissus Scanner</string>
+    <string name="tools_narcic_scanner_sub">اسکنر پیشرفته CDN و دامنه (Narcissus Scanner)</string>
     <string name="tools_telegram_proxies_title">پروکسی‌های تلگرام (Telegram Proxies)</string>
     <string name="tools_telegram_proxies_sub">دریافت، تست پینگ زنده و اتصال مستقیم به پروکسی‌های MTProto</string>
     <string name="tools_patts_title">ابزارهای Patt (Patt\'s Tools)</string>
@@ -1724,7 +1724,7 @@
     <string name="lock_share_text">اشتراک متنی</string>
     <string name="lock_qr_code">کد QR</string>
     <string name="lock_expired">منقضی شده</string>
-    <string name="scanner_title">اسکنر Narcic Scanner</string>
+    <string name="scanner_title">اسکنر Narcissus Scanner</string>
     <string name="scanner_cdn_type">ارائه‌دهنده CDN (CDN Type)</string>
     <string name="scanner_custom_ip_range">Custom IP Range (اختیاری)</string>
     <string name="scanner_custom_ip_placeholder">مثال: 104.16.0.0/16</string>
@@ -1849,7 +1849,7 @@
     <string name="lock_toast_created_public">کانفیگ قفل‌شده عمومی با موفقیت تولید شد</string>
     <string name="lock_err_generating">خطا در ساخت کانفیگ قفل‌شده: %1$s</string>
     <string name="lock_btn_generating">در حال ساخت…</string>
-    <string name="lock_share_header">🔒 کانفیگ اختصاصی و قفل‌شده Narcic Gateway</string>
+    <string name="lock_share_header">🔒 کانفیگ اختصاصی و قفل‌شده Narcissus Gateway</string>
     <string name="lock_share_name">🏷️ نام کانفیگ: %1$s</string>
     <string name="lock_share_validity">⏳ مدت اعتبار: %1$s</string>
     <string name="lock_share_permanent">دائمی (بدون انقضا)</string>
@@ -1859,7 +1859,7 @@
     <string name="lock_share_public_info">ℹ️ اطلاعات سرور و کانفیگ کاملاً پنهان بوده و برای تمامی کاربران برنامه قابل اتصال است.</string>
     <string name="lock_share_note">📝 یادداشت: %1$s</string>
     <string name="lock_share_link">🔗 لینک کانفیگ:</string>
-    <string name="lock_share_instructions">جهت فعال‌سازی، لینک بالا یا فایل کانفیگ را در برنامه Narcic Gateway وارد نمایید (کانفیگ به صورت خودکار متصل می‌شود).</string>
+    <string name="lock_share_instructions">جهت فعال‌سازی، لینک بالا یا فایل کانفیگ را در برنامه Narcissus Gateway وارد نمایید (کانفیگ به صورت خودکار متصل می‌شود).</string>
     <string name="card_countdown_days_hours_mins">%1$d روز %2$d س %3$d د</string>
     <string name="card_countdown_days_mins">%1$d روز %2$d د</string>
     <string name="card_countdown_hours_mins_secs">%1$d س %2$d د %3$d ث</string>
@@ -1885,7 +1885,7 @@
     <string name="theme_android8_name">کلاسیک اندروید ۸ (کم‌مصرف)</string>
     <string name="onboarding_theme_noir_desc">مشکی مونوکروم دارک و مینیمال</string>
     <string name="onboarding_theme_blossom_desc">صورتی و رز پاستلی دخترونه</string>
-    <string name="onboarding_theme_default_desc">سبز زمردی کلاسیک نارسیس</string>
+    <string name="onboarding_theme_default_desc">سبز زمردی کلاسیک Narcissus</string>
     <string name="onboarding_dark_system_desc">هماهنگ با حالت تیره یا روشن تنظیمات گوشی شما</string>
     <string name="onboarding_dark_dark_desc">رنگ‌های تیره برای راحتی چشم و مصرف باتری کمتر</string>
     <string name="onboarding_dark_light_desc">رنگ‌های روشن برای دید واضح در نور روز</string>
@@ -1909,7 +1909,7 @@
     
     <string name="routing_geo_missing_title">فایل‌های geo نیستند</string>
     
-    <string name="routing_geo_missing_body">قانون‌هایی که از geosite یا geoip استفاده می‌کنند تا دانلود این فایل‌ها خاموش‌اند. Narcic Getway هر وقت بتواند خودش آن‌ها را می‌گیرد.</string>
+    <string name="routing_geo_missing_body">قانون‌هایی که از geosite یا geoip استفاده می‌کنند تا دانلود این فایل‌ها خاموش‌اند. Narcissus Gateway هر وقت بتواند خودش آن‌ها را می‌گیرد.</string>
     
     <string name="routing_geo_failed">دانلود نشد. وصل شوید و دوباره امتحان کنید، یا فایل‌ها را از تنظیمات › فایل‌های داده اضافه کنید.</string>
     
@@ -1949,9 +1949,9 @@
     
     <string name="tray_hide">پنهان کردن پنجره</string>
     
-    <string name="tray_quit">خروج از Narcic Getway</string>
+    <string name="tray_quit">خروج از Narcissus Gateway</string>
     
-    <string name="tray_missing_minimized">هنوز وصله. این دسکتاپ tray نداره، برای همین Narcic Getway کوچک شد. برای خروج اول قطع کن.</string>
+    <string name="tray_missing_minimized">هنوز وصله. این دسکتاپ tray نداره، برای همین Narcissus Gateway کوچک شد. برای خروج اول قطع کن.</string>
     
     <string name="tray_missing_gnome">روی GNOME، افزونه‌ی AppIndicator آیکون tray رو اضافه می‌کنه.</string>
     
@@ -1965,7 +1965,7 @@
     
     <string name="title_pref_local_proxy_port">پورت پروکسی محلی</string>
     
-    <string name="toast_local_proxy_port_invalid">پورتی بین ۱۰۲۴ و ۶۵۵۳۴ انتخاب کنید که Narcic Getway و اشتراک در شبکهٔ محلی از آن استفاده نمی‌کنند</string>
+    <string name="toast_local_proxy_port_invalid">پورتی بین ۱۰۲۴ و ۶۵۵۳۴ انتخاب کنید که Narcissus Gateway و اشتراک در شبکهٔ محلی از آن استفاده نمی‌کنند</string>
     
     <string name="settings_backup_group">پشتیبان تنظیمات</string>
     
@@ -1975,11 +1975,11 @@
     
     <string name="settings_import">وارد کردن تنظیمات</string>
     
-    <string name="settings_import_sum">فایل تنظیماتی را که از Narcic Getway گرفته شده بارگذاری می‌کند. کانفیگ‌ها و اشتراک‌ها تغییر نمی‌کنند.</string>
+    <string name="settings_import_sum">فایل تنظیماتی را که از Narcissus Gateway گرفته شده بارگذاری می‌کند. کانفیگ‌ها و اشتراک‌ها تغییر نمی‌کنند.</string>
     
     <string name="settings_imported">تنظیمات وارد شد</string>
     
-    <string name="settings_import_invalid">این فایل پشتیبان تنظیمات Narcic Getway نیست</string>
+    <string name="settings_import_invalid">این فایل پشتیبان تنظیمات Narcissus Gateway نیست</string>
 
     
     <string name="update_downloading">در حال دانلود %1$s</string>
@@ -2018,7 +2018,7 @@
     
     <string name="fault_port_busy">پورت در حال استفاده است</string>
     
-    <string name="fault_port_busy_hint">برنامهٔ دیگری، یا نسخهٔ دیگری از Narcic Getway، همین حالا از پورت پروکسی محلی استفاده می‌کند. آن را قطع کنید و دوباره امتحان کنید.</string>
+    <string name="fault_port_busy_hint">برنامهٔ دیگری، یا نسخهٔ دیگری از Narcissus Gateway، همین حالا از پورت پروکسی محلی استفاده می‌کند. آن را قطع کنید و دوباره امتحان کنید.</string>
     
     <string name="fault_config">کانفیگ قابل خواندن نیست</string>
     
@@ -2044,7 +2044,7 @@
     
     <string name="settings_admin_remember_title">به خاطر سپردن دسترسی مدیر</string>
     
-    <string name="settings_admin_remember_body">Narcic Getway در هر اجرا یک‌بار رمز را می‌پرسد. با روشن کردن این گزینه روی این کامپیوتر دیگر نمی‌پرسد. این دسترسی فقط به ابزار تونل Narcic Getway داده می‌شود و بعد از هر به‌روزرسانی یک‌بار دیگر پرسیده می‌شود.</string>
+    <string name="settings_admin_remember_body">Narcissus Gateway در هر اجرا یک‌بار رمز را می‌پرسد. با روشن کردن این گزینه روی این کامپیوتر دیگر نمی‌پرسد. این دسترسی فقط به ابزار تونل Narcissus Gateway داده می‌شود و بعد از هر به‌روزرسانی یک‌بار دیگر پرسیده می‌شود.</string>
     
     <string name="settings_admin_remember_failed">تغییر دسترسی مدیر انجام نشد</string>
     
@@ -2064,7 +2064,7 @@
     
     <string name="color_style_sub">یک پالت کامل از رنگ تأکیدی شما ساخته می‌شود</string>
     
-    <string name="color_style_narcicgeteway">Narcic Getway</string>
+    <string name="color_style_narcicgeteway">Narcissus Gateway</string>
     
     <string name="color_style_tonal">ملایم</string>
     
@@ -2802,7 +2802,7 @@
     <string name="tile_backup_sub">پشتیبان‌گیری کامل از تنظیمات و سرورها و بازیابی سریع اطلاعات</string>
     <string name="tile_logs_title">لگ‌ها</string>
     <string name="tile_logs_sub">لگ برنامه و تونل</string>
-    <string name="tile_about_title">درباره نارسیس و پشتیبانی</string>
+    <string name="tile_about_title">درباره Narcissus و پشتیبانی</string>
     <string name="tile_about_sub">نسخه %s • ارتباط با کانال و توسعه‌دهندگان</string>
 
     <!-- Appearance Switches & Colors -->
@@ -2889,7 +2889,7 @@
     <string name="settings_layout_title">چیدمان کاشی‌های تنظیمات</string>
     <string name="settings_layout_sub">انتخاب تک‌ستون عریض یا شبکه نامتقارن</string>
     <string name="settings_layout_masonry_title">شبکه نامتقارن (۲ ستونه)</string>
-    <string name="settings_layout_masonry_desc">فرم اختصاصی نارسیس همراه با موج داینامیک</string>
+    <string name="settings_layout_masonry_desc">فرم اختصاصی Narcissus همراه با موج داینامیک</string>
     <string name="settings_layout_horizontal_title">اسلایدر افقی</string>
     <string name="settings_layout_horizontal_desc">دسته‌بندی‌ها به صورت کارت‌های عریض</string>
     <string name="settings_layout_single_title">تک‌ستون عریض و خوانا</string>
@@ -2938,8 +2938,8 @@
     <string name="sstp_sni_label">نام دامنه SNI / Host سفارشی</string>
     <string name="sstp_sni_hint">در صورت خالی بودن، آدرس سرور درج می‌شود</string>
     <string name="sstp_save">ذخیره کانفیگ SSTP</string>
-    <string name="widget_toggle_label">نارسیس اتصال سریع ۱×۱</string>
-    <string name="widget_medium_label">نارسیس وضعیت سرور ۲×۱</string>
+    <string name="widget_toggle_label">Narcissus اتصال سریع ۱×۱</string>
+    <string name="widget_medium_label">Narcissus وضعیت سرور ۲×۱</string>
 
     <!-- SSTP and Home Localized Strings -->
     <string name="sstp_hide_advanced">بستن تنظیمات پیشرفته</string>
@@ -2963,7 +2963,7 @@
     <string name="tile_whitedns_title">WhiteDNS</string>
     <string name="tile_whitedns_sub">تنظیمات و لاگ موتورهای StormDNS و CottenDNS</string>
     <string name="white_dns_about_title">موتورهای WhiteDNS</string>
-    <string name="white_dns_about_body">این مقادیر بین همه اتصال‌های StormDNS و CottenDNS مشترک است (Soar گزینه‌های خودش را داخل اتصالش دارد). پورت محلی، ورود SOCKS و DNS محلی را خود نرسیس مدیریت می‌کند. مقدار اشتباه می‌تواند مانع بالا آمدن تونل شود؛ «بازنشانی» پیش‌فرض‌ها را برمی‌گرداند.</string>
+    <string name="white_dns_about_body">این مقادیر بین همه اتصال‌های StormDNS و CottenDNS مشترک است (Soar گزینه‌های خودش را داخل اتصالش دارد). پورت محلی، ورود SOCKS و DNS محلی را خود Narcissus مدیریت می‌کند. مقدار اشتباه می‌تواند مانع بالا آمدن تونل شود؛ «بازنشانی» پیش‌فرض‌ها را برمی‌گرداند.</string>
     <string name="white_dns_add_sub">تونل DNS با StormDNS / CottenDNS</string>
     <string name="white_dns_add_title">افزودن WhiteDNS</string>
     <string name="white_dns_edit_title">ویرایش WhiteDNS</string>
@@ -2978,7 +2978,7 @@
     <string name="white_dns_edit_engine_config_sum">همه مقادیر این صفحه به‌صورت کلیدهای موتور</string>
     <string name="white_dns_edit_form">بازگشت به فرم</string>
     <string name="white_dns_engine">موتور</string>
-    <string name="white_dns_extra_hint">کلیدهای خام موتور. مقدار تولیدشده توسط نرسیس برای همان کلید را جایگزین می‌کنند.</string>
+    <string name="white_dns_extra_hint">کلیدهای خام موتور. مقدار تولیدشده توسط Narcissus برای همان کلید را جایگزین می‌کنند.</string>
     <string name="white_dns_g_balance">توزیع بار و بسته‌ها</string>
     <string name="white_dns_g_config">کانفیگ و لاگ</string>
     <string name="white_dns_g_mtu">اسکن MTU</string>
@@ -2993,7 +2993,7 @@
     <string name="white_dns_group_rate">محدودیت نرخ و زمان‌بندی</string>
     <string name="white_dns_group_tls">ریزالورهای رمزنگاری‌شده (DoT / DoH / DoQ)</string>
     <string name="white_dns_group_transport">ترنسپورت و رکوردها</string>
-    <string name="white_dns_ignored_keys">اینجا استفاده نمی‌شوند (نرسیس یا هر اتصال تعیین می‌کند): %1$s</string>
+    <string name="white_dns_ignored_keys">اینجا استفاده نمی‌شوند (Narcissus یا هر اتصال تعیین می‌کند): %1$s</string>
     <string name="white_dns_key">کلید رمزنگاری</string>
     <string name="white_dns_method">روش رمزنگاری</string>
     <string name="white_dns_open_logs">لاگ WhiteDNS</string>
@@ -3002,7 +3002,7 @@
     <string name="white_dns_reset_sum">همه مقادیر موتور بالا برمی‌گردد (فهرست ریزالور می‌ماند)</string>
     <string name="white_dns_resolvers">ریزالورها (اختیاری)</string>
     <string name="white_dns_resolvers_hint">خالی = فهرست تنظیمات WhiteDNS، بعد فهرست داخلی</string>
-    <string name="white_dns_settings_config_hint">کلیدهای موتور، در هر خط یک KEY = value. کلیدهایی که نرسیس یا اتصال تعیین می‌کند نادیده گرفته می‌شوند.</string>
+    <string name="white_dns_settings_config_hint">کلیدهای موتور، در هر خط یک KEY = value. کلیدهایی که Narcissus یا اتصال تعیین می‌کند نادیده گرفته می‌شوند.</string>
     <string name="white_dns_settings_sub">StormDNS و CottenDNS</string>
     <string name="white_dns_settings_title">WhiteDNS</string>
     <string name="white_dns_public_key">کلید عمومی سرور (base64)</string>

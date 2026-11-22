@@ -331,7 +331,7 @@ data class MasterThemeSpec(
 val MasterNeonThemes: List<MasterThemeSpec> = listOf(
     MasterThemeSpec(
         id = "cyberpunk_pink",
-        title = "نئون نرسیس",
+        title = "نئون Narcissus",
         subtitle = "صورتی پرحرارت و سرخابی درخشان",
         primaryColor = Color(0xFFF72585),
         buttonColor = Color(0xFFF72585),

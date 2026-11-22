@@ -399,7 +399,7 @@ private fun RootPage(
                         MasonryWideTile(title = stringResource(Res.string.tile_mux_title), subtitle = stringResource(Res.string.tile_mux_sub), icon = Res.drawable.ic_sync, accentColor = Color(0xFFEAB308), gradientColors = listOf(Color(0xFF332607), Color(0xFF1A1303)), borderColor = Color(0x60EAB308), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Mux) })
                         MasonryWideTile(title = stringResource(Res.string.tile_observatory_title), subtitle = stringResource(Res.string.tile_observatory_sub), icon = Res.drawable.ic_schedule, accentColor = Color(0xFF10B981), gradientColors = listOf(Color(0xFF0D2E20), Color(0xFF061811)), borderColor = Color(0x6010B981), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Observatory) })
                         MasonryWideTile(title = stringResource(Res.string.tile_advanced_title), subtitle = stringResource(Res.string.tile_advanced_sub), icon = Res.drawable.ic_settings, accentColor = Color(0xFF64748B), gradientColors = listOf(Color(0xFF1E293B), Color(0xFF0F172A)), borderColor = Color(0x6064748B), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Advanced) })
-                        MasonryWideTile(title = stringResource(Res.string.support_title), subtitle = "حمایت مالی از پروژه نرسیس", icon = Res.drawable.ic_favorite, accentColor = Color(0xFFFF2D55), gradientColors = listOf(Color(0xFF380E1C), Color(0xFF1F0710)), borderColor = Color(0x60FF2D55), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Support) })
+                        MasonryWideTile(title = stringResource(Res.string.support_title), subtitle = "حمایت مالی از پروژه Narcissus", icon = Res.drawable.ic_favorite, accentColor = Color(0xFFFF2D55), gradientColors = listOf(Color(0xFF380E1C), Color(0xFF1F0710)), borderColor = Color(0x60FF2D55), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Support) })
                     }
                 }
                 SettingsTileLayout.MasonryGrid -> {
@@ -697,7 +697,7 @@ private fun RootPage(
             // Support & Donate
             MasonryWideTile(
                 title = stringResource(Res.string.support_title),
-                subtitle = "حمایت مالی از پروژه نرسیس برای بقای سرورها و توسعه برنامه",
+                subtitle = "حمایت مالی از پروژه Narcissus برای بقای سرورها و توسعه برنامه",
                 icon = Res.drawable.ic_favorite,
                 accentColor = Color(0xFFFF2D55),
                 gradientColors = listOf(Color(0xFF380E1C), Color(0xFF1F0710)),
