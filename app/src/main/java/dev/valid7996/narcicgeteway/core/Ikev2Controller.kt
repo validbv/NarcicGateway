@@ -261,9 +261,14 @@ object Ikev2Controller {
     @RequiresApi(Build.VERSION_CODES.R)
     private fun materials(context: Context, profile: Ikev2Profile): Materials {
         val auth = profile.effectiveAuth
+        val caPem = profile.caCertPem.ifBlank {
+            if (profile.remoteId.contains("surfshark", ignoreCase = true) || profile.server.contains("surfshark", ignoreCase = true)) {
+                Ikev2Profile.SURFSHARK_ROOT_CA_PEM
+            } else ""
+        }
         return Materials(
             auth = auth,
-            serverCa = parseCa(profile.caCertPem),
+            serverCa = parseCa(caPem),
 
             cert = if (auth == Ikev2Auth.CERTIFICATE || auth == Ikev2Auth.EAP_TLS) {
                 loadClientCert(context, profile)

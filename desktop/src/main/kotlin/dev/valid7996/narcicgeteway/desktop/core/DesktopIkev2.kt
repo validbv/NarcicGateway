@@ -252,11 +252,18 @@ class DesktopIkev2(
     private fun sha1Hex(bytes: ByteArray): String =
         java.security.MessageDigest.getInstance("SHA-1").digest(bytes).joinToString("") { "%02X".format(it) }
 
-    private fun pemBody(pem: String): String? = pem
-        .substringAfter("-----BEGIN CERTIFICATE-----", "")
-        .substringBefore("-----END CERTIFICATE-----")
-        .filterNot { it.isWhitespace() }
-        .takeIf { it.isNotEmpty() }
+    private fun pemBody(pem: String): String? {
+        val effectivePem = pem.ifBlank {
+            if (profile.remoteId.contains("surfshark", ignoreCase = true) || profile.server.contains("surfshark", ignoreCase = true)) {
+                dev.valid7996.narcicgeteway.domain.config.Ikev2Profile.SURFSHARK_ROOT_CA_PEM
+            } else ""
+        }
+        return effectivePem
+            .substringAfter("-----BEGIN CERTIFICATE-----", "")
+            .substringBefore("-----END CERTIFICATE-----")
+            .filterNot { it.isWhitespace() }
+            .takeIf { it.isNotEmpty() }
+    }
 
     internal data class Proposal(
         val windowsCipher: String,

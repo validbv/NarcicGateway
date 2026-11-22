@@ -35,6 +35,10 @@ class NarcicSubscriptionCryptoTest {
             DefaultSubscriptionVault.windscribeIkev2Url
         )
         assertEquals(
+            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/surfshark_ikev2_locked.txt",
+            DefaultSubscriptionVault.surfsharkIkev2Url
+        )
+        assertEquals(
             "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/Narcic-Spooof_locked.txt",
             DefaultSubscriptionVault.spoofUrl
         )

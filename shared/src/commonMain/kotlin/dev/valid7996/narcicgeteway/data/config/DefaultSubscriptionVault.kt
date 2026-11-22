@@ -145,12 +145,29 @@ object DefaultSubscriptionVault {
         (-94).toByte(), (-31).toByte(), (-111).toByte(), 22.toByte(), 123.toByte()
     )
 
+    private val ENC_SURFSHARK_IKEV2 = byteArrayOf(
+        54.toByte(), 43.toByte(), 1.toByte(), (-114).toByte(), (-52).toByte(), 15.toByte(), (-68).toByte(), 50.toByte(),
+        (-87).toByte(), 70.toByte(), (-96).toByte(), (-62).toByte(), (-62).toByte(), 76.toByte(), (-16).toByte(), 30.toByte(),
+        123.toByte(), 109.toByte(), (-48).toByte(), 93.toByte(), (-86).toByte(), (-9).toByte(), 0.toByte(), 34.toByte(),
+        (-27).toByte(), (-125).toByte(), 2.toByte(), (-14).toByte(), 97.toByte(), (-37).toByte(), (-73).toByte(), 73.toByte(),
+        (-109).toByte(), (-112).toByte(), (-93).toByte(), (-1).toByte(), 115.toByte(), (-68).toByte(), 87.toByte(), (-33).toByte(),
+        77.toByte(), (-80).toByte(), (-114).toByte(), 117.toByte(), 115.toByte(), 106.toByte(), 106.toByte(), (-9).toByte(),
+        (-36).toByte(), 12.toByte(), 108.toByte(), (-83).toByte(), (-16).toByte(), 100.toByte(), (-45).toByte(), (-90).toByte(),
+        (-60).toByte(), 37.toByte(), (-94).toByte(), (-102).toByte(), (-58).toByte(), 58.toByte(), 28.toByte(), 35.toByte(),
+        127.toByte(), 123.toByte(), (-58).toByte(), 17.toByte(), (-110).toByte(), 20.toByte(), 58.toByte(), 51.toByte(),
+        (-76).toByte(), (-108).toByte(), 98.toByte(), (-34).toByte(), (-125).toByte(), (-106).toByte(), (-84).toByte(), 87.toByte(),
+        (-68).toByte(), (-92).toByte(), (-70).toByte(), 7.toByte(), 100.toByte(), (-96).toByte(), 85.toByte(), (-65).toByte(),
+        20.toByte(), (-37).toByte(), (-56).toByte(), 63.toByte(), 62.toByte(), (-48).toByte(), 112.toByte(), (-56).toByte(),
+        (-54).toByte(), 7.toByte(), 97.toByte()
+    )
+
     val irancellUrl: String get() = decode(ENC_IRANCELL)
     val mciUrl: String get() = decode(ENC_MCI)
     val wireguardUrl: String get() = decode(ENC_WIREGUARD)
     val windscribeWgUrl: String get() = decode(ENC_WINDSCRIBE_WG)
     val windscribeOpenvpnUrl: String get() = decode(ENC_WINDSCRIBE_OPENVPN)
     val windscribeIkev2Url: String get() = decode(ENC_WINDSCRIBE_IKEV2)
+    val surfsharkIkev2Url: String get() = decode(ENC_SURFSHARK_IKEV2)
     val spoofUrl: String get() = decode(ENC_NARCIC_SPOOF)
     val hamedvpnsUrl: String get() = decode(ENC_HAMEDVPNS)
 }

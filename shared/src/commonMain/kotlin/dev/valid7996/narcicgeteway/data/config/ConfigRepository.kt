@@ -1984,6 +1984,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         Subscription(id = DEFAULT_SUB_WINDSCRIBE_WG, name = "Windscribe WG", url = DEFAULT_SUB_WINDSCRIBE_WG_URL),
         Subscription(id = DEFAULT_SUB_WINDSCRIBE_OPENVPN, name = "Windscribe OpenVPN", url = DEFAULT_SUB_WINDSCRIBE_OPENVPN_URL),
         Subscription(id = DEFAULT_SUB_WINDSCRIBE_IKEV2, name = "Windscribe IKEv2", url = DEFAULT_SUB_WINDSCRIBE_IKEV2_URL),
+        Subscription(id = DEFAULT_SUB_SURFSHARK_IKEV2, name = "Surfshark IKEv2", url = DEFAULT_SUB_SURFSHARK_IKEV2_URL),
         Subscription(id = DEFAULT_SUB_SPOOF, name = "اسپوف", url = DEFAULT_SUB_SPOOF_URL),
         Subscription(id = DEFAULT_SUB_HAMEDVPNS, name = "hamedvpns", url = DEFAULT_SUB_HAMEDVPNS_URL),
     )
@@ -2065,6 +2066,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         const val DEFAULT_SUB_WINDSCRIBE_WG = "default-windscribe-wg"
         const val DEFAULT_SUB_WINDSCRIBE_OPENVPN = "default-windscribe-openvpn"
         const val DEFAULT_SUB_WINDSCRIBE_IKEV2 = "default-windscribe-ikev2"
+        const val DEFAULT_SUB_SURFSHARK_IKEV2 = "default-surfshark-ikev2"
         const val DEFAULT_SUB_SPOOF = "default-spoof"
         const val DEFAULT_SUB_HAMEDVPNS = "default-hamedvpns"
         val DEFAULT_SUB_IRANCELL_URL: String get() = DefaultSubscriptionVault.irancellUrl
@@ -2073,6 +2075,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         val DEFAULT_SUB_WINDSCRIBE_WG_URL: String get() = DefaultSubscriptionVault.windscribeWgUrl
         val DEFAULT_SUB_WINDSCRIBE_OPENVPN_URL: String get() = DefaultSubscriptionVault.windscribeOpenvpnUrl
         val DEFAULT_SUB_WINDSCRIBE_IKEV2_URL: String get() = DefaultSubscriptionVault.windscribeIkev2Url
+        val DEFAULT_SUB_SURFSHARK_IKEV2_URL: String get() = DefaultSubscriptionVault.surfsharkIkev2Url
         val DEFAULT_SUB_SPOOF_URL: String get() = DefaultSubscriptionVault.spoofUrl
         val DEFAULT_SUB_HAMEDVPNS_URL: String get() = DefaultSubscriptionVault.hamedvpnsUrl
 
@@ -2083,6 +2086,7 @@ class ConfigRepository(private val store: KeyValueStore) {
             DEFAULT_SUB_WINDSCRIBE_WG,
             DEFAULT_SUB_WINDSCRIBE_OPENVPN,
             DEFAULT_SUB_WINDSCRIBE_IKEV2,
+            DEFAULT_SUB_SURFSHARK_IKEV2,
             DEFAULT_SUB_SPOOF,
             DEFAULT_SUB_HAMEDVPNS,
         )
