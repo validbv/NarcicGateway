@@ -48,6 +48,10 @@ class NarcicSubscriptionCryptoTest {
             DefaultSubscriptionVault.surfsharkOvpnUdpUrl
         )
         assertEquals(
+            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/surfshark_wireguard_locked.json",
+            DefaultSubscriptionVault.surfsharkWireguardUrl
+        )
+        assertEquals(
             "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/Narcic-Spooof_locked.txt",
             DefaultSubscriptionVault.spoofUrl
         )

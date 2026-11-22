@@ -1987,6 +1987,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         Subscription(id = DEFAULT_SUB_SURFSHARK_IKEV2, name = "Surfshark IKEv2", url = DEFAULT_SUB_SURFSHARK_IKEV2_URL),
         Subscription(id = DEFAULT_SUB_SURFSHARK_OVPN_TCP, name = "Surfshark OpenVPN TCP", url = DEFAULT_SUB_SURFSHARK_OVPN_TCP_URL),
         Subscription(id = DEFAULT_SUB_SURFSHARK_OVPN_UDP, name = "Surfshark OpenVPN UDP", url = DEFAULT_SUB_SURFSHARK_OVPN_UDP_URL),
+        Subscription(id = DEFAULT_SUB_SURFSHARK_WIREGUARD, name = "Surfshark WireGuard", url = DEFAULT_SUB_SURFSHARK_WIREGUARD_URL),
         Subscription(id = DEFAULT_SUB_SPOOF, name = "اسپوف", url = DEFAULT_SUB_SPOOF_URL),
         Subscription(id = DEFAULT_SUB_HAMEDVPNS, name = "hamedvpns", url = DEFAULT_SUB_HAMEDVPNS_URL),
     )
@@ -2071,6 +2072,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         const val DEFAULT_SUB_SURFSHARK_IKEV2 = "default-surfshark-ikev2"
         const val DEFAULT_SUB_SURFSHARK_OVPN_TCP = "default-surfshark-ovpn-tcp"
         const val DEFAULT_SUB_SURFSHARK_OVPN_UDP = "default-surfshark-ovpn-udp"
+        const val DEFAULT_SUB_SURFSHARK_WIREGUARD = "default-surfshark-wireguard"
         const val DEFAULT_SUB_SPOOF = "default-spoof"
         const val DEFAULT_SUB_HAMEDVPNS = "default-hamedvpns"
         val DEFAULT_SUB_IRANCELL_URL: String get() = DefaultSubscriptionVault.irancellUrl
@@ -2082,6 +2084,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         val DEFAULT_SUB_SURFSHARK_IKEV2_URL: String get() = DefaultSubscriptionVault.surfsharkIkev2Url
         val DEFAULT_SUB_SURFSHARK_OVPN_TCP_URL: String get() = DefaultSubscriptionVault.surfsharkOvpnTcpUrl
         val DEFAULT_SUB_SURFSHARK_OVPN_UDP_URL: String get() = DefaultSubscriptionVault.surfsharkOvpnUdpUrl
+        val DEFAULT_SUB_SURFSHARK_WIREGUARD_URL: String get() = DefaultSubscriptionVault.surfsharkWireguardUrl
         val DEFAULT_SUB_SPOOF_URL: String get() = DefaultSubscriptionVault.spoofUrl
         val DEFAULT_SUB_HAMEDVPNS_URL: String get() = DefaultSubscriptionVault.hamedvpnsUrl
 
@@ -2095,6 +2098,7 @@ class ConfigRepository(private val store: KeyValueStore) {
             DEFAULT_SUB_SURFSHARK_IKEV2,
             DEFAULT_SUB_SURFSHARK_OVPN_TCP,
             DEFAULT_SUB_SURFSHARK_OVPN_UDP,
+            DEFAULT_SUB_SURFSHARK_WIREGUARD,
             DEFAULT_SUB_SPOOF,
             DEFAULT_SUB_HAMEDVPNS,
         )
