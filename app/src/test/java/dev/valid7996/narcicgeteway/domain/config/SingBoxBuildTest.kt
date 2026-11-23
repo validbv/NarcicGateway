@@ -42,9 +42,11 @@ class SingBoxBuildTest {
         val link = XrayJsonBuilder.build(ConfigParser.parse("trojan://p@t.example:443?security=tls#T"))
         val singBox = XrayJsonBuilder.buildSingBox(tuic.fragment, tuic.tag)
         fun section(json: String, key: String) = Json.parseToJsonElement(json).jsonObject[key]
-        listOf("inbounds", "dns", "routing", "policy", "stats").forEach { key ->
+        listOf("inbounds", "routing", "policy", "stats").forEach { key ->
             assertEquals(key, section(link, key), section(singBox, key))
         }
+        val dns = section(singBox, "dns").toString()
+        assertTrue("sing-box endpoint host is routed to domestic DNS", dns.contains("full:de.example"))
     }
 
     @Test
