@@ -438,6 +438,7 @@ object DesktopVpn {
         VpnManager.setActiveKind(VpnManager.KIND_IKEV2)
         VpnManager.onStarting(name)
         thread(name = "desktop-ikev2") {
+            LogBus.append("I/IKEv2 starting IKEv2 connection for $name (${profile.server})...")
             val engine = DesktopIkev2(profile, work)
             ikev2 = engine
             val connected = engine.connect()
@@ -447,16 +448,18 @@ object DesktopVpn {
             }
             connected.exceptionOrNull()?.let { e ->
                 ikev2 = null
+                LogBus.append("E/IKEv2 failed to connect: ${e.message}")
                 VpnManager.onError(e.message ?: "IKEv2 failed to connect")
                 return@thread
             }
-            LogBus.append("I/IKEv2 the system VPN '${DesktopIkev2.NAME}' carries all traffic")
+            LogBus.append("I/IKEv2 the system VPN '${DesktopIkev2.NAME}' is connected and carries all traffic")
             VpnManager.onConnected(name)
             meter = DesktopMeter(totals = ::readSystemInterfaceTotals).also { it.start() }
             while (ikev2 === engine) {
                 Thread.sleep(15_000)
                 if (ikev2 === engine && !engine.isUp()) {
                     ikev2 = null
+                    LogBus.append("W/IKEv2 connection dropped")
                     VpnManager.onError("IKEv2 disconnected")
                     break
                 }

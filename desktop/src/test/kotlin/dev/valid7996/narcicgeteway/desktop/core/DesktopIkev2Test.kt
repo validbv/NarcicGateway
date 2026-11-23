@@ -32,6 +32,9 @@ class DesktopIkev2Test {
             .windowsScript()
         assertTrue("-AuthenticationTransformConstants GCMAES128 -CipherTransformConstants GCMAES128" in gcm, gcm)
         assertTrue("-DHGroup ECP256" in gcm, gcm)
+        assertTrue("DirectRasDialer" in plain, "script includes native RasDial caller")
+        assertTrue("DisableIKENameEkuCheck=1" in plain, "script enables EKU bypass")
+        assertTrue("GCMAES256" in plain, "script includes GCM fallback")
     }
 
     @Test

@@ -51,14 +51,23 @@ class DesktopIkev2(
         val marker = File(dir, "ikev2-ca.trusted")
         val thumbprint = ca?.let { sha1Hex(it.readBytes()) }
         if (ca != null && runCatching { marker.readText().trim() }.getOrNull() != thumbprint) {
-            val trusted = exec(
-                "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-                "Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList " +
-                    "'-NoProfile','-Command','Import-Certificate -FilePath \"${ca.absolutePath}\" -CertStoreLocation Cert:\\LocalMachine\\Root'",
-                timeoutSec = 180,
+            val checkAlreadyTrusted = exec(
+                "powershell", "-NoProfile", "-Command",
+                "if (Get-ChildItem Cert:\\LocalMachine\\Root | Where-Object { \$_.Thumbprint -eq '$thumbprint' }) { exit 0 } else { exit 1 }",
+                timeoutSec = 10,
             )
-            if (trusted.first != 0) return fail("Windows did not add the server's CA certificate: ${trusted.second.trim()}")
-            thumbprint?.let { marker.writeText(it) }
+            if (checkAlreadyTrusted.first == 0) {
+                thumbprint?.let { marker.writeText(it) }
+            } else {
+                val trusted = exec(
+                    "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                    "Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList " +
+                        "'-NoProfile','-Command','Import-Certificate -FilePath \"${ca.absolutePath}\" -CertStoreLocation Cert:\\LocalMachine\\Root'",
+                    timeoutSec = 180,
+                )
+                if (trusted.first != 0) return fail("Windows did not add the server's CA certificate: ${trusted.second.trim()}")
+                thumbprint?.let { marker.writeText(it) }
+            }
         }
         val script = File(dir, "ikev2.ps1").apply { writeText(windowsScript()) }
         val result = execWithEnv(
@@ -66,6 +75,7 @@ class DesktopIkev2(
             mapOf(
                 "ZS_NAME" to NAME,
                 "ZS_SERVER" to profile.server.trim(),
+                "ZS_REMOTE_ID" to profile.remoteId.trim(),
                 "ZS_USER" to profile.username,
                 "ZS_PASS" to profile.plainPassword(),
             ),
@@ -87,20 +97,141 @@ class DesktopIkev2(
             |  Remove-VpnConnection -Name ${'$'}name -Force
             |}
             |Add-VpnConnection -Name ${'$'}name -ServerAddress ${'$'}env:ZS_SERVER -TunnelType Ikev2 -EncryptionLevel Required -AuthenticationMethod Eap -RememberCredential -Force
-            |${'$'}pbk = "${'$'}env:APPDATA\Microsoft\Network\Connections\Pbk\rasphone.pbk"
+            |${'$'}remoteId = "${'$'}env:ZS_REMOTE_ID"
+            |if (${'$'}remoteId -ne "") {
+            |  ${'$'}connObj = Get-VpnConnection -Name ${'$'}name -ErrorAction SilentlyContinue
+            |  if (${'$'}connObj) {
+            |    ${'$'}guid = ${'$'}connObj.Guid -replace '[\{\}]', ''
+            |    ${'$'}regPath = "HKLM:\SYSTEM\CurrentControlSet\Services\RasMan\Book\RemoteAccess\Profiles\${'$'}guid"
+            |    if (Test-Path ${'$'}regPath) {
+            |      Set-ItemProperty -Path ${'$'}regPath -Name "RemoteId" -Value ${'$'}remoteId -ErrorAction SilentlyContinue
+            |    }
+            |  }
+            |}
+            |${'$'}pbk = "${'$'}env:APPDATA\Microsoft\Network\Connections\Pbk
+asphone.pbk"
             |if (Test-Path ${'$'}pbk) {
-            |  (Get-Content ${'$'}pbk) -replace 'CustomAuthKey=\d+', 'CustomAuthKey=26' | Set-Content ${'$'}pbk
+            |  (Get-Content ${'$'}pbk) -replace 'CustomAuthKey=\d+', 'CustomAuthKey=26' `
+            |                         -replace 'DisableIKENameEkuCheck=\d+', 'DisableIKENameEkuCheck=1' `
+            |                         -replace 'PreviewUserPw=\d+', 'PreviewUserPw=0' `
+            |                         -replace 'PreviewDomain=\d+', 'PreviewDomain=0' `
+            |                         -replace 'ShowDialingProgress=\d+', 'ShowDialingProgress=0' | Set-Content ${'$'}pbk -Encoding ASCII
             |}
             |Set-VpnConnectionIPsecConfiguration -ConnectionName ${'$'}name -AuthenticationTransformConstants ${esp.windowsAuth} -CipherTransformConstants ${esp.windowsEspCipher} -EncryptionMethod ${ike.windowsCipher} -IntegrityCheckMethod ${ike.windowsIntegrity} -DHGroup ${ike.windowsDh} -PfsGroup None -Force
-            |${'$'}ErrorActionPreference = 'Continue'
-            |rasdial ${'$'}name ${'$'}env:ZS_USER ${'$'}env:ZS_PASS
-            |exit ${'$'}LASTEXITCODE
+            |
+            |${'$'}src = @"
+            |using System;
+            |using System.Runtime.InteropServices;
+            |
+            |public class DirectRasDialer {
+            |    private const int UNLEN = 256;
+            |    private const int PWLEN = 256;
+            |    private const int DNLEN = 15;
+            |    private const int RAS_MaxEntryName = 256;
+            |
+            |    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 4)]
+            |    public struct RASDIALPARAMS {
+            |        public int dwSize;
+            |        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = RAS_MaxEntryName + 1)]
+            |        public string szEntryName;
+            |        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 129)]
+            |        public string szPhoneNumber;
+            |        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 129)]
+            |        public string szCallbackNumber;
+            |        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = UNLEN + 1)]
+            |        public string szUserName;
+            |        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = PWLEN + 1)]
+            |        public string szPass;
+            |        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = DNLEN + 1)]
+            |        public string szDomain;
+            |        public int dwSubEntry;
+            |        public IntPtr dwCallbackId;
+            |    }
+            |
+            |    [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
+            |    public static extern int RasDial(
+            |        IntPtr lpRasDialExtensions,
+            |        string lpszPhonebook,
+            |        ref RASDIALPARAMS lpRasDialParams,
+            |        int dwNotifierType,
+            |        IntPtr lpvNotifier,
+            |        ref IntPtr lphRasConn);
+            |
+            |    [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
+            |    public static extern int RasGetErrorString(
+            |        int uErrorValue,
+            |        [Out] System.Text.StringBuilder lpszErrorString,
+            |        int cBufSize);
+            |
+            |    public static int Connect(string pbk, string entry, string user, string pass, out string error) {
+            |        var p = new RASDIALPARAMS();
+            |        p.dwSize = Marshal.SizeOf(typeof(RASDIALPARAMS));
+            |        p.szEntryName = entry;
+            |        p.szPhoneNumber = "";
+            |        p.szCallbackNumber = "";
+            |        p.szUserName = user;
+            |        p.szPass = pass;
+            |        p.szDomain = "";
+            |        p.dwSubEntry = 0;
+            |        p.dwCallbackId = IntPtr.Zero;
+            |
+            |        IntPtr conn = IntPtr.Zero;
+            |        int res = RasDial(IntPtr.Zero, pbk, ref p, 0, IntPtr.Zero, ref conn);
+            |        if (res != 0) {
+            |            var sb = new System.Text.StringBuilder(512);
+            |            RasGetErrorString(res, sb, 512);
+            |            error = sb.ToString();
+            |        } else {
+            |            error = "";
+            |        }
+            |        return res;
+            |    }
+            |}
+            |"@
+            |try {
+            |    Add-Type -TypeDefinition ${'$'}src -ErrorAction Stop
+            |} catch { }
+            |
+            |${'$'}err = ""
+            |${'$'}code = -1
+            |if ([System.Management.Automation.PSTypeName]'DirectRasDialer'.Type) {
+            |    ${'$'}code = [DirectRasDialer]::Connect(${'$'}pbk, ${'$'}name, ${'$'}env:ZS_USER, ${'$'}env:ZS_PASS, [ref]${'$'}err)
+            |    if (${'$'}code -eq 13868 -or ${'$'}code -eq 703) {
+            |        Set-VpnConnectionIPsecConfiguration -ConnectionName ${'$'}name -AuthenticationTransformConstants GCMAES256 -CipherTransformConstants GCMAES256 -EncryptionMethod AES256 -IntegrityCheckMethod SHA256 -DHGroup Group14 -PfsGroup None -Force
+            |        ${'$'}code = [DirectRasDialer]::Connect(${'$'}pbk, ${'$'}name, ${'$'}env:ZS_USER, ${'$'}env:ZS_PASS, [ref]${'$'}err)
+            |    }
+            |    if (${'$'}code -eq 13868 -or ${'$'}code -eq 703) {
+            |        Set-VpnConnectionIPsecConfiguration -ConnectionName ${'$'}name -AuthenticationTransformConstants GCMAES256 -CipherTransformConstants GCMAES256 -EncryptionMethod AES256 -IntegrityCheckMethod SHA384 -DHGroup ECP384 -PfsGroup ECP384 -Force
+            |        ${'$'}code = [DirectRasDialer]::Connect(${'$'}pbk, ${'$'}name, ${'$'}env:ZS_USER, ${'$'}env:ZS_PASS, [ref]${'$'}err)
+            |    }
+            |    if (${'$'}code -eq 13868 -or ${'$'}code -eq 703) {
+            |        Set-VpnConnectionIPsecConfiguration -ConnectionName ${'$'}name -RevertToDefault -Force
+            |        ${'$'}code = [DirectRasDialer]::Connect(${'$'}pbk, ${'$'}name, ${'$'}env:ZS_USER, ${'$'}env:ZS_PASS, [ref]${'$'}err)
+            |    }
+            |}
+            |
+            |if (${'$'}code -ne 0) {
+            |    ${'$'}ErrorActionPreference = 'Continue'
+            |    rasdial ${'$'}name ${'$'}env:ZS_USER ${'$'}env:ZS_PASS
+            |    if (${'$'}LASTEXITCODE -eq 0) {
+            |        ${'$'}code = 0
+            |    } elseif (${'$'}code -eq -1) {
+            |        ${'$'}code = ${'$'}LASTEXITCODE
+            |    }
+            |}
+            |
+            |if (${'$'}code -ne 0 -and ${'$'}err -ne "") {
+            |    Write-Output ${'$'}err
+            |}
+            |exit ${'$'}code
             """.trimMargin() + "\n"
     }
 
     private fun windowsError(code: Int, output: String): String = when (code) {
         691 -> "The server refused the username or password"
+        703 -> "The connection requires credentials or is not authorized"
         809 -> "The server did not answer on UDP 500 and 4500"
+        1931 -> "The IKEv2 session context expired; please try connecting again"
         13801 -> "Windows does not trust the server's certificate; add its CA certificate to the profile"
         13806, 13832 -> "The server's certificate does not match its address or remote ID"
         13868 -> "The server refused Windows' encryption settings; set the IKE and ESP proposals in the profile"
