@@ -305,7 +305,8 @@ object DesktopProbe {
                         putJsonArray("servers") {
                             addJsonObject {
                                 put("tag", "dns-remote")
-                                put("address", "tcp://8.8.8.8")
+                                put("type", "tcp")
+                                put("server", "8.8.8.8")
                                 put("detour", "proxy")
                             }
                         }

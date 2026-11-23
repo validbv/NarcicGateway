@@ -79,6 +79,8 @@ object DesktopVpn {
     @Volatile private var sstp: DesktopSstp? = null
     private var meter: DesktopMeter? = null
     private var usedSystemProxy = false
+    @Volatile private var lastToggleMillis = 0L
+    @Volatile private var transitionStartMillis = 0L
 
     @Volatile var runMode: RunMode = RunMode.SystemProxy
 
@@ -96,8 +98,26 @@ object DesktopVpn {
             File(work, "geosite.dat").let { it.isFile && it.length() > 0 }
 
     fun toggle(config: ConfigRepository) {
+        val now = System.currentTimeMillis()
+        if (now - lastToggleMillis < 500L) {
+            return
+        }
+        lastToggleMillis = now
+
         val state = VpnManager.status.value.state
-        if (state.isActive || state.isTransitioning) { stop(); return }
+        if (state.isActive) {
+            stop()
+            return
+        }
+        if (state.isTransitioning) {
+            if (now - transitionStartMillis < 1200L) {
+                return
+            }
+            stop()
+            return
+        }
+        transitionStartMillis = now
+
         val profile = config.activeProfile() ?: run { VpnManager.onError("Select a config first"); return }
         val exp = profile.expiresAt
         if (profile.isLocked && exp != null && System.currentTimeMillis() >= exp) {
@@ -119,7 +139,14 @@ object DesktopVpn {
             profile.dnsTunnelSettings() != null -> startDns(profile.name, profile.dnsTunnelSettings()!!)
             profile.mhrvRelaySettings() != null -> startMhrv(profile.name, profile.mhrvRelaySettings()!!, config)
             profile.sshSettings() != null -> startSsh(profile.name, profile.sshSettings()!!)
-            profile.aetherSettings() != null -> startAether(profile.name, profile.aetherSettings()!!)
+            profile.aetherSettings() != null -> {
+                val aetherBin = dev.valid7996.narcicgeteway.desktop.core.BundledBinary.extract(File(work, "aether"), "aether", "aether.exe")
+                if (aetherBin != null && aetherBin.canExecute()) {
+                    startAether(profile.name, profile.aetherSettings()!!)
+                } else {
+                    startSingBox(profile.name, profile)
+                }
+            }
             profile.isSingBoxConfig || profile.isSingBox || profile.isOpenVpn ||
                 profile.openConnectSettings() != null ->
                 startSingBox(profile.name, profile)
@@ -438,23 +465,35 @@ object DesktopVpn {
     }
 
     private fun connectThrough(upstreamPort: Int, engine: String): Boolean {
+        LogBus.append("I/Desktop routing $engine through local proxy...")
         val socksPort = localPort(LocalProxy.SOCKS_PORT, setOf(upstreamPort))
         val metricsPort = localPort(METRICS_PORT, setOf(socksPort, upstreamPort))
         val json = DesktopXray.augmentWithMetrics(DesktopXray.frontConfig(socksPort, upstreamPort), metricsPort)
         val core = XrayCore(work)
         if (!core.start(json)) {
-            VpnManager.onError("Core failed to start")
+            val why = core.lastOutput.lines().lastOrNull { it.isNotBlank() }.orEmpty()
+            LogBus.append("E/Desktop front core failed to start: $why")
+            VpnManager.onError("Core failed to start. $why")
             return false
         }
         xray = core
+        if (!core.awaitSocks(socksPort, CORE_READY_MS)) {
+            val why = core.lastOutput.lines().lastOrNull { it.isNotBlank() }.orEmpty()
+            core.stop(); xray = null
+            LogBus.append("E/Desktop front core did not open port $socksPort: $why")
+            VpnManager.onError("The core did not open its local port. $why".trim())
+            return false
+        }
         if (!route(socksPort, emptyList(), udpOverTcp = true, tunCarries = engine)) {
             core.stop()
             xray = null
+            LogBus.append("E/Desktop routing traffic failed for $engine")
             VpnManager.onError("Could not route traffic (system proxy failed)")
             return false
         }
         VpnManager.activeSocksPort = socksPort
         DesktopStats(metricsPort).also { stats = it; it.start() }
+        LogBus.append("I/Desktop $engine connected successfully on port $socksPort")
         return true
     }
 
@@ -474,12 +513,13 @@ object DesktopVpn {
         config: ConfigRepository,
     ) {
         val settings = settingsProvider()
-        val options = settings.toBuildOptions(
+        val baseOptions = settings.toBuildOptions(
             geoAssetsAvailable = geoAssetsAvailable(),
             ruleOutbounds = ruleOutboundsProvider(
                 dev.valid7996.narcicgeteway.domain.config.RoutingMigration.effectiveRulesets(settings),
             ),
         )
+        val options = if (baseOptions.logLevel == "warning") baseOptions.copy(logLevel = "info") else baseOptions
 
         dev.valid7996.narcicgeteway.core.AutoSelect.clearPrepared()
         val baseJson = runCatching {
@@ -509,6 +549,7 @@ object DesktopVpn {
         VpnManager.setActiveKind(VpnManager.KIND_XRAY)
         VpnManager.onStarting(name)
         thread(name = "desktop-xray") {
+            LogBus.append("I/Xray starting Xray-core for $name...")
             val json = if (runMode == RunMode.Vpn && TunMode.supported() && TunMode.usesZeptun()) {
                 val iface = PhysicalInterface.detect()
                 if (iface != null) {
@@ -523,24 +564,31 @@ object DesktopVpn {
             }
             val core = XrayCore(work)
             if (!core.start(json)) {
-                VpnManager.onError("Core failed to start. " + core.lastOutput.lines().lastOrNull { it.isNotBlank() }.orEmpty())
+                val why = core.lastOutput.lines().lastOrNull { it.isNotBlank() }.orEmpty()
+                LogBus.append("E/Xray failed to start: $why")
+                VpnManager.onError("Core failed to start. $why")
                 return@thread
             }
             xray = core
+            LogBus.append("I/Xray waiting for local port $socksPort...")
             // Alive is not connected: the core has to be listening before anything is pointed at it.
             if (!core.awaitSocks(socksPort, CORE_READY_MS)) {
                 val why = core.lastOutput.lines().lastOrNull { it.isNotBlank() }.orEmpty()
                 core.stop(); xray = null
+                LogBus.append("E/Xray did not open port $socksPort: $why")
                 VpnManager.onError("The core did not open its local port. $why".trim()); return@thread
             }
             dev.valid7996.narcicgeteway.core.AutoSelect.activate()
+            LogBus.append("I/Xray local port $socksPort is open; routing traffic...")
             val bypass = resolveHosts(DesktopXray.extractServerHosts(json))
             if (!route(socksPort, bypass, udpOverTcp = false, httpPort = httpInboundPort(json))) {
                 core.stop(); xray = null
+                LogBus.append("E/Xray routing traffic failed")
                 VpnManager.onError("Could not route traffic (TUN + system proxy failed)"); return@thread
             }
             VpnManager.activeSocksPort = socksPort
             DesktopStats(metricsPort).also { stats = it; it.start() }
+            LogBus.append("I/Xray connected successfully ($name)")
             VpnManager.onConnected(name)
             core.onExit { code -> engineDied("Xray", code, core.lastOutput) }
         }
@@ -672,7 +720,7 @@ object DesktopVpn {
                 if (parsedObj.containsKey("outbounds")) {
                     val list = parsedObj["outbounds"] as? JsonArray
                     list?.forEach { add(it) }
-                } else {
+                } else if (parsedObj.containsKey("type")) {
                     add(parsedObj)
                 }
             }
@@ -680,16 +728,12 @@ object DesktopVpn {
                 put("type", "direct")
                 put("tag", "direct")
             }
-            addJsonObject {
-                put("type", "dns")
-                put("tag", "dns-out")
-            }
         }
 
         val endpoints = parsedObj?.get("endpoints") as? JsonArray
 
         return buildJsonObject {
-            putJsonObject("log") { put("level", "warn") }
+            putJsonObject("log") { put("level", "info") }
             putJsonArray("inbounds") {
                 addJsonObject {
                     put("type", "socks")
@@ -718,12 +762,14 @@ object DesktopVpn {
                 putJsonArray("servers") {
                     addJsonObject {
                         put("tag", "dns-remote")
-                        put("address", "tcp://8.8.8.8")
+                        put("type", "tcp")
+                        put("server", "8.8.8.8")
                         put("detour", targetTag)
                     }
                     addJsonObject {
                         put("tag", "dns-direct")
-                        put("address", "8.8.8.8")
+                        put("type", "udp")
+                        put("server", "8.8.8.8")
                         put("detour", "direct")
                     }
                 }
@@ -750,29 +796,37 @@ object DesktopVpn {
         VpnManager.setActiveKind(VpnManager.KIND_SINGBOX)
         VpnManager.onStarting(name)
         thread(name = "desktop-singbox") {
+            LogBus.append("I/SingBox starting sing-box engine for $name...")
             val core = XrayCore(work)
             if (!core.startSingBox(finalJson)) {
-                VpnManager.onError("sing-box failed to start. " + core.lastOutput.lines().lastOrNull { it.isNotBlank() }.orEmpty())
+                val why = core.lastOutput.lines().lastOrNull { it.isNotBlank() }.orEmpty()
+                LogBus.append("E/SingBox failed to start: $why")
+                VpnManager.onError("sing-box failed to start. $why")
                 return@thread
             }
             xray = core
+            LogBus.append("I/SingBox waiting for local port $socksPort...")
             if (!core.awaitSocks(socksPort, CORE_READY_MS)) {
                 val why = core.lastOutput.lines().lastOrNull { it.isNotBlank() }.orEmpty()
                 core.stop(); xray = null
+                LogBus.append("E/SingBox did not open port $socksPort: $why")
                 VpnManager.onError("sing-box did not open its local port. $why".trim())
                 return@thread
             }
 
+            LogBus.append("I/SingBox local port $socksPort is open; routing traffic...")
             val bypass = resolveHosts(bypassHosts)
             // The sing-box inbound is a "mixed" one: SOCKS and HTTP on the same port.
             if (!route(socksPort, bypass, udpOverTcp = false, httpPort = socksPort)) {
                 core.stop()
                 xray = null
+                LogBus.append("E/SingBox routing traffic failed")
                 VpnManager.onError("Could not route traffic (TUN + system proxy failed)")
                 return@thread
             }
             VpnManager.activeSocksPort = socksPort
             DesktopSingBoxStats("127.0.0.1:$clashApiPort", null).also { singBoxStats = it; it.start() }
+            LogBus.append("I/SingBox connected successfully ($name)")
             VpnManager.onConnected(name)
             core.onExit { code -> engineDied("sing-box", code, core.lastOutput) }
         }

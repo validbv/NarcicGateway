@@ -337,10 +337,6 @@ fun main(args: Array<String>) {
                             DesktopVpn.toggle(configRepository)
                             true
                         }
-                        event.key == Key.Enter && !event.isShiftPressed && !event.isAltPressed -> {
-                            DesktopVpn.toggle(configRepository)
-                            true
-                        }
                         else -> false
                     }
                 } else false

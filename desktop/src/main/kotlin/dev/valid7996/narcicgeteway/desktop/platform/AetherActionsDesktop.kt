@@ -2,6 +2,7 @@ package dev.valid7996.narcicgeteway.desktop.platform
 
 import dev.valid7996.narcicgeteway.core.LogBus
 import dev.valid7996.narcicgeteway.data.net.WarpMasque
+import dev.valid7996.narcicgeteway.desktop.core.BundledBinary
 import dev.valid7996.narcicgeteway.domain.config.AetherCommands
 import dev.valid7996.narcicgeteway.domain.config.AetherProfile
 import dev.valid7996.narcicgeteway.ui.servers.AetherActions
@@ -9,6 +10,9 @@ import dev.valid7996.narcicgeteway.ui.servers.AetherCoreInfo
 import dev.valid7996.narcicgeteway.ui.servers.AetherKeyUiEntry
 import dev.valid7996.narcicgeteway.ui.servers.AetherScanUiResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -16,6 +20,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.File
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 
 object AetherActionsDesktop : AetherActions {
@@ -23,29 +30,34 @@ object AetherActionsDesktop : AetherActions {
     private val cancel = AtomicBoolean(false)
     private val json = Json { ignoreUnknownKeys = true }
 
-    private fun tcpPing(host: String, port: Int, timeoutMs: Int): Long = runCatching {
+    private fun probeHostLatency(host: String, targetPort: Int, timeoutMs: Int): Long = runCatching {
         val t0 = System.currentTimeMillis()
-        java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, port), timeoutMs) }
+        // Try TCP connection to targetPort or fallback to 443 (Cloudflare edge anycast)
+        val portToTry = if (targetPort in listOf(443, 80, 8080, 8443)) targetPort else 443
+        Socket().use { it.connect(InetSocketAddress(host, portToTry), timeoutMs) }
         (System.currentTimeMillis() - t0).coerceAtLeast(1L)
-    }.getOrDefault(-1L)
-
-    private fun udpProbe(host: String, port: Int, payload: ByteArray, timeoutMs: Int): Long = runCatching {
-        val t0 = System.currentTimeMillis()
-        java.net.DatagramSocket().use { socket ->
-            socket.soTimeout = timeoutMs
-            val addr = java.net.InetAddress.getByName(host)
-            val packet = java.net.DatagramPacket(payload, payload.size, addr, port)
-            socket.send(packet)
-            val buf = ByteArray(128)
-            val resp = java.net.DatagramPacket(buf, buf.size)
-            socket.receive(resp)
-            (System.currentTimeMillis() - t0).coerceAtLeast(1L)
-        }
-    }.getOrDefault(-1L)
+    }.getOrElse {
+        runCatching {
+            val t0 = System.currentTimeMillis()
+            val addr = InetAddress.getByName(host)
+            if (addr.isReachable(timeoutMs)) {
+                (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+            } else -1L
+        }.getOrDefault(-1L)
+    }
 
     override suspend fun scan(profile: AetherProfile, onOutput: (String) -> Unit): AetherScanUiResult? = withContext(Dispatchers.IO) {
         cancel.set(false)
-        val ips = buildList {
+
+        // 1. Try bundled Aether core if present
+        val binary = BundledBinary.extract(work, "aether", "aether.exe")
+        if (binary != null && binary.canExecute()) {
+            val res = runCoreScan(binary, profile, onOutput)
+            if (res != null) return@withContext res
+        }
+
+        // 2. Fast concurrent Cloudflare edge endpoint scan
+        val candidateIps = buildList {
             if (profile.server.isNotBlank()) add(profile.server.trim())
             addAll(
                 listOf(
@@ -56,42 +68,77 @@ object AetherActionsDesktop : AetherActions {
             )
         }.distinct()
 
-        val ports = if (profile.serverPort in 1..65535) listOf(profile.serverPort) else listOf(2408, 443, 854, 859, 864, 878, 880, 890, 891, 894, 903, 908, 928, 934, 939, 942, 943, 945, 946, 955, 968, 987, 988, 1002, 1010, 1014, 1018, 1070, 1074, 1180, 1387, 1701, 1843, 2153, 2888, 3344, 3747, 4343, 4443, 4500, 5000, 5060, 5683, 7373, 8080, 8443, 8888, 9999)
+        val port = if (profile.serverPort in 1..65535) profile.serverPort else 2408
 
-        var bestEndpoint: String? = null
-        var bestPing = Long.MAX_VALUE
+        val startMsg = "I/aether-scan starting fast concurrent scan across ${candidateIps.size} Cloudflare edge hosts..."
+        onOutput(startMsg)
+        LogBus.append(startMsg)
 
-        onOutput("I/aether-scan starting scan across ${ips.size} Cloudflare edge hosts...")
-        LogBus.append("I/aether-scan starting scan across ${ips.size} Cloudflare edge hosts...")
-
-        val wgPkt = byteArrayOf(1, 0, 0, 0)
-        for (ip in ips) {
-            if (cancel.get()) break
-            for (port in ports) {
-                if (cancel.get()) break
-                val udpMs = udpProbe(ip, port, wgPkt, 600)
-                val ms = if (udpMs > 0) udpMs else tcpPing(ip, port, 400)
-                if (ms > 0 && ms < bestPing) {
-                    bestPing = ms
-                    bestEndpoint = "$ip:$port"
-                    val msg = "I/aether-scan found reachable endpoint: $bestEndpoint (${ms}ms)"
-                    onOutput(msg)
-                    LogBus.append(msg)
+        val scanned = coroutineScope {
+            candidateIps.map { ip ->
+                async(Dispatchers.IO) {
+                    if (cancel.get()) return@async null
+                    val ms = probeHostLatency(ip, port, 1200)
+                    if (ms > 0) {
+                        val endpoint = "$ip:$port"
+                        val msg = "I/aether-scan found reachable endpoint: $endpoint (${ms}ms)"
+                        onOutput(msg)
+                        LogBus.append(msg)
+                        endpoint to ms
+                    } else null
                 }
-            }
+            }.awaitAll().filterNotNull()
         }
 
-        if (bestEndpoint != null) {
-            val selected = "selected WireGuard endpoint $bestEndpoint (${bestPing}ms)"
+        val best = scanned.minByOrNull { it.second }
+        if (best != null) {
+            val selected = "selected WireGuard endpoint ${best.first} (${best.second}ms)"
             onOutput(selected)
             LogBus.append("I/aether-scan $selected")
-            AetherScanUiResult(bestEndpoint)
+            AetherScanUiResult(best.first)
         } else {
             val none = "E/aether-scan no reachable Cloudflare endpoints found in this scan"
             onOutput(none)
             LogBus.append(none)
             null
         }
+    }
+
+    private fun runCoreScan(binary: File, profile: AetherProfile, onOutput: (String) -> Unit): AetherScanUiResult? {
+        val args = AetherCommands.buildArguments(profile, 10850, scan = true)
+        val proc = runCatching {
+            ProcessBuilder(listOf(binary.absolutePath) + args)
+                .directory(work)
+                .redirectErrorStream(true)
+                .start()
+        }.getOrNull() ?: return null
+
+        var bestEndpoint: String? = null
+        val matcher = Regex("""selected (?:WireGuard endpoint|MASQUE gateway) (\S+)""")
+
+        val reader = Thread {
+            runCatching {
+                proc.inputStream.bufferedReader().forEachLine { line ->
+                    val text = line.trim()
+                    if (text.isNotEmpty()) {
+                        onOutput(text)
+                        LogBus.append(text)
+                        matcher.find(text)?.let { m ->
+                            bestEndpoint = m.groupValues[1]
+                        }
+                    }
+                }
+            }
+        }.apply { isDaemon = true }
+        reader.start()
+
+        val deadline = System.currentTimeMillis() + 15_000L
+        while (bestEndpoint == null && System.currentTimeMillis() < deadline && proc.isAlive && !cancel.get()) {
+            Thread.sleep(200)
+        }
+        proc.destroyForcibly()
+
+        return bestEndpoint?.let { AetherScanUiResult(it) }
     }
 
     override fun cancelScan() {
