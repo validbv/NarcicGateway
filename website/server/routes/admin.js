@@ -65,12 +65,13 @@ router.post('/login', (req, res) => {
 
   const token = createToken(username);
 
-  // Set HTTP-only cookie
+  // Set HTTP-only cookie (only use secure flag when connection is actually HTTPS)
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
   res.cookie('narcic_token', token, {
     httpOnly: true,
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production'
+    secure: isHttps
   });
 
   res.json({

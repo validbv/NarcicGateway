@@ -12,15 +12,29 @@ document.addEventListener('DOMContentLoaded', () => {
   setupDropZone();
 });
 
+function getAuthHeader() {
+  const token = localStorage.getItem('narcic_token');
+  return token ? { 'Authorization': `Bearer ${token}` } : {};
+}
+
+function adminFetch(url, options = {}) {
+  const headers = {
+    ...getAuthHeader(),
+    ...(options.headers || {})
+  };
+  return fetch(url, { ...options, headers });
+}
+
 /**
  * Check Authentication Status
  */
 async function checkAuth() {
   try {
-    const res = await fetch('/api/admin/me');
+    const res = await adminFetch('/api/admin/me');
     if (res.ok) {
       showDashboard();
     } else {
+      localStorage.removeItem('narcic_token');
       showLogin();
     }
   } catch (err) {
@@ -67,6 +81,9 @@ async function handleLogin(e) {
     const data = await res.json();
 
     if (res.ok && data.success) {
+      if (data.token) {
+        localStorage.setItem('narcic_token', data.token);
+      }
       showToast('ورود با موفقیت انجام شد.');
       showDashboard();
     } else {
@@ -88,8 +105,9 @@ async function handleLogin(e) {
  */
 async function handleLogout() {
   try {
-    await fetch('/api/admin/logout', { method: 'POST' });
+    await adminFetch('/api/admin/logout', { method: 'POST' });
   } catch {}
+  localStorage.removeItem('narcic_token');
   showLogin();
   showToast('خروج انجام شد.');
 }
@@ -122,6 +140,9 @@ function switchAdminTab(tabName) {
   if (tabName === 'overview') {
     loadStats();
   } else if (tabName === 'releases') {
+    if (adminReleases && adminReleases.length > 0) {
+      renderReleasesTable();
+    }
     loadAdminReleases();
   } else if (tabName === 'settings') {
     loadSettings();
@@ -133,8 +154,11 @@ function switchAdminTab(tabName) {
  */
 async function loadStats() {
   try {
-    const res = await fetch('/api/admin/stats');
-    if (!res.ok) return;
+    const res = await adminFetch('/api/admin/stats');
+    if (!res.ok) {
+      if (res.status === 401) showLogin();
+      return;
+    }
     const stats = await res.json();
 
     // Summary Cards
@@ -425,6 +449,10 @@ function handleUploadSubmit(e) {
 
   const xhr = new XMLHttpRequest();
   xhr.open('POST', '/api/admin/releases', true);
+  const token = localStorage.getItem('narcic_token');
+  if (token) {
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+  }
 
   xhr.upload.onprogress = event => {
     if (event.lengthComputable) {
@@ -470,68 +498,84 @@ function handleUploadSubmit(e) {
 }
 
 /**
- * Load Releases Table
+ * Load Releases Table & Fast Render
  */
+function renderReleasesTable() {
+  const tbody = document.getElementById('releasesTableBody');
+  if (!tbody) return;
+
+  if (!adminReleases || adminReleases.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-slate-300 font-medium">هیچ فایلی هنوز ثبت نشده است. از تب «بارگذاری و آپلود فایل جدید» فایل اضافه کنید.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = adminReleases.map(rel => {
+    const downloadUrl = `${window.location.origin}/api/download/${rel.id}`;
+    return `
+      <tr class="hover:bg-white/5 transition-colors">
+        <td class="py-3.5 px-3 font-bold uppercase text-cyan-400 whitespace-nowrap">
+          <span class="px-2 py-1 rounded-md bg-cyan-500/10 border border-cyan-500/20 text-[11px]">${escapeHtml(rel.platform)}</span>
+        </td>
+        <td class="py-3.5 px-3">
+          <div class="font-bold text-white">${escapeHtml(rel.title)}</div>
+          <div class="text-[11px] font-mono text-gray-400 truncate max-w-xs">${escapeHtml(rel.filename)}</div>
+        </td>
+        <td class="py-3.5 px-3 font-mono whitespace-nowrap">
+          <span class="text-white font-bold">v${escapeHtml(rel.version)}</span>
+          <span class="text-cyan-300 text-[11px] block">${escapeHtml(rel.arch)}</span>
+        </td>
+        <td class="py-3.5 px-3 font-mono text-gray-200 whitespace-nowrap">${formatBytesAdmin(rel.fileSize)}</td>
+        <td class="py-3.5 px-3 font-mono font-bold text-emerald-400 whitespace-nowrap">${(rel.downloadsCount || 0).toLocaleString('fa-IR')}</td>
+        <td class="py-3.5 px-3 whitespace-nowrap">
+          <div class="flex items-center gap-1.5">
+            ${rel.isLatest ? '<span class="px-2 py-0.5 rounded text-[10px] bg-cyan-500/20 text-cyan-400 font-bold border border-cyan-500/30">LATEST</span>' : ''}
+            ${rel.isVisible ? '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-semibold border border-emerald-500/30">عمومی</span>' : '<span class="px-2 py-0.5 rounded text-[10px] bg-gray-800 text-gray-400">مخفی</span>'}
+          </div>
+        </td>
+        <td class="py-3.5 px-3 text-center whitespace-nowrap">
+          <div class="flex items-center justify-center gap-1">
+            <a href="/api/download/${rel.id}" target="_blank" class="p-1.5 rounded-lg bg-gray-800 hover:text-cyan-400 text-gray-300" title="تست دانلود مستقیم">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            </a>
+            <button onclick="copyToClipboardAdmin('${downloadUrl}')" class="p-1.5 rounded-lg bg-gray-800 hover:text-white text-gray-300" title="کپی لینک دانلود">
+              <i data-lucide="link" class="w-3.5 h-3.5"></i>
+            </button>
+            <button onclick="openEditModal('${rel.id}')" class="p-1.5 rounded-lg bg-blue-900/40 hover:text-blue-300 text-blue-400 border border-blue-500/30" title="ویرایش">
+              <i data-lucide="edit" class="w-3.5 h-3.5"></i>
+            </button>
+            <button onclick="handleDeleteRelease('${rel.id}', '${escapeHtml(rel.title)}')" class="p-1.5 rounded-lg bg-red-950/40 hover:text-red-300 text-red-400 border border-red-500/30" title="حذف">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  if (window.lucide) lucide.createIcons();
+}
+
 async function loadAdminReleases() {
+  const tbody = document.getElementById('releasesTableBody');
+  if (tbody && (!adminReleases || adminReleases.length === 0)) {
+    tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-cyan-400 font-bold"><div class="inline-flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-cyan-400 animate-ping"></span>در حال بارگذاری لیست فایل‌ها...</div></td></tr>`;
+  }
   try {
-    const res = await fetch('/api/admin/releases');
-    if (!res.ok) return;
-    adminReleases = await res.json();
-
-    const tbody = document.getElementById('releasesTableBody');
-    if (!tbody) return;
-
-    if (adminReleases.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-gray-500">هیچ فایلی هنوز ثبت نشده است.</td></tr>`;
+    const res = await adminFetch('/api/admin/releases');
+    if (!res.ok) {
+      if (res.status === 401) {
+        showToast('جلسه کاری شما به پایان رسیده، لطفاً مجدداً وارد شوید.', 'error');
+        showLogin();
+      }
       return;
     }
-
-    tbody.innerHTML = adminReleases.map(rel => {
-      const downloadUrl = `${window.location.origin}/api/download/${rel.id}`;
-      return `
-        <tr class="hover:bg-white/5 transition-colors">
-          <td class="py-3.5 px-3 font-bold uppercase text-cyan-400 whitespace-nowrap">
-            <span class="px-2 py-1 rounded-md bg-cyan-500/10 border border-cyan-500/20 text-[11px]">${escapeHtml(rel.platform)}</span>
-          </td>
-          <td class="py-3.5 px-3">
-            <div class="font-bold text-white">${escapeHtml(rel.title)}</div>
-            <div class="text-[11px] font-mono text-gray-500 truncate max-w-xs">${escapeHtml(rel.filename)}</div>
-          </td>
-          <td class="py-3.5 px-3 font-mono whitespace-nowrap">
-            <span class="text-white font-bold">v${escapeHtml(rel.version)}</span>
-            <span class="text-gray-400 text-[11px] block">${escapeHtml(rel.arch)}</span>
-          </td>
-          <td class="py-3.5 px-3 font-mono text-gray-300 whitespace-nowrap">${formatBytesAdmin(rel.fileSize)}</td>
-          <td class="py-3.5 px-3 font-mono font-bold text-emerald-400 whitespace-nowrap">${(rel.downloadsCount || 0).toLocaleString('fa-IR')}</td>
-          <td class="py-3.5 px-3 whitespace-nowrap">
-            <div class="flex items-center gap-1.5">
-              ${rel.isLatest ? '<span class="px-2 py-0.5 rounded text-[10px] bg-cyan-500/20 text-cyan-400 font-bold border border-cyan-500/30">LATEST</span>' : ''}
-              ${rel.isVisible ? '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-semibold border border-emerald-500/30">عمومی</span>' : '<span class="px-2 py-0.5 rounded text-[10px] bg-gray-800 text-gray-400">مخفی</span>'}
-            </div>
-          </td>
-          <td class="py-3.5 px-3 text-center whitespace-nowrap">
-            <div class="flex items-center justify-center gap-1">
-              <a href="/api/download/${rel.id}" target="_blank" class="p-1.5 rounded-lg bg-gray-800 hover:text-cyan-400 text-gray-300" title="تست دانلود مستقیم">
-                <i data-lucide="download" class="w-3.5 h-3.5"></i>
-              </a>
-              <button onclick="copyToClipboardAdmin('${downloadUrl}')" class="p-1.5 rounded-lg bg-gray-800 hover:text-white text-gray-300" title="کپی لینک دانلود">
-                <i data-lucide="link" class="w-3.5 h-3.5"></i>
-              </button>
-              <button onclick="openEditModal('${rel.id}')" class="p-1.5 rounded-lg bg-blue-900/40 hover:text-blue-300 text-blue-400 border border-blue-500/30" title="ویرایش">
-                <i data-lucide="edit" class="w-3.5 h-3.5"></i>
-              </button>
-              <button onclick="handleDeleteRelease('${rel.id}', '${escapeHtml(rel.title)}')" class="p-1.5 rounded-lg bg-red-950/40 hover:text-red-300 text-red-400 border border-red-500/30" title="حذف">
-                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-              </button>
-            </div>
-          </td>
-        </tr>
-      `;
-    }).join('');
-
-    if (window.lucide) lucide.createIcons();
+    adminReleases = await res.json();
+    renderReleasesTable();
   } catch (err) {
     console.error('Failed to load admin releases:', err);
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-red-400">خطا در دریافت لیست فایل‌ها. روی «تازه‌سازی لیست» کلیک کنید.</td></tr>`;
+    }
   }
 }
 
@@ -571,7 +615,7 @@ async function handleEditSubmit(e) {
   };
 
   try {
-    const res = await fetch(`/api/admin/releases/${id}`, {
+    const res = await adminFetch(`/api/admin/releases/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updates)
@@ -597,7 +641,7 @@ async function handleDeleteRelease(id, title) {
   }
 
   try {
-    const res = await fetch(`/api/admin/releases/${id}`, { method: 'DELETE' });
+    const res = await adminFetch(`/api/admin/releases/${id}`, { method: 'DELETE' });
     if (res.ok) {
       showToast('نسخه با موفقیت حذف گردید.');
       loadAdminReleases();
@@ -615,7 +659,7 @@ async function handleDeleteRelease(id, title) {
  */
 async function loadSettings() {
   try {
-    const res = await fetch('/api/admin/settings');
+    const res = await adminFetch('/api/admin/settings');
     if (!res.ok) return;
     const settings = await res.json();
 
@@ -642,7 +686,7 @@ async function handleSettingsSubmit(e) {
   };
 
   try {
-    const res = await fetch('/api/admin/settings', {
+    const res = await adminFetch('/api/admin/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updates)
@@ -664,7 +708,7 @@ async function handlePasswordChange(e) {
   const newPassword = document.getElementById('pwdNew').value;
 
   try {
-    const res = await fetch('/api/admin/credentials', {
+    const res = await adminFetch('/api/admin/credentials', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ currentPassword, newUsername, newPassword })
