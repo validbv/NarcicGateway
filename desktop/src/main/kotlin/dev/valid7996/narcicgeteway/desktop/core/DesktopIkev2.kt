@@ -120,6 +120,7 @@ class DesktopIkev2(
             |
             |${'$'}src = @"
             |using System;
+            |using System.Text;
             |using System.Runtime.InteropServices;
             |
             |public class DirectRasDialer {
@@ -148,6 +149,14 @@ class DesktopIkev2(
             |    }
             |
             |    [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
+            |    public static extern int RasSetEapUserData(
+            |        IntPtr hToken,
+            |        string pszPhonebook,
+            |        string pszEntry,
+            |        byte[] pbEapData,
+            |        int dwSizeofEapData);
+            |
+            |    [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
             |    public static extern int RasDial(
             |        IntPtr lpRasDialExtensions,
             |        string lpszPhonebook,
@@ -162,14 +171,34 @@ class DesktopIkev2(
             |        [Out] System.Text.StringBuilder lpszErrorString,
             |        int cBufSize);
             |
+            |    public static int SetEapCredentials(string pbk, string entry, string user, string pass) {
+            |        if (string.IsNullOrEmpty(user) && string.IsNullOrEmpty(pass)) return 0;
+            |        string safeUser = System.Security.SecurityElement.Escape(user ?? "");
+            |        string safePass = System.Security.SecurityElement.Escape(pass ?? "");
+            |        string xml = string.Format(
+            |            "<EapUserPropertiesV1 xmlns=\"http://schemas.microsoft.com/provisioning/EapUserPropertiesV1\">" +
+            |            "<Type>26</Type>" +
+            |            "<MSCHAPv2Properties xmlns=\"http://schemas.microsoft.com/provisioning/MSCHAPv2UserPropertiesV1\">" +
+            |            "<Username>{0}</Username>" +
+            |            "<Password>{1}</Password>" +
+            |            "</MSCHAPv2Properties>" +
+            |            "</EapUserPropertiesV1>",
+            |            safeUser, safePass);
+            |
+            |        byte[] bytes = Encoding.Unicode.GetBytes(xml + "\0");
+            |        return RasSetEapUserData(IntPtr.Zero, pbk, entry, bytes, bytes.Length);
+            |    }
+            |
             |    public static int Connect(string pbk, string entry, string user, string pass, out string error) {
+            |        SetEapCredentials(pbk, entry, user, pass);
+            |
             |        var p = new RASDIALPARAMS();
             |        p.dwSize = Marshal.SizeOf(typeof(RASDIALPARAMS));
             |        p.szEntryName = entry;
             |        p.szPhoneNumber = "";
             |        p.szCallbackNumber = "";
-            |        p.szUserName = user;
-            |        p.szPass = pass;
+            |        p.szUserName = user ?? "";
+            |        p.szPass = pass ?? "";
             |        p.szDomain = "";
             |        p.dwSubEntry = 0;
             |        p.dwCallbackId = IntPtr.Zero;
@@ -195,15 +224,15 @@ class DesktopIkev2(
             |${'$'}code = -1
             |if ([System.Management.Automation.PSTypeName]'DirectRasDialer'.Type) {
             |    ${'$'}code = [DirectRasDialer]::Connect(${'$'}pbk, ${'$'}name, ${'$'}env:ZS_USER, ${'$'}env:ZS_PASS, [ref]${'$'}err)
-            |    if (${'$'}code -eq 13868 -or ${'$'}code -eq 703) {
+            |    if (${'$'}code -eq 13868) {
             |        Set-VpnConnectionIPsecConfiguration -ConnectionName ${'$'}name -AuthenticationTransformConstants GCMAES256 -CipherTransformConstants GCMAES256 -EncryptionMethod AES256 -IntegrityCheckMethod SHA256 -DHGroup Group14 -PfsGroup None -Force
             |        ${'$'}code = [DirectRasDialer]::Connect(${'$'}pbk, ${'$'}name, ${'$'}env:ZS_USER, ${'$'}env:ZS_PASS, [ref]${'$'}err)
             |    }
-            |    if (${'$'}code -eq 13868 -or ${'$'}code -eq 703) {
+            |    if (${'$'}code -eq 13868) {
             |        Set-VpnConnectionIPsecConfiguration -ConnectionName ${'$'}name -AuthenticationTransformConstants GCMAES256 -CipherTransformConstants GCMAES256 -EncryptionMethod AES256 -IntegrityCheckMethod SHA384 -DHGroup ECP384 -PfsGroup ECP384 -Force
             |        ${'$'}code = [DirectRasDialer]::Connect(${'$'}pbk, ${'$'}name, ${'$'}env:ZS_USER, ${'$'}env:ZS_PASS, [ref]${'$'}err)
             |    }
-            |    if (${'$'}code -eq 13868 -or ${'$'}code -eq 703) {
+            |    if (${'$'}code -eq 13868) {
             |        Set-VpnConnectionIPsecConfiguration -ConnectionName ${'$'}name -RevertToDefault -Force
             |        ${'$'}code = [DirectRasDialer]::Connect(${'$'}pbk, ${'$'}name, ${'$'}env:ZS_USER, ${'$'}env:ZS_PASS, [ref]${'$'}err)
             |    }
@@ -211,7 +240,7 @@ class DesktopIkev2(
             |
             |if (${'$'}code -ne 0) {
             |    ${'$'}ErrorActionPreference = 'Continue'
-            |    rasdial ${'$'}name ${'$'}env:ZS_USER ${'$'}env:ZS_PASS
+            |    rasdial ${'$'}name ${'$'}env:ZS_USER ${'$'}env:ZS_PASS "/PHONEBOOK:${'$'}pbk"
             |    if (${'$'}LASTEXITCODE -eq 0) {
             |        ${'$'}code = 0
             |    } elseif (${'$'}code -eq -1) {
