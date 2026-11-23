@@ -51,7 +51,7 @@ class ZeptunTun(
 
     private fun stage(): Pair<File, File>? {
         val dir = runCatching { Files.createTempDirectory(workDir.also { it.mkdirs() }.toPath(), "tun-").toFile() }
-            .onFailure { println("[tun] could not create a state directory: ${it.message}") }
+            .onFailure { DesktopLog.w("Tun", "could not create a state directory: ${it.message}") }
             .getOrNull() ?: return null
         val engine = File(dir, zeptun.name)
         val copied = runCatching {
@@ -64,7 +64,7 @@ class ZeptunTun(
             }
         }
         if (copied.isFailure) {
-            println("[tun] could not stage zeptun: ${copied.exceptionOrNull()?.message}")
+            DesktopLog.w("Tun", "could not stage zeptun: ${copied.exceptionOrNull()?.message}")
             dir.deleteRecursively()
             return null
         }
@@ -88,7 +88,7 @@ class ZeptunTun(
                 .redirectErrorStream(true)
                 .start()
         }.getOrElse {
-            println("[tun] powershell did not start: ${it.message}")
+            DesktopLog.w("Tun", "powershell did not start: ${it.message}")
             discard()
             return false
         }
@@ -97,7 +97,7 @@ class ZeptunTun(
         if (!launched) {
             launcher.destroyForcibly()
             val reason = output.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
-            println("[tun] administrator rights were not granted: $reason")
+            DesktopLog.w("Tun", "administrator rights were not granted: $reason")
             discard()
             return false
         }
@@ -118,13 +118,13 @@ class ZeptunTun(
         val process = runCatching {
             ProcessBuilder("osascript", "-e", apple).redirectErrorStream(true).start()
         }.getOrElse {
-            println("[tun] osascript did not start: ${it.message}")
+            DesktopLog.w("Tun", "osascript did not start: ${it.message}")
             discard()
             return false
         }
         helper = process
         Thread {
-            runCatching { process.inputStream.bufferedReader().forEachLine { if (it.isNotBlank()) println("[tun] $it") } }
+            runCatching { process.inputStream.bufferedReader().forEachLine { if (it.isNotBlank()) DesktopLog.write(DesktopLog.levelOf(it), "Tun", it) } }
         }.apply { isDaemon = true; name = "tun-helper-output" }.start()
         return awaitReady(dir, process)
     }
@@ -136,18 +136,18 @@ class ZeptunTun(
         while (System.currentTimeMillis() < deadline) {
             if (ready.isFile) return true
             if (failed.isFile) {
-                println("[tun] ${runCatching { failed.readText().trim() }.getOrDefault("zeptun failed")}")
+                DesktopLog.e("Tun", runCatching { failed.readText().trim() }.getOrDefault("zeptun failed"))
                 stop()
                 return false
             }
             if (process != null && !process.isAlive) {
-                println("[tun] the administrator prompt was dismissed or the helper stopped")
+                DesktopLog.w("Tun", "the administrator prompt was dismissed or the helper stopped")
                 discard()
                 return false
             }
             Thread.sleep(POLL_MS)
         }
-        println("[tun] zeptun did not come up in $READY_WAIT_SEC seconds")
+        DesktopLog.w("Tun", "zeptun did not come up in $READY_WAIT_SEC seconds")
         stop()
         return false
     }

@@ -53,7 +53,7 @@ class TunMode(
         privateDir = dir
         val hev = File(dir, hevBinary.name)
         runCatching { hevBinary.copyTo(hev, overwrite = true); hev.setExecutable(true, true) }
-            .onFailure { println("[tun] could not stage hev: ${it.message}"); return false }
+            .onFailure { DesktopLog.w("Tun", "could not stage hev: ${it.message}"); return false }
         val script = writeLinuxScript(dir, hev, writeConfig(dir))
         val detach = if (onPath("setsid")) listOf("setsid", "-w") else emptyList()
 
@@ -61,7 +61,7 @@ class TunMode(
             when (elevate(detach + listOf("pkexec", "/bin/sh", script.absolutePath), null, PKEXEC_WAIT_SEC)) {
                 Outcome.Ready -> return true
                 Outcome.Dismissed -> return false
-                Outcome.Failed -> println("[tun] pkexec could not authorise; trying sudo")
+                Outcome.Failed -> DesktopLog.w("Tun", "pkexec could not authorise; trying sudo")
             }
         }
         if (!onPath("sudo")) return false
@@ -91,7 +91,7 @@ class TunMode(
             ?: workDir.also { it.mkdirs() }
         val perms = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"))
         Files.createTempDirectory(base.toPath(), "narcicgeteway-tun-", perms).toFile()
-    }.onFailure { println("[tun] could not create a private directory: ${it.message}") }.getOrNull()
+    }.onFailure { DesktopLog.w("Tun", "could not create a private directory: ${it.message}") }.getOrNull()
 
     internal fun writeLinuxScript(dir: File, hev: File, cfg: File): File {
         val bypassAdd = bypassIps.joinToString("\n") { ip ->
@@ -112,7 +112,6 @@ class TunMode(
                 |cleanup() {
                 |  [ -n "${'$'}DONE" ] && return
                 |  DONE=1
-                |  ip -4 rule del priority 9500 lookup main suppress_prefixlength 0 2>/dev/null || true
                 |  ip route del default dev $tunName 2>/dev/null || true
                 |$bypassDel
                 |  [ -n "${'$'}HEV" ] && kill ${'$'}HEV 2>/dev/null || true
@@ -124,7 +123,6 @@ class TunMode(
                 |HEV=${'$'}!
                 |for i in 1 2 3 4 5 6 7 8 9 10; do ip link show $tunName >/dev/null 2>&1 && break; sleep 0.3; done
                 |if ! ip link show $tunName >/dev/null 2>&1; then echo "hev did not create $tunName"; exit 1; fi
-                |ip -4 rule add priority 9500 lookup main suppress_prefixlength 0 2>/dev/null || true
                 |ip route add default dev $tunName metric 1 || true
                 |( while kill -0 ${'$'}HEV 2>/dev/null; do sleep 1; done; kill -TERM ${'$'}${'$'} 2>/dev/null ) &
                 |echo $READY_MARKER
@@ -140,7 +138,7 @@ class TunMode(
         val p = try {
             ProcessBuilder(cmd).redirectErrorStream(true).directory(privateDir ?: workDir).start()
         } catch (e: Exception) {
-            println("[tun] ${cmd.first()} failed to start: ${e.message}")
+            DesktopLog.w("Tun", "${cmd.first()} failed to start: ${e.message}")
             return Outcome.Failed
         }
         if (password != null) {
@@ -159,7 +157,7 @@ class TunMode(
                         ready.set(true)
                         settled.countDown()
                     } else if (line.isNotBlank()) {
-                        println("[tun] $line")
+                        DesktopLog.write(DesktopLog.levelOf(line), "Tun", line)
                     }
                 }
             }
@@ -220,7 +218,7 @@ class TunMode(
         val p = process
         if (p != null) {
             runCatching { p.outputStream.close() }
-            if (!p.waitFor(5, TimeUnit.SECONDS)) println("[tun] the root helper is still shutting down")
+            if (!p.waitFor(5, TimeUnit.SECONDS)) DesktopLog.w("Tun", "the root helper is still shutting down")
         }
         privateDir?.let { dir -> runCatching { dir.deleteRecursively() } }
         privateDir = null

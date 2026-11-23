@@ -45,6 +45,40 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: xray, path: "vendor/xray-core/out/*", retention-days: 30 }
 
+  aether:
+    # The Aether core (a Rust program, github.com/patterniha/Aether) for the desktop, the same core the Android app
+    # ships as libaether.so. It is optional for a release: if this job fails the desktop says the core is missing.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, name: linux, bin: aether }
+          - { runner: windows-latest, name: windows, bin: aether.exe }
+          - { runner: macos-latest, name: macos-arm64, bin: aether }
+          - { runner: macos-15-intel, name: macos-x86_64, bin: aether }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build the core
+        shell: bash
+        run: |
+          git clone --depth 1 https://github.com/patterniha/Aether.git aether-core
+          cd aether-core/aether
+          cargo build --release --locked --features tor --bin aether
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          produced="$(find "$GITHUB_WORKSPACE/aether-core" -type f -name "${{ matrix.bin }}" -path "*release*" | head -1)"
+          test -n "$produced"
+          cp "$produced" "$GITHUB_WORKSPACE/out/${{ matrix.bin }}"
+          ls -l "$GITHUB_WORKSPACE/out"
+      - uses: actions/upload-artifact@v4
+        with: { name: "aether-${{ matrix.name }}", path: "out/*", retention-days: 30 }
+
   xray-macos:
     strategy:
       fail-fast: false

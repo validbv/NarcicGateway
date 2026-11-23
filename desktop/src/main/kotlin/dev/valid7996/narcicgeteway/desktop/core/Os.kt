@@ -14,14 +14,24 @@ enum class Os { LINUX, WINDOWS, MACOS, OTHER;
     }
 }
 
-internal fun exec(vararg cmd: String, timeoutSec: Long = 30): Pair<Int, String> {
-    return try {
+/**
+ * Runs a command and returns (exit code, output). A command that fails is written to the in-app log with its name
+ * and the first line it printed (never its arguments, which can hold passwords); pass [quiet] when a failure is an
+ * expected answer, like asking for a registry value that is not there.
+ */
+internal fun exec(vararg cmd: String, timeoutSec: Long = 30, quiet: Boolean = false): Pair<Int, String> {
+    val result = try {
         val p = ProcessBuilder(*cmd).redirectErrorStream(true).start()
         val out = p.inputStream.bufferedReader().readText()
         val done = p.waitFor(timeoutSec, java.util.concurrent.TimeUnit.SECONDS)
-        if (!done) { p.destroyForcibly(); return -1 to out }
-        p.exitValue() to out
+        if (!done) { p.destroyForcibly(); -1 to out } else p.exitValue() to out
     } catch (e: Exception) {
         -1 to (e.message ?: "exec failed")
     }
+    if (result.first != 0 && !quiet) {
+        val name = cmd.firstOrNull().orEmpty().substringAfterLast('/').substringAfterLast('\\')
+        val line = result.second.trim().lines().firstOrNull { it.isNotBlank() }.orEmpty().take(200)
+        DesktopLog.w("Desktop", "$name exited with ${result.first}" + if (line.isNotEmpty()) ": $line" else "")
+    }
+    return result
 }

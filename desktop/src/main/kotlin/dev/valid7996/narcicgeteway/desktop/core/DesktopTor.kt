@@ -21,7 +21,7 @@ class DesktopTor(
         val root = BundledTree.extract(home, "tor")
             ?: return Result.failure(IllegalStateException("Tor is not bundled for ${Os.current}"))
         val torrc = File(home, "torrc").apply { writeText(torrc(settings, root, File(home, "data"), upstreamSocksPort)) }
-        if (settings.torFakeSniEnabled) println("[tor] fake SNI needs the patched Android tor; this tor connects without it")
+        if (settings.torFakeSniEnabled) DesktopLog.i("Tor", "fake SNI needs the patched Android tor; this tor connects without it")
 
         val exe = File(root, if (Os.current == Os.WINDOWS) "tor.exe" else "tor")
         val builder = ProcessBuilder(exe.absolutePath, "-f", torrc.absolutePath)
@@ -45,7 +45,7 @@ class DesktopTor(
         Thread {
             runCatching {
                 started.inputStream.bufferedReader().forEachLine { line ->
-                    println("[tor] $line")
+                    DesktopLog.write(torLevel(line), "Tor", line)
                     if (" [err] " in line || " [warn] " in line) {
                         lastProblem.setLength(0)
                         lastProblem.append(line.substringAfter("] ").trim())
@@ -108,4 +108,11 @@ class DesktopTor(
             )
         }
     }
+}
+
+private fun torLevel(line: String): Char = when {
+    " [err] " in line -> 'E'
+    " [warn] " in line -> 'W'
+    " [debug] " in line -> 'D'
+    else -> 'I'
 }

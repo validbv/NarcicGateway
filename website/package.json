@@ -1,0 +1,27 @@
+{
+  "name": "narcic-gateway-website",
+  "version": "1.0.0",
+  "description": "Official high-performance website and admin download center for Narcic Gateway",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mime-types": "^2.1.35",
+    "multer": "^1.4.5-lts.1"
+  },
+  "keywords": [
+    "narcic-gateway",
+    "vpn",
+    "download-center",
+    "admin-panel"
+  ],
+  "author": "Narcic Team",
+  "license": "GPL-3.0"
+}

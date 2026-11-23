@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>پنل مدیریت نرسیس گیت‌وی | Narcic Gateway Admin</title>
+  
+  <link rel="icon" type="image/png" href="assets/icon.png">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            cyber: {
+              cyan: '#00f0ff',
+              blue: '#0070f3',
+              green: '#00e676',
+              purple: '#a855f7',
+              dark: '#06070a',
+              card: '#0f121d'
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- Custom CSS -->
+  <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body class="bg-[#07080d] text-gray-100 antialiased selection:bg-cyan-500 selection:text-black min-h-screen flex flex-col">
+
+  <!-- Ambient Light -->
+  <div class="ambient-glow">
+    <div class="glow-orb-1"></div>
+    <div class="glow-orb-2"></div>
+  </div>
+
+  <!-- ===================== LOGIN VIEW ===================== -->
+  <div id="loginView" class="relative z-10 flex-1 flex items-center justify-center p-4">
+    <div class="glass-panel max-w-md w-full p-8 border border-cyan-500/30 shadow-[0_0_50px_rgba(0,240,255,0.15)] relative">
+      
+      <!-- Logo & Header -->
+      <div class="text-center mb-8">
+        <div class="w-16 h-16 rounded-2xl bg-gradient-to-tr from-cyan-500/20 to-purple-500/20 p-2 border border-cyan-500/40 shadow-[0_0_25px_rgba(0,240,255,0.3)] mx-auto mb-4 animate-float">
+          <img src="assets/icon.png" alt="Narcic Logo" class="w-full h-full object-contain">
+        </div>
+        <h1 class="text-2xl font-black text-white">ورود به پنل مدیریت نرسیس</h1>
+        <p class="text-xs text-gray-400 mt-1">مدیریت فایل‌های نصبی و آمار دانلودهای کلاینت</p>
+      </div>
+
+      <!-- Login Form -->
+      <form id="loginForm" onsubmit="handleLogin(event)" class="space-y-4">
+        
+        <div>
+          <label class="block text-xs font-semibold text-gray-300 mb-1.5">نام کاربری</label>
+          <div class="relative">
+            <input type="text" id="loginUsername" required class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl px-4 py-3 text-sm text-white placeholder-gray-600 outline-none transition-colors" placeholder="نام کاربری (پیش‌فرض: admin)">
+            <i data-lucide="user" class="w-4 h-4 text-gray-500 absolute left-3 top-3.5"></i>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-gray-300 mb-1.5">کلمه عبور</label>
+          <div class="relative">
+            <input type="password" id="loginPassword" required class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl px-4 py-3 text-sm text-white placeholder-gray-600 outline-none transition-colors" placeholder="کلمه عبور (پیش‌فرض: admin123)">
+            <i data-lucide="lock" class="w-4 h-4 text-gray-500 absolute left-3 top-3.5"></i>
+          </div>
+        </div>
+
+        <div id="loginError" class="hidden text-xs text-red-400 bg-red-950/40 border border-red-500/30 p-2.5 rounded-xl text-center"></div>
+
+        <button type="submit" id="loginSubmitBtn" class="btn-cyber-primary w-full py-3.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 mt-2 shadow-[0_0_20px_rgba(0,240,255,0.3)]">
+          <i data-lucide="log-in" class="w-4 h-4"></i>
+          <span>ورود امن به پنل</span>
+        </button>
+
+      </form>
+
+      <!-- Tip -->
+      <div class="mt-6 pt-4 border-t border-gray-800/80 text-center">
+        <p class="text-[11px] text-gray-500 font-mono">
+          اطلاعات پیش‌فرض: admin / admin123  
+          <span class="block text-gray-600 text-[10px] mt-0.5">(پس از ورود می‌توانید در بخش تنظیمات رمز را تغییر دهید)</span>
+        </p>
+        <a href="/" class="inline-flex items-center gap-1 text-xs text-cyan-400 hover:underline mt-3">
+          <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+          <span>بازگشت به وب‌سایت اصلی</span>
+        </a>
+      </div>
+
+    </div>
+  </div>
+
+
+  <!-- ===================== DASHBOARD VIEW ===================== -->
+  <div id="dashboardView" class="hidden relative z-10 flex-1 flex flex-col">
+    
+    <!-- Top Bar -->
+    <header class="glass-nav border-b border-gray-800/80 sticky top-0 z-40">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+        
+        <!-- Brand -->
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-cyan-500/10 p-1 border border-cyan-500/30 shadow-[0_0_12px_rgba(0,240,255,0.2)]">
+            <img src="assets/icon.png" alt="Narcic Logo" class="w-full h-full object-contain">
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-bold text-white text-base">مدیریت نرسیس گیت‌وی</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-400 font-mono">ADMIN</span>
+            </div>
+            <span class="text-[11px] text-gray-400 font-mono">Narcic Gateway Management Suite</span>
+          </div>
+        </div>
+
+        <!-- Right Actions -->
+        <div class="flex items-center gap-3">
+          
+          <a href="/" target="_blank" class="text-xs text-gray-300 hover:text-white px-3 py-1.5 rounded-lg border border-gray-800 hover:border-gray-700 transition-all flex items-center gap-1.5 bg-gray-900/60">
+            <i data-lucide="external-link" class="w-3.5 h-3.5 text-cyan-400"></i>
+            <span>مشاهده سایت</span>
+          </a>
+
+          <div class="h-4 w-px bg-gray-800"></div>
+
+          <button onclick="handleLogout()" class="text-xs text-red-400 hover:text-red-300 px-3 py-1.5 rounded-lg border border-red-500/20 hover:border-red-500/40 transition-all flex items-center gap-1.5 bg-red-950/20">
+            <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+            <span>خروج</span>
+          </button>
+
+        </div>
+
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      
+      <!-- Nav Tabs -->
+      <div class="flex items-center gap-2 overflow-x-auto pb-4 mb-8 border-b border-gray-800/80 scrollbar-none">
+        
+        <button onclick="switchAdminTab('overview')" id="adm-tab-overview" class="admin-tab px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 bg-cyan-500 text-black shadow-[0_0_15px_rgba(0,240,255,0.4)]">
+          <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+          <span>داشبورد و آمار</span>
+        </button>
+
+        <button onclick="switchAdminTab('upload')" id="adm-tab-upload" class="admin-tab px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-gray-400 hover:text-white flex items-center gap-2">
+          <i data-lucide="upload-cloud" class="w-4 h-4"></i>
+          <span>بارگذاری و آپلود فایل جدید</span>
+        </button>
+
+        <button onclick="switchAdminTab('releases')" id="adm-tab-releases" class="admin-tab px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-gray-400 hover:text-white flex items-center gap-2">
+          <i data-lucide="folder-archive" class="w-4 h-4"></i>
+          <span>مدیریت فایل‌ها و نسخه‌ها</span>
+        </button>
+
+        <button onclick="switchAdminTab('settings')" id="adm-tab-settings" class="admin-tab px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-gray-400 hover:text-white flex items-center gap-2">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+          <span>تنظیمات سایت و امنیت</span>
+        </button>
+
+      </div>
+
+      <!-- ================= TAB 1: OVERVIEW & STATS ================= -->
+      <div id="tabContent-overview" class="space-y-8">
+        
+        <!-- Stat Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          
+          <div class="glass-panel p-5 border border-cyan-500/20">
+            <div class="flex items-center justify-between text-xs text-gray-400 mb-2">
+              <span>مجموع کل دانلودها</span>
+              <div class="w-8 h-8 rounded-lg bg-cyan-500/10 flex items-center justify-center text-cyan-400">
+                <i data-lucide="download" class="w-4 h-4"></i>
+              </div>
+            </div>
+            <div id="statTotalDownloads" class="text-3xl font-black text-white font-mono">0</div>
+            <div class="text-[11px] text-cyan-400 mt-2 flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping"></span>
+              <span>تمام نسخه‌های منتشر شده</span>
+            </div>
+          </div>
+
+          <div class="glass-panel p-5 border border-emerald-500/20">
+            <div class="flex items-center justify-between text-xs text-gray-400 mb-2">
+              <span>دانلودهای امروز</span>
+              <div class="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400">
+                <i data-lucide="trending-up" class="w-4 h-4"></i>
+              </div>
+            </div>
+            <div id="statTodayDownloads" class="text-3xl font-black text-emerald-400 font-mono">0</div>
+            <div class="text-[11px] text-gray-400 mt-2">۲۴ ساعت گذشته</div>
+          </div>
+
+          <div class="glass-panel p-5 border border-purple-500/20">
+            <div class="flex items-center justify-between text-xs text-gray-400 mb-2">
+              <span>تعداد نسخه‌های فعال</span>
+              <div class="w-8 h-8 rounded-lg bg-purple-500/10 flex items-center justify-center text-purple-400">
+                <i data-lucide="layers" class="w-4 h-4"></i>
+              </div>
+            </div>
+            <div id="statTotalReleases" class="text-3xl font-black text-purple-400 font-mono">0</div>
+            <div class="text-[11px] text-gray-400 mt-2">در دسترس کاربران</div>
+          </div>
+
+          <div class="glass-panel p-5 border border-blue-500/20">
+            <div class="flex items-center justify-between text-xs text-gray-400 mb-2">
+              <span>فضای ذخیره‌سازی فایل‌ها</span>
+              <div class="w-8 h-8 rounded-lg bg-blue-500/10 flex items-center justify-center text-blue-400">
+                <i data-lucide="hard-drive" class="w-4 h-4"></i>
+              </div>
+            </div>
+            <div id="statDiskUsage" class="text-3xl font-black text-blue-400 font-mono">0 MB</div>
+            <div class="text-[11px] text-gray-400 mt-2">حجم کل فایل‌های روی سرور</div>
+          </div>
+
+        </div>
+
+        <!-- Charts Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          
+          <!-- Download Trends (2 cols) -->
+          <div class="glass-panel p-6 lg:col-span-2 border border-gray-800">
+            <div class="flex items-center justify-between mb-6">
+              <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                <i data-lucide="bar-chart-2" class="w-4 h-4 text-cyan-400"></i>
+                <span>روند دانلودهای روزانه</span>
+              </h3>
+              <span class="text-xs text-gray-500 font-mono">Realtime Downloads</span>
+            </div>
+            <div class="h-64">
+              <canvas id="downloadsTrendChart"></canvas>
+            </div>
+          </div>
+
+          <!-- Platform Breakdown (1 col) -->
+          <div class="glass-panel p-6 border border-gray-800">
+            <div class="flex items-center justify-between mb-6">
+              <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                <i data-lucide="pie-chart" class="w-4 h-4 text-purple-400"></i>
+                <span>تفکیک پلتفرم‌ها</span>
+              </h3>
+            </div>
+            <div class="h-64 flex items-center justify-center">
+              <canvas id="platformPieChart"></canvas>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Server & Host Status -->
+        <div class="glass-panel p-6 border border-gray-800">
+          <h3 class="text-sm font-bold text-white mb-4 flex items-center gap-2">
+            <i data-lucide="server" class="w-4 h-4 text-emerald-400"></i>
+            <span>وضعیت سلامت و مشخصات سرور میزبان</span>
+          </h3>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono">
+            <div class="bg-black/40 p-3 rounded-xl border border-gray-900">
+              <span class="text-gray-500 block text-[11px]">Node.js Runtime</span>
+              <span id="sysNodeVer" class="text-white font-bold">-</span>
+            </div>
+            <div class="bg-black/40 p-3 rounded-xl border border-gray-900">
+              <span class="text-gray-500 block text-[11px]">Server RAM Usage</span>
+              <span id="sysRam" class="text-cyan-400 font-bold">-</span>
+            </div>
+            <div class="bg-black/40 p-3 rounded-xl border border-gray-900">
+              <span class="text-gray-500 block text-[11px]">System Platform / Arch</span>
+              <span id="sysArch" class="text-purple-400 font-bold">-</span>
+            </div>
+            <div class="bg-black/40 p-3 rounded-xl border border-gray-900">
+              <span class="text-gray-500 block text-[11px]">Server Uptime</span>
+              <span id="sysUptime" class="text-emerald-400 font-bold">-</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recent Downloads Stream -->
+        <div class="glass-panel p-6 border border-gray-800">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <i data-lucide="activity" class="w-4 h-4 text-cyan-400"></i>
+              <span>لاگ آخرین دانلودهای کاربران (Real-time Activity)</span>
+            </h3>
+            <button onclick="loadStats()" class="text-xs text-gray-400 hover:text-white flex items-center gap-1">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>به‌روزرسانی</span>
+            </button>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-right text-xs">
+              <thead>
+                <tr class="border-b border-gray-800 text-gray-400">
+                  <th class="pb-3 font-semibold">پلتفرم</th>
+                  <th class="pb-3 font-semibold">نسخه</th>
+                  <th class="pb-3 font-semibold">آدرس IP (محافظت‌شده)</th>
+                  <th class="pb-3 font-semibold">دستگاه / مرورگر کاربر</th>
+                  <th class="pb-3 font-semibold">زمان دانلود</th>
+                </tr>
+              </thead>
+              <tbody id="logsTableBody" class="divide-y divide-gray-900 text-gray-300 font-mono">
+                <tr>
+                  <td colspan="5" class="py-6 text-center text-gray-500">در حال دریافت آخرین لاگ‌ها...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ================= TAB 2: UPLOAD RELEASE ================= -->
+      <div id="tabContent-upload" class="hidden max-w-4xl mx-auto space-y-6">
+        
+        <div class="glass-panel p-8 border border-cyan-500/30">
+          <div class="mb-6">
+            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+              <i data-lucide="upload-cloud" class="w-5 h-5 text-cyan-400"></i>
+              <span>بارگذاری فایل جدید برنامه نرسیس گیت‌وی</span>
+            </h2>
+            <p class="text-xs text-gray-400 mt-1">
+              فایل‌های نصبی باینری (.apk, .msi, .zip, .AppImage, .deb, .dmg) را در این بخش آپلود کنید. هش SHA-256 و اندازه فایل به صورت خودکار محاسبه و ذخیره می‌شود.
+            </p>
+          </div>
+
+          <form id="uploadForm" onsubmit="handleUploadSubmit(event)" class="space-y-6">
+            
+            <!-- Drag & Drop Area -->
+            <div>
+              <label class="block text-xs font-semibold text-gray-300 mb-2">انتخاب فایل باینری (حداکثر ۵۰۰ مگابایت)</label>
+              <div id="dropZone" class="border-2 border-dashed border-gray-700 hover:border-cyan-400 rounded-2xl p-8 text-center cursor-pointer transition-colors bg-black/30 group">
+                <input type="file" id="releaseFileInput" required class="hidden" onchange="handleFileSelect(event)">
+                <div class="w-14 h-14 rounded-2xl bg-cyan-500/10 text-cyan-400 flex items-center justify-center mx-auto mb-3 group-hover:scale-110 transition-transform border border-cyan-500/20">
+                  <i data-lucide="upload" class="w-7 h-7"></i>
+                </div>
+                <div id="fileInfoDisplay">
+                  <p class="text-sm font-bold text-white">فایل را به اینجا بکشید یا برای انتخاب کلیک کنید</p>
+                  <p class="text-xs text-gray-500 mt-1">فرمت‌های مجاز: APK, MSI, ZIP, AppImage, DEB, RPM, DMG, TAR.GZ</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Metadata Form Grid -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              
+              <div>
+                <label class="block text-xs font-semibold text-gray-300 mb-1.5">عنوان فایل نصبی</label>
+                <input type="text" id="upTitle" required placeholder="مثال: نرسیس گیت‌وی اندروید (Universal)" class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-600 outline-none transition-colors">
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-gray-300 mb-1.5">شماره نسخه (Version)</label>
+                <input type="text" id="upVersion" required placeholder="مثال: 2.4.0" class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-600 outline-none transition-colors font-mono">
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-gray-300 mb-1.5">پلتفرم هدف</label>
+                <select id="upPlatform" required class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl px-4 py-2.5 text-xs text-white outline-none transition-colors">
+                  <option value="android">📱 اندروید (Android)</option>
+                  <option value="windows">🪟 ویندوز (Windows)</option>
+                  <option value="linux">🐧 لینوکس (Linux)</option>
+                  <option value="macos">🍏 مک (macOS)</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-gray-300 mb-1.5">معماری پردازنده / پکیج</label>
+                <select id="upArch" required class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl px-4 py-2.5 text-xs text-white outline-none transition-colors font-mono">
+                  <option value="universal">universal (سازگار با همه مدل‌ها)</option>
+                  <option value="arm64-v8a">arm64-v8a (موبایل‌های مدرن ۶۴ بیتی)</option>
+                  <option value="armeabi-v7a">armeabi-v7a (موبایل‌های قدیمی ۳۲ بیتی)</option>
+                  <option value="x86_64">x86_64 (ویندوز / لینوکس / شبیه‌ساز)</option>
+                  <option value="portable">portable (پرتابل بدون نصب)</option>
+                  <option value="dmg">dmg (macOS Installer)</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-gray-300 mb-1.5">نوع نسخه (Release Track)</label>
+                <select id="upReleaseType" class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl px-4 py-2.5 text-xs text-white outline-none transition-colors">
+                  <option value="stable">نسخه پایدار (Stable)</option>
+                  <option value="beta">نسخه آزمایشی (Beta)</option>
+                  <option value="nightly">نسخه تستی شبانه (Nightly)</option>
+                </select>
+              </div>
+
+              <!-- Checkboxes -->
+              <div class="flex items-center gap-6 pt-6">
+                <label class="flex items-center gap-2 cursor-pointer text-xs text-gray-300">
+                  <input type="checkbox" id="upIsLatest" checked class="w-4 h-4 rounded text-cyan-500 bg-gray-900 border-gray-700">
+                  <span>آخرین نسخه پیشنهادی این پلتفرم باشد</span>
+                </label>
+
+                <label class="flex items-center gap-2 cursor-pointer text-xs text-gray-300">
+                  <input type="checkbox" id="upIsVisible" checked class="w-4 h-4 rounded text-cyan-500 bg-gray-900 border-gray-700">
+                  <span>نمایش در لیست عمومی دانلودها</span>
+                </label>
+              </div>
+
+            </div>
+
+            <!-- Changelog -->
+            <div>
+              <label class="block text-xs font-semibold text-gray-300 mb-1.5">توضیحات و تغییرات این نسخه (Changelog)</label>
+              <textarea id="upChangelog" rows="4" placeholder="• اضافه شدن پروتکل جدید...&#10;• رفع مشکل قطعی در ایرانسل و همراه اول...&#10;• بهبود سرعت سوئیچ رادار..." class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl p-3 text-xs text-white placeholder-gray-600 outline-none transition-colors"></textarea>
+            </div>
+
+            <!-- Upload Progress Bar (Hidden during idle) -->
+            <div id="uploadProgressBarContainer" class="hidden space-y-2">
+              <div class="flex justify-between text-xs text-gray-400 font-mono">
+                <span id="uploadProgressStatus">در حال بارگذاری فایل...</span>
+                <span id="uploadProgressPercent">0%</span>
+              </div>
+              <div class="w-full bg-gray-800 rounded-full h-3 overflow-hidden">
+                <div id="uploadProgressBar" class="bg-gradient-to-r from-cyan-500 to-blue-500 h-full rounded-full transition-all duration-150" style="width: 0%"></div>
+              </div>
+            </div>
+
+            <!-- Submit Button -->
+            <button type="submit" id="uploadSubmitBtn" class="btn-cyber-primary w-full py-3.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(0,240,255,0.3)]">
+              <i data-lucide="cloud-upload" class="w-4 h-4"></i>
+              <span>بارگذاری و ثبت نهایی نسخه</span>
+            </button>
+
+          </form>
+
+        </div>
+
+      </div>
+
+      <!-- ================= TAB 3: RELEASES MANAGEMENT ================= -->
+      <div id="tabContent-releases" class="hidden space-y-6">
+        
+        <div class="glass-panel p-6 border border-gray-800">
+          
+          <div class="flex flex-col sm:flex-row items-center justify-between gap-4 mb-6">
+            <div>
+              <h2 class="text-base font-bold text-white flex items-center gap-2">
+                <i data-lucide="package" class="w-5 h-5 text-cyan-400"></i>
+                <span>فهرست کلیه فایل‌های آپلود شده</span>
+              </h2>
+              <p class="text-xs text-gray-400 mt-1">مدیریت، ویرایش توضیحات، تغییر وضعیت و حذف نسخه‌ها</p>
+            </div>
+
+            <button onclick="loadAdminReleases()" class="btn-cyber-secondary px-4 py-2 rounded-xl text-xs flex items-center gap-1.5">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>تازه‌سازی لیست</span>
+            </button>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-right text-xs">
+              <thead>
+                <tr class="border-b border-gray-800 text-gray-400">
+                  <th class="pb-3 font-semibold">پلتفرم</th>
+                  <th class="pb-3 font-semibold">عنوان و نام فایل</th>
+                  <th class="pb-3 font-semibold">نسخه / معماری</th>
+                  <th class="pb-3 font-semibold">حجم</th>
+                  <th class="pb-3 font-semibold">دانلودها</th>
+                  <th class="pb-3 font-semibold">وضعیت</th>
+                  <th class="pb-3 font-semibold text-center">عملیات</th>
+                </tr>
+              </thead>
+              <tbody id="releasesTableBody" class="divide-y divide-gray-900 text-gray-300">
+                <tr>
+                  <td colspan="7" class="py-8 text-center text-gray-500">در حال دریافت لیست فایل‌ها...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+        </div>
+
+      </div>
+
+      <!-- ================= TAB 4: SETTINGS & BACKUP ================= -->
+      <div id="tabContent-settings" class="hidden max-w-4xl mx-auto space-y-8">
+        
+        <!-- Site Branding Settings -->
+        <div class="glass-panel p-6 border border-gray-800">
+          <h3 class="text-base font-bold text-white mb-4 flex items-center gap-2">
+            <i data-lucide="globe" class="w-4 h-4 text-cyan-400"></i>
+            <span>تنظیمات عمومی وب‌سایت</span>
+          </h3>
+
+          <form id="settingsForm" onsubmit="handleSettingsSubmit(event)" class="space-y-4">
+            
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-semibold text-gray-300 mb-1.5">عنوان سایت (Title)</label>
+                <input type="text" id="setSiteTitle" class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl px-4 py-2 text-xs text-white outline-none">
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-gray-300 mb-1.5">آدرس کانال تلگرام</label>
+                <input type="text" id="setTelegram" class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl px-4 py-2 text-xs text-white outline-none font-mono">
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-gray-300 mb-1.5">لینک مخزن گیت‌هاب</label>
+                <input type="text" id="setGithub" class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl px-4 py-2 text-xs text-white outline-none font-mono">
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-gray-300 mb-1.5">اسکیمای دیپ‌لینک اپلیکیشن</label>
+                <input type="text" id="setAppScheme" class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl px-4 py-2 text-xs text-white outline-none font-mono" value="narcicgeteway://">
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-gray-300 mb-1.5">متن بنر اطلاعیه بالای سایت</label>
+              <input type="text" id="setAnnouncement" class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl px-4 py-2 text-xs text-white outline-none">
+            </div>
+
+            <div class="flex items-center gap-3 pt-2">
+              <label class="flex items-center gap-2 cursor-pointer text-xs text-gray-300">
+                <input type="checkbox" id="setAnnouncementActive" class="w-4 h-4 rounded text-cyan-500 bg-gray-900 border-gray-700">
+                <span>نمایش بنر اطلاعیه در وب‌سایت فعال باشد</span>
+              </label>
+            </div>
+
+            <button type="submit" class="btn-cyber-primary px-6 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2">
+              <i data-lucide="save" class="w-3.5 h-3.5"></i>
+              <span>ذخیره تنظیمات سایت</span>
+            </button>
+
+          </form>
+        </div>
+
+        <!-- Security / Change Password -->
+        <div class="glass-panel p-6 border border-gray-800">
+          <h3 class="text-base font-bold text-white mb-4 flex items-center gap-2">
+            <i data-lucide="key" class="w-4 h-4 text-purple-400"></i>
+            <span>تغییر مشخصات و کلمه عبور مدیر</span>
+          </h3>
+
+          <form id="passwordForm" onsubmit="handlePasswordChange(event)" class="space-y-4">
+            
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label class="block text-xs font-semibold text-gray-300 mb-1.5">نام کاربری جدید</label>
+                <input type="text" id="pwdNewUsername" placeholder="تغییری نکند خالی بگذارید" class="w-full bg-black/50 border border-gray-800 focus:border-purple-400 rounded-xl px-4 py-2 text-xs text-white outline-none font-mono">
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-gray-300 mb-1.5">کلمه عبور فعلی *</label>
+                <input type="password" id="pwdCurrent" required class="w-full bg-black/50 border border-gray-800 focus:border-purple-400 rounded-xl px-4 py-2 text-xs text-white outline-none">
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-gray-300 mb-1.5">کلمه عبور جدید (حداقل ۶ نویسه)</label>
+                <input type="password" id="pwdNew" required class="w-full bg-black/50 border border-gray-800 focus:border-purple-400 rounded-xl px-4 py-2 text-xs text-white outline-none">
+              </div>
+            </div>
+
+            <button type="submit" class="bg-purple-600 hover:bg-purple-500 text-white px-6 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors">
+              <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+              <span>به‌روزرسانی رمز عبور</span>
+            </button>
+
+          </form>
+        </div>
+
+        <!-- Backup & Export -->
+        <div class="glass-panel p-6 border border-gray-800 flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <i data-lucide="download-cloud" class="w-4 h-4 text-emerald-400"></i>
+              <span>پشتیبان‌گیری کامل از اطلاعات (Backup)</span>
+            </h3>
+            <p class="text-xs text-gray-400 mt-1">خروجی کامل دیتابیس شامل متادیتا، تنظیمات و آمار به فرمت JSON</p>
+          </div>
+          <a href="/api/admin/export" class="btn-cyber-secondary px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 text-emerald-400 border-emerald-500/30">
+            <i data-lucide="file-down" class="w-4 h-4"></i>
+            <span>دریافت فایل پشتیبان</span>
+          </a>
+        </div>
+
+      </div>
+
+    </div>
+
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="bg-gray-900 border border-cyan-500/50 text-white text-xs px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-2">
+    <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400"></i>
+    <span id="toastMessage">عملیات انجام شد.</span>
+  </div>
+
+  <!-- Edit Release Modal -->
+  <div id="editModal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass-panel max-w-lg w-full p-6 border border-cyan-500/30 relative">
+      <div class="flex items-center justify-between mb-4 border-b border-gray-800 pb-3">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <i data-lucide="edit-3" class="w-4 h-4 text-cyan-400"></i>
+          <span>ویرایش مشخصات نسخه</span>
+        </h3>
+        <button onclick="closeEditModal()" class="text-gray-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <form id="editReleaseForm" onsubmit="handleEditSubmit(event)" class="space-y-3 text-xs">
+        <input type="hidden" id="editRelId">
+        
+        <div>
+          <label class="block text-gray-400 mb-1">عنوان انتشار</label>
+          <input type="text" id="editTitle" required class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl p-2.5 text-white outline-none">
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-gray-400 mb-1">شماره نسخه</label>
+            <input type="text" id="editVersion" required class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl p-2.5 text-white outline-none font-mono">
+          </div>
+          <div>
+            <label class="block text-gray-400 mb-1">معماری</label>
+            <input type="text" id="editArch" required class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl p-2.5 text-white outline-none font-mono">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-gray-400 mb-1">متن تغییرات (Changelog)</label>
+          <textarea id="editChangelog" rows="4" class="w-full bg-black/50 border border-gray-800 focus:border-cyan-400 rounded-xl p-2.5 text-white outline-none"></textarea>
+        </div>
+
+        <div class="flex items-center gap-4 py-2">
+          <label class="flex items-center gap-2 cursor-pointer text-gray-300">
+            <input type="checkbox" id="editIsLatest" class="w-4 h-4 rounded text-cyan-500 bg-gray-900 border-gray-700">
+            <span>آخرین نسخه پیشنهادی باشد</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer text-gray-300">
+            <input type="checkbox" id="editIsVisible" class="w-4 h-4 rounded text-cyan-500 bg-gray-900 border-gray-700">
+            <span>نمایش در سایت</span>
+          </label>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-3 border-t border-gray-800">
+          <button type="button" onclick="closeEditModal()" class="px-4 py-2 rounded-xl text-gray-400 hover:text-white">انصراف</button>
+          <button type="submit" class="btn-cyber-primary px-5 py-2 rounded-xl font-bold">ذخیره تغییرات</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Admin JS -->
+  <script src="js/admin.js"></script>
+  <script>
+    lucide.createIcons();
+  </script>
+</body>
+</html>

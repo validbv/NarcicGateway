@@ -23,6 +23,7 @@ class DesktopDnsTunnel(
             LogBus.append("E/DesktopDns domain and public key are required"); return -1
         }
         val name = "zeddns"
+        val logTag = if (profile.isVaydns) "VayDns" else "Dnstt"
         val bin = extract(name) ?: run {
             LogBus.append("E/DesktopDns bundled $name missing for ${Os.current} — build it into resources/bin"); return -1
         }
@@ -34,7 +35,7 @@ class DesktopDnsTunnel(
             val proc = ProcessBuilder(args).directory(workDir).redirectErrorStream(true).start()
             process = proc
             Thread {
-                runCatching { proc.inputStream.bufferedReader().forEachLine { LogBus.append("I/${name}: $it") } }
+                runCatching { proc.inputStream.bufferedReader().forEachLine { line -> if (line.isNotBlank()) DesktopLog.write(DesktopLog.levelOf(line), logTag, line) } }
             }.apply { isDaemon = true }.start()
             if (!waitPortReady(port, proc, timeoutMs = 12_000)) {
                 LogBus.append("E/DesktopDns $name did not open $listenAddr in time"); stop(); return -1

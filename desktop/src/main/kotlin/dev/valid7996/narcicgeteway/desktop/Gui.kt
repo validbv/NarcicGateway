@@ -81,6 +81,8 @@ fun main(args: Array<String>) {
         return
     }
     AppInfo.versionName = BUILD_VERSION
+    // A run that was killed or crashed leaves the system proxy pointing at a dead port; put it back first.
+    runCatching { dev.valid7996.narcicgeteway.desktop.core.SystemProxy.recoverIfNeeded() }
     Runtime.getRuntime().addShutdownHook(Thread { runCatching { DesktopVpn.shutdown() } })
     configRepository.ensureDefaultSubscriptions(autoFetch = true)
 

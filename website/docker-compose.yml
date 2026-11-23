@@ -1,0 +1,18 @@
+version: '3.8'
+
+services:
+  narcic-web:
+    build: .
+    container_name: narcic-gateway-server
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - NODE_ENV=production
+      - JWT_SECRET=change-this-to-a-very-secret-token-key-2026
+      - ADMIN_USER=admin
+      - ADMIN_PASSWORD=admin123
+    volumes:
+      - ./data:/app/data
+      - ./uploads:/app/uploads

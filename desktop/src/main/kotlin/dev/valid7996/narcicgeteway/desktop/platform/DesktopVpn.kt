@@ -5,6 +5,8 @@ import dev.valid7996.narcicgeteway.core.SocksTunBridge
 import dev.valid7996.narcicgeteway.core.SshController
 import dev.valid7996.narcicgeteway.core.VpnManager
 import dev.valid7996.narcicgeteway.data.config.ConfigRepository
+import dev.valid7996.narcicgeteway.desktop.core.DesktopAether
+import dev.valid7996.narcicgeteway.desktop.core.DesktopLog
 import dev.valid7996.narcicgeteway.desktop.core.DesktopDnsTunnel
 import dev.valid7996.narcicgeteway.desktop.core.DesktopIkev2
 import dev.valid7996.narcicgeteway.desktop.core.DesktopPsiphon
@@ -48,6 +50,8 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.io.File
 import java.net.InetAddress
+import dev.valid7996.narcicgeteway.domain.config.AetherCommands
+import dev.valid7996.narcicgeteway.domain.config.AetherProfile
 import kotlin.concurrent.thread
 
 object DesktopVpn {
@@ -56,8 +60,12 @@ object DesktopVpn {
     private const val SSH_PORT = LocalPorts.SSH
     private const val DNS_PORT = LocalPorts.DNS_TUNNEL
 
+    /** How long a core gets to open its local port before the connection is called failed. */
+    private const val CORE_READY_MS = 20_000L
+
     private val work = File(System.getProperty("java.io.tmpdir"), "narcicgeteway").apply { mkdirs() }
     private var xray: XrayCore? = null
+    private var aether: DesktopAether? = null
     private var innerXray: XrayCore? = null
     private var tun: DesktopTun? = null
     private var stats: DesktopStats? = null
@@ -111,8 +119,9 @@ object DesktopVpn {
             profile.dnsTunnelSettings() != null -> startDns(profile.name, profile.dnsTunnelSettings()!!)
             profile.mhrvRelaySettings() != null -> startMhrv(profile.name, profile.mhrvRelaySettings()!!, config)
             profile.sshSettings() != null -> startSsh(profile.name, profile.sshSettings()!!)
+            profile.aetherSettings() != null -> startAether(profile.name, profile.aetherSettings()!!)
             profile.isSingBoxConfig || profile.isSingBox || profile.isOpenVpn ||
-                profile.openConnectSettings() != null || profile.aetherSettings() != null ->
+                profile.openConnectSettings() != null ->
                 startSingBox(profile.name, profile)
             else -> startXray(profile.name, profile, config)
         }
@@ -513,17 +522,27 @@ object DesktopVpn {
                 ported
             }
             val core = XrayCore(work)
-            if (!core.start(json)) { VpnManager.onError("Core failed to start"); return@thread }
+            if (!core.start(json)) {
+                VpnManager.onError("Core failed to start. " + core.lastOutput.lines().lastOrNull { it.isNotBlank() }.orEmpty())
+                return@thread
+            }
             xray = core
+            // Alive is not connected: the core has to be listening before anything is pointed at it.
+            if (!core.awaitSocks(socksPort, CORE_READY_MS)) {
+                val why = core.lastOutput.lines().lastOrNull { it.isNotBlank() }.orEmpty()
+                core.stop(); xray = null
+                VpnManager.onError("The core did not open its local port. $why".trim()); return@thread
+            }
             dev.valid7996.narcicgeteway.core.AutoSelect.activate()
             val bypass = resolveHosts(DesktopXray.extractServerHosts(json))
-            if (!route(socksPort, bypass, udpOverTcp = false)) {
+            if (!route(socksPort, bypass, udpOverTcp = false, httpPort = httpInboundPort(json))) {
                 core.stop(); xray = null
                 VpnManager.onError("Could not route traffic (TUN + system proxy failed)"); return@thread
             }
             VpnManager.activeSocksPort = socksPort
             DesktopStats(metricsPort).also { stats = it; it.start() }
             VpnManager.onConnected(name)
+            core.onExit { code -> engineDied("Xray", code, core.lastOutput) }
         }
     }
 
@@ -733,13 +752,20 @@ object DesktopVpn {
         thread(name = "desktop-singbox") {
             val core = XrayCore(work)
             if (!core.startSingBox(finalJson)) {
-                VpnManager.onError("sing-box failed to start")
+                VpnManager.onError("sing-box failed to start. " + core.lastOutput.lines().lastOrNull { it.isNotBlank() }.orEmpty())
                 return@thread
             }
             xray = core
+            if (!core.awaitSocks(socksPort, CORE_READY_MS)) {
+                val why = core.lastOutput.lines().lastOrNull { it.isNotBlank() }.orEmpty()
+                core.stop(); xray = null
+                VpnManager.onError("sing-box did not open its local port. $why".trim())
+                return@thread
+            }
 
             val bypass = resolveHosts(bypassHosts)
-            if (!route(socksPort, bypass, udpOverTcp = false)) {
+            // The sing-box inbound is a "mixed" one: SOCKS and HTTP on the same port.
+            if (!route(socksPort, bypass, udpOverTcp = false, httpPort = socksPort)) {
                 core.stop()
                 xray = null
                 VpnManager.onError("Could not route traffic (TUN + system proxy failed)")
@@ -748,6 +774,44 @@ object DesktopVpn {
             VpnManager.activeSocksPort = socksPort
             DesktopSingBoxStats("127.0.0.1:$clashApiPort", null).also { singBoxStats = it; it.start() }
             VpnManager.onConnected(name)
+            core.onExit { code -> engineDied("sing-box", code, core.lastOutput) }
+        }
+    }
+
+    private fun startAether(name: String, settings: AetherProfile) {
+        AetherCommands.problemOf(settings)?.let {
+            VpnManager.onError("This Aether profile cannot run: ${it.name.lowercase().replace('_', ' ')}")
+            return
+        }
+        val exit = LocalPorts.AETHER_EXIT
+        val socksPort = localPort(LocalPorts.AETHER_SOCKS, setOf(LocalPorts.AETHER_SOCKS + 1, LocalPorts.AETHER_SOCKS + 2, exit))
+        VpnManager.setActiveKind(VpnManager.KIND_AETHER)
+        VpnManager.onStarting(name)
+        thread(name = "desktop-aether") {
+            val core = DesktopAether(settings, File(work, "aether"), socksPort)
+            aether = core
+            val failure = core.start()
+            if (failure != null) {
+                if (!core.stopped) {
+                    core.stop()
+                    aether = null
+                    DesktopLog.e("Aether", failure)
+                    VpnManager.onError(failure)
+                }
+                return@thread
+            }
+            val endpoint = settings.endpointText()
+            val bypass = resolveHosts(listOfNotNull(endpoint?.substringBeforeLast(':')?.trim('[', ']')))
+            // The core's listener answers SOCKS only. Without an endpoint of its own the core picks and scans servers
+            // itself, so there is no short list to keep outside a tunnel: that case uses the system proxy.
+            if (!route(socksPort, bypass, udpOverTcp = false, tunCarries = if (endpoint == null) "Aether" else null)) {
+                core.stop(); aether = null
+                VpnManager.onError("Could not route traffic (TUN + system proxy failed)")
+                return@thread
+            }
+            VpnManager.activeSocksPort = socksPort
+            VpnManager.onConnected(name)
+            core.onExit { code -> engineDied("Aether", code, core.lastOutput) }
         }
     }
 
@@ -787,9 +851,18 @@ object DesktopVpn {
             }
         }
 
-    private fun route(socksPort: Int, bypassIps: List<String>, udpOverTcp: Boolean, tunCarries: String? = null): Boolean {
+    private fun route(
+        socksPort: Int,
+        bypassIps: List<String>,
+        udpOverTcp: Boolean,
+        tunCarries: String? = null,
+        httpPort: Int? = null,
+    ): Boolean {
         if (runMode == RunMode.ProxyOnly) {
-            LogBus.append("I/Desktop SOCKS and HTTP proxy on 127.0.0.1:$socksPort; the system proxy is left alone")
+            LogBus.append(
+                "I/Desktop SOCKS proxy on 127.0.0.1:$socksPort" + (httpPort?.let { ", HTTP proxy on 127.0.0.1:$it" } ?: "") +
+                    "; the system proxy is left alone",
+            )
             return true
         }
         if (runMode == RunMode.Vpn && tunCarries != null) {
@@ -807,7 +880,28 @@ object DesktopVpn {
             if (engine != null && engine.start()) { tun = engine; return true }
             LogBus.append("W/Desktop TUN unavailable — falling back to system proxy")
         }
-        return if (SystemProxy.set("127.0.0.1", socksPort)) { usedSystemProxy = true; true } else false
+        return if (SystemProxy.set("127.0.0.1", socksPort, httpPort)) { usedSystemProxy = true; true } else false
+    }
+
+    /** The port of the HTTP inbound a core config really has, or null: a SOCKS-only port must not be given out as HTTP. */
+    private fun httpInboundPort(configJson: String): Int? = runCatching {
+        Json.parseToJsonElement(configJson).jsonObject["inbounds"]?.let { it as? JsonArray }
+            ?.map { it.jsonObject }
+            ?.firstOrNull { it["protocol"]?.jsonPrimitive?.contentOrNull == "http" }
+            ?.get("port")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+    }.getOrNull()
+
+    /**
+     * An engine ended while the connection was up. Nothing is left running that the rest of the app thinks works: the
+     * system proxy is put back (otherwise it points at a dead port and the internet seems gone), and the error shows.
+     */
+    private fun engineDied(label: String, code: Int, tail: String) {
+        val reason = tail.lines().lastOrNull { it.isNotBlank() }.orEmpty()
+        DesktopLog.e("Desktop", "$label stopped unexpectedly (exit code $code) $reason".trim())
+        thread(name = "desktop-engine-died") {
+            teardown()
+            VpnManager.onError("$label stopped unexpectedly (exit code $code). $reason".trim())
+        }
     }
 
     private fun startShimStats(bridge: SocksTunBridge) {
@@ -855,6 +949,7 @@ object DesktopVpn {
         ssh?.stop(); ssh = null
         dnsTunnel?.stop(); dnsTunnel = null
         if (usedSystemProxy) { runCatching { SystemProxy.clear() }; usedSystemProxy = false }
+        aether?.let { aether = null; it.stop() }
         xray?.stop(); xray = null
         innerXray?.stop(); innerXray = null
         VpnManager.setActiveKind(null)

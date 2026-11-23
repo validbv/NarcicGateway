@@ -65,10 +65,12 @@ private enum class LogCategory(val tags: Set<String>) {
         "PingService", "PingCoordinator", "ConfigRepository", "GeoAssets", "UpdateChecker",
         "Ikev2Controller", "Ikev2EventReceiver", "OpenConnectController", "NrgWidgetProvider",
         "HevTunCore", "SocksShim", "SpeedTest",
+        // The desktop app: its own notes, the TUN helpers and the system proxy.
+        "Desktop", "Tun", "SystemProxy",
     )),
-    Xray(setOf("GoLog", "Go", "XrayController", "Libv2ray", "v2ray", "LibXray", "CoreProbe")),
+    Xray(setOf("GoLog", "Go", "XrayController", "Libv2ray", "v2ray", "LibXray", "CoreProbe", "Xray", "SingBox", "Aether")),
     Tor(setOf("Tor", "TorController", "Snowflake", "Obfs4", "Conjure")),
-    Dns(setOf("DnsTunnel", "DnsProbe", "DnsScanner", "DnsTunnelController", "Dnstt", "VayDns")),
+    Dns(setOf("DnsTunnel", "DnsProbe", "DnsScanner", "DnsTunnelController", "Dnstt", "VayDns", "DesktopDns")),
     MasterDns(setOf("MasterDns", "MasterDnsController", "masterdns")),
     WhiteDns(setOf("WhiteDns", "WhiteDnsController", "StormDns", "CottenDns")),
     Mhrv(setOf("mhrv_rs", "MhrvRelay", "MhrvRelayController", "mhrv")),
@@ -81,7 +83,7 @@ private enum class LogCategory(val tags: Set<String>) {
 }
 
 private fun categoriesFor(kind: String?): Set<LogCategory> = when (kind) {
-    VpnManager.KIND_XRAY, VpnManager.KIND_SNISPOOF -> setOf(LogCategory.Xray)
+    VpnManager.KIND_XRAY, VpnManager.KIND_SNISPOOF, VpnManager.KIND_SINGBOX, VpnManager.KIND_AETHER -> setOf(LogCategory.Xray)
     VpnManager.KIND_PSIPHON -> setOf(LogCategory.Psiphon)
     VpnManager.KIND_TOR -> setOf(LogCategory.Tor)
     VpnManager.KIND_DNS_TUNNEL -> setOf(LogCategory.Dns)

@@ -44,16 +44,14 @@ class DesktopPsiphon(
                 started.inputStream.bufferedReader().forEachLine { line ->
                     val notice = Notice.parse(line) ?: run {
                         if (line.isNotBlank()) {
-                            println("[psiphon] $line")
-                            LogBus.append("I/Psiphon: $line")
+                            DesktopLog.write(DesktopLog.levelOf(line), "Psiphon", line)
                         }
                         return@forEachLine
                     }
                     if (notice.type in LOGGED_NOTICES) {
                         val outLine = "${notice.type} ${notice.data}"
-                        println("[psiphon] $outLine")
-                        val level = if (notice.type == "Error" || notice.type == "Alert") "E" else "I"
-                        LogBus.append("$level/Psiphon: $outLine")
+                        val level = if (notice.type == "Error" || notice.type == "Alert") 'E' else 'I'
+                        DesktopLog.write(level, "Psiphon", outLine)
                     }
                     runCatching { onNotice(notice) }
                     if (notice.tunnels > 0 && connected.compareAndSet(false, true)) settled.countDown()

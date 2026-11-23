@@ -1,0 +1,7 @@
+node_modules/
+uploads/releases/*
+!uploads/releases/.gitkeep
+.env
+npm-debug.log*
+data/*.bak*
+data/*.tmp*

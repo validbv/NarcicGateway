@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" class="dark scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>نرسیس گیت‌وی | Narcic Gateway — مرکز دانلود رسمی کلاینت ضد‌فیلتر</title>
+  
+  <meta name="description" content="دانلود رسمی نرسیس گیت‌وی (Narcic Gateway) - کلاینت چند‌هسته‌ای و پیشرفته فیلترشکن با پشتیبانی از Hysteria 2، Sing-box، VLESS REALITY و AmneziaWG برای اندروید، ویندوز و لینوکس.">
+  <meta name="theme-color" content="#06070a">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            cyber: {
+              cyan: '#00f0ff',
+              blue: '#0070f3',
+              green: '#00e676',
+              purple: '#a855f7',
+              dark: '#06070a',
+              card: '#0f121d'
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- QRCode.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <!-- Custom CSS -->
+  <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body class="bg-[#06070a] text-gray-100 antialiased selection:bg-cyan-500 selection:text-black">
+
+  <!-- Background Orbs -->
+  <div class="ambient-glow">
+    <div class="glow-orb-1"></div>
+    <div class="glow-orb-2"></div>
+    <div class="glow-orb-3"></div>
+  </div>
+
+  <!-- Announcement Bar (Dynamic) -->
+  <div id="announcementBar" class="hidden relative z-50 bg-gradient-to-r from-cyan-950/80 via-blue-900/60 to-purple-950/80 border-b border-cyan-500/30 text-cyan-200 text-xs sm:text-sm py-2 px-4 text-center">
+    <div class="max-w-7xl mx-auto flex items-center justify-center gap-2">
+      <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-cyan-500 text-black">جدید</span>
+      <span id="announcementText">نسخه جدید نرسیس گیت‌وی با هسته تقویت‌شده Hysteria 2 و Sing-box منتشر شد!</span>
+    </div>
+  </div>
+
+  <!-- Header / Navigation -->
+  <header class="sticky top-0 z-40 glass-nav">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+      
+      <!-- Brand Logo & Name -->
+      <a href="/" class="flex items-center gap-3 group">
+        <div class="relative w-11 h-11 rounded-2xl bg-gradient-to-tr from-cyan-500/20 to-purple-500/20 p-1 border border-cyan-500/30 shadow-[0_0_20px_rgba(0,240,255,0.25)] group-hover:scale-105 transition-transform duration-300">
+          <img src="assets/icon.png" alt="Narcic Gateway Logo" class="w-full h-full object-contain drop-shadow-[0_0_8px_rgba(0,240,255,0.5)]">
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-black text-xl tracking-tight text-white group-hover:text-cyan-400 transition-colors">نرسیس گیت‌وی</span>
+            <span class="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">v2.4</span>
+          </div>
+          <span class="text-xs text-gray-400 font-mono tracking-wider block">Narcic Gateway Client</span>
+        </div>
+      </a>
+
+      <!-- Desktop Nav Links -->
+      <nav class="hidden md:flex items-center gap-7 text-sm font-medium text-gray-300">
+        <a href="#downloads" class="hover:text-cyan-400 transition-colors">دانلودها</a>
+        <a href="#cores" class="hover:text-cyan-400 transition-colors">هسته‌ها و پروتکل‌ها</a>
+        <a href="#features" class="hover:text-cyan-400 transition-colors">قابلیت‌ها</a>
+        <a href="#guide" class="hover:text-cyan-400 transition-colors">راهنمای اتصال</a>
+        <a id="navTelegramLink" href="https://t.me/Narcic_team" target="_blank" class="flex items-center gap-1.5 hover:text-cyan-400 transition-colors text-blue-400">
+          <i data-lucide="send" class="w-4 h-4"></i>
+          <span>کانال تلگرام</span>
+        </a>
+      </nav>
+
+      <!-- Action Buttons -->
+      <div class="flex items-center gap-3">
+        <a href="/admin" class="text-xs text-gray-400 hover:text-white px-3 py-1.5 rounded-lg border border-gray-800 hover:border-gray-600 transition-all flex items-center gap-1.5 bg-gray-900/40">
+          <i data-lucide="shield" class="w-3.5 h-3.5 text-cyan-400"></i>
+          <span>ورود مدیر</span>
+        </a>
+        <a href="#downloads" class="btn-cyber-primary px-4 py-2 rounded-xl text-sm flex items-center gap-2">
+          <i data-lucide="download" class="w-4 h-4"></i>
+          <span>دانلود سریع</span>
+        </a>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- Hero Section -->
+  <section class="relative pt-12 pb-24 md:pt-20 md:pb-32 overflow-hidden">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+      
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+        
+        <!-- Text & CTAs (7 cols) -->
+        <div class="lg:col-span-7 space-y-6 text-center lg:text-right">
+          
+          <!-- Badge -->
+          <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-cyan-950/60 border border-cyan-500/30 text-cyan-300 text-xs font-medium backdrop-blur-md shadow-[0_0_15px_rgba(0,240,255,0.15)]">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+            <span>نسل جدید ضد‌سانسور و دور زدن DPI اختلالات</span>
+            <span class="border-r border-cyan-500/30 pr-2 font-mono text-[11px] text-gray-400">100% Free & Open-Source</span>
+          </div>
+
+          <!-- Main Title -->
+          <h1 class="text-4xl sm:text-5xl lg:text-6xl font-black text-white leading-tight">
+            دسترسی آزاد، پایدار و امن با <br class="hidden sm:inline">
+            <span class="shimmer-text">نرسیس گیت‌وی (Narcic)</span>
+          </h1>
+
+          <!-- Description -->
+          <p id="siteSlogan" class="text-base sm:text-lg text-gray-300 font-light max-w-2xl mx-auto lg:mx-0 leading-relaxed">
+            کلاینت پیشرفته، سبک و فوق‌العاده سریع با هسته‌های ترکیبی <b class="text-cyan-400 font-bold">Xray</b>، <b class="text-purple-400 font-bold">Sing-box</b>، <b class="text-emerald-400 font-bold">Hysteria 2</b> و تونل ضدفیلتر <b class="text-blue-400 font-bold">AmneziaWG</b> برای عبور آسان از شدیدترین محدودیت‌های اینترنت.
+          </p>
+
+          <!-- Dynamic OS Smart Download CTA -->
+          <div class="pt-4 flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4">
+            
+            <a id="smartDownloadBtn" href="#downloads" class="btn-cyber-primary w-full sm:w-auto px-7 py-4 rounded-2xl flex items-center justify-center gap-3 text-base shadow-[0_0_30px_rgba(0,240,255,0.4)] group">
+              <i id="smartOsIcon" data-lucide="download" class="w-6 h-6"></i>
+              <div class="text-right">
+                <div class="text-[11px] text-black/70 font-semibold leading-tight">دانلود مستقیم برای دستگاه شما</div>
+                <div id="smartDownloadText" class="font-black text-black text-base">در حال تشخیص سیستم‌عامل...</div>
+              </div>
+            </a>
+
+            <a href="#downloads" class="btn-cyber-secondary w-full sm:w-auto px-6 py-4 rounded-2xl flex items-center justify-center gap-2 text-sm font-semibold">
+              <i data-lucide="layers" class="w-4 h-4 text-cyan-400"></i>
+              <span>سایر پلتفرم‌ها (ویندوز، لینوکس، مک)</span>
+            </a>
+
+          </div>
+
+          <!-- Scheme Direct Launch Banner -->
+          <div class="pt-2">
+            <div class="inline-flex items-center gap-2 p-1.5 px-3 rounded-xl bg-gray-900/60 border border-gray-800 text-xs text-gray-300">
+              <span class="text-cyan-400 font-mono font-bold">narcicgeteway://</span>
+              <span>پشتیبانی مستقیم از باز شدن با یک کلیک لینک‌های اشتراک در وب‌سایت‌ها و کانال‌ها</span>
+            </div>
+          </div>
+
+          <!-- Quick Stats Row -->
+          <div class="pt-6 grid grid-cols-3 gap-4 border-t border-gray-800/80 max-w-lg mx-auto lg:mx-0">
+            <div>
+              <div id="heroTotalDownloads" class="text-2xl font-black text-white font-mono">۴,۶۲۰+</div>
+              <div class="text-xs text-gray-400 mt-1">دانلود موفق کاربران</div>
+            </div>
+            <div>
+              <div class="text-2xl font-black text-cyan-400 font-mono">۸+ هسته</div>
+              <div class="text-xs text-gray-400 mt-1">پروتکل همزمان یکپارچه</div>
+            </div>
+            <div>
+              <div class="text-2xl font-black text-emerald-400 font-mono">۹۹.۹٪</div>
+              <div class="text-xs text-gray-400 mt-1">پایداری در اختلالات DPI</div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Visual / Mockup & Ping Radar (5 cols) -->
+        <div class="lg:col-span-5 relative flex justify-center">
+          
+          <div class="relative w-full max-w-md">
+            
+            <!-- Glow backlight -->
+            <div class="absolute -inset-1 bg-gradient-to-r from-cyan-500 to-purple-600 rounded-3xl blur-2xl opacity-30 animate-pulse"></div>
+
+            <!-- Glass Card Showcase Container -->
+            <div class="relative glass-panel p-5 border border-cyan-500/20 overflow-hidden shadow-2xl">
+              
+              <!-- Top bar with brand & ping -->
+              <div class="flex items-center justify-between pb-4 border-b border-gray-800/80">
+                <div class="flex items-center gap-2.5">
+                  <img src="assets/icon.png" alt="Narcic Emblem" class="w-7 h-7 object-contain">
+                  <span class="text-sm font-bold text-white tracking-wide">Narcic Cyber Radar</span>
+                </div>
+                <div class="flex items-center gap-1.5 text-xs text-emerald-400 font-mono bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/20">
+                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                  <span>ONLINE • 14ms</span>
+                </div>
+              </div>
+
+              <!-- Main App Showcase Graphic -->
+              <div class="relative my-4 rounded-xl overflow-hidden bg-black/60 border border-gray-800 flex items-center justify-center group">
+                <img src="assets/showcase.png" alt="Narcic Gateway App Preview" class="w-full h-auto max-h-[340px] object-contain transform group-hover:scale-105 transition-transform duration-500">
+                
+                <!-- Floating Realtime Connection Badge -->
+                <div class="absolute bottom-3 left-3 right-3 bg-gray-950/85 backdrop-blur-md p-3 rounded-xl border border-cyan-500/30 flex items-center justify-between text-xs">
+                  <div class="flex items-center gap-2">
+                    <div class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping"></div>
+                    <div>
+                      <div class="font-bold text-white">اتصال فعال: Hysteria 2 / QUIC</div>
+                      <div class="text-[10px] text-gray-400 font-mono">1Gbps Port • Zero Packet Loss</div>
+                    </div>
+                  </div>
+                  <span class="text-cyan-400 font-mono font-bold text-sm">94.2 MB/s</span>
+                </div>
+              </div>
+
+              <!-- Interactive Simulated Ping Matrix -->
+              <div class="space-y-2 pt-2">
+                <div class="text-[11px] font-semibold text-gray-400 flex justify-between">
+                  <span>پایش لحظه‌ای نودهای متصل:</span>
+                  <span class="text-cyan-400">سیستم سوئیچ خودکار</span>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2 text-xs font-mono">
+                  <div class="bg-gray-900/70 p-2 rounded-lg border border-gray-800 flex items-center justify-between">
+                    <span class="text-gray-300">🇩🇪 Frankfurt</span>
+                    <span class="text-emerald-400 font-bold">18 ms</span>
+                  </div>
+                  <div class="bg-gray-900/70 p-2 rounded-lg border border-gray-800 flex items-center justify-between">
+                    <span class="text-gray-300">🇳🇱 Amsterdam</span>
+                    <span class="text-emerald-400 font-bold">22 ms</span>
+                  </div>
+                  <div class="bg-gray-900/70 p-2 rounded-lg border border-gray-800 flex items-center justify-between">
+                    <span class="text-gray-300">🇬🇧 London</span>
+                    <span class="text-cyan-400 font-bold">29 ms</span>
+                  </div>
+                  <div class="bg-gray-900/70 p-2 rounded-lg border border-gray-800 flex items-center justify-between">
+                    <span class="text-gray-300">🇸🇬 Singapore</span>
+                    <span class="text-purple-400 font-bold">45 ms</span>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- Download Center Section -->
+  <section id="downloads" class="py-20 bg-gradient-to-b from-transparent via-[#090b12] to-transparent relative">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+      
+      <!-- Section Header -->
+      <div class="text-center max-w-3xl mx-auto mb-14">
+        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 text-xs font-bold mb-3">
+          <i data-lucide="cloud-download" class="w-3.5 h-3.5"></i>
+          <span>مرکز رسمی دانلود مستقیم با سرعت نامحدود</span>
+        </div>
+        <h2 class="text-3xl sm:text-4xl font-black text-white">
+          دانلود نسخه‌های رسمی نرسیس گیت‌وی
+        </h2>
+        <p class="text-gray-400 mt-3 text-sm sm:text-base">
+          کلیه فایل‌ها به صورت خودکار توسط سیستم احراز اصالت رمزنگاری SHA-256 تایید شده و بدون هیچ‌گونه بدافزار یا تبلیغات آزاردهنده ارائه می‌گردند.
+        </p>
+      </div>
+
+      <!-- Platform Selection Tabs -->
+      <div class="flex items-center justify-center mb-10 overflow-x-auto pb-2 scrollbar-none">
+        <div class="bg-gray-900/80 p-1.5 rounded-2xl border border-gray-800 flex gap-2 shadow-xl">
+          <button onclick="switchPlatformTab('all')" id="tab-all" class="platform-tab px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 bg-cyan-500 text-black shadow-[0_0_15px_rgba(0,240,255,0.4)]">
+            <i data-lucide="layers" class="w-4 h-4"></i>
+            <span>همه پلتفرم‌ها</span>
+          </button>
+          <button onclick="switchPlatformTab('android')" id="tab-android" class="platform-tab px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-gray-400 hover:text-white transition-all flex items-center gap-2">
+            <i data-lucide="smartphone" class="w-4 h-4 text-emerald-400"></i>
+            <span>اندروید (Android)</span>
+          </button>
+          <button onclick="switchPlatformTab('windows')" id="tab-windows" class="platform-tab px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-gray-400 hover:text-white transition-all flex items-center gap-2">
+            <i data-lucide="monitor" class="w-4 h-4 text-blue-400"></i>
+            <span>ویندوز (Windows)</span>
+          </button>
+          <button onclick="switchPlatformTab('linux')" id="tab-linux" class="platform-tab px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-gray-400 hover:text-white transition-all flex items-center gap-2">
+            <i data-lucide="terminal" class="w-4 h-4 text-yellow-400"></i>
+            <span>لینوکس (Linux)</span>
+          </button>
+          <button onclick="switchPlatformTab('macos')" id="tab-macos" class="platform-tab px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-gray-400 hover:text-white transition-all flex items-center gap-2">
+            <i data-lucide="apple" class="w-4 h-4 text-purple-400"></i>
+            <span>مک (macOS)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Release Cards Grid (Populated dynamically via JavaScript) -->
+      <div id="releasesContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <!-- Loading Skeleton -->
+        <div class="col-span-full py-16 text-center text-gray-500">
+          <div class="w-10 h-10 border-4 border-cyan-500/20 border-t-cyan-500 rounded-full animate-spin mx-auto mb-4"></div>
+          <p class="text-sm">در حال دریافت آخرین نسخه‌های نرم‌افزار نرسیس گیت‌وی...</p>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- Protocols & Multi-Core Showcase -->
+  <section id="cores" class="py-20 relative">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+      
+      <div class="text-center max-w-3xl mx-auto mb-14">
+        <h2 class="text-3xl sm:text-4xl font-black text-white">
+          موتور چند‌هسته‌ای قدرتمند
+        </h2>
+        <p class="text-gray-400 mt-2 text-sm sm:text-base">
+          نرسیس گیت‌وی تمامی پروتکل‌های پیشرفته دور زدن فیلترینگ را در قالب یک نرم‌افزار سبک گردهم آورده است.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        
+        <!-- Core 1: Hysteria 2 -->
+        <div class="glass-panel p-6 border border-cyan-500/20 hover:border-cyan-400 transition-all">
+          <div class="w-12 h-12 rounded-xl bg-cyan-500/10 flex items-center justify-center text-cyan-400 mb-4 border border-cyan-500/30">
+            <i data-lucide="zap" class="w-6 h-6"></i>
+          </div>
+          <h3 class="text-lg font-bold text-white mb-2">Hysteria 2 (hy2)</h3>
+          <p class="text-xs text-gray-400 leading-relaxed">
+            پروتکل انقلابی بر پایه UDP و QUIC، با ماسک‌گذاری TLS پیشرفته برای شرایط کاهش پهنای باند و پکت‌لاس شدید.
+          </p>
+          <div class="mt-4 pt-3 border-t border-gray-800 flex items-center justify-between text-[11px] font-mono text-cyan-400">
+            <span>DPI Bypass</span>
+            <span>Ultra Fast</span>
+          </div>
+        </div>
+
+        <!-- Core 2: Sing-box & Xray -->
+        <div class="glass-panel p-6 border border-purple-500/20 hover:border-purple-400 transition-all">
+          <div class="w-12 h-12 rounded-xl bg-purple-500/10 flex items-center justify-center text-purple-400 mb-4 border border-purple-500/30">
+            <i data-lucide="cpu" class="w-6 h-6"></i>
+          </div>
+          <h3 class="text-lg font-bold text-white mb-2">Sing-box & Xray</h3>
+          <p class="text-xs text-gray-400 leading-relaxed">
+            پشتیبانی کامل از VLESS REALITY، Trojan، Shadowsocks، gRPC و ترنسپورت‌های HTTPUpgrade بدون نیاز به CDN.
+          </p>
+          <div class="mt-4 pt-3 border-t border-gray-800 flex items-center justify-between text-[11px] font-mono text-purple-400">
+            <span>REALITY TLS</span>
+            <span>Zero Signature</span>
+          </div>
+        </div>
+
+        <!-- Core 3: AmneziaWG -->
+        <div class="glass-panel p-6 border border-emerald-500/20 hover:border-emerald-400 transition-all">
+          <div class="w-12 h-12 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-400 mb-4 border border-emerald-500/30">
+            <i data-lucide="shield-check" class="w-6 h-6"></i>
+          </div>
+          <h3 class="text-lg font-bold text-white mb-2">AmneziaWG & WireGuard</h3>
+          <p class="text-xs text-gray-400 leading-relaxed">
+            تونل رمزنگاری‌شده ضد‌انسداد با تغییر هدرهای پکت (Junk Packet) و تغییر امضای دست‌تکانی وایرگارد.
+          </p>
+          <div class="mt-4 pt-3 border-t border-gray-800 flex items-center justify-between text-[11px] font-mono text-emerald-400">
+            <span>Junk Header</span>
+            <span>Low Ping</span>
+          </div>
+        </div>
+
+        <!-- Core 4: Tor & Psiphon -->
+        <div class="glass-panel p-6 border border-yellow-500/20 hover:border-yellow-400 transition-all">
+          <div class="w-12 h-12 rounded-xl bg-yellow-500/10 flex items-center justify-center text-yellow-400 mb-4 border border-yellow-500/30">
+            <i data-lucide="globe" class="w-6 h-6"></i>
+          </div>
+          <h3 class="text-lg font-bold text-white mb-2">Tor, Snowflake & Psiphon</h3>
+          <p class="text-xs text-gray-400 leading-relaxed">
+            مسیریابی لایه‌ای تور، پل‌های Snowflake و ترنسپورت‌های فرانتینگ چندمسیره سایفون جهت عبور از قطعی‌های شدید.
+          </p>
+          <div class="mt-4 pt-3 border-t border-gray-800 flex items-center justify-between text-[11px] font-mono text-yellow-400">
+            <span>Emergency Mode</span>
+            <span>Fronting</span>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- Features Grid -->
+  <section id="features" class="py-20 bg-gray-950/40 relative">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      
+      <div class="text-center max-w-3xl mx-auto mb-14">
+        <h2 class="text-3xl sm:text-4xl font-black text-white">
+          ویژگی‌های استثنایی برنامه
+        </h2>
+        <p class="text-gray-400 mt-2 text-sm sm:text-base">
+          تجربه متفاوتی از سرعت، کنترل ترافیک و رابط کاربری اختصاصی
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+        
+        <div class="glass-panel p-6 space-y-3">
+          <div class="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center text-blue-400 border border-blue-500/20">
+            <i data-lucide="radio" class="w-5 h-5"></i>
+          </div>
+          <h3 class="text-base font-bold text-white">اسکیمای narcicgeteway://</h3>
+          <p class="text-xs text-gray-400 leading-relaxed">
+            دیگر نیازی به کپی و الصاق دستی کانفیگ نیست. با یک کلیک روی لینک‌های اشتراک در وب‌سایت یا تلگرام، برنامه فوراً باز شده و سرورها اضافه می‌شوند.
+          </p>
+        </div>
+
+        <div class="glass-panel p-6 space-y-3">
+          <div class="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400 border border-emerald-500/20">
+            <i data-lucide="activity" class="w-5 h-5"></i>
+          </div>
+          <h3 class="text-base font-bold text-white">سیستم رادار سایبری (Cyber Radar)</h3>
+          <p class="text-xs text-gray-400 leading-relaxed">
+            پایش هوشمند و خودکار تمامی سرورها با تست پینگ برخط (Realtime Ping) و سوئیچ اتوماتیک به سریع‌ترین نود در صورت افت کیفیت یا قطعی.
+          </p>
+        </div>
+
+        <div class="glass-panel p-6 space-y-3">
+          <div class="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center text-purple-400 border border-purple-500/20">
+            <i data-lucide="lock" class="w-5 h-5"></i>
+          </div>
+          <h3 class="text-base font-bold text-white">گاوصندوق رمزنگاری‌شده (Vault .zsx)</h3>
+          <p class="text-xs text-gray-400 leading-relaxed">
+            ذخیره و اشتراک‌گذاری کانفیگ‌ها و اطلاعات اشتراک با استاندارد رمزنگاری بدون افشای آدرس سرورها و اطلاعات حساس کانکشن.
+          </p>
+        </div>
+
+        <div class="glass-panel p-6 space-y-3">
+          <div class="w-10 h-10 rounded-lg bg-cyan-500/10 flex items-center justify-center text-cyan-400 border border-cyan-500/20">
+            <i data-lucide="split" class="w-5 h-5"></i>
+          </div>
+          <h3 class="text-base font-bold text-white">تفکیک ترافیک اپلیکیشن‌ها (Per-App)</h3>
+          <p class="text-xs text-gray-400 leading-relaxed">
+            معاف‌سازی آسان برنامه‌های بانکی، پیام‌رسان‌های بومی و سامانه‌های داخلی از ترافیک فیلترشکن برای حفظ سرعت و کارکرد بدون قطعی.
+          </p>
+        </div>
+
+        <div class="glass-panel p-6 space-y-3">
+          <div class="w-10 h-10 rounded-lg bg-pink-500/10 flex items-center justify-center text-pink-400 border border-pink-500/20">
+            <i data-lucide="palette" class="w-5 h-5"></i>
+          </div>
+          <h3 class="text-base font-bold text-white">طراحی Liquid UI و حالت تاریک آمولد</h3>
+          <p class="text-xs text-gray-400 leading-relaxed">
+            رابط کاربری مدرن منطبق با استانداردهای گوگل و متریال ۳، همراه با پشتیبانی از تم مشکی کامل (AMOLED Pure Black) برای ذخیره حداکثری باتری.
+          </p>
+        </div>
+
+        <div class="glass-panel p-6 space-y-3">
+          <div class="w-10 h-10 rounded-lg bg-green-500/10 flex items-center justify-center text-green-400 border border-green-500/20">
+            <i data-lucide="shield" class="w-5 h-5"></i>
+          </div>
+          <h3 class="text-base font-bold text-white">بدون لاگ و کاملاً متن‌باز (GPLv3)</h3>
+          <p class="text-xs text-gray-400 leading-relaxed">
+            نرسیس گیت‌وی به هیچ وجه فعالیت اینترنتی کاربران را ثبت یا مانیتور نمی‌کند. کد منبع پروژه کاملاً آزاد و در گیت‌هاب قابل بررسی است.
+          </p>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- Quick Setup Guide -->
+  <section id="guide" class="py-20 relative">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      
+      <div class="text-center max-w-3xl mx-auto mb-14">
+        <h2 class="text-3xl sm:text-4xl font-black text-white">
+          راهنمای سریع اتصال در ۳ مرحله
+        </h2>
+        <p class="text-gray-400 mt-2 text-sm">
+          تنها با چند لمس ساده به اینترنت آزاد و پرسرعت متصل شوید
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 relative">
+        
+        <!-- Step 1 -->
+        <div class="glass-panel p-8 text-center relative border border-gray-800">
+          <div class="w-12 h-12 rounded-full bg-cyan-500/20 text-cyan-400 font-mono font-black text-xl flex items-center justify-center mx-auto mb-4 border border-cyan-500/30">
+            1
+          </div>
+          <h3 class="text-lg font-bold text-white mb-2">دانلود و نصب</h3>
+          <p class="text-xs text-gray-400 leading-relaxed">
+            فایل نصبی مناسب دستگاه خود را از بخش دانلودها دریافت کرده و روی گوشی یا رایانه خود نصب نمایید.
+          </p>
+        </div>
+
+        <!-- Step 2 -->
+        <div class="glass-panel p-8 text-center relative border border-gray-800">
+          <div class="w-12 h-12 rounded-full bg-purple-500/20 text-purple-400 font-mono font-black text-xl flex items-center justify-center mx-auto mb-4 border border-purple-500/30">
+            2
+          </div>
+          <h3 class="text-lg font-bold text-white mb-2">افزودن کانفیگ یا سابسکریپشن</h3>
+          <p class="text-xs text-gray-400 leading-relaxed">
+            لینک اشتراک یا کانفیگ خود را از طریق دکمه Clipboard یا اسکن بارکد QR یا کلیک روی لینک اختصاصی وارد کنید.
+          </p>
+        </div>
+
+        <!-- Step 3 -->
+        <div class="glass-panel p-8 text-center relative border border-gray-800">
+          <div class="w-12 h-12 rounded-full bg-emerald-500/20 text-emerald-400 font-mono font-black text-xl flex items-center justify-center mx-auto mb-4 border border-emerald-500/30">
+            3
+          </div>
+          <h3 class="text-lg font-bold text-white mb-2">لمس اتصال و اینترنت آزاد</h3>
+          <p class="text-xs text-gray-400 leading-relaxed">
+            دکمه دایره‌ای اتصال را لمس کنید. رادار به طور خودکار بهترین و سریع‌ترین نود را انتخاب و متصل خواهد کرد.
+          </p>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="border-t border-gray-800/80 bg-black/60 pt-14 pb-8">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-8 pb-10">
+        
+        <div class="space-y-4 md:col-span-2">
+          <div class="flex items-center gap-3">
+            <img src="assets/icon.png" alt="Narcic Logo" class="w-9 h-9 object-contain">
+            <span class="font-bold text-lg text-white">نرسیس گیت‌وی (Narcic Gateway)</span>
+          </div>
+          <p class="text-xs text-gray-400 max-w-md leading-relaxed">
+            پروژه متن‌باز و آزاد برای تضمین دسترسی همگانی به اینترنت آزاد، امن و پایدار. توسعه داده شده توسط تیم نرسیس تحت مجوز عمومی گنو (GNU GPL v3.0).
+          </p>
+          <div class="flex items-center gap-4 text-xs font-mono text-gray-400">
+            <span>توسعه‌دهنده: رابین هود (valid7996)</span>
+            <span>•</span>
+            <a href="https://t.me/Narcic_team" target="_blank" class="text-cyan-400 hover:underline">@Narcic_team</a>
+          </div>
+        </div>
+
+        <div>
+          <h4 class="text-xs font-bold uppercase tracking-wider text-gray-300 mb-4">بخش‌های سایت</h4>
+          <ul class="space-y-2 text-xs text-gray-400">
+            <li><a href="#downloads" class="hover:text-cyan-400 transition-colors">دانلود نسخه اندروید</a></li>
+            <li><a href="#downloads" class="hover:text-cyan-400 transition-colors">دانلود نسخه ویندوز دسکتاپ</a></li>
+            <li><a href="#cores" class="hover:text-cyan-400 transition-colors">هسته‌ها و پروتکل‌ها</a></li>
+            <li><a href="#guide" class="hover:text-cyan-400 transition-colors">راهنمای استفاده</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h4 class="text-xs font-bold uppercase tracking-wider text-gray-300 mb-4">ارتباط و پشتیبانی</h4>
+          <ul class="space-y-2 text-xs text-gray-400">
+            <li><a id="footerTelegram" href="https://t.me/Narcic_team" target="_blank" class="hover:text-cyan-400 transition-colors flex items-center gap-1.5"><i data-lucide="send" class="w-3.5 h-3.5"></i> کانال رسمی تلگرام</a></li>
+            <li><a id="footerGithub" href="https://github.com/valid7996/Narcic-Getway" target="_blank" class="hover:text-cyan-400 transition-colors flex items-center gap-1.5"><i data-lucide="github" class="w-3.5 h-3.5"></i> مخزن گیت‌هاب پروژه</a></li>
+            <li><a href="/admin" class="hover:text-cyan-400 transition-colors flex items-center gap-1.5"><i data-lucide="lock" class="w-3.5 h-3.5"></i> پنل مدیریت و بارگذاری فایل‌ها</a></li>
+          </ul>
+        </div>
+
+      </div>
+
+      <div class="pt-6 border-t border-gray-900 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-gray-500">
+        <div>تمامی حقوق محفوظ است © 2026 نرسیس گیت‌وی (Narcic Gateway)</div>
+        <div class="font-mono text-[11px] text-gray-600">Built for Freedom • Powered by Multi-Core Engine</div>
+      </div>
+
+    </div>
+  </footer>
+
+  <!-- QR Code Modal (for mobile download scan) -->
+  <div id="qrModal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="bg-gray-900 border border-cyan-500/30 rounded-2xl max-w-sm w-full p-6 text-center shadow-2xl relative">
+      <button onclick="closeQrModal()" class="absolute top-4 left-4 text-gray-400 hover:text-white p-1 rounded-lg">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+
+      <div class="w-12 h-12 rounded-xl bg-cyan-500/10 text-cyan-400 flex items-center justify-center mx-auto mb-3 border border-cyan-500/20">
+        <i data-lucide="qr-code" class="w-6 h-6"></i>
+      </div>
+
+      <h3 id="qrModalTitle" class="text-base font-bold text-white">اسکن جهت دانلود در موبایل</h3>
+      <p id="qrModalDesc" class="text-xs text-gray-400 mt-1 mb-4">دوربین گوشی خود را جلوی بارکد زیر بگیرید تا دانلود مستقیماً آغاز شود</p>
+
+      <div class="bg-white p-4 rounded-xl inline-block shadow-inner mx-auto mb-4">
+        <div id="qrcodeCanvas"></div>
+      </div>
+
+      <div class="text-[11px] font-mono text-gray-400 truncate bg-black/40 p-2 rounded-lg border border-gray-800" id="qrModalUrl">
+      </div>
+
+      <button onclick="closeQrModal()" class="btn-cyber-secondary w-full py-2.5 rounded-xl text-xs font-bold mt-4">
+        بستن پنجره
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="bg-gray-900 border border-cyan-500/50 text-white text-xs px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-2">
+    <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400"></i>
+    <span id="toastMessage">عملیات انجام شد.</span>
+  </div>
+
+  <!-- Landing Logic Script -->
+  <script src="js/app.js"></script>
+  <script>
+    lucide.createIcons();
+  </script>
+</body>
+</html>

@@ -12,7 +12,7 @@ internal object BundledTree {
         }
         val base = "/bin/$sub/$name"
         val index = BundledTree::class.java.getResourceAsStream("$base/files.txt") ?: run {
-            System.err.println("bundled $name not found: $base")
+            DesktopLog.w("Desktop", "bundled $name not found: $base")
             return null
         }
         val files = index.bufferedReader().use { it.readLines() }
@@ -24,12 +24,12 @@ internal object BundledTree {
             val target = File(destination, relative)
             target.parentFile?.mkdirs()
             val stream = BundledTree::class.java.getResourceAsStream("$base/$relative") ?: run {
-                System.err.println("bundled $name is missing $relative")
+                DesktopLog.w("Desktop", "bundled $name is missing $relative")
                 return null
             }
             val copied = runCatching { stream.use { input -> target.outputStream().use { input.copyTo(it) } } }
             if (copied.isFailure && !(target.isFile && target.length() > 0)) {
-                System.err.println("could not extract $relative: ${copied.exceptionOrNull()?.message}")
+                DesktopLog.w("Desktop", "could not extract $relative: ${copied.exceptionOrNull()?.message}")
                 return null
             }
             target.setExecutable(true, false)

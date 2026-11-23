@@ -14,7 +14,7 @@ internal object BundledBinary {
         if (Os.current == Os.WINDOWS) {
             windowsCompanions.forEach { companion ->
                 copy(workDir, sub, companion)
-                    ?: System.err.println("bundled $companion missing next to $name; it will not start")
+                    ?: DesktopLog.w("Desktop", "bundled $companion missing next to $name; it will not start")
             }
         }
         out.setExecutable(true)
@@ -25,7 +25,7 @@ internal object BundledBinary {
         val res = "/bin/$sub/$name"
         val out = File(workDir, name)
         val stream = BundledBinary::class.java.getResourceAsStream(res) ?: run {
-            System.err.println("bundled $name not found: $res")
+            DesktopLog.w("Desktop", "bundled $name not found: $res")
             return null
         }
         return runCatching {

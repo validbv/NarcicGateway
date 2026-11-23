@@ -2,7 +2,15 @@ name: desktop-release
 
 on:
   workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag"
+        required: false
+        default: "4.2.4-desk"
   workflow_call:
+  push:
+    tags:
+      - "*desk*"
 
 permissions:
   contents: write
@@ -56,6 +64,14 @@ jobs:
             [ -n "$src" ] || { echo "::error::'$from' was not in artifact '$art'"; exit 1; }
             cp "$src" "$dest/$to"
           done
+          # Aether core: optional, so a release still builds if its natives job has not produced it yet.
+          rm -rf "/tmp/nat/aether-linux"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "aether-linux" --dir "/tmp/nat/aether-linux" \
+             && src=$(find "/tmp/nat/aether-linux" -type f -name "aether*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/aether"
+          else
+            echo "::warning::the Aether core (aether-linux) is not in the natives run; Aether will say so on this desktop"
+          fi
           chmod +x "$dest"/*
           find /tmp/nat -name 'libcronet.so' -exec cp {} "$dest/" \; || true
           rm -rf "/tmp/nat/tor-linux" "$dest/tor"
@@ -174,6 +190,14 @@ jobs:
             [ -n "$src" ] || { echo "::error::'$from' was not in artifact '$art'"; exit 1; }
             cp "$src" "$dest/$to"
           done
+          # Aether core: optional, so a release still builds if its natives job has not produced it yet.
+          rm -rf "/tmp/nat/aether-windows"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "aether-windows" --dir "/tmp/nat/aether-windows" \
+             && src=$(find "/tmp/nat/aether-windows" -type f -name "aether*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/aether.exe"
+          else
+            echo "::warning::the Aether core (aether-windows) is not in the natives run; Aether will say so on this desktop"
+          fi
           rm -rf "/tmp/nat/tor-windows" "$dest/tor"
           gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "tor-windows" --dir "/tmp/nat/tor-windows" \
             || { echo "::error::artifact 'tor-windows' is missing; run the desktop-natives workflow first"; exit 1; }
@@ -262,6 +286,14 @@ jobs:
             [ -n "$src" ] || { echo "::error::'$from' was not in artifact '$art'"; exit 1; }
             cp "$src" "$dest/$to"
           done
+          # Aether core: optional, so a release still builds if its natives job has not produced it yet.
+          rm -rf "/tmp/nat/aether-macos-$ARCH"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "aether-macos-$ARCH" --dir "/tmp/nat/aether-macos-$ARCH" \
+             && src=$(find "/tmp/nat/aether-macos-$ARCH" -type f -name "aether*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/aether"
+          else
+            echo "::warning::the Aether core (aether-macos-$ARCH) is not in the natives run; Aether will say so on this desktop"
+          fi
           chmod +x "$dest"/*
           rm -rf "/tmp/nat/tor-macos-$ARCH" "$dest/tor"
           gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "tor-macos-$ARCH" --dir "/tmp/nat/tor-macos-$ARCH" \
@@ -291,3 +323,51 @@ jobs:
           name: desktop-macos-${{ matrix.arch }}
           path: dist/*
           retention-days: 14
+
+  publish:
+    needs: [linux, windows, macos]
+    if: always() && !cancelled() && (needs.linux.result == 'success' || needs.windows.result == 'success' || needs.macos.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the version
+        id: v
+        run: echo "name=$(grep '^narcicgeteway.versionName=' gradle.properties | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { name: desktop-windows, path: dist }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { name: desktop-linux, path: dist }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { name: desktop-macos-arm64, path: dist }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { name: desktop-macos-x86_64, path: dist }
+      - name: Create or update release for desktop
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          V='${{ steps.v.outputs.name }}'
+          TAG='${{ inputs.tag_name }}'
+          if [ -z "$TAG" ]; then
+            TAG="$GITHUB_REF_NAME"
+          fi
+          if [ -z "$TAG" ] || [ "$TAG" = "main" ]; then
+            TAG="4.2.4-desk"
+          fi
+          echo "Target tag: $TAG"
+          ls -lh dist
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists, uploading assets..."
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
+              --title "Narcic Getway Desktop $TAG" --notes "Release $TAG for Desktop (Windows, Linux, macOS)."
+          fi
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Also uploading desktop assets to v$V..."
+            gh release upload "v$V" dist/* --repo "$GITHUB_REPOSITORY" --clobber || true
+          fi
