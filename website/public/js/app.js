@@ -8,10 +8,80 @@ let qrcodeInstance = null;
 
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {
+  initTheme();
   detectUserOS();
   loadSiteInfo();
   loadReleases();
 });
+
+/**
+ * Theme Manager (System / Dark / Light)
+ */
+function initTheme() {
+  const savedTheme = localStorage.getItem('narcic_theme') || 'system';
+  applyTheme(savedTheme);
+
+  // Listen to system changes
+  const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  mediaQuery.addEventListener('change', () => {
+    if ((localStorage.getItem('narcic_theme') || 'system') === 'system') {
+      applyTheme('system');
+    }
+  });
+}
+
+function applyTheme(mode) {
+  const root = document.documentElement;
+  const isSystemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  let effectiveDark = true;
+
+  if (mode === 'dark') {
+    effectiveDark = true;
+  } else if (mode === 'light') {
+    effectiveDark = false;
+  } else {
+    // system
+    effectiveDark = isSystemDark;
+  }
+
+  if (effectiveDark) {
+    root.classList.add('dark');
+    root.classList.remove('light');
+  } else {
+    root.classList.remove('dark');
+    root.classList.add('light');
+  }
+
+  // Update navbar button state
+  const icon = document.getElementById('themeToggleIcon');
+  const text = document.getElementById('themeToggleText');
+  if (icon && text) {
+    if (mode === 'dark') {
+      icon.setAttribute('data-lucide', 'moon');
+      text.innerText = 'شب';
+    } else if (mode === 'light') {
+      icon.setAttribute('data-lucide', 'sun');
+      text.innerText = 'روز';
+    } else {
+      icon.setAttribute('data-lucide', 'monitor');
+      text.innerText = 'سیستم';
+    }
+    if (window.lucide) lucide.createIcons();
+  }
+}
+
+function cycleTheme() {
+  const current = localStorage.getItem('narcic_theme') || 'system';
+  let next = 'dark';
+  if (current === 'system') next = 'dark';
+  else if (current === 'dark') next = 'light';
+  else next = 'system';
+
+  localStorage.setItem('narcic_theme', next);
+  applyTheme(next);
+  const label = next === 'system' ? 'حالت هماهنگ با سیستم فعال شد.' : (next === 'dark' ? 'حالت شب فعال شد.' : 'حالت روز فعال شد.');
+  showToast(label);
+}
 
 /**
  * Detect Visitor's Operating System
@@ -80,19 +150,15 @@ async function loadSiteInfo() {
     // Total Downloads
     const heroTotalDownloads = document.getElementById('heroTotalDownloads');
     if (heroTotalDownloads && totalDownloads !== undefined) {
-      heroTotalDownloads.innerText = formatNumberPersian(totalDownloads) + '+';
+      heroTotalDownloads.innerText = formatNumberPersian(totalDownloads);
     }
 
-    // Social Links
+    // Social Links (Only Telegram)
     if (settings.telegramChannel) {
       const navTg = document.getElementById('navTelegramLink');
       const footerTg = document.getElementById('footerTelegram');
       if (navTg) navTg.href = settings.telegramChannel;
       if (footerTg) footerTg.href = settings.telegramChannel;
-    }
-    if (settings.githubRepo) {
-      const footerGh = document.getElementById('footerGithub');
-      if (footerGh) footerGh.href = settings.githubRepo;
     }
 
   } catch (err) {
@@ -155,12 +221,24 @@ function setupSmartDownloadButton() {
   if (matched && btn) {
     btn.href = `/api/download/${matched.id}`;
     btn.onclick = () => {
-      showToast(`دانلود ${matched.title} آغاز شد.`);
+      onUserDownload(matched.id, matched.title);
     };
     const smartDownloadText = document.getElementById('smartDownloadText');
     if (smartDownloadText) {
       smartDownloadText.innerText = `دانلود مستقیم ${matched.title} (${matched.version})`;
     }
+  }
+}
+
+function onUserDownload(id, title) {
+  showToast(`دانلود ${title || 'فایل'} آغاز شد.`);
+  const rel = allReleases.find(r => r.id === id);
+  if (rel) {
+    rel.downloadsCount = (rel.downloadsCount || 0) + 1;
+    setTimeout(() => {
+      renderReleases();
+      loadSiteInfo();
+    }, 1200);
   }
 }
 
@@ -205,7 +283,7 @@ function renderReleases() {
 
             <div class="flex items-center gap-2">
               ${rel.isLatest ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-500 text-black">آخرین نسخه</span>' : ''}
-              <span class="text-xs font-mono text-gray-400 font-bold">v${rel.version}</span>
+              <span class="text-xs font-mono text-cyan-300 font-bold">v${rel.version}</span>
             </div>
           </div>
 
@@ -213,12 +291,12 @@ function renderReleases() {
             ${escapeHtml(rel.title)}
           </h3>
 
-          <div class="flex items-center gap-3 text-xs text-gray-400 font-mono mb-4">
-            <span class="bg-gray-900/80 px-2 py-0.5 rounded border border-gray-800">${rel.arch.toUpperCase()}</span>
+          <div class="flex items-center gap-3 text-xs text-slate-200 font-mono mb-4">
+            <span class="bg-gray-900/80 px-2 py-0.5 rounded border border-gray-700 text-slate-200 font-bold">${rel.arch.toUpperCase()}</span>
             <span>•</span>
-            <span>${sizeStr}</span>
+            <span class="text-slate-200 font-bold">${sizeStr}</span>
             <span>•</span>
-            <span class="text-emerald-400 flex items-center gap-1">
+            <span class="text-emerald-400 font-bold flex items-center gap-1">
               <i data-lucide="download" class="w-3 h-3"></i>
               ${formatNumberPersian(rel.downloadsCount || 0)} دانلود
             </span>
@@ -226,12 +304,12 @@ function renderReleases() {
 
           <!-- Changelog snippet -->
           ${rel.changelog ? `
-            <div class="mb-5 bg-black/40 rounded-xl p-3 border border-gray-900 text-xs text-gray-300 leading-relaxed font-sans">
-              <div class="font-bold text-gray-400 text-[11px] mb-1 flex items-center gap-1">
+            <div class="mb-5 bg-black/50 rounded-xl p-3 border border-gray-800 text-xs text-slate-100 leading-relaxed font-sans">
+              <div class="font-bold text-slate-200 text-xs mb-1.5 flex items-center gap-1">
                 <i data-lucide="sparkles" class="w-3 h-3 text-cyan-400"></i>
-                تغییرات این نسخه:
+                <span>تغییرات این نسخه:</span>
               </div>
-              <div class="whitespace-pre-line text-[11.5px] text-gray-300 line-clamp-3">${escapeHtml(rel.changelog)}</div>
+              <div class="whitespace-pre-line text-xs text-slate-100 line-clamp-3 leading-relaxed">${escapeHtml(rel.changelog)}</div>
             </div>
           ` : ''}
         </div>
@@ -240,13 +318,13 @@ function renderReleases() {
         <div class="space-y-2.5 pt-2 border-t border-gray-800/80">
           
           <!-- Direct Download Button -->
-          <a href="/api/download/${rel.id}" onclick="showToast('دانلود ${escapeHtml(rel.title)} آغاز شد.')" class="btn-cyber-primary w-full py-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-lg">
+          <a href="/api/download/${rel.id}" onclick="onUserDownload('${rel.id}', '${escapeHtml(rel.title)}')" class="btn-cyber-primary w-full py-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-lg">
             <i data-lucide="download" class="w-4 h-4"></i>
             <span>دانلود مستقیم با سرعت بالا</span>
           </a>
 
           <!-- Auxiliary Tools -->
-          <div class="grid grid-cols-3 gap-1.5 text-[11px] font-medium text-gray-400">
+          <div class="grid grid-cols-3 gap-1.5 text-xs font-semibold text-slate-200">
             
             <button onclick="copyToClipboard('${downloadUrl}', 'لینک مستقیم دانلود کپی شد.')" class="bg-gray-900/80 hover:bg-gray-800 p-2 rounded-lg border border-gray-800 hover:text-white flex items-center justify-center gap-1 transition-all" title="کپی لینک مستقیم">
               <i data-lucide="copy" class="w-3.5 h-3.5"></i>

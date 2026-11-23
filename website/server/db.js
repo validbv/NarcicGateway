@@ -17,120 +17,41 @@ const defaultState = {
   settings: {
     siteTitle: 'نرسیس گیت‌وی | Narcic Gateway',
     siteSlogan: 'کلاینت پرسرعت، چند‌هسته‌ای و ضد‌فیلتر برای دسترسی به اینترنت آزاد',
-    announcement: 'نسخه جدید نرسیس گیت‌وی با پشتیبانی قدرتمند از Hysteria 2 و Sing-box منتشر شد!',
+    announcement: 'نسخه رسمی ۴.۲.۴ نرسیس گیت‌وی با ارتقای هسته‌های Xray 26.11 و Sing-box 1.15 منتشر شد!',
     announcementActive: true,
     telegramChannel: 'https://t.me/Narcic_team',
-    githubRepo: 'https://github.com/valid7996/Narcic-Getway',
     supportContact: 'https://t.me/Narcic_team',
     maintenanceMode: false,
     appScheme: 'narcicgeteway://'
   },
   admin: {
-    username: process.env.ADMIN_USER || 'admin',
-    passwordHash: '', // Will be initialized by auth.js
-    salt: '',
+    username: process.env.ADMIN_USER || 'NarcicAdmin_98X',
+    passwordHash: '2882d0647f0553869707b70a5125505520b204e1f432ba1425f6df364ae4c883daeef9a3c75d6ec944fd9b408ce5cb7ed91f7a2abbf294f110118d37da27d2dc',
+    salt: '8481c88d3e3c89f452d8efc2ecd781cf',
     lastLogin: null
   },
   releases: [
     {
-      id: 'narcic-android-universal-v2.4.0',
-      title: 'نسخه رسمی اندروید (Universal)',
-      version: '2.4.0',
-      platform: 'android',
-      arch: 'universal',
-      releaseType: 'stable',
-      filename: 'NarcicGateway-v2.4.0-universal.apk',
-      originalName: 'NarcicGateway-v2.4.0-universal.apk',
-      fileSize: 48500000,
-      sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-      changelog: '• اضافه شدن هسته فوق سریع Hysteria 2\n• پشتیبانی از پروتکل‌های AmneziaWG و VLESS REALITY\n• بهبود پایداری در شرایط اختلال شدید DPI\n• رادار پایش لحظه‌ای پینگ و اتصال هوشمند',
-      isLatest: true,
-      isVisible: true,
-      downloadsCount: 1420,
-      createdAt: '2026-11-20T10:00:00.000Z',
-      updatedAt: '2026-11-20T10:00:00.000Z'
-    },
-    {
-      id: 'narcic-android-arm64-v2.4.0',
-      title: 'نسخه بهینه اندروید (ARM64-v8a)',
-      version: '2.4.0',
+      id: 'narcic-android-arm64-v4.2.4',
+      title: 'نسخه رسمی اندروید (ARM64-v8a) — پیشنهادی',
+      version: '4.2.4',
       platform: 'android',
       arch: 'arm64-v8a',
       releaseType: 'stable',
-      filename: 'NarcicGateway-v2.4.0-arm64-v8a.apk',
-      originalName: 'NarcicGateway-v2.4.0-arm64-v8a.apk',
-      fileSize: 34200000,
-      sha256: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
-      changelog: '• بهینه‌سازی شده برای مصرف حداقل باتری روی پردازنده‌های ۶۴ بیتی\n• عملکرد حداکثری هسته Sing-box',
+      filename: 'NarcicGetway-4.2.4-arm64-v8a.apk',
+      originalName: 'NarcicGetway-4.2.4-arm64-v8a.apk',
+      fileSize: 125277038,
+      sha256: '80aca63fdb23597007ced1621e8418a661de9afe0320559439268348b8cfb4c6',
+      changelog: '• ارتقای هسته به Xray-core 26.11.9 و Sing-box 1.15\n• رفع مشکل قطعی و صفر شدن ترافیک در پروتکل VLESS Vision\n• پشتیبانی از فینگرپرینت جدید کروم ۱۵۵ (hellochrome_155)\n• پشتیبانی کامل از پروتکل MASQUE روی هسته Sing-box\n• پشتیبانی از پین کردن گواهی امنیتی (Certificate Pinning)\n• رفع باگ اتصالات IKEv2 در اندروید ۱۱ و ۱۲\n• بهینه‌سازی مصرف باتری در حالت خاموش بودن صفحه',
       isLatest: true,
       isVisible: true,
-      downloadsCount: 2310,
-      createdAt: '2026-11-20T10:00:00.000Z',
-      updatedAt: '2026-11-20T10:00:00.000Z'
-    },
-    {
-      id: 'narcic-windows-x64-v2.4.0',
-      title: 'نسخه دسکتاپ ویندوز (MSI Installer)',
-      version: '2.4.0',
-      platform: 'windows',
-      arch: 'x86_64',
-      releaseType: 'stable',
-      filename: 'NarcicGateway-v2.4.0-windows-x64.msi',
-      originalName: 'NarcicGateway-v2.4.0-windows-x64.msi',
-      fileSize: 62400000,
-      sha256: '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8',
-      changelog: '• کلاینت کامل دسکتاپ ویندوز با رابط شیشه‌ای Liquid UI\n• قابلیت System Proxy و Tun Mode با کارت شبکه مجازی Wintun\n• پشتیبانی از مانیتورینگ زنده ترافیک و میانبرهای کیبورد',
-      isLatest: true,
-      isVisible: true,
-      downloadsCount: 890,
-      createdAt: '2026-11-20T10:30:00.000Z',
-      updatedAt: '2026-11-20T10:30:00.000Z'
-    },
-    {
-      id: 'narcic-linux-appimage-v2.4.0',
-      title: 'نسخه لینوکس (AppImage Portable)',
-      version: '2.4.0',
-      platform: 'linux',
-      arch: 'x86_64',
-      releaseType: 'stable',
-      filename: 'NarcicGateway-v2.4.0-linux-x86_64.AppImage',
-      originalName: 'NarcicGateway-v2.4.0-linux-x86_64.AppImage',
-      fileSize: 68100000,
-      sha256: '4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a',
-      changelog: '• بدون نیاز به نصب (قابل اجرا روی اوبونتو، دبیان، فدورا، آرچ)\n• اتصال از طریق Tun Mode و IP Tables',
-      isLatest: true,
-      isVisible: true,
-      downloadsCount: 340,
-      createdAt: '2026-11-21T12:00:00.000Z',
-      updatedAt: '2026-11-21T12:00:00.000Z'
+      downloadsCount: 0,
+      createdAt: '2026-11-23T14:30:00.000Z',
+      updatedAt: '2026-11-23T14:30:00.000Z'
     }
   ],
-  downloadLogs: [
-    {
-      id: 'log-1',
-      releaseId: 'narcic-android-arm64-v2.4.0',
-      platform: 'android',
-      version: '2.4.0',
-      ipMasked: '5.127.***.***',
-      userAgent: 'Mozilla/5.0 (Android 14; Mobile)',
-      timestamp: '2026-11-23T12:30:00.000Z'
-    },
-    {
-      id: 'log-2',
-      releaseId: 'narcic-windows-x64-v2.4.0',
-      platform: 'windows',
-      version: '2.4.0',
-      ipMasked: '2.188.***.***',
-      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-      timestamp: '2026-11-23T13:45:00.000Z'
-    }
-  ],
-  dailyStats: {
-    '2026-11-20': 520,
-    '2026-11-21': 980,
-    '2026-11-22': 1450,
-    '2026-11-23': 2010
-  }
+  downloadLogs: [],
+  dailyStats: {}
 };
 
 class Database {

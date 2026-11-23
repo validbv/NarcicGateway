@@ -5,16 +5,15 @@
     "announcement": "نسخه رسمی ۴.۲.۴ نرسیس گیت‌وی با ارتقای هسته‌های Xray 26.11 و Sing-box 1.15 و رفع کامل اختلالات منتشر شد!",
     "announcementActive": true,
     "telegramChannel": "https://t.me/Narcic_team",
-    "githubRepo": "https://github.com/valid7996/Narcic-Getway",
     "supportContact": "https://t.me/Narcic_team",
     "maintenanceMode": false,
     "appScheme": "narcicgeteway://"
   },
   "admin": {
-    "username": "admin",
-    "passwordHash": "f2e43c4cfc0fdf00b9d033cb8323a649d4f18ea25ab48ed3c9e10ca0050dc554db87a6a72b85969435a94160d910259c4cb10e9a70743de2cbcf56a1c52395d7",
-    "salt": "b1ec022c049fa542b48cf016c878d4ae",
-    "lastLogin": "2026-11-23T13:10:42.417Z"
+    "username": "NarcicAdmin_98X",
+    "passwordHash": "4ebab9292e80c44732a4ca76f782ee2e0d0f2c7656c185a361351e7dbb5b8b3239a0f7a6db639c6f90eb58961f409d375537b2939d6347c32790bb976514d8f6",
+    "salt": "aec1ee5eff7dba3435d1c17b445d8092",
+    "lastLogin": null
   },
   "releases": [
     {
@@ -31,7 +30,7 @@
       "changelog": "• ارتقای هسته به Xray-core 26.11.9 و Sing-box 1.15\n• رفع مشکل قطعی و صفر شدن ترافیک در پروتکل VLESS Vision\n• پشتیبانی از فینگرپرینت جدید کروم ۱۵۵ (hellochrome_155)\n• پشتیبانی کامل از پروتکل MASQUE روی هسته Sing-box\n• پشتیبانی از پین کردن گواهی امنیتی (Certificate Pinning)\n• رفع باگ اتصالات IKEv2 در اندروید ۱۱ و ۱۲\n• بهینه‌سازی مصرف باتری در حالت خاموش بودن صفحه",
       "isLatest": true,
       "isVisible": true,
-      "downloadsCount": 3841,
+      "downloadsCount": 0,
       "createdAt": "2026-11-23T14:30:00.000Z",
       "updatedAt": "2026-11-23T14:30:00.000Z"
     },
@@ -49,7 +48,7 @@
       "changelog": "• شامل تمام معماری‌های سخت‌افزاری (قابل نصب روی همه دستگاه‌های اندرویدی)\n• پایداری تضمین‌شده در تمام شرایط شبکه",
       "isLatest": false,
       "isVisible": true,
-      "downloadsCount": 2750,
+      "downloadsCount": 0,
       "createdAt": "2026-10-06T09:40:00.000Z",
       "updatedAt": "2026-10-06T09:40:00.000Z"
     },
@@ -67,7 +66,7 @@
       "changelog": "• طراحی‌شده اختصاصی برای گوشی‌های قدیمی و پردازنده‌های ۳۲ بیتی با مصرف رم بسیار کم",
       "isLatest": false,
       "isVisible": true,
-      "downloadsCount": 1180,
+      "downloadsCount": 0,
       "createdAt": "2026-10-06T09:40:00.000Z",
       "updatedAt": "2026-10-06T09:40:00.000Z"
     },
@@ -85,44 +84,11 @@
       "changelog": "• مخصوص شبیه‌سازهای اندروید روی کامپیوتر (Nox, BlueStacks, LDPlayer) و تبلت‌های x86",
       "isLatest": false,
       "isVisible": true,
-      "downloadsCount": 640,
+      "downloadsCount": 0,
       "createdAt": "2026-10-06T09:40:00.000Z",
       "updatedAt": "2026-10-06T09:40:00.000Z"
     }
   ],
-  "downloadLogs": [
-    {
-      "id": "dl-1795439122704-xsgd",
-      "releaseId": "narcic-android-arm64-v4.2.4",
-      "platform": "android",
-      "version": "4.2.4",
-      "userAgent": "curl/8.18.0",
-      "ipMasked": "127.0.***.***",
-      "timestamp": "2026-11-23T13:05:22.704Z"
-    },
-    {
-      "id": "log-1",
-      "releaseId": "narcic-android-arm64-v2.4.0",
-      "platform": "android",
-      "version": "2.4.0",
-      "ipMasked": "5.127.***.***",
-      "userAgent": "Mozilla/5.0 (Android 14; Mobile)",
-      "timestamp": "2026-11-23T12:30:00.000Z"
-    },
-    {
-      "id": "log-2",
-      "releaseId": "narcic-windows-x64-v2.4.0",
-      "platform": "windows",
-      "version": "2.4.0",
-      "ipMasked": "2.188.***.***",
-      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-      "timestamp": "2026-11-23T13:45:00.000Z"
-    }
-  ],
-  "dailyStats": {
-    "2026-11-20": 520,
-    "2026-11-21": 980,
-    "2026-11-22": 1450,
-    "2026-11-23": 2011
-  }
+  "downloadLogs": [],
+  "dailyStats": {}
 }

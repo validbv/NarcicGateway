@@ -51,14 +51,15 @@ export function verifyToken(token) {
 export function initAdminAuth() {
   const admin = db.getAdmin();
   if (!admin.passwordHash || !admin.salt) {
-    const defaultPassword = process.env.ADMIN_PASSWORD || 'admin123';
+    const defaultPassword = process.env.ADMIN_PASSWORD || 'NrG#2026!SecuRe$987x';
+    const defaultUser = process.env.ADMIN_USER || 'NarcicAdmin_98X';
     const { hash, salt } = hashPassword(defaultPassword);
     db.updateAdmin({
-      username: admin.username || 'admin',
+      username: admin.username || defaultUser,
       passwordHash: hash,
       salt: salt
     });
-    console.log(`[AUTH] Admin initialized. Username: ${admin.username || 'admin'}, Default password: ${defaultPassword}`);
+    console.log(`[AUTH] Admin initialized. Username: ${admin.username || defaultUser}`);
   }
 }
 

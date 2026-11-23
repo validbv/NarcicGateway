@@ -621,7 +621,7 @@ async function loadSettings() {
 
     document.getElementById('setSiteTitle').value = settings.siteTitle || '';
     document.getElementById('setTelegram').value = settings.telegramChannel || '';
-    document.getElementById('setGithub').value = settings.githubRepo || '';
+    if (document.getElementById('setSupport')) document.getElementById('setSupport').value = settings.supportContact || '';
     document.getElementById('setAppScheme').value = settings.appScheme || 'narcicgeteway://';
     document.getElementById('setAnnouncement').value = settings.announcement || '';
     document.getElementById('setAnnouncementActive').checked = Boolean(settings.announcementActive);
@@ -635,7 +635,7 @@ async function handleSettingsSubmit(e) {
   const updates = {
     siteTitle: document.getElementById('setSiteTitle').value,
     telegramChannel: document.getElementById('setTelegram').value,
-    githubRepo: document.getElementById('setGithub').value,
+    supportContact: document.getElementById('setSupport') ? document.getElementById('setSupport').value : '',
     appScheme: document.getElementById('setAppScheme').value,
     announcement: document.getElementById('setAnnouncement').value,
     announcementActive: document.getElementById('setAnnouncementActive').checked
