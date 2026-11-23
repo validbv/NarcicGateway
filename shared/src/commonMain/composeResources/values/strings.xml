@@ -530,6 +530,7 @@
     <string name="summary_pref_mux_enabled">Faster, but connectivity can become unstable</string>
     <string name="title_pref_mux_concurrency">TCP connections</string>
     <string name="summary_pref_mux_concurrency">Range -1 to 1024</string>
+    <string name="mux_concurrency_note">Xray runs any value from 0 to 128 as 128. Set more than 128 to change it, or -1 to turn mux off for TCP.</string>
     <string name="title_pref_mux_xudp_concurrency">XUDP connections</string>
     <string name="title_pref_mux_xudp_quic">QUIC handling in the mux tunnel</string>
 
@@ -1252,7 +1253,7 @@
     <string name="title_singbox_uot">UDP over TCP</string>
     <string name="summary_singbox_uot">Carries UDP inside the connection, for servers whose protocol offers it</string>
     <string name="title_singbox_stack">Network stack</string>
-    <string name="singbox_stack_auto">Leave as the config says</string>
+    <string name="singbox_stack_auto">Automatic: sing-box's new built-in stack, unless the config sets one</string>
     <string name="title_singbox_strict_route">Strict route</string>
     <string name="summary_singbox_strict_route">Refuses traffic that tries to leave around the tunnel</string>
     <string name="title_singbox_nat">Keep one port per app (UDP)</string>

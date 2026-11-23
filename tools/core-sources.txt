@@ -1,17 +1,16 @@
 # Lines marked HEAD follow the newest commit of that repo. The old pinned commits are kept at the bottom
 # as comments: to go back, put a line's old commit in place of HEAD.
-vendor/AndroidLibXrayLite       https://github.com/CluvexStudio/AndroidLibXrayLite.git    b55323a6a9021edb7186967f2014c20cdca319ef
-vendor/xray-core                https://github.com/CluvexStudio/Xray-core.git             7b4c3ceb15346d601ca7ec08e1c9a0c3e1228b62
+vendor/AndroidLibXrayLite       https://github.com/CluvexStudio/AndroidLibXrayLite.git    fa362ccbef0536051c237aea366b86b452b4a01a
+vendor/xray-core                https://github.com/CluvexStudio/Xray-core.git             4b8fb20fbd4b5292a66b5f45b8c229bd9e222acc
 vendor/qpack-patched            https://github.com/CluvexStudio/qpack.git                 9442fc625d9485b450bc7f4c0e314b3648a0c4d4
-reference/psiphon-tunnel-core   https://github.com/CluvexStudio/psiphon-tunnel-core.git   2956a96b56fe09b99e72a8eb4bed3e79d29e3543
-reference/sing-openvpn          https://github.com/CluvexStudio/sing-openvpn.git          e060dda5b1f12c64c33df5bdde6e28394a9863dd
+reference/psiphon-tunnel-core   https://github.com/CluvexStudio/psiphon-tunnel-core.git   83aa73b9b982e7421e00117f5b0c5aceb5dda452
+reference/sing-openvpn          https://github.com/CluvexStudio/sing-openvpn.git          ed30b77b666c13ad4e882e3527e2ef7e2c5011d3
 reference/MasterDnsVPN          https://github.com/CluvexStudio/MasterDnsVPN.git          50b447bc41e6c930a0027507a1a9f492b6fc63b9
 reference/vaydns                https://github.com/anonvector/vaydns.git                  a0ff70110d5e96686ab8f4c8e1c44cd09be07a75
 reference/amneziawg-go          https://github.com/amnezia-vpn/amneziawg-go.git           b5928efb6ca19f0153958460c3d141f04abc5c2e
 reference/openconnect           https://github.com/CluvexStudio/Openconnect.git            be071398541d9b6bf5c29a50b41c489f2905db7c
 
-# OLD vendor/AndroidLibXrayLite       https://github.com/CluvexStudio/AndroidLibXrayLite.git    69966de475f26ca85ec76bdd73ff2b319b0f1557
-# OLD vendor/xray-core                https://github.com/CluvexStudio/Xray-core.git             dfc848c5a10f0b54cde046891f5b6d45c613e7d7
-# OLD vendor/qpack-patched            https://github.com/CluvexStudio/qpack.git                 9442fc625d9485b450bc7f4c0e314b3648a0c4d4
-# OLD reference/sing-openvpn          https://github.com/CluvexStudio/sing-openvpn.git          2f7ee8c3f0b98faa4ed7e1f9a7c8a0f82267b1a7
-# OLD reference/psiphon-tunnel-core   https://github.com/CluvexStudio/psiphon-tunnel-core.git   83aa73b9b982e7421e00117f5b0c5aceb5dda452
+# OLD vendor/AndroidLibXrayLite       https://github.com/CluvexStudio/AndroidLibXrayLite.git    b55323a6a9021edb7186967f2014c20cdca319ef
+# OLD vendor/xray-core                https://github.com/CluvexStudio/Xray-core.git             7b4c3ceb15346d601ca7ec08e1c9a0c3e1228b62
+# OLD reference/sing-openvpn          https://github.com/CluvexStudio/sing-openvpn.git          e060dda5b1f12c64c33df5bdde6e28394a9863dd
+# OLD reference/psiphon-tunnel-core   https://github.com/CluvexStudio/psiphon-tunnel-core.git   2956a96b56fe09b99e72a8eb4bed3e79d29e3543

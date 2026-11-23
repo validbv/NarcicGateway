@@ -112,6 +112,11 @@ private var bentoCard: Boolean = false
     private var useHevTun: Boolean = false
     private var useZepTun: Boolean = true
 
+    private var lastDownBps = 0L
+    private var lastUpBps = 0L
+    private var lastTotalDown = 0L
+    private var lastTotalUp = 0L
+
     override fun attachBaseContext(base: Context) {
         val tag = SettingsRepository.readLanguageTag(base)
         super.attachBaseContext(dev.valid7996.narcicgeteway.core.platform.LocaleManager.wrap(base, tag))
@@ -943,14 +948,20 @@ private var bentoCard: Boolean = false
 
     private fun ported(json: String, port: Int): String {
         val moved = XrayJsonBuilder.withLocalPorts(json, LocalPorts.XRAY_SOCKS, port)
-        return localAuth?.let { dev.valid7996.narcicgeteway.domain.config.LocalProxyAuth.secureXray(moved, it) } ?: moved
+        return localAuth?.let { dev.valid7996.narcicgeteway.domain.config.LocalProxyAuth.secureXray(moved, it, port) } ?: moved
     }
 
-    private fun freePairFor(preferred: Int): Int =
-        if (LocalPortPicker.isFree(preferred) && LocalPortPicker.isFree(preferred + 1)) preferred
-        else LocalPortPicker.pickPair(preferred + 2).also {
-            LogBus.append("W/Engine port $preferred is taken; using $it")
+    private fun freePairFor(preferred: Int): Int {
+        val deadline = System.currentTimeMillis() + PORT_WAIT_MS
+        while (true) {
+            if (LocalPortPicker.isFree(preferred) && LocalPortPicker.isFree(preferred + 1)) return preferred
+            if (System.currentTimeMillis() >= deadline) break
+            Thread.sleep(PORT_RETRY_MS)
         }
+        return LocalPortPicker.pickPair(preferred + 2).also {
+            LogBus.append("W/Engine port $preferred is taken by another app; using $it")
+        }
+    }
 
     private fun bridgeEngine(
         descriptor: ParcelFileDescriptor?,
@@ -1358,6 +1369,7 @@ private var bentoCard: Boolean = false
     private val powerManager by lazy { getSystemService(POWER_SERVICE) as android.os.PowerManager }
     @Volatile private var isScreenAwake = true
     private var screenReceiver: android.content.BroadcastReceiver? = null
+    private val statsWake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
 
     private fun registerScreenReceiver() {
         if (screenReceiver != null) return
@@ -1365,12 +1377,10 @@ private var bentoCard: Boolean = false
         val receiver = object : android.content.BroadcastReceiver() {
             override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
                 when (intent?.action) {
-                    android.content.Intent.ACTION_SCREEN_ON -> {
+                    android.content.Intent.ACTION_SCREEN_ON,
+                    android.content.Intent.ACTION_USER_PRESENT -> {
                         isScreenAwake = true
-                        if (connected) {
-                            statsJob?.cancel()
-                            startStatsLoop()
-                        }
+                        statsWake.trySend(Unit)
                     }
                     android.content.Intent.ACTION_SCREEN_OFF -> {
                         isScreenAwake = false
@@ -1381,9 +1391,13 @@ private var bentoCard: Boolean = false
         val filter = android.content.IntentFilter().apply {
             addAction(android.content.Intent.ACTION_SCREEN_ON)
             addAction(android.content.Intent.ACTION_SCREEN_OFF)
+            addAction(android.content.Intent.ACTION_USER_PRESENT)
         }
-        runCatching { registerReceiver(receiver, filter) }
-            .onSuccess { screenReceiver = receiver }
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                this, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }.onSuccess { screenReceiver = receiver }
     }
 
     private fun unregisterScreenReceiver() {
@@ -1398,7 +1412,7 @@ private var bentoCard: Boolean = false
         lastUidTx = -1L
         statsJob = scope.launch {
             val startedAt = android.os.SystemClock.elapsedRealtime()
-            var ticks = 0
+            var lastTickAt = startedAt
             var elapsed: Int
             var totalDown = 0L
             var totalUp = 0L
@@ -1406,10 +1420,11 @@ private var bentoCard: Boolean = false
             var waitMs = dev.valid7996.narcicgeteway.domain.power.PowerPolicy.cadence(screenOn = isScreenAwake).tickMs
             var lastPollSec = 0
             var lastNotifySec = 0
+            var wasAwake = true
+            var shownKey: String? = null
             var engineDeadSince = -1L
             while (isActive) {
-                val waited = waitMs
-                delay(waited)
+                kotlinx.coroutines.withTimeoutOrNull(waitMs) { statsWake.receive() }
                 val running = when (kind) {
                     VpnManager.KIND_PSIPHON -> psiphon?.isRunning == true
                     VpnManager.KIND_DNS_TUNNEL -> dnsTunnel?.isRunning == true
@@ -1458,8 +1473,10 @@ private var bentoCard: Boolean = false
                     VpnManager.onError(getString(R.string.zsx_expired))
                     break
                 }
-                elapsed = ((android.os.SystemClock.elapsedRealtime() - startedAt) / 1000).toInt()
-                ticks++
+                val now = android.os.SystemClock.elapsedRealtime()
+                val spanMs = (now - lastTickAt).coerceAtLeast(1L)
+                lastTickAt = now
+                elapsed = ((now - startedAt) / 1000).toInt()
                 val awake = isScreenAwake
                 val cadence = dev.valid7996.narcicgeteway.domain.power.PowerPolicy.cadence(screenOn = awake)
                 waitMs = cadence.tickMs
@@ -1498,13 +1515,29 @@ private var bentoCard: Boolean = false
                 totalDown += down
                 totalUp += up
 
-                val seconds = (waited / 1000L).coerceAtLeast(1L)
-                VpnManager.onMetrics(elapsed, down / seconds, up / seconds, totalDown, totalUp)
+                val downBps = down * 1000L / spanMs
+                val upBps = up * 1000L / spanMs
+                VpnManager.onMetrics(elapsed, downBps, upBps, totalDown, totalUp)
+                lastDownBps = downBps
+                lastUpBps = upBps
+                lastTotalDown = totalDown
+                lastTotalUp = totalUp
 
-                val repaint = if (cadence.notifySeconds > 0) elapsed - lastNotifySec >= cadence.notifySeconds else false
-                if (repaint) {
+                if (!awake) {
+                    wasAwake = false
+                    continue
+                }
+                val woke = !wasAwake
+                wasAwake = true
+                if (woke || (cadence.notifySeconds > 0 && elapsed - lastNotifySec >= cadence.notifySeconds)) {
                     lastNotifySec = elapsed
-                    if (showSpeed) notify(connectedNotification(down / seconds, up / seconds, totalDown, totalUp))
+                    if (showSpeed) {
+                        val key = notificationKey(downBps, upBps, totalDown, totalUp, elapsed)
+                        if (woke || key != shownKey) {
+                            shownKey = key
+                            notify(connectedNotification(downBps, upBps, totalDown, totalUp))
+                        }
+                    }
                     NrgWidgetProvider.refresh(this@NrgVpnService)
                 }
             }
@@ -1514,6 +1547,13 @@ private var bentoCard: Boolean = false
     private fun notify(notification: android.app.Notification) {
         getSystemService(NotificationManager::class.java)?.notify(VpnNotifications.NOTIFICATION_ID, notification)
     }
+
+    private fun notificationKey(downBps: Long, upBps: Long, totalDown: Long, totalUp: Long, elapsed: Int): String =
+        listOf(
+            dev.valid7996.narcicgeteway.ui.format.formatRate(downBps), dev.valid7996.narcicgeteway.ui.format.formatRate(upBps),
+            dev.valid7996.narcicgeteway.ui.format.formatBytes(totalDown), dev.valid7996.narcicgeteway.ui.format.formatBytes(totalUp),
+            remark, engineName, elapsed / 60,
+        ).joinToString("|")
 
     private fun VpnService.Builder.applyAppRules(settings: AppSettings, selfInTunnel: Boolean = false) {
         val self = packageName
@@ -1809,6 +1849,7 @@ private var bentoCard: Boolean = false
     }
 
     private fun startInForeground(notification: android.app.Notification) {
+        runCatching { notifications.createChannel() }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(VpnNotifications.NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -2090,6 +2131,8 @@ private var bentoCard: Boolean = false
         private const val TAG = "NrgVpnService"
 
         private const val ZEPTUN_PROOF_MS = 6_000L
+        private const val PORT_WAIT_MS = 4_000L
+        private const val PORT_RETRY_MS = 200L
 
         private const val NETWORK_SETTLE_MS = 1_500L
 

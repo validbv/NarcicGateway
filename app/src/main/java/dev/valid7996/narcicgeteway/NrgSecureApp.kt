@@ -30,6 +30,7 @@ class NrgSecureApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        dev.valid7996.narcicgeteway.core.PlatformHttpGuard.install()
         dev.valid7996.narcicgeteway.core.CrashHandler.install(this)
         dev.valid7996.narcicgeteway.platform.AppInfo.versionName = BuildConfig.VERSION_NAME
 

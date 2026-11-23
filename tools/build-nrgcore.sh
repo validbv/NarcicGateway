@@ -47,7 +47,7 @@ LDFLAGS="-checklinkname=0 -s -w -X runtime.godebugDefault=multipathtcp=0,tlssha1
 
 SINGBOX_TAGS="$(paste -sd, "$ROOT/tools/singbox-tags.txt")"
 
-TARGETS="${TARGETS:-android/arm64,android/arm,android/amd64}"
+TARGETS="${TARGETS:-android/arm64,android/arm,android/amd64,android/386}"
 
 RAW="$ROOT/app/libs/nrgcore-raw.aar"
 OUT="$ROOT/app/libs/nrgcore.aar"

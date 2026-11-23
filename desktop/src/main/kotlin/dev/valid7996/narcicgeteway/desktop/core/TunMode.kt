@@ -112,6 +112,7 @@ class TunMode(
                 |cleanup() {
                 |  [ -n "${'$'}DONE" ] && return
                 |  DONE=1
+                |  ip -4 rule del priority 9500 lookup main suppress_prefixlength 0 2>/dev/null || true
                 |  ip route del default dev $tunName 2>/dev/null || true
                 |$bypassDel
                 |  [ -n "${'$'}HEV" ] && kill ${'$'}HEV 2>/dev/null || true
@@ -123,6 +124,7 @@ class TunMode(
                 |HEV=${'$'}!
                 |for i in 1 2 3 4 5 6 7 8 9 10; do ip link show $tunName >/dev/null 2>&1 && break; sleep 0.3; done
                 |if ! ip link show $tunName >/dev/null 2>&1; then echo "hev did not create $tunName"; exit 1; fi
+                |ip -4 rule add priority 9500 lookup main suppress_prefixlength 0 2>/dev/null || true
                 |ip route add default dev $tunName metric 1 || true
                 |( while kill -0 ${'$'}HEV 2>/dev/null; do sleep 1; done; kill -TERM ${'$'}${'$'} 2>/dev/null ) &
                 |echo $READY_MARKER

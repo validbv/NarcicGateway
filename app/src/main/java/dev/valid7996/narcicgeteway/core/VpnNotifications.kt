@@ -53,7 +53,9 @@ class VpnNotifications(private val ctx: Context) {
         livePromotion: Boolean = true,
         chip: NotifChip = NotifChip.Speed,
         autoBadge: String? = null,
+        stop: PendingIntent? = null,
     ): android.app.Notification {
+        val disconnect = stop ?: stopTunnel()
         val title = BidiText.auto(server.ifBlank { ctx.getString(R.string.app_name) })
         val b = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_tile_nrg)
@@ -69,19 +71,20 @@ class VpnNotifications(private val ctx: Context) {
             .setRequestPromotedOngoing(livePromotion)
 
         return when (phase) {
-            is Phase.Connecting -> b.applyConnecting(phase.stage, protocolLabel).build()
+            is Phase.Connecting -> b.applyConnecting(phase.stage, protocolLabel, disconnect).build()
             Phase.Connected -> b.applyConnected(
                 autoBadge,
                 protocolLabel, downBps, upBps, totalDown, totalUp, connectedAt, showSpeed, chip,
-                title,
+                title, disconnect,
             ).build()
-            is Phase.Failed -> b.applyFailed(phase).build()
+            is Phase.Failed -> b.applyFailed(phase, disconnect).build()
         }
     }
 
     private fun NotificationCompat.Builder.applyConnecting(
         stage: Stage,
         protocolLabel: String,
+        disconnect: PendingIntent = stopTunnel(),
     ): NotificationCompat.Builder {
         val step = stage.ordinal.coerceIn(0, STAGE_COUNT)
         val progress = step * SEGMENT_LEN
@@ -107,7 +110,7 @@ class VpnNotifications(private val ctx: Context) {
             .setShortCriticalText(ctx.getString(R.string.notif_chip_connecting))
             .setSubText(protocolLabel.takeIf { it.isNotBlank() }?.let(BidiText::ltr))
             .setShowWhen(false)
-            .addAction(R.drawable.ic_close, ctx.getString(R.string.action_cancel), stopTunnel())
+            .addAction(R.drawable.ic_close, ctx.getString(R.string.action_cancel), disconnect)
     }
 
     private fun NotificationCompat.Builder.applyConnected(
@@ -121,6 +124,7 @@ class VpnNotifications(private val ctx: Context) {
         showSpeed: Boolean,
         chip: NotifChip,
         configName: String,
+        disconnect: PendingIntent = stopTunnel(),
     ): NotificationCompat.Builder {
         val (dl, dlU) = formatRate(downBps)
         val (ul, ulU) = formatRate(upBps)
@@ -157,7 +161,7 @@ class VpnNotifications(private val ctx: Context) {
             setTextViewText(R.id.notif_up_rate, BidiText.ltr("$ul $ulU"))
             setTextViewText(R.id.notif_up_label, ctx.getString(R.string.notif_up))
             setTextViewText(R.id.notif_session_totals, BidiText.auto(totals))
-            setOnClickPendingIntent(R.id.notif_action_disconnect, stopTunnel())
+            setOnClickPendingIntent(R.id.notif_action_disconnect, disconnect)
             setTextViewText(R.id.notif_action_disconnect, ctx.getString(R.string.action_disconnect))
             setOnClickPendingIntent(R.id.notif_action_open, openApp())
         }
@@ -174,7 +178,7 @@ class VpnNotifications(private val ctx: Context) {
             .setShowWhen(connectedAt > 0)
             .setWhen(connectedAt.takeIf { it > 0 } ?: System.currentTimeMillis())
             .setUsesChronometer(connectedAt > 0)
-            .addAction(R.drawable.ic_close, ctx.getString(R.string.action_disconnect), stopTunnel())
+            .addAction(R.drawable.ic_close, ctx.getString(R.string.action_disconnect), disconnect)
     }
 
     /** The flag emoji of a two-letter country code, or empty when unknown. */
@@ -224,6 +228,7 @@ class VpnNotifications(private val ctx: Context) {
 
     private fun NotificationCompat.Builder.applyFailed(
         phase: Phase.Failed,
+        disconnect: PendingIntent = stopTunnel(),
     ): NotificationCompat.Builder {
         val reason = BidiText.auto(phase.reason)
         val b = setContentTitle(ctx.getString(R.string.notif_title_disconnected))
@@ -235,7 +240,7 @@ class VpnNotifications(private val ctx: Context) {
         if (phase.retryable) {
             b.addAction(R.drawable.ic_sync, ctx.getString(R.string.action_retry), reconnect())
         }
-        return b.addAction(R.drawable.ic_close, ctx.getString(R.string.action_disconnect), stopTunnel())
+        return b.addAction(R.drawable.ic_close, ctx.getString(R.string.action_disconnect), disconnect)
     }
 
     private fun openApp(): PendingIntent =
@@ -275,6 +280,7 @@ class VpnNotifications(private val ctx: Context) {
 
         const val CHANNEL_ID = "nrg_vpn"
         const val NOTIFICATION_ID = 1
+        const val IKEV2_NOTIFICATION_ID = 2
 
         const val ACTION_CONNECT = "dev.valid7996.narcicgeteway.action.CONNECT"
 
