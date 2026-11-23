@@ -16,7 +16,7 @@ import dev.valid7996.narcicgeteway.domain.model.TrafficTileSize
 data class AccentPreset(val name: String, val light: Color, val dark: Color)
 
 val AccentPresets: List<AccentPreset> = listOf(
-    AccentPreset("Narcissus", Color(0xFF0A7B58), Color(0xFF6FDBA8)),
+    AccentPreset("Narcis", Color(0xFF0A7B58), Color(0xFF6FDBA8)),
     AccentPreset("Teal", Color(0xFF00897E), Color(0xFF52DDCF)),
     AccentPreset("Ocean", Color(0xFF1E63D0), Color(0xFFAAC7FF)),
     AccentPreset("Forest", Color(0xFF2E7D32), Color(0xFF9BD89B)),

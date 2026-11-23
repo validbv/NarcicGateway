@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Narcissus Gateway</string>
+    <string name="app_name">Narcic Getway</string>
     <string name="brand_tagline">خاص. سريع. ملكك.</string>
     <string name="nav_home">الرئيسية</string>
     <string name="nav_servers">الخوادم</string>
@@ -224,8 +224,8 @@
     <string name="zsx_wrong_password">Incorrect password</string>
     <string name="zsx_imported">Locked config imported</string>
     <string name="zsx_invalid">ليس ملف ‎.zsx صالحًا</string>
-    <string name="zsx_legacy">This locked config was made by an older version of Narcissus Gateway. Ask whoever shared it for a new copy.</string>
-    <string name="cd_app_logo">Narcissus Gateway logo</string>
+    <string name="zsx_legacy">This locked config was made by an older version of Narcic Getway. Ask whoever shared it for a new copy.</string>
+    <string name="cd_app_logo">Narcic Getway logo</string>
     <string name="cd_connection_status">Connection status</string>
     <string name="cd_settings">Open settings</string>
     <string name="manual_encryption">Encryption</string>
@@ -645,8 +645,8 @@
     <string name="engine_invalid_config_dnstunnel">تكوين نفق DNS غير صالح</string>
     <string name="engine_invalid_config_masterdns">تكوين MasterDNS غير صالح</string>
     <string name="engine_invalid_config_openconnect">تكوين OpenConnect غير صالح</string>
-    <string name="deeplink_open_label">استيراد إلى Narcissus Gateway</string>
-    <string name="engine_ikev2_needs_app">لا يمكن بدء ملفات تعريف IKEv2 بواسطة VPN الذي يعمل دائمًا. افتح Narcissus Gateway للاتصال.</string>
+    <string name="deeplink_open_label">استيراد إلى Narcic Getway</string>
+    <string name="engine_ikev2_needs_app">لا يمكن بدء ملفات تعريف IKEv2 بواسطة VPN الذي يعمل دائمًا. افتح Narcic Getway للاتصال.</string>
     <string name="auto_notif_remark">السيارات · %1$s</string>
     <string name="auto_no_members">لا يمكن استخدام أي خادم في هذه المجموعة بواسطة Auto</string>
     <string name="auto_group_all_short">جميع الخوادم</string>
@@ -770,7 +770,7 @@
     <string name="lock_share_text">مشاركة نصية</string>
     <string name="lock_qr_code">رمز QR</string>
     <string name="lock_expired">منتهي الصلاحية</string>
-    <string name="scanner_title">ماسح Narcissus Scanner</string>
+    <string name="scanner_title">ماسح Narcic Scanner</string>
     <string name="scanner_cdn_type">مزود CDN</string>
     <string name="scanner_custom_ip_range">نطاق IP مخصص (اختياري)</string>
     <string name="scanner_custom_ip_placeholder">مثال: 104.16.0.0/16</string>
@@ -895,7 +895,7 @@
     <string name="lock_toast_created_public">تم إنشاء التكوين المقفل العام بنجاح</string>
     <string name="lock_err_generating">خطأ في إنشاء التكوين المقفل: %1$s</string>
     <string name="lock_btn_generating">جاري الإنشاء…</string>
-    <string name="lock_share_header">🔒 تكوين مقفل مخصص - Narcissus Gateway</string>
+    <string name="lock_share_header">🔒 تكوين مقفل مخصص - Narcic Gateway</string>
     <string name="lock_share_name">🏷️ اسم التكوين: %1$s</string>
     <string name="lock_share_validity">⏳ مدة الصلاحية: %1$s</string>
     <string name="lock_share_permanent">دائم (بدون انتهاء)</string>
@@ -905,7 +905,7 @@
     <string name="lock_share_public_info">ℹ️ تفاصيل الخادم والتكوين مخفية تماماً وقابلة للاتصال لجميع مستخدمي التطبيق.</string>
     <string name="lock_share_note">📝 ملاحظة: %1$s</string>
     <string name="lock_share_link">🔗 رابط التكوين:</string>
-    <string name="lock_share_instructions">للتفعيل، قم باستيراد الرابط أعلاه أو ملف التكوين في تطبيق Narcissus Gateway (يتصل التكوين تلقائياً).</string>
+    <string name="lock_share_instructions">للتفعيل، قم باستيراد الرابط أعلاه أو ملف التكوين في تطبيق Narcic Gateway (يتصل التكوين تلقائياً).</string>
     <string name="card_countdown_days_hours_mins">%1$d يوم %2$d س %3$d د</string>
     <string name="card_countdown_days_mins">%1$d يوم %2$d د</string>
     <string name="card_countdown_hours_mins_secs">%1$d س %2$d د %3$d ث</string>

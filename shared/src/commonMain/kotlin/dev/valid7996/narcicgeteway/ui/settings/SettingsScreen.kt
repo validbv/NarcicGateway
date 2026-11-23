@@ -695,7 +695,7 @@ private fun RootPage(
             // Support & Donate
             MasonryWideTile(
                 title = stringResource(Res.string.support_title),
-                subtitle = "حمایت مالی از پروژه Narcissus برای بقای سرورها و توسعه برنامه",
+                subtitle = "حمایت مالی از پروژه نرسیس برای بقای سرورها و توسعه برنامه",
                 icon = Res.drawable.ic_favorite,
                 accentColor = Color(0xFFFF2D55),
                 gradientColors = listOf(Color(0xFF380E1C), Color(0xFF1F0710)),

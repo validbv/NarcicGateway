@@ -250,7 +250,7 @@ fun IpScannerScreen(
             item {
                 PageHeader(
                     title = stringResource(Res.string.scanner_title),
-                    subtitle = "Narcissus Scanner Pro Engine & TLS Certificate Checker",
+                    subtitle = "Narcic Scanner Pro Engine & TLS Certificate Checker",
                 )
             }
 

@@ -2,7 +2,7 @@
 
 <img src="docs/assets/icon.png" alt="Narcic Gateway Logo" width="128" height="128" />
 
-# 🛡️ Narcissus Gateway (نارسیسوس گیت‌وی)
+# 🛡️ Narcic Gateway (نرسیس گیت‌وی)
 
 **An ultra-fast, multi-core, privacy-first VPN & Proxy client for Android**  
 *Built for uncensored, secure, and resilient internet access.*

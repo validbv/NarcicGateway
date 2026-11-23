@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources><string name="app_name">Narcissus Gateway</string>
+<resources><string name="app_name">Narcic Getway</string>
     <string name="brand_tagline">Private. Fast. Yours.</string>
 
     <string name="nav_home">Home</string>
@@ -132,7 +132,7 @@
 
     <string name="vault_title">Vault</string>
     <string name="vault_intro_title">Locked configs</string>
-    <string name="vault_intro_body">Share a server as a .zsx file. The app connects without showing the config, but Narcissus Gateway is open source, so this keeps it out of sight rather than secret. A password decides who can import it.</string>
+    <string name="vault_intro_body">Share a server as a .zsx file. The app connects without showing the config, but Narcic Getway is open source, so this keeps it out of sight rather than secret. A password decides who can import it.</string>
     <string name="vault_create">Create locked config</string>
     <string name="vault_import">Import .zsx file</string>
     <string name="vault_empty_title">Your vault is empty</string>
@@ -278,9 +278,9 @@
     <string name="zsx_wrong_password">Incorrect password</string>
     <string name="zsx_imported">Locked config imported</string>
     <string name="zsx_invalid">Not a valid .zsx file</string>
-    <string name="zsx_legacy">This locked config was made by an older version of Narcissus Gateway. Ask whoever shared it for a new copy.</string>
+    <string name="zsx_legacy">This locked config was made by an older version of Narcic Getway. Ask whoever shared it for a new copy.</string>
 
-    <string name="cd_app_logo">Narcissus Gateway logo</string>
+    <string name="cd_app_logo">Narcic Getway logo</string>
     <string name="cd_connection_status">Connection status</string>
     <string name="cd_settings">Open settings</string>
 
@@ -324,7 +324,7 @@
     <string name="about_github">GitHub</string>
     <string name="about_thanks_valid7996">Special thanks to RobinHood</string>
     <string name="about_app_description_title">About &amp; Guide</string>
-    <string name="about_app_description_body">Narcissus Gateway is an advanced, multi-core secure proxy and VPN client supporting V2Ray (VLESS/VMess/Trojan/Shadowsocks), Aether, Hysteria 2, Psiphon, WireGuard, and DNS tunnels. Import your subscriptions or configs via narcicgeteway:// links, clipboard, or QR codes to enjoy fast, private, and censorship-resistant internet.</string>
+    <string name="about_app_description_body">Narcic Gateway is an advanced, multi-core secure proxy and VPN client supporting V2Ray (VLESS/VMess/Trojan/Shadowsocks), Aether, Hysteria 2, Psiphon, WireGuard, and DNS tunnels. Import your subscriptions or configs via narcicgeteway:// links, clipboard, or QR codes to enjoy fast, private, and censorship-resistant internet.</string>
     <string name="about_source_title">Open-source core</string>
     <string name="about_source_body">The core that carries your traffic is built on open-source projects licensed under GPL-3.0, LGPL-3.0 and MPL-2.0. Our patched sources are published, as those licences require.</string>
     <string name="about_source_xray">Xray core — our patches</string>
@@ -904,9 +904,9 @@
     <string name="update_checking">Checking…</string>
     <string name="update_up_to_date">You're on the latest version</string>
     <string name="update_check_failed">Couldn't check for updates</string>
-    <string name="rate_title">Rate Narcissus Gateway</string>
+    <string name="rate_title">Rate Narcic Getway</string>
     <string name="rate_summary">Leave a rating and review on Google Play</string>
-    <string name="rate_prompt_title">Enjoying Narcissus Gateway?</string>
+    <string name="rate_prompt_title">Enjoying Narcic Getway?</string>
     <string name="rate_prompt_body">A rating on Google Play helps other people find the app. It only takes a moment.</string>
     <string name="rate_action_rate">Rate</string>
     <string name="rate_action_later">Not now</string>
@@ -917,7 +917,7 @@
     <string name="personalize_upload_tile_sub">Colours the rectangle behind them</string>
     <string name="subs_ua_preset">User-Agent</string>
     <string name="subs_ua_v2rayng">v2rayNG (recommended)</string>
-    <string name="subs_ua_narcicgeteway">Narcissus Gateway</string>
+    <string name="subs_ua_narcicgeteway">Narcic Getway</string>
     <string name="subs_ua_custom">Custom</string>
     <string name="subs_ua_hint">Many providers only send their JSON custom configs to the v2rayNG User-Agent, and send plain links to anything else.</string>
     <string name="subs_edit">Edit subscription</string>
@@ -975,8 +975,8 @@
     <string name="add_group_subscription">Subscription</string>
 
     <string name="battery_opt_title">Battery optimisation</string>
-    <string name="battery_opt_on">Battery optimisation is on for Narcissus Gateway and can drop the tunnel in the background. Tap to open the system list and choose Don’t optimise.</string>
-    <string name="battery_opt_off">Narcissus Gateway is exempt. The tunnel will not be paused to save battery.</string>
+    <string name="battery_opt_on">Battery optimisation is on for Narcic Getway and can drop the tunnel in the background. Tap to open the system list and choose Don’t optimise.</string>
+    <string name="battery_opt_off">Narcic Getway is exempt. The tunnel will not be paused to save battery.</string>
     <string name="chain_search">Search servers</string>
     <string name="chain_search_clear">Clear search</string>
     <string name="chain_group_xray">Xray servers</string>
@@ -1050,7 +1050,7 @@
     <string name="privacy_subtitle">A short, accurate summary — the full document is online</string>
     <string name="privacy_headline">No account. No backend of ours. No analytics.</string>
     <string name="privacy_client_title">A client, not a VPN service</string>
-    <string name="privacy_client_body">Narcissus Gateway connects to servers, subscriptions and networks that you add. We operate none of them, and your traffic never reaches us.</string>
+    <string name="privacy_client_body">Narcic Getway connects to servers, subscriptions and networks that you add. We operate none of them, and your traffic never reaches us.</string>
     <string name="privacy_device_title">Stays on your device</string>
     <string name="privacy_device_body">Configurations, credentials, settings, statistics and logs live in the app's private storage and are removed when you uninstall. Vault configurations are encrypted with AES-256-GCM.</string>
     <string name="privacy_nocollect_title">Not collected</string>
@@ -1164,7 +1164,7 @@
     <string name="title_pref_lan_port">LAN sharing port</string>
     <string name="title_pref_lan_username">LAN sharing username</string>
     <string name="title_pref_lan_password">LAN sharing password</string>
-    <string name="toast_lan_port_invalid">Use a port from 1024 to 65534 that Narcissus Gateway does not use itself</string>
+    <string name="toast_lan_port_invalid">Use a port from 1024 to 65534 that Narcic Getway does not use itself</string>
     <string name="toast_lan_credential_required">LAN sharing needs both a username and a password</string>
     <string name="dns_prevent_fallback_always">Always on. Every resolver a DNS-based tunnel uses is routed into the tunnel, so a query can never fall back to your normal network.</string>
     <string name="settings_sub_interval_hour">Every hour</string>
@@ -1218,7 +1218,7 @@
     <string name="auto_members">Servers</string>
     <string name="auto_history">Recent switches</string>
     <string name="auto_how_title">How Auto works</string>
-    <string name="auto_how_body">The fastest server in the group carries new connections. If it stops answering, the connections that hit it continue on the next server within a second or two, and Auto stays there until a clearly faster server turns up — so your address does not keep changing. Auto uses Narcissus Gateway’s own routing and DNS settings, also for custom configs.</string>
+    <string name="auto_how_body">The fastest server in the group carries new connections. If it stops answering, the connections that hit it continue on the next server within a second or two, and Auto stays there until a clearly faster server turns up — so your address does not keep changing. Auto uses Narcic Getway’s own routing and DNS settings, also for custom configs.</string>
     <string name="auto_ago_now">just now</string>
     <string name="auto_ago_minutes">%1$s min ago</string>
     <string name="auto_ago_hours">%1$s h ago</string>
@@ -1263,13 +1263,13 @@
     <string name="summary_singbox_ntp">VMess and REALITY refuse a device whose clock has drifted</string>
     <string name="title_singbox_ntp_server">Time server</string>
 
-    <string name="onb_welcome_title">Welcome to Narcissus</string>
+    <string name="onb_welcome_title">Welcome to Narcic</string>
     <string name="onb_welcome_body">Secure, fast, and resilient connectivity. Let\'s quickly set up the app to match your preferences.</string>
     <string name="onb_get_started">Get Started</string>
     <string name="onb_next">Next</string>
     <string name="onb_back">Back</string>
     <string name="onb_theme_title">Light or dark?</string>
-    <string name="onb_theme_body">Pick how Narcissus Gateway should look. You can change it any time in Settings.</string>
+    <string name="onb_theme_body">Pick how Narcic Getway should look. You can change it any time in Settings.</string>
     <string name="onb_preset_title">Choose a look</string>
     <string name="onb_preset_body">A ready-made colour set. Every colour stays editable afterwards.</string>
     <string name="onb_preset_stock">Stock</string>
@@ -1412,7 +1412,7 @@
     <string name="rendering_sub_auto_nvidia">Automatic: software rendering, because NVIDIA drivers before 555 garble windows drawn by the graphics card under Wayland. Changes apply after a restart.</string>
     <string name="rendering_sub_manual">Changes apply after a restart. Choose Software if the window flickers, shows static or has no text. You can also start the app with --software-rendering or --gpu-rendering.</string>
     <string name="update_check_summary_github">Look for a newer version on GitHub</string>
-    <string name="rate_title_github">Narcissus Gateway on GitHub</string>
+    <string name="rate_title_github">Narcic Getway on GitHub</string>
     <string name="rate_summary_github">Open the project page to star it, report a problem or read the code</string>
     <string name="preset_setting_final_mask">Final Mask Preset</string>
     <string name="preset_picker_title">Select %1$s</string>
@@ -1587,8 +1587,8 @@
     <string name="tools_group_network">Network Tools &amp; Scanners</string>
     <string name="tools_cdn_scanner_title">Clean IP Scanner (CDN Scanner)</string>
     <string name="tools_cdn_scanner_sub">Find unfiltered Cloudflare and CDN IPs based on carrier</string>
-    <string name="tools_narcic_scanner_title">Narcissus Scanner</string>
-    <string name="tools_narcic_scanner_sub">Advanced CDN and Domain Scanner (Narcissus Scanner)</string>
+    <string name="tools_narcic_scanner_title">Narcic Scanner</string>
+    <string name="tools_narcic_scanner_sub">Advanced CDN and Domain Scanner (Narcic Scanner)</string>
     <string name="tools_telegram_proxies_title">Telegram Proxies</string>
     <string name="tools_telegram_proxies_sub">Fetch, live ping test and connect directly to MTProto proxies</string>
     <string name="tools_patts_title">Patt\'s Tools</string>
@@ -1731,7 +1731,7 @@
     <string name="lock_share_text">Share Text</string>
     <string name="lock_qr_code">QR Code</string>
     <string name="lock_expired">Expired</string>
-    <string name="scanner_title">Narcissus Scanner</string>
+    <string name="scanner_title">Narcic Scanner</string>
     <string name="scanner_cdn_type">CDN Provider (CDN Type)</string>
     <string name="scanner_custom_ip_range">Custom IP Range (Optional)</string>
     <string name="scanner_custom_ip_placeholder">e.g. 104.16.0.0/16</string>
@@ -1856,7 +1856,7 @@
     <string name="lock_toast_created_public">Public locked config generated successfully</string>
     <string name="lock_err_generating">Error generating locked config: %1$s</string>
     <string name="lock_btn_generating">Generating…</string>
-    <string name="lock_share_header">🔒 Exclusive Locked Config - Narcissus Gateway</string>
+    <string name="lock_share_header">🔒 Exclusive Locked Config - Narcic Gateway</string>
     <string name="lock_share_name">🏷️ Config Name: %1$s</string>
     <string name="lock_share_validity">⏳ Validity: %1$s</string>
     <string name="lock_share_permanent">Permanent (No Expiry)</string>
@@ -1866,7 +1866,7 @@
     <string name="lock_share_public_info">ℹ️ Server &amp; config details are fully masked and connectable for all app users.</string>
     <string name="lock_share_note">📝 Note: %1$s</string>
     <string name="lock_share_link">🔗 Config Link:</string>
-    <string name="lock_share_instructions">To activate, import the above link or config file into Narcissus Gateway (config connects automatically).</string>
+    <string name="lock_share_instructions">To activate, import the above link or config file into Narcic Gateway (config connects automatically).</string>
     <string name="card_countdown_days_hours_mins">%1$d d %2$d h %3$d m</string>
     <string name="card_countdown_days_mins">%1$d d %2$d m</string>
     <string name="card_countdown_hours_mins_secs">%1$d h %2$d m %3$d s</string>
@@ -1892,7 +1892,7 @@
     <string name="theme_android8_name">Android 8 Classic</string>
     <string name="onboarding_theme_noir_desc">Dark monochrome &amp; minimal black</string>
     <string name="onboarding_theme_blossom_desc">Soft pastel pink &amp; rose</string>
-    <string name="onboarding_theme_default_desc">Classic Narcissus emerald green</string>
+    <string name="onboarding_theme_default_desc">Classic Narcic emerald green</string>
     <string name="onboarding_dark_system_desc">Matches system light/dark appearance</string>
     <string name="onboarding_dark_dark_desc">Dark colors for eye comfort &amp; battery saving</string>
     <string name="onboarding_dark_light_desc">Bright colors for clear daylight visibility</string>
@@ -1930,15 +1930,15 @@
     
     <string name="tray_hide">Hide window</string>
     
-    <string name="tray_quit">Quit Narcissus Gateway</string>
+    <string name="tray_quit">Quit Narcic Getway</string>
     
-    <string name="tray_missing_minimized">Still connected. This desktop has no tray, so Narcissus Gateway was minimized instead. Disconnect first to quit.</string>
+    <string name="tray_missing_minimized">Still connected. This desktop has no tray, so Narcic Getway was minimized instead. Disconnect first to quit.</string>
     
     <string name="tray_missing_gnome">On GNOME, the AppIndicator extension adds the tray icon.</string>
     
     <string name="routing_geo_missing_title">Geo files are missing</string>
     
-    <string name="routing_geo_missing_body">Rules that use geosite or geoip are off until these files are downloaded. Narcissus Gateway fetches them on its own once it can.</string>
+    <string name="routing_geo_missing_body">Rules that use geosite or geoip are off until these files are downloaded. Narcic Getway fetches them on its own once it can.</string>
     
     <string name="routing_geo_failed">The download failed. Connect and try again, or add the files in Settings › Asset files.</string>
     
@@ -1972,7 +1972,7 @@
     
     <string name="title_pref_local_proxy_port">Local proxy port</string>
     
-    <string name="toast_local_proxy_port_invalid">Use a port from 1024 to 65534 that Narcissus Gateway and LAN sharing do not use</string>
+    <string name="toast_local_proxy_port_invalid">Use a port from 1024 to 65534 that Narcic Getway and LAN sharing do not use</string>
     
     <string name="settings_backup_group">Settings backup</string>
     
@@ -1982,11 +1982,11 @@
     
     <string name="settings_import">Import settings</string>
     
-    <string name="settings_import_sum">Loads a settings file exported from Narcissus Gateway. Configs and subscriptions are not changed.</string>
+    <string name="settings_import_sum">Loads a settings file exported from Narcic Getway. Configs and subscriptions are not changed.</string>
     
     <string name="settings_imported">Settings imported</string>
     
-    <string name="settings_import_invalid">This file is not a Narcissus Gateway settings backup</string>
+    <string name="settings_import_invalid">This file is not a Narcic Getway settings backup</string>
     
     <string name="update_downloading">Downloading %1$s</string>
     
@@ -2024,7 +2024,7 @@
     
     <string name="fault_port_busy">Port already in use</string>
     
-    <string name="fault_port_busy_hint">Another app, or another copy of Narcissus Gateway, is already using the local proxy port. Disconnect it, then try again.</string>
+    <string name="fault_port_busy_hint">Another app, or another copy of Narcic Getway, is already using the local proxy port. Disconnect it, then try again.</string>
     
     <string name="fault_config">The config could not be read</string>
     
@@ -2050,7 +2050,7 @@
     
     <string name="settings_admin_remember_title">Remember administrator access</string>
     
-    <string name="settings_admin_remember_body">Narcissus Gateway asks for your password once each time it runs. Turn this on to stop asking on this computer. Only Narcissus Gateway's tunnel helper gets the rights, and you are asked once more after an update.</string>
+    <string name="settings_admin_remember_body">Narcic Getway asks for your password once each time it runs. Turn this on to stop asking on this computer. Only Narcic Getway's tunnel helper gets the rights, and you are asked once more after an update.</string>
     
     <string name="settings_admin_remember_failed">Could not change administrator access</string>
     
@@ -2070,7 +2070,7 @@
     
     <string name="color_style_sub">A full palette is generated from your accent color</string>
     
-    <string name="color_style_narcicgeteway">Narcissus Gateway</string>
+    <string name="color_style_narcicgeteway">Narcic Getway</string>
     
     <string name="color_style_tonal">Tonal</string>
     
@@ -2808,7 +2808,7 @@
     <string name="tile_backup_sub">Full backup of settings &amp; servers with fast restore</string>
     <string name="tile_logs_title">Logs</string>
     <string name="tile_logs_sub">App and tunnel connection logs</string>
-    <string name="tile_about_title">About Narcissus &amp; Support</string>
+    <string name="tile_about_title">About Narcic &amp; Support</string>
     <string name="tile_about_sub">Version %s • Channel and developer contacts</string>
 
     <!-- Appearance Switches & Colors -->
@@ -2895,7 +2895,7 @@
     <string name="settings_layout_title">Settings Layout</string>
     <string name="settings_layout_sub">Choose single-column wide cards or asymmetrical grid</string>
     <string name="settings_layout_masonry_title">Asymmetrical Grid (2-col)</string>
-    <string name="settings_layout_masonry_desc">Narcissus staggered design with dynamic waves</string>
+    <string name="settings_layout_masonry_desc">Narcic staggered design with dynamic waves</string>
     <string name="settings_layout_horizontal_title">Horizontal Slider</string>
     <string name="settings_layout_horizontal_desc">Categories presented as wide slider cards</string>
     <string name="settings_layout_single_title">Single Column</string>
@@ -2944,8 +2944,8 @@
     <string name="sstp_sni_label">Custom SNI / Hostname</string>
     <string name="sstp_sni_hint">Defaults to server address if empty</string>
     <string name="sstp_save">Save MS-SSTP</string>
-    <string name="widget_toggle_label">Narcissus Quick Connect 1x1</string>
-    <string name="widget_medium_label">Narcissus Server Status 2x1</string>
+    <string name="widget_toggle_label">Narcic Quick Connect 1x1</string>
+    <string name="widget_medium_label">Narcic Server Status 2x1</string>
 
     <!-- SSTP and Home Localized Strings -->
     <string name="sstp_hide_advanced">Close Advanced Settings</string>
@@ -2984,7 +2984,7 @@
     <string name="white_dns_edit_engine_config_sum">All values on this page as engine keys</string>
     <string name="white_dns_edit_form">Back to form</string>
     <string name="white_dns_engine">Engine</string>
-    <string name="white_dns_extra_hint">Raw engine keys. They replace the value Narcissus generates for the same key.</string>
+    <string name="white_dns_extra_hint">Raw engine keys. They replace the value Narcic generates for the same key.</string>
     <string name="white_dns_g_balance">Balancing &amp; packets</string>
     <string name="white_dns_g_config">Config &amp; logs</string>
     <string name="white_dns_g_mtu">MTU scan</string>
@@ -2999,7 +2999,7 @@
     <string name="white_dns_group_rate">Rate limit &amp; timing</string>
     <string name="white_dns_group_tls">Encrypted resolvers (DoT / DoH / DoQ)</string>
     <string name="white_dns_group_transport">Transport &amp; records</string>
-    <string name="white_dns_ignored_keys">Not used here (set by Narcissus or per connection): %1$s</string>
+    <string name="white_dns_ignored_keys">Not used here (set by Narcic or per connection): %1$s</string>
     <string name="white_dns_key">Encryption key</string>
     <string name="white_dns_method">Encryption method</string>
     <string name="white_dns_open_logs">WhiteDNS log</string>
@@ -3008,7 +3008,7 @@
     <string name="white_dns_reset_sum">Puts every engine value above back (the resolver list stays)</string>
     <string name="white_dns_resolvers">Resolvers (optional)</string>
     <string name="white_dns_resolvers_hint">Empty = the list from WhiteDNS settings, then the built-in list</string>
-    <string name="white_dns_settings_config_hint">Engine keys, one KEY = value per line. Keys that Narcissus or a connection owns are ignored.</string>
+    <string name="white_dns_settings_config_hint">Engine keys, one KEY = value per line. Keys that Narcic or a connection owns are ignored.</string>
     <string name="white_dns_settings_sub">StormDNS &amp; CottenDNS</string>
     <string name="white_dns_settings_title">WhiteDNS</string>
     <string name="white_dns_public_key">Server public key (base64)</string>

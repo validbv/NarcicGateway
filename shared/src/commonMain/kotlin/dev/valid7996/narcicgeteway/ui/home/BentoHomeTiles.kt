@@ -103,7 +103,7 @@ fun BentoMasterConnectTile(
         isConnected -> "متصل شد · سرویس فعال است"
         isConnecting -> "در حال برقراری اتصال امن…"
         isError -> "خطا در اتصال — دوباره تلاش کنید"
-        else -> "اتصال به Narcissus"
+        else -> "اتصال به نرسیس"
     }
 
     val subtitleText = when {
@@ -319,7 +319,7 @@ fun BentoActiveConfigTile(
 
                     Spacer(Modifier.height(1.dp))
                     Text(
-                        text = detail?.takeIf { it.isNotBlank() } ?: "پروتکل مستقیم Narcissus",
+                        text = detail?.takeIf { it.isNotBlank() } ?: "پروتکل مستقیم نرسیس",
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Normal,
@@ -789,7 +789,7 @@ fun BentoDonateDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "حمایت و دونیت Narcissus ☕",
+                        text = "حمایت و دونیت نرسیس ☕",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Black,
                             fontSize = 15.5.sp,
@@ -817,7 +817,7 @@ fun BentoDonateDialog(
                 }
 
                 Text(
-                    text = "برای زنده نگه‌داشتن سرورها و آپدیت‌های مداوم Narcissus، می‌توانید از ما حمایت کنید:",
+                    text = "برای زنده نگه‌داشتن سرورها و آپدیت‌های مداوم نرسیس، می‌توانید از ما حمایت کنید:",
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
                     color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF475569),
                     textAlign = TextAlign.Start,

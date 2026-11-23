@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Narcissus Gateway</string>
+    <string name="app_name">Narcic Getway</string>
     <string name="brand_tagline">خاص. سريع. ملكك.</string>
     <string name="nav_home">الرئيسية</string>
     <string name="nav_servers">الخوادم</string>
@@ -121,7 +121,7 @@
     <string name="config_ping">بينغ</string>
     <string name="vault_title">قبو</string>
     <string name="vault_intro_title">التكوينات المقفلة</string>
-    <string name="vault_intro_body">مشاركة الخادم كملف .zsx. يتصل التطبيق دون إظهار التكوين، لكن Narcissus Gateway مفتوح المصدر، لذا فإن هذا يبقيه بعيدًا عن الأنظار وليس سرًا. تقرر كلمة المرور من يمكنه استيرادها.</string>
+    <string name="vault_intro_body">مشاركة الخادم كملف .zsx. يتصل التطبيق دون إظهار التكوين، لكن Narcic Getway مفتوح المصدر، لذا فإن هذا يبقيه بعيدًا عن الأنظار وليس سرًا. تقرر كلمة المرور من يمكنه استيرادها.</string>
     <string name="vault_create">إنشاء تكوين مقفل</string>
     <string name="vault_import">استيراد ملف .zsx</string>
     <string name="vault_empty_title">قبو الخاص بك فارغ</string>
@@ -260,7 +260,7 @@
     <string name="zsx_wrong_password">كلمة مرور غير صحيحة</string>
     <string name="zsx_imported">تم استيراد التكوين المقفل</string>
     <string name="zsx_invalid">ليس ملف ‎.zsx صالحًا</string>
-    <string name="zsx_legacy">تم إجراء هذا التكوين المقفل بواسطة إصدار أقدم من Narcissus Gateway. اطلب من من شاركها الحصول على نسخة جديدة.</string>
+    <string name="zsx_legacy">تم إجراء هذا التكوين المقفل بواسطة إصدار أقدم من Narcic Getway. اطلب من من شاركها الحصول على نسخة جديدة.</string>
     <string name="cd_app_logo">شعار نارسيك جيتواي</string>
     <string name="cd_connection_status">حالة الاتصال</string>
     <string name="cd_settings">افتح الإعدادات</string>
@@ -302,7 +302,7 @@
     <string name="about_github">جيثب</string>
     <string name="about_thanks_valid7996">شكر خاص لروبن هود</string>
     <string name="about_app_description_title">حول ودليل</string>
-    <string name="about_app_description_body">Narcissus Gateway هو وكيل آمن ومتقدم ومتعدد النواة وعميل VPN يدعم V2Ray (VLESS/VMess/Trojan/Shadowsocks)، وAether، وHysteria 2، وPsiphon، وWireGuard، وأنفاق DNS. قم باستيراد اشتراكاتك أو تكويناتك عبر روابط narcicgeteway:// أو الحافظة أو رموز QR للاستمتاع بالإنترنت السريع والخاص والمقاوم للرقابة.</string>
+    <string name="about_app_description_body">Narcic Gateway هو وكيل آمن ومتقدم ومتعدد النواة وعميل VPN يدعم V2Ray (VLESS/VMess/Trojan/Shadowsocks)، وAether، وHysteria 2، وPsiphon، وWireGuard، وأنفاق DNS. قم باستيراد اشتراكاتك أو تكويناتك عبر روابط narcicgeteway:// أو الحافظة أو رموز QR للاستمتاع بالإنترنت السريع والخاص والمقاوم للرقابة.</string>
     <string name="about_source_title">جوهر مفتوح المصدر</string>
     <string name="about_source_body">إن النواة التي تنقل حركة المرور الخاصة بك مبنية على مشاريع مفتوحة المصدر مرخصة بموجب GPL-3.0 وLGPL-3.0 وMPL-2.0. يتم نشر مصادرنا المصححة، كما تتطلب تلك التراخيص.</string>
     <string name="about_source_xray">نواة الأشعة السينية — بقعنا</string>
@@ -934,8 +934,8 @@
     <string name="add_group_chains">السلاسل</string>
     <string name="add_group_subscription">الاشتراك</string>
     <string name="battery_opt_title">تحسين البطارية</string>
-    <string name="battery_opt_on">يتم تشغيل تحسين البطارية في Narcissus Gateway ويمكنه إسقاط النفق في الخلفية. انقر لفتح قائمة النظام واختر عدم التحسين.</string>
-    <string name="battery_opt_off">Narcissus Gateway معفى. لن يتم إيقاف النفق مؤقتًا لتوفير البطارية.</string>
+    <string name="battery_opt_on">يتم تشغيل تحسين البطارية في Narcic Getway ويمكنه إسقاط النفق في الخلفية. انقر لفتح قائمة النظام واختر عدم التحسين.</string>
+    <string name="battery_opt_off">Narcic Getway معفى. لن يتم إيقاف النفق مؤقتًا لتوفير البطارية.</string>
     <string name="chain_search">خوادم البحث</string>
     <string name="chain_search_clear">مسح البحث</string>
     <string name="chain_group_xray">خوادم الأشعة السينية</string>
@@ -1006,7 +1006,7 @@
     <string name="privacy_subtitle">ملخص قصير ودقيق – الوثيقة الكاملة متاحة على الإنترنت</string>
     <string name="privacy_headline">لا يوجد حساب. لا الخلفية لنا. لا تحليلات.</string>
     <string name="privacy_client_title">عميل، وليس خدمة VPN</string>
-    <string name="privacy_client_body">يتصل Narcissus Gateway بالخوادم والاشتراكات والشبكات التي تضيفها. نحن لا نقوم بتشغيل أي منها، ولا تصل إلينا حركة المرور الخاصة بك أبدًا.</string>
+    <string name="privacy_client_body">يتصل Narcic Getway بالخوادم والاشتراكات والشبكات التي تضيفها. نحن لا نقوم بتشغيل أي منها، ولا تصل إلينا حركة المرور الخاصة بك أبدًا.</string>
     <string name="privacy_device_title">يبقى على جهازك</string>
     <string name="privacy_device_body">توجد التكوينات وبيانات الاعتماد والإعدادات والإحصائيات والسجلات في مساحة التخزين الخاصة بالتطبيق، وتتم إزالتها عند إلغاء التثبيت. يتم تشفير تكوينات Vault باستخدام AES-256-GCM.</string>
     <string name="privacy_nocollect_title">لم يتم جمعها</string>
@@ -1119,7 +1119,7 @@
     <string name="title_pref_lan_port">منفذ مشاركة LAN</string>
     <string name="title_pref_lan_username">اسم مستخدم مشاركة LAN</string>
     <string name="title_pref_lan_password">كلمة مرور مشاركة الشبكة المحلية</string>
-    <string name="toast_lan_port_invalid">استخدم منفذًا من 1024 إلى 65534 لا يستخدمه Narcissus Gateway بنفسه</string>
+    <string name="toast_lan_port_invalid">استخدم منفذًا من 1024 إلى 65534 لا يستخدمه Narcic Getway بنفسه</string>
     <string name="toast_lan_credential_required">تحتاج مشاركة الشبكة المحلية (LAN) إلى اسم مستخدم وكلمة مرور</string>
     <string name="dns_prevent_fallback_always">دائما على. يتم توجيه كل محلل يستخدمه النفق المستند إلى DNS إلى النفق، لذلك لا يمكن للاستعلام الرجوع مطلقًا إلى شبكتك العادية.</string>
     <string name="settings_sub_interval_hour">كل ساعة</string>
@@ -1173,7 +1173,7 @@
     <string name="auto_members">الخوادم</string>
     <string name="auto_history">التبديلات الأخيرة</string>
     <string name="auto_how_title">كيف يعمل السيارات</string>
-    <string name="auto_how_body">أسرع خادم في المجموعة يحمل اتصالات جديدة. إذا توقف عن الرد، فإن الاتصالات التي وصلت إليه تستمر على الخادم التالي خلال ثانية أو ثانيتين، ويبقى تلقائي هناك حتى يظهر خادم أسرع بشكل واضح - لذلك لا يستمر عنوانك في التغيير. يستخدم Auto التوجيه الخاص بـ Narcissus Gateway وإعدادات DNS، وكذلك للتكوينات المخصصة.</string>
+    <string name="auto_how_body">أسرع خادم في المجموعة يحمل اتصالات جديدة. إذا توقف عن الرد، فإن الاتصالات التي وصلت إليه تستمر على الخادم التالي خلال ثانية أو ثانيتين، ويبقى تلقائي هناك حتى يظهر خادم أسرع بشكل واضح - لذلك لا يستمر عنوانك في التغيير. يستخدم Auto التوجيه الخاص بـ Narcic Getway وإعدادات DNS، وكذلك للتكوينات المخصصة.</string>
     <string name="auto_ago_now">الآن</string>
     <string name="auto_ago_minutes">%1$s منذ دقيقة</string>
     <string name="auto_ago_hours">%1$s منذ ح</string>
@@ -1223,7 +1223,7 @@
     <string name="onb_next">التالي</string>
     <string name="onb_back">خلف</string>
     <string name="onb_theme_title">فاتح أم مظلم؟</string>
-    <string name="onb_theme_body">اختر كيف ينبغي أن يبدو Narcissus Gateway. ويمكنك تغييره في أي وقت في الإعدادات.</string>
+    <string name="onb_theme_body">اختر كيف ينبغي أن يبدو Narcic Getway. ويمكنك تغييره في أي وقت في الإعدادات.</string>
     <string name="onb_preset_title">اختر نظرة</string>
     <string name="onb_preset_body">مجموعة ألوان جاهزة. يبقى كل لون قابلاً للتحرير بعد ذلك.</string>
     <string name="onb_preset_stock">مخزون</string>
@@ -1802,7 +1802,7 @@
     <string name="lock_toast_created_public">تم إنشاء التكوين المقفل العام بنجاح</string>
     <string name="lock_err_generating">خطأ في إنشاء التكوين المقفل: %1$s</string>
     <string name="lock_btn_generating">جاري الإنشاء…</string>
-    <string name="lock_share_header">🔒 تكوين مقفل مخصص - Narcissus Gateway</string>
+    <string name="lock_share_header">🔒 تكوين مقفل مخصص - Narcic Gateway</string>
     <string name="lock_share_name">🏷️ اسم التكوين: %1$s</string>
     <string name="lock_share_validity">⏳ مدة الصلاحية: %1$s</string>
     <string name="lock_share_permanent">دائم (بدون انتهاء)</string>
@@ -1812,7 +1812,7 @@
     <string name="lock_share_public_info">ℹ️ تفاصيل الخادم والتكوين مخفية تماماً وقابلة للاتصال لجميع مستخدمي التطبيق.</string>
     <string name="lock_share_note">📝 ملاحظة: %1$s</string>
     <string name="lock_share_link">🔗 رابط التكوين:</string>
-    <string name="lock_share_instructions">للتفعيل، قم باستيراد الرابط أعلاه أو ملف التكوين في تطبيق Narcissus Gateway (يتصل التكوين تلقائياً).</string>
+    <string name="lock_share_instructions">للتفعيل، قم باستيراد الرابط أعلاه أو ملف التكوين في تطبيق Narcic Gateway (يتصل التكوين تلقائياً).</string>
     <string name="card_countdown_days_hours_mins">%1$d يوم %2$d س %3$d د</string>
     <string name="card_countdown_days_mins">%1$d يوم %2$d د</string>
     <string name="card_countdown_hours_mins_secs">%1$d س %2$d د %3$d ث</string>

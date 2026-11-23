@@ -2110,7 +2110,7 @@ class ConfigRepository(private val store: KeyValueStore) {
 
         val DEFAULT_UA = "v2rayNG/${AppInfo.versionName}"
 
-        val ALT_UA = "NarcissusGateway/${AppInfo.versionName}"
+        val ALT_UA = "NarcicGeteway/${AppInfo.versionName}"
 
         const val SING_BOX_UA = "SFA/1.14.4 (sing-box 1.14.4)"
 
