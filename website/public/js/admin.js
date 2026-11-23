@@ -490,24 +490,26 @@ async function loadAdminReleases() {
       const downloadUrl = `${window.location.origin}/api/download/${rel.id}`;
       return `
         <tr class="hover:bg-white/5 transition-colors">
-          <td class="py-3 font-bold uppercase text-cyan-400">${escapeHtml(rel.platform)}</td>
-          <td class="py-3">
+          <td class="py-3.5 px-3 font-bold uppercase text-cyan-400 whitespace-nowrap">
+            <span class="px-2 py-1 rounded-md bg-cyan-500/10 border border-cyan-500/20 text-[11px]">${escapeHtml(rel.platform)}</span>
+          </td>
+          <td class="py-3.5 px-3">
             <div class="font-bold text-white">${escapeHtml(rel.title)}</div>
             <div class="text-[11px] font-mono text-gray-500 truncate max-w-xs">${escapeHtml(rel.filename)}</div>
           </td>
-          <td class="py-3 font-mono">
+          <td class="py-3.5 px-3 font-mono whitespace-nowrap">
             <span class="text-white font-bold">v${escapeHtml(rel.version)}</span>
-            <span class="text-gray-500 text-[11px] block">${escapeHtml(rel.arch)}</span>
+            <span class="text-gray-400 text-[11px] block">${escapeHtml(rel.arch)}</span>
           </td>
-          <td class="py-3 font-mono text-gray-400">${formatBytesAdmin(rel.fileSize)}</td>
-          <td class="py-3 font-mono font-bold text-emerald-400">${(rel.downloadsCount || 0).toLocaleString()}</td>
-          <td class="py-3">
+          <td class="py-3.5 px-3 font-mono text-gray-300 whitespace-nowrap">${formatBytesAdmin(rel.fileSize)}</td>
+          <td class="py-3.5 px-3 font-mono font-bold text-emerald-400 whitespace-nowrap">${(rel.downloadsCount || 0).toLocaleString('fa-IR')}</td>
+          <td class="py-3.5 px-3 whitespace-nowrap">
             <div class="flex items-center gap-1.5">
               ${rel.isLatest ? '<span class="px-2 py-0.5 rounded text-[10px] bg-cyan-500/20 text-cyan-400 font-bold border border-cyan-500/30">LATEST</span>' : ''}
               ${rel.isVisible ? '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-semibold border border-emerald-500/30">عمومی</span>' : '<span class="px-2 py-0.5 rounded text-[10px] bg-gray-800 text-gray-400">مخفی</span>'}
             </div>
           </td>
-          <td class="py-3 text-center">
+          <td class="py-3.5 px-3 text-center whitespace-nowrap">
             <div class="flex items-center justify-center gap-1">
               <a href="/api/download/${rel.id}" target="_blank" class="p-1.5 rounded-lg bg-gray-800 hover:text-cyan-400 text-gray-300" title="تست دانلود مستقیم">
                 <i data-lucide="download" class="w-3.5 h-3.5"></i>
