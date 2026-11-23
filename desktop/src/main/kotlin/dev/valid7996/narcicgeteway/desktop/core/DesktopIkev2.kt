@@ -103,19 +103,18 @@ class DesktopIkev2(
             |  if (${'$'}connObj) {
             |    ${'$'}guid = ${'$'}connObj.Guid -replace '[\{\}]', ''
             |    ${'$'}regPath = "HKLM:\SYSTEM\CurrentControlSet\Services\RasMan\Book\RemoteAccess\Profiles\${'$'}guid"
-            |    if (Test-Path ${'$'}regPath) {
+            |    if (Test-Path -LiteralPath ${'$'}regPath) {
             |      Set-ItemProperty -Path ${'$'}regPath -Name "RemoteId" -Value ${'$'}remoteId -ErrorAction SilentlyContinue
             |    }
             |  }
             |}
-            |${'$'}pbk = "${'$'}env:APPDATA\Microsoft\Network\Connections\Pbk
-asphone.pbk"
-            |if (Test-Path ${'$'}pbk) {
-            |  (Get-Content ${'$'}pbk) -replace 'CustomAuthKey=\d+', 'CustomAuthKey=26' `
+            |${'$'}pbk = Join-Path ${'$'}env:APPDATA 'Microsoft\Network\Connections\Pbk\rasphone.pbk'
+            |if (Test-Path -LiteralPath ${'$'}pbk) {
+            |  (Get-Content -LiteralPath ${'$'}pbk) -replace 'CustomAuthKey=\d+', 'CustomAuthKey=26' `
             |                         -replace 'DisableIKENameEkuCheck=\d+', 'DisableIKENameEkuCheck=1' `
             |                         -replace 'PreviewUserPw=\d+', 'PreviewUserPw=0' `
             |                         -replace 'PreviewDomain=\d+', 'PreviewDomain=0' `
-            |                         -replace 'ShowDialingProgress=\d+', 'ShowDialingProgress=0' | Set-Content ${'$'}pbk -Encoding ASCII
+            |                         -replace 'ShowDialingProgress=\d+', 'ShowDialingProgress=0' | Set-Content -LiteralPath ${'$'}pbk -Encoding ASCII
             |}
             |Set-VpnConnectionIPsecConfiguration -ConnectionName ${'$'}name -AuthenticationTransformConstants ${esp.windowsAuth} -CipherTransformConstants ${esp.windowsEspCipher} -EncryptionMethod ${ike.windowsCipher} -IntegrityCheckMethod ${ike.windowsIntegrity} -DHGroup ${ike.windowsDh} -PfsGroup None -Force
             |
