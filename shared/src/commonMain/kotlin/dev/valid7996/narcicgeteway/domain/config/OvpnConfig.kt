@@ -80,6 +80,7 @@ object OvpnConfig {
         val endpoint = buildJsonObject {
             put("type", SingBoxJson.OPENVPN_TYPE)
             put("tag", name?.takeIf { it.isNotBlank() } ?: comment(text) ?: first.host)
+            put("domain_resolver", "dns-direct")
 
             if (remotes.size > 1) {
                 putJsonArray("servers") {

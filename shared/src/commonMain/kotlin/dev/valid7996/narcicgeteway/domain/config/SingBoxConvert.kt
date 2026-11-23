@@ -247,6 +247,7 @@ object SingBoxConvert {
                 put("tag", tag)
                 put("server", s.address)
                 put("server_port", s.port)
+                put("domain_resolver", "dns-direct")
                 if (s.username.isNotBlank()) put("username", s.username)
                 if (s.userId.isNotBlank()) put("password", s.userId)
                 val h2 = alpnOf(s)?.firstOrNull { it == "h3" || it == "h2" } == "h2"
@@ -271,6 +272,7 @@ object SingBoxConvert {
             Protocol.WIREGUARD -> buildJsonObject {
                 put("type", "wireguard")
                 put("tag", tag)
+                put("domain_resolver", "dns-direct")
                 put("mtu", s.wireguardMtu ?: DEFAULT_WIREGUARD_MTU)
                 putJsonArray("address") {
                     s.localAddresses.ifEmpty { listOf("172.16.0.2/32") }.forEach { add(prefixOf(it)!!) }

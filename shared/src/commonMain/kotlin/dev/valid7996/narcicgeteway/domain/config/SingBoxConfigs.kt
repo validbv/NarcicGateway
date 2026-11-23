@@ -115,13 +115,49 @@ object SingBoxConfigs {
         }
         val newRoute = JsonObject(buildMap<String, JsonElement> {
             route?.let { putAll(it) }
+            if (route?.containsKey("default_domain_resolver") != true) {
+                put("default_domain_resolver", JsonPrimitive("dns-direct"))
+            }
             put("rules", newRules)
         })
+
+        val rawEndpoints = root["endpoints"] as? JsonArray
+        val newEndpoints = rawEndpoints?.map { ep ->
+            val obj = ep as? JsonObject ?: return@map ep
+            if (!obj.containsKey("domain_resolver")) {
+                JsonObject(obj + ("domain_resolver" to JsonPrimitive("dns-direct")))
+            } else obj
+        }?.let { JsonArray(it) }
+
+        val rawDns = root["dns"] as? JsonObject
+        val dnsServers = (rawDns?.get("servers") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        val cleanedDnsServers = dnsServers.map { s ->
+            if (s.string("detour") == "direct" && s.string("type") != null) {
+                JsonObject(s.filterKeys { it != "detour" })
+            } else s
+        }
+        val hasDirectDns = cleanedDnsServers.any { it.string("tag") == "dns-direct" }
+        val finalDnsServers = if (!hasDirectDns && cleanedDnsServers.isNotEmpty()) {
+            cleanedDnsServers + buildJsonObject {
+                put("tag", "dns-direct")
+                put("type", "udp")
+                put("server", "8.8.8.8")
+            }
+        } else cleanedDnsServers
+
+        val newDns = if (rawDns != null) {
+            JsonObject(buildMap {
+                putAll(rawDns)
+                put("servers", JsonArray(finalDnsServers))
+            })
+        } else null
 
         val prepared = JsonObject(buildMap {
             putAll(root)
             put("inbounds", newInbounds)
             put("route", newRoute)
+            if (newEndpoints != null) put("endpoints", newEndpoints)
+            if (newDns != null) put("dns", newDns)
             if (newExperimental != null) put("experimental", newExperimental)
         })
         return PreparedDesktop(

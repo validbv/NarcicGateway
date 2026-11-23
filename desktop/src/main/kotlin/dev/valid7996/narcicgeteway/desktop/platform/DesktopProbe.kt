@@ -309,6 +309,11 @@ object DesktopProbe {
                                 put("server", "8.8.8.8")
                                 put("detour", "proxy")
                             }
+                            addJsonObject {
+                                put("tag", "dns-direct")
+                                put("type", "udp")
+                                put("server", "8.8.8.8")
+                            }
                         }
                     }
                 }

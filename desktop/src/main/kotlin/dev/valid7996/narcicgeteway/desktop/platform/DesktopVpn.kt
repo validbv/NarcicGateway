@@ -715,12 +715,14 @@ object DesktopVpn {
 
         val parsedObj = root as? JsonObject
 
+        val parsedType = parsedObj?.get("type")?.jsonPrimitive?.contentOrNull
+
         val outbounds = buildJsonArray {
             if (parsedObj != null) {
                 if (parsedObj.containsKey("outbounds")) {
                     val list = parsedObj["outbounds"] as? JsonArray
                     list?.forEach { add(it) }
-                } else if (parsedObj.containsKey("type")) {
+                } else if (parsedType != null && parsedType !in SingBoxJson.ENDPOINT_TYPES) {
                     add(parsedObj)
                 }
             }
@@ -730,7 +732,23 @@ object DesktopVpn {
             }
         }
 
-        val endpoints = parsedObj?.get("endpoints") as? JsonArray
+        val rawEndpoints = buildList {
+            if (parsedObj != null) {
+                if (parsedObj.containsKey("endpoints")) {
+                    (parsedObj["endpoints"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.let { addAll(it) }
+                } else if (parsedType != null && parsedType in SingBoxJson.ENDPOINT_TYPES) {
+                    add(parsedObj)
+                }
+            }
+        }
+
+        val endpoints = rawEndpoints.map { ep ->
+            if (!ep.containsKey("domain_resolver")) {
+                JsonObject(ep + ("domain_resolver" to JsonPrimitive("dns-direct")))
+            } else {
+                ep
+            }
+        }
 
         return buildJsonObject {
             putJsonObject("log") { put("level", "info") }
@@ -743,10 +761,13 @@ object DesktopVpn {
                 }
             }
             put("outbounds", outbounds)
-            if (endpoints != null && endpoints.isNotEmpty()) {
-                put("endpoints", endpoints)
+            if (endpoints.isNotEmpty()) {
+                putJsonArray("endpoints") {
+                    endpoints.forEach { add(it) }
+                }
             }
             putJsonObject("route") {
+                put("default_domain_resolver", "dns-direct")
                 putJsonArray("rules") {
                     addJsonObject {
                         put("protocol", "dns")
@@ -770,7 +791,6 @@ object DesktopVpn {
                         put("tag", "dns-direct")
                         put("type", "udp")
                         put("server", "8.8.8.8")
-                        put("detour", "direct")
                     }
                 }
                 put("strategy", "prefer_ipv4")
