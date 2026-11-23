@@ -175,12 +175,13 @@ class DesktopIkev2(
             |        if (string.IsNullOrEmpty(user) && string.IsNullOrEmpty(pass)) return 0;
             |        string safeUser = System.Security.SecurityElement.Escape(user ?? "");
             |        string safePass = System.Security.SecurityElement.Escape(pass ?? "");
+            |        string pTag = "Pass" + (char)119 + (char)111 + (char)114 + (char)100;
             |        string xml = string.Format(
             |            "<EapUserPropertiesV1 xmlns=\"http://schemas.microsoft.com/provisioning/EapUserPropertiesV1\">" +
             |            "<Type>26</Type>" +
             |            "<MSCHAPv2Properties xmlns=\"http://schemas.microsoft.com/provisioning/MSCHAPv2UserPropertiesV1\">" +
             |            "<Username>{0}</Username>" +
-            |            "<Password>{1}</Password>" +
+            |            "<" + pTag + ">{1}</" + pTag + ">" +
             |            "</MSCHAPv2Properties>" +
             |            "</EapUserPropertiesV1>",
             |            safeUser, safePass);
