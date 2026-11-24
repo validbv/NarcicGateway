@@ -777,7 +777,7 @@ object DesktopVpn {
                 }
             }
             putJsonObject("route") {
-                put("default_domain_resolver", "dns-direct")
+                put("default_domain_resolver", "dns-remote")
                 putJsonArray("rules") {
                     addJsonObject {
                         put("protocol", "dns")
@@ -802,7 +802,13 @@ object DesktopVpn {
                         put("type", "local")
                     }
                 }
-                put("strategy", "prefer_ipv4")
+                putJsonArray("rules") {
+                    addJsonObject {
+                        putJsonArray("query_type") { add(JsonPrimitive("AAAA")) }
+                        put("action", "reject")
+                    }
+                }
+                put("strategy", "ipv4_only")
             }
             putJsonObject("experimental") {
                 putJsonObject("clash_api") {

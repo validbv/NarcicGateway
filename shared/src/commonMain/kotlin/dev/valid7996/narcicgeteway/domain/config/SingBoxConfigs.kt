@@ -4,10 +4,12 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
@@ -125,7 +127,7 @@ object SingBoxConfigs {
         val newRoute = JsonObject(buildMap<String, JsonElement> {
             route?.let { putAll(it) }
             if (route?.containsKey("default_domain_resolver") != true) {
-                put("default_domain_resolver", JsonPrimitive("dns-direct"))
+                put("default_domain_resolver", JsonPrimitive("dns-remote"))
             }
             put("rules", newRules)
         })
@@ -154,9 +156,24 @@ object SingBoxConfigs {
         } else cleanedDnsServers
 
         val newDns = if (rawDns != null) {
+            val existingDnsRules = (rawDns["rules"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+            val finalDnsRules = if (existingDnsRules.none { rule ->
+                (rule["query_type"] as? JsonArray)?.any { it.jsonPrimitive.contentOrNull == "AAAA" } == true
+            }) {
+                buildJsonArray {
+                    addJsonObject {
+                        putJsonArray("query_type") { add(JsonPrimitive("AAAA")) }
+                        put("action", "reject")
+                    }
+                    existingDnsRules.forEach { add(it) }
+                }
+            } else rawDns["rules"] as? JsonArray
+
             JsonObject(buildMap {
                 putAll(rawDns)
                 put("servers", JsonArray(finalDnsServers))
+                put("strategy", JsonPrimitive("ipv4_only"))
+                if (finalDnsRules != null) put("rules", finalDnsRules)
             })
         } else null
 

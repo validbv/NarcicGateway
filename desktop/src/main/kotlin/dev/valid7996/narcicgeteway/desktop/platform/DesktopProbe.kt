@@ -122,7 +122,7 @@ object DesktopProbe {
     }
 
     private const val CONNECT_TIMEOUT_MS = 3_500
-    private const val READ_TIMEOUT_MS = 4_500
+    private const val READ_TIMEOUT_MS = 10_000
 
     private fun timedRequests(url: String, socksPort: Int): Long {
         if (socksPort <= 0) return -1L
@@ -289,6 +289,18 @@ object DesktopProbe {
         val root = runCatching { json.parseToJsonElement(configJson).jsonObject }.getOrNull() ?: return null
         if (isSingBox) {
             val drop = setOf("inbounds", "experimental", "clash_api")
+            val targetTag = if (root.containsKey("endpoints")) {
+                val list = root["endpoints"] as? JsonArray
+                (list?.firstOrNull() as? JsonObject)?.get("tag")?.let { (it as? JsonPrimitive)?.contentOrNull }
+                    ?: (list?.firstOrNull() as? JsonObject)?.get("type")?.let { (it as? JsonPrimitive)?.contentOrNull }
+                    ?: "proxy"
+            } else if (root.containsKey("outbounds")) {
+                val list = root["outbounds"] as? JsonArray
+                (list?.firstOrNull() as? JsonObject)?.get("tag")?.let { (it as? JsonPrimitive)?.contentOrNull }
+                    ?: "proxy"
+            } else {
+                root["tag"]?.let { (it as? JsonPrimitive)?.contentOrNull } ?: "proxy"
+            }
             val inbounds = buildJsonArray {
                 addJsonObject {
                     put("type", "socks")
@@ -300,6 +312,18 @@ object DesktopProbe {
             return buildJsonObject {
                 root.forEach { (k, v) -> if (k !in drop) put(k, v) }
                 put("inbounds", inbounds)
+                if (!root.containsKey("route")) {
+                    putJsonObject("route") {
+                        put("default_domain_resolver", "dns-remote")
+                        putJsonArray("rules") {
+                            addJsonObject {
+                                put("protocol", "dns")
+                                put("action", "hijack-dns")
+                            }
+                        }
+                        put("final", targetTag)
+                    }
+                }
                 if (!root.containsKey("dns")) {
                     putJsonObject("dns") {
                         putJsonArray("servers") {
@@ -307,13 +331,20 @@ object DesktopProbe {
                                 put("tag", "dns-remote")
                                 put("type", "tcp")
                                 put("server", "8.8.8.8")
-                                put("detour", "proxy")
+                                put("detour", targetTag)
                             }
                             addJsonObject {
                                 put("tag", "dns-direct")
                                 put("type", "local")
                             }
                         }
+                        putJsonArray("rules") {
+                            addJsonObject {
+                                putJsonArray("query_type") { add(JsonPrimitive("AAAA")) }
+                                put("action", "reject")
+                            }
+                        }
+                        put("strategy", "ipv4_only")
                     }
                 }
             }.toString()

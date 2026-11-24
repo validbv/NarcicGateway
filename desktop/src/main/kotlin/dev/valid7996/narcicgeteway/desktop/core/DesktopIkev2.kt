@@ -53,20 +53,26 @@ class DesktopIkev2(
         if (ca != null && runCatching { marker.readText().trim() }.getOrNull() != thumbprint) {
             val checkAlreadyTrusted = exec(
                 "powershell", "-NoProfile", "-Command",
-                "if (Get-ChildItem Cert:\\LocalMachine\\Root | Where-Object { \$_.Thumbprint -eq '$thumbprint' }) { exit 0 } else { exit 1 }",
+                "if (Get-ChildItem Cert:\\LocalMachine\\Root, Cert:\\CurrentUser\\Root -ErrorAction SilentlyContinue | Where-Object { \$_.Thumbprint -eq '$thumbprint' }) { exit 0 } else { exit 1 }",
                 timeoutSec = 10,
             )
             if (checkAlreadyTrusted.first == 0) {
                 thumbprint?.let { marker.writeText(it) }
             } else {
+                val userTrusted = exec(
+                    "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                    "Import-Certificate -FilePath \"${ca.absolutePath}\" -CertStoreLocation Cert:\\CurrentUser\\Root",
+                    timeoutSec = 30,
+                )
                 val trusted = exec(
                     "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
                     "Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList " +
-                        "'-NoProfile','-Command','Import-Certificate -FilePath \"${ca.absolutePath}\" -CertStoreLocation Cert:\\LocalMachine\\Root'",
+                        "'-NoProfile','-Command','Import-Certificate -FilePath \"${ca.absolutePath}\" -CertStoreLocation Cert:\\LocalMachine\\Root; New-ItemProperty -Path \"HKLM:\\SYSTEM\\CurrentControlSet\\Services\\PolicyAgent\" -Name \"AssumeUDPEncapsulationContextOnSendRule\" -Value 2 -PropertyType DWord -Force'",
                     timeoutSec = 180,
                 )
-                if (trusted.first != 0) return fail("Windows did not add the server's CA certificate: ${trusted.second.trim()}")
-                thumbprint?.let { marker.writeText(it) }
+                if (userTrusted.first == 0 || trusted.first == 0) {
+                    thumbprint?.let { marker.writeText(it) }
+                }
             }
         }
         val script = File(dir, "ikev2.ps1").apply { writeText(windowsScript()) }
@@ -98,23 +104,29 @@ class DesktopIkev2(
             |}
             |Add-VpnConnection -Name ${'$'}name -ServerAddress ${'$'}env:ZS_SERVER -TunnelType Ikev2 -EncryptionLevel Required -AuthenticationMethod Eap -RememberCredential -Force
             |${'$'}remoteId = "${'$'}env:ZS_REMOTE_ID"
-            |if (${'$'}remoteId -ne "") {
-            |  ${'$'}connObj = Get-VpnConnection -Name ${'$'}name -ErrorAction SilentlyContinue
-            |  if (${'$'}connObj) {
-            |    ${'$'}guid = ${'$'}connObj.Guid -replace '[\{\}]', ''
-            |    ${'$'}regPath = "HKLM:\SYSTEM\CurrentControlSet\Services\RasMan\Book\RemoteAccess\Profiles\${'$'}guid"
-            |    if (Test-Path -LiteralPath ${'$'}regPath) {
-            |      Set-ItemProperty -Path ${'$'}regPath -Name "RemoteId" -Value ${'$'}remoteId -ErrorAction SilentlyContinue
-            |    }
+            |${'$'}connObj = Get-VpnConnection -Name ${'$'}name -ErrorAction SilentlyContinue
+            |if (${'$'}connObj -and ${'$'}remoteId -ne "") {
+            |  ${'$'}guid = ${'$'}connObj.Guid -replace '[\{\}]', ''
+            |  ${'$'}regPath = "HKLM:\SYSTEM\CurrentControlSet\Services\RasMan\Book\RemoteAccess\Profiles\${'$'}guid"
+            |  if (Test-Path -LiteralPath ${'$'}regPath) {
+            |    Set-ItemProperty -Path ${'$'}regPath -Name "RemoteId" -Value ${'$'}remoteId -ErrorAction SilentlyContinue
             |  }
             |}
             |${'$'}pbk = Join-Path ${'$'}env:APPDATA 'Microsoft\Network\Connections\Pbk\rasphone.pbk'
             |if (Test-Path -LiteralPath ${'$'}pbk) {
-            |  (Get-Content -LiteralPath ${'$'}pbk) -replace 'CustomAuthKey=\d+', 'CustomAuthKey=26' `
-            |                         -replace 'DisableIKENameEkuCheck=\d+', 'DisableIKENameEkuCheck=1' `
-            |                         -replace 'PreviewUserPw=\d+', 'PreviewUserPw=0' `
-            |                         -replace 'PreviewDomain=\d+', 'PreviewDomain=0' `
-            |                         -replace 'ShowDialingProgress=\d+', 'ShowDialingProgress=0' | Set-Content -LiteralPath ${'$'}pbk -Encoding ASCII
+            |  ${'$'}c = Get-Content -LiteralPath ${'$'}pbk -Raw
+            |  ${'$'}c = ${'$'}c -replace 'CustomAuthKey=\d+', 'CustomAuthKey=26' `
+            |                    -replace 'DisableIKENameEkuCheck=\d+', 'DisableIKENameEkuCheck=1' `
+            |                    -replace 'PreviewUserPw=\d+', 'PreviewUserPw=0' `
+            |                    -replace 'PreviewDomain=\d+', 'PreviewDomain=0' `
+            |                    -replace 'ShowDialingProgress=\d+', 'ShowDialingProgress=0' `
+            |                    -replace 'UseMachineRootCert=\d+', 'UseMachineRootCert=1' `
+            |                    -replace 'AuthenticateServer=\d+', 'AuthenticateServer=0'
+            |  if (${'$'}remoteId -ne "") {
+            |    ${'$'}c = ${'$'}c -replace 'IDR=.*', "IDR=${'$'}remoteId" `
+            |                      -replace 'IdrType=\d+', 'IdrType=1'
+            |  }
+            |  Set-Content -LiteralPath ${'$'}pbk -Value ${'$'}c -Encoding ASCII
             |}
             |Set-VpnConnectionIPsecConfiguration -ConnectionName ${'$'}name -AuthenticationTransformConstants ${esp.windowsAuth} -CipherTransformConstants ${esp.windowsEspCipher} -EncryptionMethod ${ike.windowsCipher} -IntegrityCheckMethod ${ike.windowsIntegrity} -DHGroup ${ike.windowsDh} -PfsGroup None -Force
             |
@@ -225,15 +237,15 @@ class DesktopIkev2(
             |${'$'}code = -1
             |if ('DirectRasDialer' -as [type]) {
             |    ${'$'}code = [DirectRasDialer]::Connect(${'$'}pbk, ${'$'}name, ${'$'}env:ZS_USER, ${'$'}env:ZS_PASS, [ref]${'$'}err)
-            |    if (${'$'}code -eq 13868) {
+            |    if (${'$'}code -eq 13868 -or ${'$'}code -eq 809) {
             |        Set-VpnConnectionIPsecConfiguration -ConnectionName ${'$'}name -AuthenticationTransformConstants GCMAES256 -CipherTransformConstants GCMAES256 -EncryptionMethod AES256 -IntegrityCheckMethod SHA256 -DHGroup Group14 -PfsGroup None -Force
             |        ${'$'}code = [DirectRasDialer]::Connect(${'$'}pbk, ${'$'}name, ${'$'}env:ZS_USER, ${'$'}env:ZS_PASS, [ref]${'$'}err)
             |    }
-            |    if (${'$'}code -eq 13868) {
+            |    if (${'$'}code -eq 13868 -or ${'$'}code -eq 809) {
             |        Set-VpnConnectionIPsecConfiguration -ConnectionName ${'$'}name -AuthenticationTransformConstants GCMAES256 -CipherTransformConstants GCMAES256 -EncryptionMethod AES256 -IntegrityCheckMethod SHA384 -DHGroup ECP384 -PfsGroup ECP384 -Force
             |        ${'$'}code = [DirectRasDialer]::Connect(${'$'}pbk, ${'$'}name, ${'$'}env:ZS_USER, ${'$'}env:ZS_PASS, [ref]${'$'}err)
             |    }
-            |    if (${'$'}code -eq 13868) {
+            |    if (${'$'}code -eq 13868 -or ${'$'}code -eq 809) {
             |        Set-VpnConnectionIPsecConfiguration -ConnectionName ${'$'}name -RevertToDefault -Force
             |        ${'$'}code = [DirectRasDialer]::Connect(${'$'}pbk, ${'$'}name, ${'$'}env:ZS_USER, ${'$'}env:ZS_PASS, [ref]${'$'}err)
             |    }

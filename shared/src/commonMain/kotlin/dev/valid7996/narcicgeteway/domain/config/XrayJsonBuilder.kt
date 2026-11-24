@@ -355,11 +355,66 @@ object XrayJsonBuilder {
     ): JsonObject {
         val parsed = leanJson.parseToJsonElement(Jsonc.strip(SingBoxTuning.apply(SingBoxTuning.dropRejectedTls(fragment), tuning))) as? JsonObject
             ?: throw IllegalArgumentException("sing-box fragment is not a JSON object")
+
+        val targetTag = if (parsed.containsKey("endpoints")) {
+            val list = parsed["endpoints"] as? JsonArray
+            (list?.firstOrNull() as? JsonObject)?.get("tag")?.let { it as? JsonPrimitive }?.contentOrNull
+                ?: (list?.firstOrNull() as? JsonObject)?.get("type")?.let { it as? JsonPrimitive }?.contentOrNull
+                ?: "proxy"
+        } else if (parsed.containsKey("outbounds")) {
+            val list = parsed["outbounds"] as? JsonArray
+            (list?.firstOrNull() as? JsonObject)?.get("tag")?.let { it as? JsonPrimitive }?.contentOrNull
+                ?: "proxy"
+        } else {
+            parsed["tag"]?.let { it as? JsonPrimitive }?.contentOrNull ?: "proxy"
+        }
+
+        val enrichedConfig = if (!parsed.containsKey("dns") || !parsed.containsKey("route")) {
+            JsonObject(buildMap {
+                putAll(parsed)
+                if (!parsed.containsKey("route")) {
+                    put("route", buildJsonObject {
+                        put("default_domain_resolver", "dns-remote")
+                        putJsonArray("rules") {
+                            addJsonObject {
+                                put("protocol", "dns")
+                                put("action", "hijack-dns")
+                            }
+                        }
+                        put("final", targetTag)
+                    })
+                }
+                if (!parsed.containsKey("dns")) {
+                    put("dns", buildJsonObject {
+                        putJsonArray("servers") {
+                            addJsonObject {
+                                put("tag", "dns-remote")
+                                put("type", "tcp")
+                                put("server", "8.8.8.8")
+                                put("detour", targetTag)
+                            }
+                            addJsonObject {
+                                put("tag", "dns-direct")
+                                put("type", "local")
+                            }
+                        }
+                        putJsonArray("rules") {
+                            addJsonObject {
+                                putJsonArray("query_type") { add(JsonPrimitive("AAAA")) }
+                                put("action", "reject")
+                            }
+                        }
+                        put("strategy", "ipv4_only")
+                    })
+                }
+            })
+        } else parsed
+
         return buildJsonObject {
             put("tag", tag)
             put("protocol", "singbox")
             putJsonObject("settings") {
-                put("config", parsed)
+                put("config", enrichedConfig)
                 if (!carrier.isNullOrBlank()) put("use", carrier)
                 put("viaXray", true)
             }

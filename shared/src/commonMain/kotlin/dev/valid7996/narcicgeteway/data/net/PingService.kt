@@ -540,9 +540,12 @@ object PingService {
 
     private suspend fun probeCore(profile: VpnProfile, config: String, url: String): Long =
         withContext(Dispatchers.IO) {
-            withTimeoutOrNull(PROBE_TIMEOUT_MS) {
+            val isHeavy = profile.isOpenVpn || profile.isSingBoxConfig || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.SingBox || config.contains("openvpn") || config.contains("singbox")
+            val totalTimeout = if (isHeavy) 15_000L else PROBE_TIMEOUT_MS
+            val firstTimeout = if (isHeavy) 10_000L else FIRST_PROBE_TIMEOUT_MS
+            withTimeoutOrNull(totalTimeout) {
                 val start = System.currentTimeMillis()
-                val firstMs = withTimeoutOrNull(FIRST_PROBE_TIMEOUT_MS) {
+                val firstMs = withTimeoutOrNull(firstTimeout) {
                     runCatching { CoreProbe.measureOutboundDelay(config, url) }
                         .onFailure {
                             LogBus.append("W/PingService real delay failed for ${profile.name}: ${it.message}")
@@ -553,7 +556,7 @@ object PingService {
                 if (firstMs > 0) return@withTimeoutOrNull firstMs
 
                 val elapsed = System.currentTimeMillis() - start
-                val remainingTime = PROBE_TIMEOUT_MS - elapsed
+                val remainingTime = totalTimeout - elapsed
                 // If first attempt timed out or almost exhausted time, don't waste time on fallback
                 if (remainingTime < 1_500L) return@withTimeoutOrNull -1L
 
@@ -563,7 +566,7 @@ object PingService {
                     "http://cp.cloudflare.com/generate_204"
                 }
 
-                val fallbackTimeout = minOf(remainingTime, FALLBACK_PROBE_TIMEOUT_MS)
+                val fallbackTimeout = minOf(remainingTime, if (isHeavy) 5_000L else FALLBACK_PROBE_TIMEOUT_MS)
                 withTimeoutOrNull(fallbackTimeout) {
                     runCatching { CoreProbe.measureOutboundDelay(config, fallbackUrl) }
                         .onFailure {
