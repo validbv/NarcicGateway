@@ -151,4 +151,16 @@ class DesktopXrayTest {
         """.trimIndent()
         assertEquals(listOf("2001:db8::7", "h.example.com"), DesktopXray.extractServerHosts(config))
     }
+
+    @Test
+    fun `withInboundPorts moves SOCKS and injects HTTP proxy inbound for desktop system proxy`() {
+        val config = """{"inbounds":[{"tag":"socks-in","listen":"127.0.0.1","port":10808,"protocol":"socks"}]}"""
+        val moved = Json.parseToJsonElement(DesktopXray.withInboundPorts(config, 10808, 10818, 10819)).jsonObject
+        val inbounds = moved["inbounds"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(2, inbounds.size)
+        assertEquals("socks", inbounds[0]["protocol"]!!.jsonPrimitive.content)
+        assertEquals(10818, inbounds[0]["port"]!!.jsonPrimitive.int)
+        assertEquals("http", inbounds[1]["protocol"]!!.jsonPrimitive.content)
+        assertEquals(10819, inbounds[1]["port"]!!.jsonPrimitive.int)
+    }
 }

@@ -34,6 +34,52 @@ object DesktopXray {
         return JsonObject(root + ("inbounds" to moved)).toString()
     }
 
+    fun withInboundPorts(config: String, socksFrom: Int, socksTo: Int, httpTo: Int? = null): String {
+        val root = runCatching { json.parseToJsonElement(config).jsonObject }.getOrNull() ?: return config
+        val inbounds = root["inbounds"] as? JsonArray ?: return config
+        var foundHttp = false
+        val moved = JsonArray(
+            inbounds.map { element ->
+                val inbound = element as? JsonObject ?: return@map element
+                val protocol = (inbound["protocol"] as? JsonPrimitive)?.content
+                val port = (inbound["port"] as? JsonPrimitive)?.intOrNull
+                if (protocol == "socks" && (port == socksFrom || inbounds.size == 1)) {
+                    JsonObject(inbound + ("port" to JsonPrimitive(socksTo)))
+                } else if (protocol == "http") {
+                    foundHttp = true
+                    if (httpTo != null) {
+                        JsonObject(inbound + ("port" to JsonPrimitive(httpTo)))
+                    } else {
+                        inbound
+                    }
+                } else {
+                    inbound
+                }
+            } + if (!foundHttp && httpTo != null) {
+                listOf(
+                    buildJsonObject {
+                        put("tag", "http-in")
+                        put("port", httpTo)
+                        put("listen", "127.0.0.1")
+                        put("protocol", "http")
+                        putJsonObject("sniffing") {
+                            put("enabled", true)
+                            putJsonArray("destOverride") {
+                                add(JsonPrimitive("http"))
+                                add(JsonPrimitive("tls"))
+                                add(JsonPrimitive("quic"))
+                            }
+                            put("routeOnly", false)
+                        }
+                    },
+                )
+            } else {
+                emptyList()
+            },
+        )
+        return JsonObject(root + ("inbounds" to moved)).toString()
+    }
+
     fun withUpstreamSocks(config: String, upstreamPort: Int, upstreamTag: String = "upstream-socks"): String {
         val root = runCatching { json.parseToJsonElement(config).jsonObject }.getOrNull() ?: return config
         val outbounds = root["outbounds"] as? JsonArray ?: return config
@@ -65,7 +111,7 @@ object DesktopXray {
         return JsonObject(root + ("outbounds" to modifiedOutbounds)).toString()
     }
 
-    fun frontConfig(listenPort: Int, upstreamPort: Int): String = buildJsonObject {
+    fun frontConfig(listenPort: Int, upstreamPort: Int, httpPort: Int? = null): String = buildJsonObject {
         putJsonObject("log") { put("loglevel", "warning") }
         putJsonArray("inbounds") {
             addJsonObject {
@@ -76,6 +122,23 @@ object DesktopXray {
                 putJsonObject("settings") {
                     put("auth", "noauth")
                     put("udp", true)
+                }
+            }
+            if (httpPort != null) {
+                addJsonObject {
+                    put("tag", "front-http-in")
+                    put("listen", "127.0.0.1")
+                    put("port", httpPort)
+                    put("protocol", "http")
+                    putJsonObject("sniffing") {
+                        put("enabled", true)
+                        putJsonArray("destOverride") {
+                            add(JsonPrimitive("http"))
+                            add(JsonPrimitive("tls"))
+                            add(JsonPrimitive("quic"))
+                        }
+                        put("routeOnly", false)
+                    }
                 }
             }
         }

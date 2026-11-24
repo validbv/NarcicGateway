@@ -406,9 +406,10 @@ object DesktopVpn {
             val chainedJson = DesktopXray.withUpstreamSocks(baseInnerJson, carrierPort)
 
             val socksPort = localPort(LocalProxy.SOCKS_PORT, setOf(carrierPort))
-            val metricsPort = localPort(METRICS_PORT, setOf(socksPort, carrierPort))
+            val httpPort = localPort(LocalProxy.SOCKS_PORT + 1, setOf(socksPort, carrierPort))
+            val metricsPort = localPort(METRICS_PORT, setOf(socksPort, httpPort, carrierPort))
             val finalJson = DesktopXray.augmentWithMetrics(
-                DesktopXray.withSocksPort(chainedJson, LocalProxy.SOCKS_PORT, socksPort),
+                DesktopXray.withInboundPorts(chainedJson, LocalProxy.SOCKS_PORT, socksPort, httpPort),
                 metricsPort,
             )
 
@@ -421,7 +422,7 @@ object DesktopVpn {
             }
 
             val bypass = resolveHosts(DesktopXray.extractServerHosts(finalJson))
-            if (!route(socksPort, bypass, udpOverTcp = false)) {
+            if (!route(socksPort, bypass, udpOverTcp = false, httpPort = httpInboundPort(finalJson))) {
                 core2.stop()
                 teardown()
                 VpnManager.onError("Could not route traffic")
@@ -474,8 +475,9 @@ object DesktopVpn {
     private fun connectThrough(upstreamPort: Int, engine: String): Boolean {
         LogBus.append("I/Desktop routing $engine through local proxy...")
         val socksPort = localPort(LocalProxy.SOCKS_PORT, setOf(upstreamPort))
-        val metricsPort = localPort(METRICS_PORT, setOf(socksPort, upstreamPort))
-        val json = DesktopXray.augmentWithMetrics(DesktopXray.frontConfig(socksPort, upstreamPort), metricsPort)
+        val httpPort = localPort(LocalProxy.SOCKS_PORT + 1, setOf(socksPort, upstreamPort))
+        val metricsPort = localPort(METRICS_PORT, setOf(socksPort, httpPort, upstreamPort))
+        val json = DesktopXray.augmentWithMetrics(DesktopXray.frontConfig(socksPort, upstreamPort, httpPort), metricsPort)
         val core = XrayCore(work)
         if (!core.start(json)) {
             val why = core.lastOutput.lines().lastOrNull { it.isNotBlank() }.orEmpty()
@@ -491,7 +493,7 @@ object DesktopVpn {
             VpnManager.onError("The core did not open its local port. $why".trim())
             return false
         }
-        if (!route(socksPort, emptyList(), udpOverTcp = true, tunCarries = engine)) {
+        if (!route(socksPort, emptyList(), udpOverTcp = true, tunCarries = engine, httpPort = httpPort)) {
             core.stop()
             xray = null
             LogBus.append("E/Desktop routing traffic failed for $engine")
@@ -548,9 +550,10 @@ object DesktopVpn {
             VpnManager.onError(it.message ?: "This config type isn't supported on desktop yet"); return
         }
         val socksPort = localPort(LocalProxy.SOCKS_PORT)
-        val metricsPort = localPort(METRICS_PORT, setOf(socksPort))
+        val httpPort = localPort(LocalProxy.SOCKS_PORT + 1, setOf(socksPort))
+        val metricsPort = localPort(METRICS_PORT, setOf(socksPort, httpPort))
         val ported = DesktopXray.augmentWithMetrics(
-            DesktopXray.withSocksPort(baseJson, LocalProxy.SOCKS_PORT, socksPort),
+            DesktopXray.withInboundPorts(baseJson, LocalProxy.SOCKS_PORT, socksPort, httpPort),
             metricsPort,
         )
         VpnManager.setActiveKind(VpnManager.KIND_XRAY)
@@ -761,8 +764,8 @@ object DesktopVpn {
             putJsonObject("log") { put("level", "info") }
             putJsonArray("inbounds") {
                 addJsonObject {
-                    put("type", "socks")
-                    put("tag", "socks-in")
+                    put("type", "mixed")
+                    put("tag", "mixed-in")
                     put("listen", "127.0.0.1")
                     put("listen_port", socksPort)
                 }
@@ -796,8 +799,7 @@ object DesktopVpn {
                     }
                     addJsonObject {
                         put("tag", "dns-direct")
-                        put("type", "udp")
-                        put("server", "8.8.8.8")
+                        put("type", "local")
                     }
                 }
                 put("strategy", "prefer_ipv4")

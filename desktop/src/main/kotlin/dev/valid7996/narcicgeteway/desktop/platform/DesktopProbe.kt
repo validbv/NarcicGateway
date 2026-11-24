@@ -311,8 +311,7 @@ object DesktopProbe {
                             }
                             addJsonObject {
                                 put("tag", "dns-direct")
-                                put("type", "udp")
-                                put("server", "8.8.8.8")
+                                put("type", "local")
                             }
                         }
                     }

@@ -79,6 +79,15 @@ object SingBoxConfigs {
             ?: throw IllegalArgumentException("the sing-box config is not a JSON object")
         val inbounds = (root["inbounds"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
             .filter { it.string("type") != "tun" }
+            .map { inbound ->
+                val type = inbound.string("type")
+                val listen = inbound.string("listen")
+                if (type == "socks" && listen != null && isLoopback(listen)) {
+                    JsonObject(inbound + ("type" to JsonPrimitive("mixed")))
+                } else {
+                    inbound
+                }
+            }
         val localPort = inbounds.firstNotNullOfOrNull { inbound ->
             val type = inbound.string("type")
             val listen = inbound.string("listen")
@@ -140,8 +149,7 @@ object SingBoxConfigs {
         val finalDnsServers = if (!hasDirectDns && cleanedDnsServers.isNotEmpty()) {
             cleanedDnsServers + buildJsonObject {
                 put("tag", "dns-direct")
-                put("type", "udp")
-                put("server", "8.8.8.8")
+                put("type", "local")
             }
         } else cleanedDnsServers
 

@@ -223,7 +223,7 @@ class DesktopIkev2(
             |
             |${'$'}err = ""
             |${'$'}code = -1
-            |if ([System.Management.Automation.PSTypeName]'DirectRasDialer'.Type) {
+            |if ('DirectRasDialer' -as [type]) {
             |    ${'$'}code = [DirectRasDialer]::Connect(${'$'}pbk, ${'$'}name, ${'$'}env:ZS_USER, ${'$'}env:ZS_PASS, [ref]${'$'}err)
             |    if (${'$'}code -eq 13868) {
             |        Set-VpnConnectionIPsecConfiguration -ConnectionName ${'$'}name -AuthenticationTransformConstants GCMAES256 -CipherTransformConstants GCMAES256 -EncryptionMethod AES256 -IntegrityCheckMethod SHA256 -DHGroup Group14 -PfsGroup None -Force
@@ -237,16 +237,10 @@ class DesktopIkev2(
             |        Set-VpnConnectionIPsecConfiguration -ConnectionName ${'$'}name -RevertToDefault -Force
             |        ${'$'}code = [DirectRasDialer]::Connect(${'$'}pbk, ${'$'}name, ${'$'}env:ZS_USER, ${'$'}env:ZS_PASS, [ref]${'$'}err)
             |    }
-            |}
-            |
-            |if (${'$'}code -ne 0) {
+            |} else {
             |    ${'$'}ErrorActionPreference = 'Continue'
             |    rasdial ${'$'}name ${'$'}env:ZS_USER ${'$'}env:ZS_PASS "/PHONEBOOK:${'$'}pbk"
-            |    if (${'$'}LASTEXITCODE -eq 0) {
-            |        ${'$'}code = 0
-            |    } elseif (${'$'}code -eq -1) {
-            |        ${'$'}code = ${'$'}LASTEXITCODE
-            |    }
+            |    ${'$'}code = ${'$'}LASTEXITCODE
             |}
             |
             |if (${'$'}code -ne 0 -and ${'$'}err -ne "") {
