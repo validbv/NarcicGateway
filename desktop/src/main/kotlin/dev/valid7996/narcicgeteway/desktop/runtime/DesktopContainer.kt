@@ -1,0 +1,174 @@
+package dev.valid7996.narcicgeteway.desktop.runtime
+
+import dev.valid7996.narcicgeteway.core.AutoSelect
+import dev.valid7996.narcicgeteway.core.CoreProbe
+import dev.valid7996.narcicgeteway.core.LogBus
+import dev.valid7996.narcicgeteway.core.VpnManager
+import dev.valid7996.narcicgeteway.data.config.ConfigRepository
+import dev.valid7996.narcicgeteway.data.net.PingService
+import dev.valid7996.narcicgeteway.desktop.DesktopBuildConfig
+import dev.valid7996.narcicgeteway.desktop.engines.DesktopAetherActions
+import dev.valid7996.narcicgeteway.desktop.probe.DesktopProbeEngine
+import dev.valid7996.narcicgeteway.desktop.sys.HostOs
+import dev.valid7996.narcicgeteway.desktop.sys.ProcessSupervisor
+import dev.valid7996.narcicgeteway.desktop.sys.SystemProxyController
+import dev.valid7996.narcicgeteway.domain.ai.AiAppBridge
+import dev.valid7996.narcicgeteway.domain.ai.AppAiBridge
+import dev.valid7996.narcicgeteway.domain.config.ConfigParser
+import dev.valid7996.narcicgeteway.domain.config.ProfileSource
+import dev.valid7996.narcicgeteway.domain.config.RoutingMigration
+import dev.valid7996.narcicgeteway.domain.model.ConnectionState
+import dev.valid7996.narcicgeteway.platform.AppInfo
+import dev.valid7996.narcicgeteway.platform.DesktopLogSink
+import dev.valid7996.narcicgeteway.platform.DeviceIdentity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.UUID
+
+class DesktopContainer {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val store = DesktopKeyValueStore(File(HostOs.dataDir(), "narcic_store.json"))
+    val settingsRepository = DesktopSettingsRepository(store)
+    val configRepository: ConfigRepository = ConfigRepository(store)
+    val geoAssets = DesktopGeoAssets()
+    val platform = DesktopPlatform(geoAssets)
+    val aetherActions = DesktopAetherActions()
+    val planner = DesktopPlanner(configRepository, settingsRepository, geoAssets)
+    val connectionManager = DesktopConnectionManager(
+        configRepository = configRepository,
+        settingsRepository = settingsRepository,
+        planner = planner,
+        scope = scope,
+        onToast = { platform.toast(it) },
+    )
+
+    val aiBridge: AiAppBridge = AppAiBridge(
+        repository = configRepository,
+        readSettings = { settingsRepository.settings.value },
+        writeSettings = { next -> settingsRepository.update { next } },
+        connectFn = {
+            connectionManager.toggleConnection()
+            "Connection initiated"
+        },
+        disconnectFn = {
+            connectionManager.disconnectBlocking()
+            "Disconnected"
+        },
+        mtuHintFn = {
+            val active = configRepository.activeProfile()
+            val link = (active?.source as? ProfileSource.Link)?.link
+            val parsed = link?.let { runCatching { ConfigParser.parse(it) }.getOrNull() }
+            val host = parsed?.address?.takeIf { it.isNotBlank() } ?: active?.address.orEmpty()
+            if (host.isBlank()) null
+            else dev.valid7996.narcicgeteway.data.net.MtuServerHint(
+                host = host,
+                overhead = parsed?.let { dev.valid7996.narcicgeteway.data.net.MtuOverheads.ofServer(it) }
+                    ?: dev.valid7996.narcicgeteway.data.net.MtuOverheads.worstCase(),
+            )
+        },
+    )
+
+    init {
+        AppInfo.versionName = DesktopBuildConfig.VERSION_NAME
+        initDesktopLogger()
+        SystemProxyController.recoverIfDirty()
+
+        val id = store.getString("device_id") ?: UUID.randomUUID().toString().also {
+            store.putString("device_id", it)
+        }
+        DeviceIdentity.id = id
+
+        // Shipped subscriptions load automatically on desktop identically to mobile
+        configRepository.ensureDefaultSubscriptions(autoFetch = DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS)
+
+        runCatching {
+            RoutingMigration.seedIfFresh(settingsRepository.settings.value)?.let { seeded ->
+                settingsRepository.update { seeded }
+            }
+        }
+
+        VpnManager.deviceVpnProbe = { connectionManager.isDeviceVpnActive() }
+
+        CoreProbe.measureDelay = { url -> DesktopProbeEngine.measureActiveDelay(url) }
+        CoreProbe.measureDelayDetailed = { url -> DesktopProbeEngine.measureActiveDelayDetailed(url) }
+        CoreProbe.measureOutboundDelay = { cfg, url -> DesktopProbeEngine.measureOutboundDelay(cfg, url) }
+
+        PingService.aetherTunnel = { profile, measure ->
+            DesktopProbeEngine.runAetherDelayProbe(settingsRepository.settings.value, profile, measure)
+        }
+        PingService.dnsEngineTunnel = { profile, measure ->
+            DesktopProbeEngine.runDnsEngineDelayProbe(profile, measure)
+        }
+
+        AutoSelect.supportsPinning = false
+
+        // Track successful connections & server data usage cleanly
+        scope.launch {
+            var countedSession = -1
+            var activeUsageId: String? = null
+            var usageSession = -1
+            var lastDown = 0L
+            var lastUp = 0L
+
+            VpnManager.status.collect { s ->
+                when (s.state) {
+                    ConnectionState.Connected -> {
+                        if (s.sessionId != countedSession) {
+                            countedSession = s.sessionId
+                            settingsRepository.update { it.copy(successfulConnections = it.successfulConnections + 1) }
+                        }
+                        if (s.sessionId != usageSession) {
+                            usageSession = s.sessionId
+                            lastDown = 0L
+                            lastUp = 0L
+                            activeUsageId = configRepository.activeId.value
+                        }
+                        val targetId = AutoSelect.session.value?.takeIf { it.profileId == activeUsageId }?.selectedProfileId
+                            ?: activeUsageId
+                        if (targetId != null) {
+                            val dDown = (s.totalDownload - lastDown).coerceAtLeast(0L)
+                            val dUp = (s.totalUpload - lastUp).coerceAtLeast(0L)
+                            if (dDown > 0 || dUp > 0) {
+                                configRepository.addUsage(targetId, dDown, dUp, persist = false)
+                                lastDown = s.totalDownload
+                                lastUp = s.totalUpload
+                            }
+                        }
+                    }
+                    ConnectionState.Idle, ConnectionState.Error -> {
+                        activeUsageId?.let { configRepository.addUsage(it, 0, 0, persist = true) }
+                        activeUsageId = null
+                        usageSession = -1
+                        lastDown = 0L
+                        lastUp = 0L
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    private fun initDesktopLogger() {
+        val logFile = File(HostOs.logsDir(), "desktop.log")
+        runCatching {
+            if (logFile.exists() && logFile.length() > 4 * 1024 * 1024) {
+                logFile.delete()
+            }
+        }
+        DesktopLogSink.fileWriter = { line ->
+            runCatching {
+                logFile.appendText(line + "\n")
+            }
+        }
+        LogBus.append("I/Desktop Narcic Getway ${DesktopBuildConfig.VERSION_NAME} initialized (${HostOs.current}/${HostOs.arch})")
+    }
+
+    fun shutdown() {
+        connectionManager.shutdownSync()
+        ProcessSupervisor.stopAll()
+    }
+}

@@ -1,0 +1,525 @@
+package dev.valid7996.narcicgeteway.desktop.runtime
+
+import dev.valid7996.narcicgeteway.core.LogBus
+import dev.valid7996.narcicgeteway.core.SshController
+import dev.valid7996.narcicgeteway.core.VpnManager
+import dev.valid7996.narcicgeteway.data.config.ConfigRepository
+import dev.valid7996.narcicgeteway.desktop.engines.AetherDriver
+import dev.valid7996.narcicgeteway.desktop.engines.DnsTunnelDriver
+import dev.valid7996.narcicgeteway.desktop.engines.Ikev2Driver
+import dev.valid7996.narcicgeteway.desktop.engines.PsiphonDriver
+import dev.valid7996.narcicgeteway.desktop.engines.SingBoxDriver
+import dev.valid7996.narcicgeteway.desktop.engines.SstpDriver
+import dev.valid7996.narcicgeteway.desktop.engines.TorDriver
+import dev.valid7996.narcicgeteway.desktop.engines.XrayDriver
+import dev.valid7996.narcicgeteway.desktop.sys.DesktopTunEngine
+import dev.valid7996.narcicgeteway.desktop.sys.HostOs
+import dev.valid7996.narcicgeteway.desktop.sys.PortAllocator
+import dev.valid7996.narcicgeteway.desktop.sys.ServerEndpointExtractor
+import dev.valid7996.narcicgeteway.desktop.sys.SystemProxyController
+import dev.valid7996.narcicgeteway.desktop.sys.TunController
+import dev.valid7996.narcicgeteway.domain.model.AppSettings
+import dev.valid7996.narcicgeteway.domain.model.ConnectionState
+import dev.valid7996.narcicgeteway.domain.model.RunMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import java.util.concurrent.atomic.AtomicBoolean
+
+class DesktopConnectionManager(
+    private val configRepository: ConfigRepository,
+    private val settingsRepository: DesktopSettingsRepository,
+    private val planner: DesktopPlanner,
+    private val scope: CoroutineScope,
+    private val onToast: (String) -> Unit,
+) {
+    private val busy = AtomicBoolean(false)
+
+    private val xrayDriver = XrayDriver()
+    private val bridgeXrayDriver = XrayDriver()
+    private val singBoxDriver = SingBoxDriver()
+    private val ikev2Driver = Ikev2Driver()
+    private val sstpDriver = SstpDriver()
+    private val torDriver = TorDriver()
+    private val psiphonDriver = PsiphonDriver()
+    private val dnsTunnelDriver = DnsTunnelDriver()
+    private val aetherDriver = AetherDriver()
+    private val outerTorDriver = TorDriver()
+    private val outerXrayDriver = XrayDriver()
+    private val outerSingBoxDriver = SingBoxDriver()
+    private var sshController: SshController? = null
+
+    private val tunController = TunController()
+    private var monitorJob: Job? = null
+    private var activeHttpPort: Int? = null
+    private var isSystemTunnelEngine: Boolean = false
+
+    fun isDeviceVpnActive(): Boolean {
+        val state = VpnManager.status.value.state
+        if (!state.isActive) return false
+        return tunController.isRunning || ikev2Driver.isConnected() || sstpDriver.isConnected()
+    }
+
+    fun toggleConnection() {
+        val state = VpnManager.status.value.state
+        if (state.isActive || state.isTransitioning) {
+            disconnectAsync()
+            return
+        }
+        if (!busy.compareAndSet(false, true)) return
+
+        val profile = configRepository.activeProfile()
+        if (profile == null) {
+            busy.set(false)
+            onToast("Please select a server first")
+            return
+        }
+
+        val remark = profile.name
+        VpnManager.onStarting(remark)
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                val plan = planner.plan(profile)
+                if (plan is DesktopPlanner.Plan.Failure) {
+                    VpnManager.onError(plan.message)
+                    onToast(plan.message)
+                    return@launch
+                }
+
+                val settings = settingsRepository.settings.value
+                val startResult = executePlan(plan, settings)
+                if (startResult.isFailure) {
+                    val msg = startResult.exceptionOrNull()?.message ?: "Connection failed"
+                    stopAllDriversAndRouting()
+                    VpnManager.onError(msg)
+                    onToast(msg)
+                    return@launch
+                }
+
+                val endpointInfo = startResult.getOrThrow()
+                VpnManager.activeSocksPort = endpointInfo.socksPort
+                activeHttpPort = endpointInfo.httpPort
+                isSystemTunnelEngine = endpointInfo.systemTunnel
+
+                // Apply System Proxy or TUN when not a built-in OS tunnel (IKEv2/SSTP)
+                if (!endpointInfo.systemTunnel && endpointInfo.socksPort != null) {
+                    val mode = settings.runMode
+                    when (mode) {
+                        RunMode.Vpn -> {
+                            val bypassIps = ServerEndpointExtractor.resolveBypassIpv4s(endpointInfo.bypassHosts)
+                            val tunEngine = if (settings.useZepTun) DesktopTunEngine.ZEPTUN else DesktopTunEngine.HEV
+                            val tunRes = tunController.start(
+                                socksPort = endpointInfo.socksPort,
+                                engine = tunEngine,
+                                mtu = settings.vpnMtu,
+                                bypassIpv4s = bypassIps,
+                                allowLan = settings.proxySharing,
+                            )
+                            if (tunRes.isFailure) {
+                                val err = tunRes.exceptionOrNull()?.message ?: "TUN startup failed"
+                                stopAllDriversAndRouting()
+                                VpnManager.onError(err)
+                                onToast(err)
+                                return@launch
+                            }
+                        }
+                        RunMode.SystemProxy -> {
+                            val http = endpointInfo.httpPort ?: endpointInfo.socksPort
+                            SystemProxyController.enable(httpPort = http, socksPort = endpointInfo.socksPort)
+                        }
+                        RunMode.ProxyOnly -> {
+                            LogBus.append("I/Desktop running in Proxy-Only mode (SOCKS=${endpointInfo.socksPort}, HTTP=${endpointInfo.httpPort})")
+                        }
+                    }
+                }
+
+                VpnManager.onConnected(endpointInfo.remark)
+                startTelemetryMonitor(VpnManager.status.value.sessionId)
+            } catch (t: Throwable) {
+                LogBus.append("E/DesktopVpn unexpected failure: ${t.message}")
+                stopAllDriversAndRouting()
+                VpnManager.onError(t.message ?: "Unexpected error")
+            } finally {
+                busy.set(false)
+            }
+        }
+    }
+
+    fun switchActiveServer() {
+        if (!VpnManager.status.value.state.isActive) return
+        scope.launch {
+            disconnectBlocking()
+            delay(300)
+            toggleConnection()
+        }
+    }
+
+    fun disconnectAsync() {
+        if (!busy.compareAndSet(false, true)) {
+            // Even if busy starting, force stop
+            scope.launch(Dispatchers.IO) {
+                stopAllDriversAndRouting()
+                VpnManager.onDisconnected()
+                busy.set(false)
+            }
+            return
+        }
+        VpnManager.onStopping()
+        scope.launch(Dispatchers.IO) {
+            try {
+                stopAllDriversAndRouting()
+                VpnManager.onDisconnected()
+            } finally {
+                busy.set(false)
+            }
+        }
+    }
+
+    suspend fun disconnectBlocking() {
+        if (VpnManager.status.value.state == ConnectionState.Idle) return
+        disconnectAsync()
+        withTimeoutOrNull(8_000L) {
+            VpnManager.status.first { !it.state.isActive && !it.state.isTransitioning }
+        }
+    }
+
+    fun shutdownSync() {
+        monitorJob?.cancel()
+        monitorJob = null
+        stopAllDriversAndRouting()
+        VpnManager.onDisconnected()
+    }
+
+    private data class EndpointResult(
+        val remark: String,
+        val socksPort: Int?,
+        val httpPort: Int?,
+        val bypassHosts: Set<String> = emptySet(),
+        val systemTunnel: Boolean = false,
+    )
+
+    private fun executePlan(plan: DesktopPlanner.Plan, settings: AppSettings): Result<EndpointResult> {
+        return when (plan) {
+            is DesktopPlanner.Plan.Failure -> Result.failure(IllegalStateException(plan.message))
+
+            is DesktopPlanner.Plan.Xray -> {
+                VpnManager.setActiveKind(plan.kind)
+                val prepared = xrayDriver.prepareConfig(
+                    rawConfigJson = plan.configJson,
+                    preferredSocksPort = plan.socksPort,
+                    preferredHttpPort = plan.httpPort,
+                    allowLan = settings.proxySharing,
+                )
+                xrayDriver.start(prepared).map {
+                    EndpointResult(
+                        remark = plan.remark,
+                        socksPort = prepared.socksPort,
+                        httpPort = prepared.httpPort,
+                        bypassHosts = ServerEndpointExtractor.extractHosts(plan.configJson),
+                    )
+                }
+            }
+
+            is DesktopPlanner.Plan.SingBox -> {
+                VpnManager.setActiveKind(plan.kind)
+                val prepared = singBoxDriver.prepareConfig(
+                    rawSingBoxJson = plan.configJson,
+                    preferredSocksPort = plan.socksPort,
+                    preferredHttpPort = plan.httpPort,
+                    enableIpv6 = settings.enableIpv6,
+                    allowLan = settings.proxySharing,
+                )
+                singBoxDriver.start(prepared).map {
+                    EndpointResult(
+                        remark = plan.remark,
+                        socksPort = prepared.socksPort,
+                        httpPort = prepared.httpPort,
+                        bypassHosts = ServerEndpointExtractor.extractHosts(plan.configJson),
+                    )
+                }
+            }
+
+            is DesktopPlanner.Plan.Ikev2 -> {
+                VpnManager.setActiveKind(VpnManager.KIND_IKEV2)
+                ikev2Driver.connect(plan.profile).map {
+                    EndpointResult(remark = plan.remark, socksPort = null, httpPort = null, systemTunnel = true)
+                }
+            }
+
+            is DesktopPlanner.Plan.Sstp -> {
+                VpnManager.setActiveKind(VpnManager.KIND_SSTP)
+                sstpDriver.connect(plan.profile).map {
+                    EndpointResult(remark = plan.remark, socksPort = null, httpPort = null, systemTunnel = true)
+                }
+            }
+
+            is DesktopPlanner.Plan.Tor -> {
+                VpnManager.setActiveKind(VpnManager.KIND_TOR)
+                val backendPort = PortAllocator.allocateTcp()
+                torDriver.start(plan.settings, backendPort).flatMap { socks ->
+                    wrapWithHttpAndStatsBridge(plan.remark, socks, plan.socksPort, settings)
+                }
+            }
+
+            is DesktopPlanner.Plan.Psiphon -> {
+                VpnManager.setActiveKind(VpnManager.KIND_PSIPHON)
+                psiphonDriver.start(plan.profile, plan.socksPort, plan.httpPort).map { (socks, http) ->
+                    EndpointResult(remark = plan.remark, socksPort = socks, httpPort = http)
+                }
+            }
+
+            is DesktopPlanner.Plan.Ssh -> {
+                VpnManager.setActiveKind(VpnManager.KIND_SSH)
+                val backendPort = PortAllocator.allocateTcp(startPortHint(plan.socksPort + 20))
+                val ctrl = SshController(
+                    profile = plan.profile,
+                    cipher = settings.sshCipher,
+                    compression = settings.sshCompression,
+                    listenPort = backendPort,
+                )
+                val bound = withTimeoutStartSsh(ctrl)
+                if (bound <= 0) {
+                    Result.failure(IllegalStateException(ctrl.lastError ?: "SSH connection failed"))
+                } else {
+                    sshController = ctrl
+                    wrapWithHttpAndStatsBridge(
+                        plan.remark,
+                        bound,
+                        plan.socksPort,
+                        settings,
+                        bypassHosts = setOf(plan.profile.host),
+                    )
+                }
+            }
+
+            is DesktopPlanner.Plan.DnsTunnel -> {
+                VpnManager.setActiveKind(VpnManager.KIND_DNS_TUNNEL)
+                val backendPort = PortAllocator.allocateTcp()
+                dnsTunnelDriver.startDnsTunnel(plan.profile, backendPort).flatMap { socks ->
+                    wrapWithHttpAndStatsBridge(plan.remark, socks, plan.socksPort, settings)
+                }
+            }
+
+            is DesktopPlanner.Plan.MasterDns -> {
+                VpnManager.setActiveKind(VpnManager.KIND_MASTERDNS)
+                val backendPort = PortAllocator.allocateTcp()
+                dnsTunnelDriver.startMasterDns(plan.profile, backendPort).flatMap { socks ->
+                    wrapWithHttpAndStatsBridge(plan.remark, socks, plan.socksPort, settings)
+                }
+            }
+
+            is DesktopPlanner.Plan.Aether -> {
+                VpnManager.setActiveKind(VpnManager.KIND_AETHER)
+                val backendPort = PortAllocator.allocateTcp()
+                aetherDriver.start(plan.profile, settings, backendPort, plan.frontConfigJson).flatMap { socks ->
+                    val bypass = buildSet {
+                        plan.profile.server.takeIf { it.isNotBlank() }?.let { add(it) }
+                    }
+                    wrapWithHttpAndStatsBridge(plan.remark, socks, plan.socksPort, settings, bypassHosts = bypass)
+                }
+            }
+
+            is DesktopPlanner.Plan.CrossChain -> {
+                VpnManager.setActiveKind(VpnManager.KIND_CROSS_CHAIN)
+                executeCrossChain(plan, settings)
+            }
+        }
+    }
+
+    private fun startPortHint(p: Int): Int = if (p in 1025..65000) p else 10820
+
+    private fun withTimeoutStartSsh(ctrl: SshController): Int = runCatching { ctrl.start() }.getOrDefault(-1)
+
+    private fun executeCrossChain(plan: DesktopPlanner.Plan.CrossChain, settings: AppSettings): Result<EndpointResult> {
+        val outerRes = executeCarrierPlan(plan.outer, settings)
+        if (outerRes.isFailure) return Result.failure(outerRes.exceptionOrNull()!!)
+        val (outerSocks, bypass) = outerRes.getOrThrow()
+
+        return when (val inner = plan.inner) {
+            is DesktopPlanner.Plan.Tor -> {
+                val backendPort = PortAllocator.allocateTcp()
+                torDriver.start(inner.settings, backendPort, upstreamSocksPort = outerSocks).flatMap { s ->
+                    wrapWithHttpAndStatsBridge(plan.remark, s, inner.socksPort, settings, bypassHosts = bypass)
+                }
+            }
+            is DesktopPlanner.Plan.Ssh -> {
+                val backendPort = PortAllocator.allocateTcp()
+                val ctrl = SshController(
+                    profile = inner.profile,
+                    cipher = settings.sshCipher,
+                    compression = settings.sshCompression,
+                    listenPort = backendPort,
+                    proxySocksHost = "127.0.0.1",
+                    proxySocksPort = outerSocks,
+                )
+                val bound = withTimeoutStartSsh(ctrl)
+                if (bound <= 0) {
+                    Result.failure(IllegalStateException(ctrl.lastError ?: "Cross-chain SSH failed"))
+                } else {
+                    sshController = ctrl
+                    wrapWithHttpAndStatsBridge(plan.remark, bound, inner.socksPort, settings, bypassHosts = bypass)
+                }
+            }
+            is DesktopPlanner.Plan.Psiphon -> {
+                psiphonDriver.start(inner.profile, inner.socksPort, inner.httpPort, upstreamSocksPort = outerSocks).map { (s, h) ->
+                    EndpointResult(plan.remark, s, h, bypassHosts = bypass)
+                }
+            }
+            else -> executePlan(inner, settings)
+        }
+    }
+
+    private fun executeCarrierPlan(outer: DesktopPlanner.Plan, settings: AppSettings): Result<Pair<Int, Set<String>>> {
+        return when (outer) {
+            is DesktopPlanner.Plan.Xray -> {
+                val p = outerXrayDriver.prepareConfig(outer.configJson, outer.socksPort, outer.socksPort + 1, false)
+                outerXrayDriver.start(p).map { p.socksPort to ServerEndpointExtractor.extractHosts(outer.configJson) }
+            }
+            is DesktopPlanner.Plan.SingBox -> {
+                val p = outerSingBoxDriver.prepareConfig(outer.configJson, outer.socksPort, outer.socksPort + 1, settings.enableIpv6, false)
+                outerSingBoxDriver.start(p).map { p.socksPort to ServerEndpointExtractor.extractHosts(outer.configJson) }
+            }
+            is DesktopPlanner.Plan.Tor -> outerTorDriver.start(outer.settings, outer.socksPort).map { it to emptySet() }
+            else -> Result.failure(IllegalStateException("Unsupported outer carrier in cross-chain"))
+        }
+    }
+
+    private fun wrapWithHttpAndStatsBridge(
+        remark: String,
+        backendSocksPort: Int,
+        preferredFrontPort: Int,
+        settings: AppSettings,
+        bypassHosts: Set<String> = emptySet(),
+    ): Result<EndpointResult> {
+        val bridgeConfig = buildJsonObject {
+            putJsonObject("log") { put("loglevel", "warning") }
+            putJsonArray("inbounds") {
+                addJsonObject {
+                    put("tag", "socks-in")
+                    put("port", preferredFrontPort)
+                    put("listen", if (settings.proxySharing) "0.0.0.0" else "127.0.0.1")
+                    put("protocol", "socks")
+                    putJsonObject("settings") { put("auth", "noauth"); put("udp", true) }
+                }
+            }
+            putJsonArray("outbounds") {
+                addJsonObject {
+                    put("tag", "proxy")
+                    put("protocol", "socks")
+                    putJsonObject("settings") {
+                        putJsonArray("servers") {
+                            addJsonObject {
+                                put("address", "127.0.0.1")
+                                put("port", backendSocksPort)
+                            }
+                        }
+                    }
+                }
+            }
+        }.toString()
+
+        val prepared = bridgeXrayDriver.prepareConfig(
+            rawConfigJson = bridgeConfig,
+            preferredSocksPort = preferredFrontPort,
+            preferredHttpPort = preferredFrontPort + 1,
+            allowLan = settings.proxySharing,
+        )
+        return bridgeXrayDriver.start(prepared).map {
+            EndpointResult(
+                remark = remark,
+                socksPort = prepared.socksPort,
+                httpPort = prepared.httpPort,
+                bypassHosts = bypassHosts,
+            )
+        }
+    }
+
+    private inline fun <T, R> Result<T>.flatMap(transform: (T) -> Result<R>): Result<R> {
+        val err = exceptionOrNull()
+        return if (err != null) Result.failure(err) else transform(getOrThrow())
+    }
+
+    private fun startTelemetryMonitor(sessionId: Int) {
+        monitorJob?.cancel()
+        monitorJob = scope.launch(Dispatchers.IO) {
+            val startTimeMs = System.currentTimeMillis()
+            var prevDown = 0L
+            var prevUp = 0L
+            while (VpnManager.status.value.state == ConnectionState.Connected &&
+                VpnManager.status.value.sessionId == sessionId
+            ) {
+                delay(1000)
+                val totals = when {
+                    xrayDriver.isAlive() -> xrayDriver.queryTrafficTotals()
+                    bridgeXrayDriver.isAlive() -> bridgeXrayDriver.queryTrafficTotals()
+                    singBoxDriver.isAlive() -> singBoxDriver.queryTrafficTotals()
+                    else -> null
+                }
+                val totalDown = totals?.first ?: prevDown
+                val totalUp = totals?.second ?: prevUp
+                val downBps = (totalDown - prevDown).coerceAtLeast(0L)
+                val upBps = (totalUp - prevUp).coerceAtLeast(0L)
+                prevDown = totalDown
+                prevUp = totalUp
+
+                val duration = ((System.currentTimeMillis() - startTimeMs) / 1000L).toInt()
+                VpnManager.onMetrics(duration, downBps, upBps, totalDown, totalUp)
+
+                // Check unexpected process exit
+                val kind = VpnManager.activeKind.value
+                val died = when (kind) {
+                    VpnManager.KIND_XRAY, VpnManager.KIND_MHRV -> !xrayDriver.isAlive()
+                    VpnManager.KIND_SINGBOX, VpnManager.KIND_OPENCONNECT -> !singBoxDriver.isAlive()
+                    VpnManager.KIND_PSIPHON -> !psiphonDriver.isAlive()
+                    else -> false
+                }
+                if (died) {
+                    LogBus.append("E/DesktopVpn engine process exited unexpectedly")
+                    stopAllDriversAndRouting()
+                    VpnManager.onError("Engine terminated unexpectedly")
+                    break
+                }
+            }
+        }
+    }
+
+    private fun stopAllDriversAndRouting() {
+        monitorJob?.cancel()
+        monitorJob = null
+
+        if (SystemProxyController.isApplied) {
+            SystemProxyController.clear()
+        }
+        tunController.stop()
+
+        runCatching { ikev2Driver.disconnect() }
+        runCatching { sstpDriver.disconnect() }
+        runCatching { bridgeXrayDriver.stop() }
+        runCatching { xrayDriver.stop() }
+        runCatching { singBoxDriver.stop() }
+        runCatching { torDriver.stop() }
+        runCatching { psiphonDriver.stop() }
+        runCatching { dnsTunnelDriver.stop() }
+        runCatching { aetherDriver.stop() }
+        runCatching { sshController?.stop() }
+        sshController = null
+        runCatching { outerTorDriver.stop() }
+        runCatching { outerXrayDriver.stop() }
+        runCatching { outerSingBoxDriver.stop() }
+
+        activeHttpPort = null
+        isSystemTunnelEngine = false
+    }
+}
