@@ -22,6 +22,7 @@ import dev.valid7996.narcicgeteway.shared.resources.auto_title_for
 import dev.valid7996.narcicgeteway.domain.model.AppLanguage
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.ui.servers.ServersScreen
+import dev.valid7996.narcicgeteway.ui.theme.toDesktopPersonalization
 import dev.valid7996.narcicgeteway.ui.theme.toPersonalization
 import dev.valid7996.narcicgeteway.ui.connection.ConnectionViewModel
 import dev.valid7996.narcicgeteway.ui.easteregg.SpaceScreen
@@ -57,7 +58,11 @@ fun MainScaffold(
         dev.valid7996.narcicgeteway.domain.model.ThemeMode.Light -> false
         dev.valid7996.narcicgeteway.domain.model.ThemeMode.System -> androidx.compose.foundation.isSystemInDarkTheme()
     }
-    val personalization = settings.toPersonalization(dark = themeDark)
+    val personalization = if (platform.isComputer) {
+        settings.toDesktopPersonalization(dark = themeDark)
+    } else {
+        settings.toPersonalization(dark = themeDark)
+    }
 
     var spaceUnlocked by rememberSaveable { mutableStateOf(false) }
 
@@ -184,6 +189,32 @@ fun MainScaffold(
         androidx.compose.ui.platform.LocalLayoutDirection provides layoutDirection,
         dev.valid7996.narcicgeteway.ui.theme.LocalMotionBudget provides motionBudget,
     ) {
+        if (platform.isComputer) {
+            dev.valid7996.narcicgeteway.ui.desktop.DesktopScaffoldBody(
+                current = current,
+                onSelectDestination = { current = it },
+                settings = settings,
+                themeDark = themeDark,
+                personalization = personalization,
+                reduceMotion = effectiveReduceMotion,
+                configRepository = configRepository,
+                connectionVm = connectionVm,
+                profiles = profiles,
+                activeProfile = activeProfile,
+                autoSession = autoSession,
+                activeCountryCode = activeCountryCode,
+                mtuHint = mtuHint,
+                aiBridge = aiBridge,
+                appVersion = appVersion,
+                onToggleConnection = onToggleConnection,
+                onActiveServerChanged = onActiveServerChanged,
+                onUpdateSettings = onUpdateSettings,
+                onLanguage = onLanguage,
+                onSecretUnlocked = { spaceUnlocked = true },
+                languageEnglishName = ::languageEnglishName,
+                languageNativeName = ::languageNativeName,
+            )
+        } else {
         Scaffold(
         bottomBar = {
             dev.valid7996.narcicgeteway.ui.navigation.NrgNavBar(
@@ -328,6 +359,7 @@ fun MainScaffold(
       }
     }
     }
+        }
     }
 }
 

@@ -291,6 +291,30 @@ private fun RootPage(
     var showLogs by remember { mutableStateOf(false) }
     var showRstaSpoof by remember { mutableStateOf(false) }
 
+    if (platform.isComputer) {
+        dev.valid7996.narcicgeteway.ui.desktop.DesktopSettingsRoot(
+            settings = settings,
+            hasAi = hasAi,
+            checkingUpdate = checking,
+            onOpen = onOpen,
+            onAbout = onAbout,
+            onUpdate = onUpdate,
+            onDeviceCode = onDeviceCode,
+            onShowLogs = { showLogs = true },
+            onShowRstaSpoof = { showRstaSpoof = true },
+            onCheckUpdate = { if (!checking) { checking = true; checkTrigger++ } },
+            modifier = modifier.padding(contentPadding),
+        )
+        ManualUpdateCheckHost(
+            settings = settings,
+            trigger = checkTrigger,
+            onFinished = { checking = false },
+        )
+        if (showLogs) LogSheet(onDismiss = { showLogs = false })
+        if (showRstaSpoof) RstaSpoofSheet(settings = settings, onUpdate = { updated -> onUpdate { updated } }, onDismiss = { showRstaSpoof = false })
+        return
+    }
+
     val screenDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val personalization = settings.toPersonalization(dark = screenDark)
 
@@ -1464,6 +1488,16 @@ private fun UiPage(
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onLanguage: (AppLanguage) -> Unit,
 ) {
+    if (LocalPlatform.current.isComputer) {
+        dev.valid7996.narcicgeteway.ui.desktop.DesktopAppearancePage(
+            s = s,
+            contentPadding = contentPadding,
+            modifier = modifier,
+            onUpdate = onUpdate,
+            onLanguage = onLanguage,
+        )
+        return
+    }
     var colorsExpanded by remember { mutableStateOf(false) }
 
     SettingsPageScaffold(

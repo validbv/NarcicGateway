@@ -89,7 +89,7 @@ fun main(args: Array<String>) {
     application {
         var windowVisible by remember { mutableStateOf(true) }
         val windowState = rememberWindowState(
-            size = DpSize(1020.dp, 740.dp),
+            size = DpSize(1180.dp, 780.dp),
             position = WindowPosition.Aligned(Alignment.Center),
         )
         restoreWindowFn = {
@@ -173,7 +173,7 @@ fun main(args: Array<String>) {
                 },
             ) {
                 DisposableEffect(window) {
-                    window.minimumSize = Dimension(780, 560)
+                    window.minimumSize = Dimension(840, 580)
                     onDispose {}
                 }
 

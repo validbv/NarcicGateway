@@ -651,6 +651,321 @@ fun ServersScreen(
         )
     }
 
+    val desktopServerCard: @Composable (VpnProfile, Int) -> Unit = { profile, cols ->
+        ServerCard(
+            modifier = if (cols > 1) Modifier.fillMaxHeight() else Modifier,
+            profile = profile,
+            active = profile.id == activeId,
+            personalization = personalization,
+            columns = cols,
+            subscriptionName = subscriptions
+                .firstOrNull { it.id == profile.subscriptionId }?.name,
+            selecting = selecting,
+            isSelected = profile.id in selected,
+            onClick = {
+                if (selecting) {
+                    selected = if (profile.id in selected) selected - profile.id else selected + profile.id
+                } else {
+                    repository.setActive(profile.id)
+                    onServerActivated()
+                }
+            },
+            shareLink = runCatching { repository.shareLinkOf(profile) }.getOrNull(),
+            onShare = {
+                val pl = runCatching { repository.shareLinkOf(profile) }.getOrNull()
+                if (pl == null) platform.toast(lockedCannotShare) else platform.shareText(pl)
+            },
+            onShareLocked = {
+                val pl = runCatching { repository.shareLinkOf(profile) }.getOrNull()
+                if (pl == null) platform.toast(lockedCannotShare) else lockShareTarget = profile to pl
+            },
+            onShareQr = {
+                qrTarget = runCatching { repository.shareLinkOf(profile) }.getOrNull()
+                    ?.let { profile.name to it }
+            },
+            onRename = { renameTarget = profile }.takeUnless { profile.isLocked || repository.isDefaultSubscription(profile.subscriptionId) },
+            onEdit = { editTarget = profile }.takeUnless { profile.isLocked || repository.isDefaultSubscription(profile.subscriptionId) },
+            onMoveGroup = { moveTarget = profile },
+            onPingTcp = {
+                scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                    repository.clearPings(listOf(profile.id), persist = false)
+                    val isSpoof = profile.isAether || profile.isNoRootSniSpoof || profile.isSniSpoof || profile.isSstp
+                    val isSealed = profile.isLocked || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.Sealed
+                    val isMhrv = profile.isMhrvRelay
+                    val isSpecial = isSpoof || isSealed || isMhrv || profile.isIkev2 || profile.isOpenConnect || profile.isOpenVpn || profile.isDnsTunnel || profile.isMasterDns || profile.isWhiteDns
+                    val ms = if (isSpecial) {
+                        PingService.realDelay(
+                            profile,
+                            url = delayTestUrl.ifBlank { dev.valid7996.narcicgeteway.data.net.NetworkInfoRepository.DELAY_TEST_URL },
+                        )
+                    } else {
+                        PingService.tcpPing(profile.address, profile.port)
+                    }
+                    val addressForGeo = when {
+                        profile.isIkev2 -> profile.ikev2Settings()?.server?.substringBefore(':') ?: profile.address
+                        profile.isOpenConnect -> profile.openConnectSettings()?.server?.removePrefix("https://")?.removePrefix("http://")?.substringBefore('/')?.substringBefore(':') ?: profile.address
+                        profile.isDnsTunnel -> profile.dnsTunnelSettings()?.domain?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
+                        profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
+                        else -> profile.address
+                    }
+                    val cc = if (ms > 0 && !isSpoof && !isSealed) GeoLookup.countryOf(addressForGeo) else null
+                    repository.setPing(profile.id, if (ms > 0) ms.toInt() else PingService.FAILED_PING, cc)
+                }
+            },
+            onPingReal = {
+                scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                    repository.clearPings(listOf(profile.id), persist = false)
+                    val isSpoof = profile.isAether || profile.isNoRootSniSpoof || profile.isSniSpoof || profile.isSstp
+                    val isSealed = profile.isLocked || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.Sealed
+                    val ms = PingService.realDelay(
+                        profile,
+                        url = delayTestUrl.ifBlank { dev.valid7996.narcicgeteway.data.net.NetworkInfoRepository.DELAY_TEST_URL },
+                    )
+                    val addressForGeo = when {
+                        profile.isIkev2 -> profile.ikev2Settings()?.server?.substringBefore(':') ?: profile.address
+                        profile.isOpenConnect -> profile.openConnectSettings()?.server?.removePrefix("https://")?.removePrefix("http://")?.substringBefore('/')?.substringBefore(':') ?: profile.address
+                        profile.isDnsTunnel -> profile.dnsTunnelSettings()?.domain?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
+                        profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
+                        else -> profile.address
+                    }
+                    val cc = if (ms > 0 && !isSpoof && !isSealed) GeoLookup.countryOf(addressForGeo) else null
+                    repository.setPing(profile.id, if (ms > 0) ms.toInt() else PingService.FAILED_PING, cc)
+                }
+            },
+            onDelete = {
+                if (confirmRemove) deleteTarget = profile else repository.remove(profile.id)
+            },
+        )
+    }
+
+    if (platform.isComputer) {
+        dev.valid7996.narcicgeteway.ui.desktop.DesktopServersPanel(
+            servers = servers,
+            subscriptions = subscriptions,
+            shown = shown,
+            groupIndex = groupIndex,
+            showAllGroup = showAllGroup,
+            activeId = activeId,
+            personalization = personalization,
+            initialColumns = columnsCount,
+            selecting = selecting,
+            selectedIds = selected,
+            autoId = autoId,
+            autoLabel = autoLabel,
+            autoMembers = autoMembers,
+            autoLive = autoLive,
+            pingProgress = pingProgress,
+            onSelectGroup = { groupIndex = it },
+            onOpenSubActions = { subActionTarget = it },
+            onManageSubs = { showSubs = true },
+            onAddServer = { showAddSheet = true },
+            onOpenDeviceCode = { showDeviceCode = true },
+            onColumnsChanged = { cols ->
+                onUpdateSettings?.invoke { it.copy(serverGridColumns = cols, doubleColumnDisplay = (cols == 2)) }
+            },
+            onStopPing = { PingCoordinator.cancel() },
+            pingMenuContent = { dismiss, targets ->
+                val currentSub = if (groupIndex >= 2) subscriptions.getOrNull(groupIndex - 2) else null
+                val currentScopeName = when {
+                    subscriptions.isEmpty() || (showAllGroup && groupIndex == 0) -> null
+                    groupIndex == 1 || (!showAllGroup && groupIndex == 0) -> stringResource(Res.string.group_manual)
+                    else -> currentSub?.name
+                }
+                val tcpPingLabel = if (currentScopeName != null) {
+                    stringResource(Res.string.toast_ping_tcp_scope, currentScopeName)
+                } else {
+                    stringResource(Res.string.ping_tcp_all)
+                }
+                val realPingLabel = if (currentScopeName != null) {
+                    stringResource(Res.string.toast_real_delay_scope, currentScopeName)
+                } else {
+                    stringResource(Res.string.ping_real_all)
+                }
+                if (ServersUiConfig.SHOW_TCP_PING) DropdownMenuItem(
+                    text = { Text(tcpPingLabel) },
+                    onClick = {
+                        dismiss()
+                        PingCoordinator.start(
+                            profiles = targets,
+                            useRealDelay = false,
+                            concurrency = realPingConcurrency,
+                            delayUrl = delayTestUrl,
+                            chainConfig = repository::chainProbeConfig,
+                            clearPings = { repository.clearPings(it, persist = false) },
+                            onResult = { id, ms, cc -> repository.setPing(id, ms, cc, persist = false) },
+                            flush = { repository.flushProfiles() },
+                            onFinished = { if (autoSortAfterTest) repository.sortByTestResults() },
+                        )
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(realPingLabel) },
+                    onClick = {
+                        dismiss()
+                        PingCoordinator.start(
+                            profiles = targets,
+                            useRealDelay = true,
+                            concurrency = realPingConcurrency,
+                            delayUrl = delayTestUrl,
+                            chainConfig = repository::chainProbeConfig,
+                            clearPings = { repository.clearPings(it, persist = false) },
+                            onResult = { id, ms, cc -> repository.setPing(id, ms, cc, persist = false) },
+                            flush = { repository.flushProfiles() },
+                            onFinished = { if (autoSortAfterTest) repository.sortByTestResults() },
+                        )
+                    },
+                )
+            },
+            overflowMenuContent = { dismiss ->
+                val currentSub = if (groupIndex >= 2) subscriptions.getOrNull(groupIndex - 2) else null
+                if (currentSub != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(Res.string.subs_update_this)) },
+                        leadingIcon = { Icon(painterResource(Res.drawable.ic_sync), null) },
+                        enabled = !updating,
+                        onClick = {
+                            dismiss()
+                            updating = true
+                            scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                                val result = repository.updateSubscription(currentSub.id)
+                                val n = result.getOrElse { 0 }
+                                if (autoTestAfterUpdate && n > 0) {
+                                    val targetServers = repository.profiles.value.filter { it.subscriptionId == currentSub.id }
+                                    repository.clearPings(targetServers.map { it.id }, persist = false)
+                                    PingService.measureAll(
+                                        targetServers,
+                                        useRealDelay = true,
+                                        concurrency = realPingConcurrency,
+                                        delayUrl = delayTestUrl,
+                                        chainConfig = repository::chainProbeConfig,
+                                    ) { id, ms, cc ->
+                                        repository.setPing(id, ms, cc, persist = false)
+                                    }
+                                    repository.flushProfiles()
+                                    if (autoRemoveInvalidAfterTest) repository.removeInvalid()
+                                    if (autoSortAfterTest) repository.sortByTestResults()
+                                }
+                                updating = false
+                                if (result.isSuccess) toastRes(Res.string.subs_updated, n) else toastRes(Res.string.subs_failed)
+                            }
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (currentSub != null) Res.string.subs_update_all else Res.string.subs_update_only)) },
+                    leadingIcon = { Icon(painterResource(Res.drawable.ic_schedule), null) },
+                    enabled = subscriptions.isNotEmpty() && !updating,
+                    onClick = {
+                        dismiss()
+                        updating = true
+                        scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                            val n = repository.updateAllSubscriptions()
+                            if (autoTestAfterUpdate) {
+                                val all = repository.profiles.value
+                                repository.clearPings(all.map { it.id }, persist = false)
+                                PingService.measureAll(
+                                    all,
+                                    useRealDelay = true,
+                                    concurrency = realPingConcurrency,
+                                    delayUrl = delayTestUrl,
+                                    chainConfig = repository::chainProbeConfig,
+                                ) { id, ms, cc ->
+                                    repository.setPing(id, ms, cc, persist = false)
+                                }
+                                repository.flushProfiles()
+                                if (autoRemoveInvalidAfterTest) repository.removeInvalid()
+                                if (autoSortAfterTest) repository.sortByTestResults()
+                            }
+                            updating = false
+                            toastRes(Res.string.subs_updated, n)
+                        }
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.select_multiple)) },
+                    leadingIcon = { Icon(painterResource(Res.drawable.ic_check_circle), null) },
+                    enabled = shown.isNotEmpty(),
+                    onClick = {
+                        dismiss()
+                        selecting = true
+                        selected = emptySet()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.sort_by_results)) },
+                    leadingIcon = { Icon(painterResource(Res.drawable.ic_tune), null) },
+                    onClick = {
+                        dismiss()
+                        repository.sortByTestResults()
+                    },
+                )
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.del_duplicates)) },
+                    leadingIcon = { Icon(painterResource(Res.drawable.ic_delete), null) },
+                    onClick = {
+                        dismiss()
+                        val n = repository.removeDuplicates()
+                        toastRes(Res.string.removed_count, n)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.del_invalid)) },
+                    leadingIcon = { Icon(painterResource(Res.drawable.ic_delete), null) },
+                    onClick = {
+                        dismiss()
+                        confirmDeleteInvalid = repository.invalidCount()
+                    },
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(
+                                if (currentSub != null) Res.string.del_this_subscription else Res.string.del_subscriptions
+                            )
+                        )
+                    },
+                    leadingIcon = { Icon(painterResource(Res.drawable.ic_delete), null) },
+                    enabled = if (currentSub != null) servers.any { it.subscriptionId == currentSub.id } else servers.any { it.subscriptionId.isNotBlank() },
+                    onClick = {
+                        dismiss()
+                        confirmDeleteSubscriptions = true
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.export_all)) },
+                    leadingIcon = { Icon(painterResource(Res.drawable.ic_ios_share), null) },
+                    onClick = {
+                        dismiss()
+                        val payload = repository.exportAllPayloads()
+                        if (payload.isBlank()) toastRes(Res.string.nothing_to_export) else platform.shareText(payload)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.del_all)) },
+                    leadingIcon = { Icon(painterResource(Res.drawable.ic_delete), null) },
+                    onClick = {
+                        dismiss()
+                        confirmDeleteAll = true
+                    },
+                )
+            },
+            onToggleSelectAll = { visIds ->
+                selected = if (selected.size == visIds.size && visIds.isNotEmpty()) emptySet() else visIds.toSet()
+            },
+            onMoveSelection = { moveSelectionTo = true },
+            onDeleteSelection = { confirmDeleteSelection = true },
+            onCancelSelecting = { selecting = false; selected = emptySet() },
+            onSelectAuto = {
+                repository.setActive(autoId)
+                onServerActivated()
+            },
+            onOpenAutoDetails = { showAutoSheet = true },
+            onReorder = { newOrderIds -> repository.reorder(newOrderIds) },
+            serverCard = desktopServerCard,
+            modifier = modifier.padding(contentPadding),
+        )
+    } else {
     Box(modifier.fillMaxSize().background(if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) NeonTheme.Base else Color(0xFFF4F7FC))) {
         NeonAmbientBackground(personalization = personalization)
         Column(Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding())) {
@@ -1483,6 +1798,7 @@ fun ServersScreen(
                 }
             }
         }
+    }
     }
 
     ovpnPrompt?.let { prompt ->
