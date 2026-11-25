@@ -231,10 +231,8 @@
     <string name="ping_tcp_all">TCP ping all servers</string>
     <string name="ping_real_all">Real delay for all servers</string>
     <string name="ping_stop">Stop testing</string>
-    <string name="ping_progress_real">Testing %1$d/%2$d…</string>
-    <string name="ping_progress_tcp">TCP ping… %1$d/%2$d</string>
-    <string name="real_test_timeout">Timeout</string>
-    <string name="real_test_failed">Failed</string>
+    <string name="ping_progress_real">Real delay… %1$d / %2$d</string>
+    <string name="ping_progress_tcp">TCP ping… %1$d / %2$d</string>
 
     <string name="manual_username">Username</string>
     <string name="manual_auth">Auth string</string>

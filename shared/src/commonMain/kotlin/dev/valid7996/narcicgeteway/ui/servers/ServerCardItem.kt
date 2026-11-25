@@ -36,7 +36,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableLongStateOf
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.TextUnit
@@ -147,21 +146,12 @@ internal fun ServerCard(
     val textColor = personalization.textColor ?: Color.White
     val isDefaultConfig = ConfigRepository.isDefaultSubscription(profile.subscriptionId) || profile.isLocked
 
-    val realResults by dev.valid7996.narcicgeteway.data.net.PingService.realTestResults.collectAsState()
-    val realResult = realResults[profile.id]
-    val rawPingMs = profile.lastPingMs
-    val pingMs = rawPingMs ?: -1
-    val isTimedOut = realResult is dev.valid7996.narcicgeteway.data.net.RealTestResult.Timeout ||
-        rawPingMs == dev.valid7996.narcicgeteway.data.net.PingService.TIMEOUT_PING
-    val isFailed = realResult is dev.valid7996.narcicgeteway.data.net.RealTestResult.Failed ||
-        (rawPingMs == dev.valid7996.narcicgeteway.data.net.PingService.FAILED_PING && !isTimedOut)
+    val pingMs = profile.lastPingMs ?: -1
     val (signalLevel, pingColor) = when {
         pingMs in 1..150 -> Pair(3, Color(0xFF22C55E))
         pingMs in 151..350 -> Pair(2, Color(0xFF06B6D4))
         pingMs in 351..600 -> Pair(2, Color(0xFFF59E0B))
         pingMs > 600 -> Pair(1, Color(0xFFEF4444))
-        isTimedOut -> Pair(0, Color(0xFFF59E0B))
-        isFailed -> Pair(0, Color(0xFFEF4444))
         else -> Pair(0, Color(0xFF6B7280))
     }
 
@@ -290,42 +280,6 @@ internal fun ServerCard(
                                     fontSize = 11.sp,
                                 ),
                                 color = Color(0xFFF59E0B),
-                            )
-                        }
-                    } else if (isTimedOut) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0x25F59E0B))
-                                .border(0.8.dp, Color(0x60F59E0B), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        ) {
-                            Text(
-                                text = stringResource(Res.string.real_test_timeout),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                ),
-                                color = Color(0xFFF59E0B),
-                                maxLines = 1,
-                            )
-                        }
-                    } else if (isFailed) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0x25EF4444))
-                                .border(0.8.dp, Color(0x60EF4444), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        ) {
-                            Text(
-                                text = stringResource(Res.string.real_test_failed),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                ),
-                                color = Color(0xFFEF4444),
-                                maxLines = 1,
                             )
                         }
                     }
@@ -483,25 +437,13 @@ internal fun ServerCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ServerSignalBars(level = signalLevel, color = pingColor)
-                    val timeoutText = stringResource(Res.string.real_test_timeout)
-                    val failedText = stringResource(Res.string.real_test_failed)
-                    val statusLabel = when {
-                        pingMs > 0 -> "$pingMs ms"
-                        isTimedOut -> timeoutText
-                        realResult is dev.valid7996.narcicgeteway.data.net.RealTestResult.Failed ->
-                            if (realResult.reason.isNotBlank()) "$failedText: ${realResult.reason}" else failedText
-                        isFailed -> failedText
-                        else -> "---"
-                    }
                     Text(
-                        text = statusLabel,
+                        text = if (pingMs > 0) "$pingMs ms" else "---",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.5.sp,
                         ),
                         color = pingColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     val configMtu: Int? = remember(profile) {
                         when (val src = profile.source) {

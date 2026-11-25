@@ -42,7 +42,6 @@ class NrgSecureApp : Application(), SingletonImageLoader.Factory {
         PingService.dnsEngineTunnel = { profile, measure ->
             dev.valid7996.narcicgeteway.core.DnsEngineDelayProbe.run(this, profile, SettingsRepository(this).settings.value, measure)
         }
-        PingService.tunnelTestExecutor = dev.valid7996.narcicgeteway.core.AndroidRealTestRunner.createExecutor(this)
         PingService.sniProbe = { ip, sni ->
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val res = runCatching { com.therealaleph.mhrv.Native.testSni(ip, sni) }.getOrNull()

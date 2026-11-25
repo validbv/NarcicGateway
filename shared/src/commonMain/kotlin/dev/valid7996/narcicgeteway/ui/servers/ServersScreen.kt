@@ -992,7 +992,7 @@ fun ServersScreen(
                     Text(
                         stringResource(
                             if (p.real) Res.string.ping_progress_real else Res.string.ping_progress_tcp,
-                            p.currentIndex,
+                            p.done,
                             p.total,
                         ),
                         style = MaterialTheme.typography.labelMedium,
@@ -1258,12 +1258,48 @@ fun ServersScreen(
                         onMoveGroup = { moveTarget = profile },
                         onPingTcp = {
                             scope.launch(kotlinx.coroutines.Dispatchers.Default) {
-                                PingService.testSingleProfile(repository, profile, delayTestUrl, real = false)
+                                repository.clearPings(listOf(profile.id), persist = false)
+                                val isSpoof = profile.isAether || profile.isNoRootSniSpoof || profile.isSniSpoof || profile.isSstp
+                                val isSealed = profile.isLocked || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.Sealed
+                                val isMhrv = profile.isMhrvRelay
+                                val isSpecial = isSpoof || isSealed || isMhrv || profile.isIkev2 || profile.isOpenConnect || profile.isOpenVpn || profile.isDnsTunnel || profile.isMasterDns || profile.isWhiteDns
+                                val ms = if (isSpecial) {
+                                    PingService.realDelay(
+                                        profile,
+                                        url = delayTestUrl.ifBlank { dev.valid7996.narcicgeteway.data.net.NetworkInfoRepository.DELAY_TEST_URL },
+                                    )
+                                } else {
+                                    PingService.tcpPing(profile.address, profile.port)
+                                }
+                                val addressForGeo = when {
+                                    profile.isIkev2 -> profile.ikev2Settings()?.server?.substringBefore(':') ?: profile.address
+                                    profile.isOpenConnect -> profile.openConnectSettings()?.server?.removePrefix("https://")?.removePrefix("http://")?.substringBefore('/')?.substringBefore(':') ?: profile.address
+                                    profile.isDnsTunnel -> profile.dnsTunnelSettings()?.domain?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
+                                    profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
+                                    else -> profile.address
+                                }
+                                val cc = if (ms > 0 && !isSpoof && !isSealed) GeoLookup.countryOf(addressForGeo) else null
+                                repository.setPing(profile.id, if (ms > 0) ms.toInt() else PingService.FAILED_PING, cc)
                             }
                         },
                         onPingReal = {
                             scope.launch(kotlinx.coroutines.Dispatchers.Default) {
-                                PingService.testSingleProfile(repository, profile, delayTestUrl, real = true)
+                                repository.clearPings(listOf(profile.id), persist = false)
+                                val isSpoof = profile.isAether || profile.isNoRootSniSpoof || profile.isSniSpoof || profile.isSstp
+                                val isSealed = profile.isLocked || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.Sealed
+                                val ms = PingService.realDelay(
+                                    profile,
+                                    url = delayTestUrl.ifBlank { dev.valid7996.narcicgeteway.data.net.NetworkInfoRepository.DELAY_TEST_URL },
+                                )
+                                val addressForGeo = when {
+                                    profile.isIkev2 -> profile.ikev2Settings()?.server?.substringBefore(':') ?: profile.address
+                                    profile.isOpenConnect -> profile.openConnectSettings()?.server?.removePrefix("https://")?.removePrefix("http://")?.substringBefore('/')?.substringBefore(':') ?: profile.address
+                                    profile.isDnsTunnel -> profile.dnsTunnelSettings()?.domain?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
+                                    profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
+                                    else -> profile.address
+                                }
+                                val cc = if (ms > 0 && !isSpoof && !isSealed) GeoLookup.countryOf(addressForGeo) else null
+                                repository.setPing(profile.id, if (ms > 0) ms.toInt() else PingService.FAILED_PING, cc)
                             }
                         },
                         onDelete = {

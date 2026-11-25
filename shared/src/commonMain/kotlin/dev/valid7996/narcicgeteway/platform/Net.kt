@@ -52,16 +52,3 @@ internal expect suspend fun dnsOverTcp(
     socksPort: Int?,
     timeoutMs: Int,
 ): ByteArray
-
-class HttpStatusException(val statusCode: Int) : IllegalStateException("HTTP $statusCode")
-
-expect suspend fun httpCheck204(
-    url: String,
-    socksPort: Int? = null,
-    timeoutMs: Int = 5_000,
-): Long
-
-internal expect suspend fun probeWireGuardTunnelHandshake(
-    profile: dev.valid7996.narcicgeteway.domain.config.VpnProfile,
-    timeoutMs: Int = 2_500,
-): dev.valid7996.narcicgeteway.data.net.RealTestResult?

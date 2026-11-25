@@ -107,10 +107,6 @@ class DesktopContainer {
         PingService.rstaSpoofLease = {
             SniSpoofDriver.lease(settingsRepository.settings.value)
         }
-        PingService.tunnelTestExecutor = dev.valid7996.narcicgeteway.desktop.probe.DesktopRealTestRunner(
-            settingsRepository = settingsRepository,
-            connectionManager = connectionManager,
-        )
 
         AutoSelect.supportsPinning = false
 
