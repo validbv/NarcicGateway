@@ -37,13 +37,14 @@ class AetherDriver {
         settings: AppSettings,
         preferredSocksPort: Int,
         frontConfigJson: String? = null,
+        keysDir: File = HostOs.workDir("aether-keys"),
     ): Result<Int> {
         stop()
         val bin = EngineWorkspace.extractBinary("aether")
             ?: return Result.failure(IllegalStateException("aether core binary is not bundled"))
 
         val work = HostOs.workDir("aether").apply { mkdirs() }
-        val keysDir = HostOs.workDir("aether-keys").apply { mkdirs() }
+        keysDir.mkdirs()
 
         // Ensure companion Psiphon & Tor binaries exist in coresDir for Aether carriers
         val psiphonBin = EngineWorkspace.extractBinary("psiphon")
@@ -58,58 +59,71 @@ class AetherDriver {
             torBin?.let { put("AETHER_TOR_BIN", it.absolutePath) }
         }
 
-        val effectiveProfile = if (!settings.enableIpv6 && profile.ipVersion == AetherProfile.IP_V6 &&
-            !profile.server.trim().startsWith("[") && !profile.server.contains(":")
-        ) {
-            profile.copy(ipVersion = AetherProfile.IP_V4)
-        } else {
-            profile
-        }
+        val effectiveProfile = sanitizeProfile(profile, settings.enableIpv6)
 
-        val aetherSocksPort = PortAllocator.allocateTcp(
-            preferred = if (frontConfigJson != null) null else preferredSocksPort,
-        )
+        val attemptedPorts = mutableSetOf<Int>()
+        var listenPort = 0
+        var lastErr = ""
+        for (attempt in 0..1) {
+            val aetherSocksPort = PortAllocator.allocateTcp(
+                preferred = if (attempt == 0 && frontConfigJson == null) preferredSocksPort else null,
+                exclude = attemptedPorts,
+            )
+            attemptedPorts.add(aetherSocksPort)
 
-        val args = prepareArguments(bin, effectiveProfile, aetherSocksPort, scan = false, workDir = work)
-        val listenPort = AetherCommands.listenerPortOf(args) ?: aetherSocksPort
-        val needsReadyWord = AetherCommands.readyNeedsWord(args)
+            val args = prepareArguments(bin, effectiveProfile, aetherSocksPort, scan = false, workDir = work)
+            listenPort = AetherCommands.listenerPortOf(args) ?: aetherSocksPort
+            attemptedPorts.add(listenPort)
+            val needsReadyWord = AetherCommands.readyNeedsWord(args)
 
-        val readyWordSeen = AtomicBoolean(false)
-        activePeerHost = null
-        val peerRegex = Regex("using (?:cloudflare edge|forced peer|peer) (\\[?([0-9a-fA-F:.]+)\\]?):")
-        val proc = ProcessSupervisor.start(
-            tag = "Aether",
-            command = args,
-            workingDir = keysDir,
-            env = aetherEnv,
-        ) { line ->
-            if (needsReadyWord && AetherCommands.isReadyWord(line)) {
-                readyWordSeen.set(true)
+            val readyWordSeen = AtomicBoolean(false)
+            activePeerHost = null
+            val peerRegex = Regex("using (?:cloudflare edge|forced peer|peer) (\\[?([0-9a-fA-F:.]+)\\]?):")
+            val proc = ProcessSupervisor.start(
+                tag = "Aether",
+                command = args,
+                workingDir = keysDir,
+                env = aetherEnv,
+            ) { line ->
+                if (needsReadyWord && AetherCommands.isReadyWord(line)) {
+                    readyWordSeen.set(true)
+                }
+                peerRegex.find(line)?.let { m ->
+                    val host = m.groupValues[2].trim()
+                    if (host.isNotBlank()) activePeerHost = host
+                }
             }
-            peerRegex.find(line)?.let { m ->
-                val host = m.groupValues[2].trim()
-                if (host.isNotBlank()) activePeerHost = host
-            }
-        }
-        aetherProc = proc
+            aetherProc = proc
 
-        val portReady = proc.waitForTcpPort(listenPort, timeoutMs = 45_000L)
-        if (!portReady) {
-            val out = proc.recentOutput(12)
-            stop()
-            return Result.failure(IllegalStateException("Aether did not become ready on port $listenPort: $out"))
-        }
-
-        if (needsReadyWord) {
-            val deadline = System.currentTimeMillis() + 60_000L
-            while (!readyWordSeen.get() && proc.isAlive && System.currentTimeMillis() < deadline) {
-                Thread.sleep(200)
-            }
-            if (!readyWordSeen.get()) {
-                val out = proc.recentOutput(10)
+            val portReady = proc.waitForTcpPort(listenPort, timeoutMs = 45_000L)
+            if (!portReady) {
+                val out = proc.recentOutput(12)
                 stop()
-                return Result.failure(IllegalStateException("Psiphon carrier inside Aether did not complete tunnel setup: $out"))
+                lastErr = "Aether did not become ready on port $listenPort: $out"
+                val addrInUse = out.contains("10048") || out.contains("address already in use", ignoreCase = true)
+                if (attempt == 0 && addrInUse) {
+                    LogBus.append("W/Aether port $listenPort busy; retrying on fresh port")
+                    continue
+                }
+                return Result.failure(IllegalStateException(lastErr))
             }
+
+            if (needsReadyWord) {
+                val deadline = System.currentTimeMillis() + 60_000L
+                while (!readyWordSeen.get() && proc.isAlive && System.currentTimeMillis() < deadline) {
+                    Thread.sleep(200)
+                }
+                if (!readyWordSeen.get()) {
+                    val out = proc.recentOutput(10)
+                    stop()
+                    return Result.failure(IllegalStateException("Psiphon carrier inside Aether did not complete tunnel setup: $out"))
+                }
+            }
+            lastErr = ""
+            break
+        }
+        if (lastErr.isNotEmpty()) {
+            return Result.failure(IllegalStateException(lastErr))
         }
 
         if (frontConfigJson != null) {
@@ -167,6 +181,33 @@ class AetherDriver {
         frontXray = null
         aetherProc?.stop()
         aetherProc = null
+    }
+
+    companion object {
+        internal fun isIpv6Endpoint(raw: String): Boolean {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return false
+            if (trimmed.startsWith("[")) return true
+            val parsedHost = AetherCommands.parseEndpoint(trimmed)?.first
+            if (parsedHost != null) return parsedHost.contains(':')
+            return trimmed.count { it == ':' } >= 2
+        }
+
+        internal fun sanitizeProfile(profile: AetherProfile, enableIpv6: Boolean): AetherProfile {
+            if (enableIpv6) return profile
+            val clearServer = isIpv6Endpoint(profile.server)
+            val clearOuter = isIpv6Endpoint(profile.wiwOuter)
+            val clearInner = isIpv6Endpoint(profile.wiwInner)
+            val downgradeIpVersion = profile.ipVersion == AetherProfile.IP_V6
+            if (!clearServer && !clearOuter && !clearInner && !downgradeIpVersion) return profile
+            return profile.copy(
+                server = if (clearServer) "" else profile.server,
+                serverPort = if (clearServer) 0 else profile.serverPort,
+                wiwOuter = if (clearOuter) "" else profile.wiwOuter,
+                wiwInner = if (clearInner) "" else profile.wiwInner,
+                ipVersion = if (downgradeIpVersion) AetherProfile.IP_V4 else profile.ipVersion,
+            )
+        }
     }
 }
 

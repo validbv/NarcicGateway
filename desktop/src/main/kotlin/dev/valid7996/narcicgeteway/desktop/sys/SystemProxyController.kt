@@ -21,6 +21,28 @@ object SystemProxyController {
         }
     }
 
+    /**
+     * Clears the OS proxy if we applied it OR if Windows still has ProxyEnable=1 pointing at loopback
+     * (e.g., stale proxy left behind when switching to TUN/VPN mode).
+     */
+    fun clearIfLocalProxyActive() {
+        if (isApplied || lockFile.exists()) {
+            clear()
+            return
+        }
+        if (HostOs.current == HostOs.WINDOWS) {
+            val regKey = """HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings"""
+            val enableOut = execOutput(listOf("reg", "query", regKey, "/v", "ProxyEnable")).orEmpty()
+            val serverOut = execOutput(listOf("reg", "query", regKey, "/v", "ProxyServer")).orEmpty()
+            val enabled = enableOut.contains("0x1")
+            val isLoopback = serverOut.contains("127.0.0.1") || serverOut.contains("localhost", ignoreCase = true)
+            if (enabled && isLoopback) {
+                LogBus.append("I/$TAG clearing stale loopback Windows proxy")
+                clear()
+            }
+        }
+    }
+
     fun enable(httpPort: Int, socksPort: Int? = null): Boolean {
         return when (HostOs.current) {
             HostOs.WINDOWS -> enableWindows(httpPort)

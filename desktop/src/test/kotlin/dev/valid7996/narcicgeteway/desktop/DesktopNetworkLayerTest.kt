@@ -1,10 +1,12 @@
 package dev.valid7996.narcicgeteway.desktop
 
+import dev.valid7996.narcicgeteway.desktop.engines.AetherDriver
 import dev.valid7996.narcicgeteway.desktop.engines.Ikev2Driver
 import dev.valid7996.narcicgeteway.desktop.sys.PhysicalRouteDetector
 import dev.valid7996.narcicgeteway.desktop.sys.ServerEndpointExtractor
 import dev.valid7996.narcicgeteway.desktop.sys.TunController
 import dev.valid7996.narcicgeteway.desktop.ui.DesktopRenderConfig
+import dev.valid7996.narcicgeteway.domain.config.AetherProfile
 import dev.valid7996.narcicgeteway.domain.config.Ikev2Auth
 import dev.valid7996.narcicgeteway.domain.config.Ikev2Profile
 import java.io.File
@@ -37,6 +39,28 @@ class DesktopNetworkLayerTest {
         assertTrue("DirectRasDialer" in script && "RasSetEapUserData" in script)
         assertTrue("GCMAES256" in script && "AES128" in script)
         assertFalse("alice" in script || "p<a>ss" in script, "credentials must stay in environment variables only")
+        assertTrue(script.lines().any { it == "\"@" }, "PowerShell here-string terminator must start at column 0")
+        assertTrue(script.lines().none { it.contains("\"@") && it != "\"@" }, "PowerShell here-string terminator must not have leading whitespace")
+    }
+
+    @Test
+    fun `aether sanitizeProfile strips ipv6 endpoints and downgrades ipVersion when ipv6 disabled`() {
+        val ipv6Prof = AetherProfile(
+            protocol = AetherProfile.PROTO_WG_OVER_MASQUE,
+            ipVersion = AetherProfile.IP_V6,
+            server = "[2606:4700:10::1]",
+            serverPort = 443,
+            wiwOuter = "[2606:4700:103::bc72:634c]:443",
+            wiwInner = "[2606:4700:d0::a29f:c001]:2408",
+        )
+        val sanitized = AetherDriver.sanitizeProfile(ipv6Prof, enableIpv6 = false)
+        assertEquals(AetherProfile.IP_V4, sanitized.ipVersion)
+        assertEquals("", sanitized.server)
+        assertEquals("", sanitized.wiwOuter)
+        assertEquals("", sanitized.wiwInner)
+
+        val untouched = AetherDriver.sanitizeProfile(ipv6Prof, enableIpv6 = true)
+        assertEquals(ipv6Prof, untouched)
     }
 
     @Test

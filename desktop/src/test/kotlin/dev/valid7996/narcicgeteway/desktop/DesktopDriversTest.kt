@@ -127,12 +127,50 @@ class DesktopDriversTest {
         val inb = (sbRoot["inbounds"] as JsonArray).first() as JsonObject
         assertEquals(19991, (inb["listen_port"] as JsonPrimitive).intOrNull)
 
-        val xrayRaw = """{ "outbounds": [ { "protocol": "trojan", "tag": "proxy" } ] }"""
+        val xrayRaw = """{ "outbounds": [ { "protocol": "trojan", "tag": "proxy", "streamSettings": { "security": "tls", "tlsSettings": { "allowInsecure": true, "serverName": "example.com" } } } ] }"""
         assertFalse(DesktopProbeEngine.isRawSingBoxConfig(xrayRaw))
         val xrProbe = DesktopProbeEngine.buildProbeConfig(xrayRaw, port = 19992, isSingBox = false)
         assertNotNull(xrProbe)
+        assertFalse("allowInsecure" in xrProbe, "Xray 26.11+ rejects removed allowInsecure field")
         val xrInb = ((json.parseToJsonElement(xrProbe).jsonObject)["inbounds"] as JsonArray).first() as JsonObject
         assertEquals(19992, (xrInb["port"] as JsonPrimitive).intOrNull)
+    }
+
+    @Test
+    fun `xray and singbox prepareConfig sanitize allowInsecure and block lan multicast noise`() {
+        val rawXray = """
+            {
+              "outbounds": [
+                {
+                  "tag": "proxy",
+                  "protocol": "vless",
+                  "streamSettings": {
+                    "security": "tls",
+                    "tlsSettings": { "allowInsecure": true, "serverName": "cdn.example.com" }
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val preparedXray = XrayDriver().prepareConfig(rawXray, preferredSocksPort = 0, preferredHttpPort = 0)
+        assertFalse("allowInsecure" in preparedXray.configJson)
+        val xrRoot = json.parseToJsonElement(preparedXray.configJson).jsonObject
+        val outTags = (xrRoot["outbounds"] as JsonArray).map { ((it as JsonObject)["tag"] as JsonPrimitive).contentOrNull }
+        assertTrue("block" in outTags)
+        val rules = ((xrRoot["routing"] as JsonObject)["rules"] as JsonArray).map { it as JsonObject }
+        assertTrue(rules.any { (it["outboundTag"] as? JsonPrimitive)?.contentOrNull == "block" })
+
+        val rawSb = """
+            {
+              "outbounds": [
+                { "type": "vless", "tag": "proxy", "server": "1.2.3.4", "server_port": 443 }
+              ]
+            }
+        """.trimIndent()
+        val preparedSb = SingBoxDriver().prepareConfig(rawSb, preferredSocksPort = 0, preferredHttpPort = 0)
+        val sbRoot = json.parseToJsonElement(preparedSb.configJson).jsonObject
+        val sbRules = ((sbRoot["route"] as JsonObject)["rules"] as JsonArray).map { it as JsonObject }
+        assertTrue(sbRules.any { (it["action"] as? JsonPrimitive)?.contentOrNull == "reject" })
     }
 
     @Test

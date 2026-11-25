@@ -8,6 +8,7 @@ import dev.valid7996.narcicgeteway.desktop.sys.PortAllocator
 import dev.valid7996.narcicgeteway.desktop.sys.ProcessSupervisor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
@@ -103,6 +104,9 @@ class XrayDriver {
             nonLocalInbounds.forEach { if (it["tag"]?.let { t -> (t as? JsonPrimitive)?.contentOrNull } != "api") add(it) }
         }
 
+        val sanitizedOutbounds = (root["outbounds"] as? JsonArray)?.let {
+            sanitizeOutbounds(it, ensureBlock = true)
+        }
         val existingRouting = root["routing"] as? JsonObject
         val existingRules = (existingRouting?.get("rules") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
         val hasApiRule = existingRules.any { (it["outboundTag"] as? JsonPrimitive)?.contentOrNull == "api" }
@@ -116,6 +120,9 @@ class XrayDriver {
                         putJsonArray("inboundTag") { add(JsonPrimitive("api")) }
                         put("outboundTag", "api")
                     }
+                }
+                if (sanitizedOutbounds != null) {
+                    multicastBlockRules().forEach { add(it) }
                 }
                 existingRules.forEach { add(it) }
             }
@@ -150,10 +157,11 @@ class XrayDriver {
 
         val rewritten = buildJsonObject {
             root.forEach { (k, v) ->
-                if (k != "inbounds" && k != "routing" && k != "stats" && k != "api" && k != "policy" && k != "dns") {
+                if (k != "inbounds" && k != "outbounds" && k != "routing" && k != "stats" && k != "api" && k != "policy" && k != "dns") {
                     put(k, v)
                 }
             }
+            if (sanitizedOutbounds != null) put("outbounds", sanitizedOutbounds)
             if (rebuiltDns != null) put("dns", rebuiltDns)
             put("inbounds", rebuiltInbounds)
             put("routing", rebuiltRouting)
@@ -260,5 +268,69 @@ class XrayDriver {
         process?.stop()
         process = null
         apiPort = null
+    }
+
+    companion object {
+        private val MULTICAST_AND_LINK_LOCAL_CIDRS = listOf(
+            "224.0.0.0/4",
+            "169.254.0.0/16",
+            "255.255.255.255/32",
+            "ff00::/8",
+        )
+
+        /**
+         * Strips removed `allowInsecure` flags (disallowed in Xray 26.11+) recursively from outbounds,
+         * and optionally guarantees a `block` blackhole outbound exists so LAN noise rules validate.
+         */
+        fun sanitizeOutbounds(outbounds: JsonArray, ensureBlock: Boolean = false): JsonArray {
+            val cleaned = outbounds.map { stripKeyRecursively(it, "allowInsecure") }
+            val hasBlock = cleaned.any { el ->
+                ((el as? JsonObject)?.get("tag") as? JsonPrimitive)?.contentOrNull == "block"
+            }
+            return buildJsonArray {
+                cleaned.forEach { add(it) }
+                if (ensureBlock && !hasBlock) {
+                    addJsonObject {
+                        put("tag", "block")
+                        put("protocol", "blackhole")
+                    }
+                }
+            }
+        }
+
+        private fun multicastBlockRules(): List<JsonObject> = listOf(
+            buildJsonObject {
+                put("type", "field")
+                putJsonArray("inboundTag") {
+                    add(JsonPrimitive("socks-in"))
+                    add(JsonPrimitive("http-in"))
+                }
+                put("network", "udp")
+                putJsonArray("ip") {
+                    MULTICAST_AND_LINK_LOCAL_CIDRS.forEach { add(JsonPrimitive(it)) }
+                }
+                put("outboundTag", "block")
+            },
+            buildJsonObject {
+                put("type", "field")
+                putJsonArray("inboundTag") {
+                    add(JsonPrimitive("socks-in"))
+                    add(JsonPrimitive("http-in"))
+                }
+                put("network", "udp")
+                put("port", "137-138,1900,5355")
+                put("outboundTag", "block")
+            },
+        )
+
+        private fun stripKeyRecursively(element: JsonElement, keyToRemove: String): JsonElement = when (element) {
+            is JsonObject -> buildJsonObject {
+                element.forEach { (k, v) ->
+                    if (k != keyToRemove) put(k, stripKeyRecursively(v, keyToRemove))
+                }
+            }
+            is JsonArray -> JsonArray(element.map { stripKeyRecursively(it, keyToRemove) })
+            else -> element
+        }
     }
 }

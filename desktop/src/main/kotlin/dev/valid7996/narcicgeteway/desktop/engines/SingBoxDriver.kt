@@ -226,6 +226,26 @@ class SingBoxDriver {
                     put("action", "hijack-dns")
                 }
             }
+            addJsonObject {
+                putJsonArray("ip_cidr") {
+                    add(JsonPrimitive("224.0.0.0/4"))
+                    add(JsonPrimitive("169.254.0.0/16"))
+                    add(JsonPrimitive("255.255.255.255/32"))
+                    add(JsonPrimitive("ff00::/8"))
+                }
+                put("network", "udp")
+                put("action", "reject")
+            }
+            addJsonObject {
+                put("network", "udp")
+                putJsonArray("port") {
+                    add(JsonPrimitive(137))
+                    add(JsonPrimitive(138))
+                    add(JsonPrimitive(1900))
+                    add(JsonPrimitive(5355))
+                }
+                put("action", "reject")
+            }
             existingRules.forEach { add(it) }
         }
 
@@ -255,7 +275,7 @@ class SingBoxDriver {
 
         val proc = ProcessSupervisor.start(
             tag = "SingBox",
-            command = listOf(bin.absolutePath, "singbox", "run", "-c", cfgFile.absolutePath),
+            command = listOf(bin.absolutePath, "singbox", "-c", cfgFile.absolutePath),
             workingDir = work,
         )
         process = proc

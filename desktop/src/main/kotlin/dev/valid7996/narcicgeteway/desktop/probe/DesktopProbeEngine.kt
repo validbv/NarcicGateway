@@ -6,6 +6,7 @@ import dev.valid7996.narcicgeteway.core.VpnManager
 import dev.valid7996.narcicgeteway.desktop.engines.AetherDriver
 import dev.valid7996.narcicgeteway.desktop.engines.DnsTunnelDriver
 import dev.valid7996.narcicgeteway.desktop.engines.SingBoxDriver
+import dev.valid7996.narcicgeteway.desktop.engines.XrayDriver
 import dev.valid7996.narcicgeteway.desktop.sys.EngineWorkspace
 import dev.valid7996.narcicgeteway.desktop.sys.HostOs
 import dev.valid7996.narcicgeteway.desktop.sys.ManagedProcess
@@ -88,7 +89,7 @@ object DesktopProbeEngine {
         var proc: ManagedProcess? = null
         return try {
             val cmd = if (isSingBox) {
-                listOf(xrayBin.absolutePath, "singbox", "run", "-c", cfgFile.absolutePath)
+                listOf(xrayBin.absolutePath, "singbox", "-c", cfgFile.absolutePath)
             } else {
                 listOf(xrayBin.absolutePath, "run", "-c", cfgFile.absolutePath)
             }
@@ -103,6 +104,12 @@ object DesktopProbeEngine {
             val heavy = isSingBox || configJson.contains("\"singbox\"") || configJson.contains("openvpn") || configJson.contains("wireguard")
             val startupWaitMs = if (heavy) 10_000L else 4_500L
             if (!proc.waitForTcpPort(port, timeoutMs = startupWaitMs)) {
+                if (!proc.isAlive) {
+                    val snippet = proc.recentOutput(4)
+                    if (snippet.isNotBlank()) {
+                        LogBus.append("W/DesktopProbe core exited early (${if (isSingBox) "singbox" else "xray"}): $snippet")
+                    }
+                }
                 return -1L
             }
 
@@ -130,7 +137,12 @@ object DesktopProbeEngine {
         measure: suspend (Int) -> Long,
     ): Long {
         val driver = AetherDriver()
-        val res = driver.start(profile, settings, preferredSocksPort = PortAllocator.allocateTcp())
+        val res = driver.start(
+            profile = profile,
+            settings = settings,
+            preferredSocksPort = PortAllocator.allocateTcp(),
+            keysDir = HostOs.workDir("aether-probe-keys"),
+        )
         if (res.isFailure) return -1L
         return try {
             measure(res.getOrThrow())
@@ -298,7 +310,15 @@ object DesktopProbeEngine {
         val root = runCatching { json.parseToJsonElement(configJson).jsonObject }.getOrNull() ?: return null
         val drop = setOf("inbounds", "routing", "dns", "metrics", "stats", "policy", "log", "api", "observatory", "burstObservatory")
         return buildJsonObject {
-            root.forEach { (k, v) -> if (k !in drop) put(k, v) }
+            root.forEach { (k, v) ->
+                if (k !in drop) {
+                    if (k == "outbounds" && v is JsonArray) {
+                        put("outbounds", XrayDriver.sanitizeOutbounds(v, ensureBlock = false))
+                    } else {
+                        put(k, v)
+                    }
+                }
+            }
             putJsonObject("log") { put("loglevel", "none") }
             putJsonArray("inbounds") {
                 addJsonObject {

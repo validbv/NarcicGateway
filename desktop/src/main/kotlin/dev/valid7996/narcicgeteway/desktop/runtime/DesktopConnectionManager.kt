@@ -119,10 +119,13 @@ class DesktopConnectionManager(
                 isSystemTunnelEngine = endpointInfo.systemTunnel
 
                 // Apply System Proxy or TUN when not a built-in OS tunnel (IKEv2/SSTP)
-                if (!endpointInfo.systemTunnel && endpointInfo.socksPort != null) {
+                if (endpointInfo.systemTunnel) {
+                    SystemProxyController.clearIfLocalProxyActive()
+                } else if (endpointInfo.socksPort != null) {
                     val mode = settings.runMode
                     when (mode) {
                         RunMode.Vpn -> {
+                            SystemProxyController.clearIfLocalProxyActive()
                             val bypassIps = ServerEndpointExtractor.resolveBypassIpv4s(endpointInfo.bypassHosts)
                             val tunEngine = if (settings.useZepTun) DesktopTunEngine.ZEPTUN else DesktopTunEngine.HEV
                             val tunRes = tunController.start(
@@ -146,6 +149,7 @@ class DesktopConnectionManager(
                             SystemProxyController.enable(httpPort = http, socksPort = endpointInfo.socksPort)
                         }
                         RunMode.ProxyOnly -> {
+                            SystemProxyController.clearIfLocalProxyActive()
                             LogBus.append("I/Desktop running in Proxy-Only mode (SOCKS=${endpointInfo.socksPort}, HTTP=${endpointInfo.httpPort})")
                         }
                     }

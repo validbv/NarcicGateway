@@ -47,24 +47,30 @@ object PortAllocator {
 
     fun isTcpPortFree(port: Int, host: String = "127.0.0.1"): Boolean {
         if (port !in 1..65535 || isExcluded(port)) return false
-        return runCatching {
-            ServerSocket().use { srv ->
-                srv.reuseAddress = false
-                srv.bind(InetSocketAddress(InetAddress.getByName(host), port), 1)
-            }
-            true
-        }.getOrDefault(false)
+        val hosts = listOf(host, "0.0.0.0").distinct()
+        return hosts.all { bindHost ->
+            runCatching {
+                ServerSocket().use { srv ->
+                    srv.reuseAddress = false
+                    srv.bind(InetSocketAddress(InetAddress.getByName(bindHost), port), 1)
+                }
+                true
+            }.getOrDefault(false)
+        }
     }
 
     fun isUdpPortFree(port: Int, host: String = "127.0.0.1"): Boolean {
         if (port !in 1..65535 || isExcluded(port)) return false
-        return runCatching {
-            DatagramSocket(null).use { sock ->
-                sock.reuseAddress = false
-                sock.bind(InetSocketAddress(InetAddress.getByName(host), port))
-            }
-            true
-        }.getOrDefault(false)
+        val hosts = listOf(host, "0.0.0.0").distinct()
+        return hosts.all { bindHost ->
+            runCatching {
+                DatagramSocket(null).use { sock ->
+                    sock.reuseAddress = false
+                    sock.bind(InetSocketAddress(InetAddress.getByName(bindHost), port))
+                }
+                true
+            }.getOrDefault(false)
+        }
     }
 
     fun allocateTcp(preferred: Int? = null, exclude: Set<Int> = emptySet(), host: String = "127.0.0.1"): Int {

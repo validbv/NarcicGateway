@@ -308,18 +308,32 @@ class TunController {
 
                 ${'$'}tunIfIdx = 0
                 ${'$'}tunName = 'NarcicTun'
-                for (${'$'}i = 0; ${'$'}i -lt 50; ${'$'}i++) {
+                for (${'$'}i = 0; ${'$'}i -lt 100; ${'$'}i++) {
                     if (${'$'}proc.HasExited) { break }
-                    ${'$'}adapter = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { ${'$'}_.Name -eq 'NarcicTun' } | Select-Object -First 1
-                    if (-not ${'$'}adapter) {
-                        ${'$'}adapter = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { ${'$'}_.InterfaceDescription -like '*Wintun*' -and ${'$'}_.Name -notlike '*FSVpn*' -and ${'$'}_.Name -notlike '*Hydra*' } | Select-Object -First 1
+                    try {
+                        ${'$'}nics = [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()
+                        ${'$'}nic = ${'$'}nics | Where-Object { ${'$'}_.Name -eq 'NarcicTun' } | Select-Object -First 1
+                        if (-not ${'$'}nic) {
+                            ${'$'}nic = ${'$'}nics | Where-Object { ${'$'}_.Description -like '*Wintun*' -and ${'$'}_.Name -notlike '*FSVpn*' -and ${'$'}_.Name -notlike '*Hydra*' } | Select-Object -First 1
+                        }
+                        if (${'$'}nic) {
+                            ${'$'}ipv4 = ${'$'}nic.GetIPProperties().GetIPv4Properties()
+                            if (${'$'}ipv4 -and ${'$'}ipv4.Index -gt 0) {
+                                ${'$'}tunIfIdx = ${'$'}ipv4.Index
+                                ${'$'}tunName = ${'$'}nic.Name
+                                break
+                            }
+                        }
+                    } catch {}
+                    if (${'$'}i -gt 20 -and (${'$'}i % 10 -eq 0)) {
+                        ${'$'}adapter = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { ${'$'}_.Name -eq 'NarcicTun' } | Select-Object -First 1
+                        if (${'$'}adapter) {
+                            ${'$'}tunIfIdx = ${'$'}adapter.ifIndex
+                            ${'$'}tunName = ${'$'}adapter.Name
+                            break
+                        }
                     }
-                    if (${'$'}adapter) {
-                        ${'$'}tunIfIdx = ${'$'}adapter.ifIndex
-                        ${'$'}tunName = ${'$'}adapter.Name
-                        break
-                    }
-                    Start-Sleep -Milliseconds 150
+                    Start-Sleep -Milliseconds 100
                 }
 
                 if (${'$'}tunIfIdx -eq 0 -or ${'$'}proc.HasExited) {
@@ -388,8 +402,8 @@ class TunController {
             return Result.failure(IllegalStateException("Administrator elevation declined or failed"))
         }
 
-        // Wait up to 20s for user to accept UAC and TUN to initialize
-        val deadline = System.currentTimeMillis() + 20_000L
+        // Wait up to 45s for user to accept UAC and TUN to initialize
+        val deadline = System.currentTimeMillis() + 45_000L
         while (System.currentTimeMillis() < deadline) {
             if (readyFile.exists()) {
                 val status = readyFile.readText().trim()

@@ -131,7 +131,58 @@ class Ikev2Driver {
             """.trimIndent()
         } else ""
 
-        return """
+        val directRasDialerBlock = buildString {
+            appendLine("Add-Type -TypeDefinition @\"")
+            appendLine(
+                """
+                using System;
+                using System.Runtime.InteropServices;
+                public class DirectRasDialer {
+                    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+                    public struct RASDIALPARAMS {
+                        public int dwSize;
+                        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 257)] public string szEntryName;
+                        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 129)] public string szPhoneNumber;
+                        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 129)] public string szCallbackNumber;
+                        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 257)] public string szUserName;
+                        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 257)] public string szPassword;
+                        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 16)]  public string szDomain;
+                    }
+                    [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
+                    public static extern int RasDial(IntPtr lpRasDialExtensions, string lpszPhonebook, ref RASDIALPARAMS lpRasDialParams, int dwNotifierType, IntPtr lpvNotifier, out IntPtr lphRasConn);
+                    [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
+                    public static extern int RasHangUp(IntPtr hRasConn);
+                    [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
+                    public static extern int RasSetEapUserData(IntPtr hToken, string pszPhonebook, string pszEntry, byte[] pbEapData, int dwSizeofEapData);
+
+                    public static int Dial(string entry, string user, string pass, string pbk) {
+                        var p = new RASDIALPARAMS();
+                        p.dwSize = Marshal.SizeOf(typeof(RASDIALPARAMS));
+                        p.szEntryName = entry;
+                        p.szPhoneNumber = "";
+                        p.szCallbackNumber = "";
+                        p.szUserName = user;
+                        p.szPassword = pass;
+                        p.szDomain = "";
+                        IntPtr hConn = IntPtr.Zero;
+                        int rc = RasDial(IntPtr.Zero, pbk, ref p, 0, IntPtr.Zero, out hConn);
+                        if (rc != 0 && hConn != IntPtr.Zero) RasHangUp(hConn);
+                        return rc;
+                    }
+                }
+                """.trimIndent(),
+            )
+            append("\"@")
+        }
+
+        val addConnCmd = if (isPsk) {
+            "Add-VpnConnection -Name \$connName -ServerAddress \$server -TunnelType Ikev2 -AuthenticationMethod PSK -PresharedKey \$pass -EncryptionLevel Required -SplitTunneling:\$false -Force -RememberCredential:\$true"
+        } else {
+            "Add-VpnConnection -Name \$connName -ServerAddress \$server -TunnelType Ikev2 -AuthenticationMethod Eap -EncryptionLevel Required -SplitTunneling:\$false -Force -RememberCredential:\$true"
+        }
+        val authMode = if (isPsk) "PSK" else "EAP"
+
+        val template = """
             ${'$'}ErrorActionPreference = 'Continue'
             ${'$'}connName = '$WIN_CONN_NAME'
             ${'$'}server = '${profile.server.replace("'", "''")}'
@@ -139,16 +190,12 @@ class Ikev2Driver {
             ${'$'}user = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String(${'$'}env:NRG_IKE_USER_B64))
             ${'$'}pass = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String(${'$'}env:NRG_IKE_PASS_B64))
 
-            $certImport
+            __CERT_IMPORT__
 
             try { rasdial ${'$'}connName /DISCONNECT 2>&1 | Out-Null } catch {}
             try { Remove-VpnConnection -Name ${'$'}connName -Force -PassThru -ErrorAction SilentlyContinue | Out-Null } catch {}
 
-            ${if (isPsk) {
-            "Add-VpnConnection -Name \$connName -ServerAddress \$server -TunnelType Ikev2 -AuthenticationMethod PSK -PresharedKey \$pass -EncryptionLevel Required -SplitTunneling:\$false -Force -RememberCredential:\$true"
-        } else {
-            "Add-VpnConnection -Name \$connName -ServerAddress \$server -TunnelType Ikev2 -AuthenticationMethod Eap -EncryptionLevel Required -SplitTunneling:\$false -Force -RememberCredential:\$true"
-        }}
+            $addConnCmd
 
             $ipsecCmd -ErrorAction SilentlyContinue | Out-Null
 
@@ -169,46 +216,10 @@ class Ikev2Driver {
                 Set-Content -LiteralPath ${'$'}pbkPath -Value ${'$'}rawPbk -NoNewline
             }
 
-            Add-Type -TypeDefinition @"
-            using System;
-            using System.Runtime.InteropServices;
-            public class DirectRasDialer {
-                [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-                public struct RASDIALPARAMS {
-                    public int dwSize;
-                    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 257)] public string szEntryName;
-                    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 129)] public string szPhoneNumber;
-                    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 129)] public string szCallbackNumber;
-                    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 257)] public string szUserName;
-                    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 257)] public string szPassword;
-                    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 16)]  public string szDomain;
-                }
-                [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
-                public static extern int RasDial(IntPtr lpRasDialExtensions, string lpszPhonebook, ref RASDIALPARAMS lpRasDialParams, int dwNotifierType, IntPtr lpvNotifier, out IntPtr lphRasConn);
-                [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
-                public static extern int RasHangUp(IntPtr hRasConn);
-                [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
-                public static extern int RasSetEapUserData(IntPtr hToken, string pszPhonebook, string pszEntry, byte[] pbEapData, int dwSizeofEapData);
-
-                public static int Dial(string entry, string user, string pass, string pbk) {
-                    var p = new RASDIALPARAMS();
-                    p.dwSize = Marshal.SizeOf(typeof(RASDIALPARAMS));
-                    p.szEntryName = entry;
-                    p.szPhoneNumber = "";
-                    p.szCallbackNumber = "";
-                    p.szUserName = user;
-                    p.szPassword = pass;
-                    p.szDomain = "";
-                    IntPtr hConn = IntPtr.Zero;
-                    int rc = RasDial(IntPtr.Zero, pbk, ref p, 0, IntPtr.Zero, out hConn);
-                    if (rc != 0 && hConn != IntPtr.Zero) RasHangUp(hConn);
-                    return rc;
-                }
-            }
-            "@
+            __DIRECT_RAS_DIALER__
 
             function Invoke-DialAttempt {
-                if ('${if (isPsk) "PSK" else "EAP"}' -eq 'EAP') {
+                if ('$authMode' -eq 'EAP') {
                     return [DirectRasDialer]::Dial(${'$'}connName, ${'$'}user, ${'$'}pass, ${'$'}pbkPath)
                 } else {
                     rasdial ${'$'}connName ${'$'}user ${'$'}pass | Out-Null
@@ -236,6 +247,10 @@ class Ikev2Driver {
                 exit 1
             }
         """.trimIndent()
+
+        return template
+            .replace("__CERT_IMPORT__", certImport)
+            .replace("__DIRECT_RAS_DIALER__", directRasDialerBlock)
     }
 
     internal fun buildIpsecConfigCmdlet(profile: Ikev2Profile): String {
