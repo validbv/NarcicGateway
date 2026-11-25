@@ -1,8 +1,10 @@
 package dev.valid7996.narcicgeteway.desktop
 
 import dev.valid7996.narcicgeteway.desktop.engines.SingBoxDriver
+import dev.valid7996.narcicgeteway.desktop.engines.SniSpoofDriver
 import dev.valid7996.narcicgeteway.desktop.engines.XrayDriver
 import dev.valid7996.narcicgeteway.desktop.probe.DesktopProbeEngine
+import dev.valid7996.narcicgeteway.desktop.sys.PortAllocator
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -131,5 +133,77 @@ class DesktopDriversTest {
         assertNotNull(xrProbe)
         val xrInb = ((json.parseToJsonElement(xrProbe).jsonObject)["inbounds"] as JsonArray).first() as JsonObject
         assertEquals(19992, (xrInb["port"] as JsonPrimitive).intOrNull)
+    }
+
+    @Test
+    fun `snispoof driver detects tls sni range and forwards loopback traffic`() {
+        val host = "example.com".toByteArray(Charsets.US_ASCII)
+        // Minimal valid TLS ClientHello containing SNI extension (0x0000) for "example.com"
+        val sniExt = byteArrayOf(0x00, 0x00, 0x00, (5 + host.size).toByte(), 0x00, (3 + host.size).toByte(), 0x00, 0x00, host.size.toByte()) + host
+        val body = ByteArray(2 + 32 + 1 + 2 + 2 + 1 + 1 + 2 + sniExt.size).apply {
+            this[0] = 0x03; this[1] = 0x03 // TLS 1.2
+            this[34] = 0 // sessId len = 0
+            this[35] = 0x00; this[36] = 0x02 // cipher len = 2
+            this[37] = 0x13; this[38] = 0x01
+            this[39] = 0x01; this[40] = 0x00 // comp methods
+            this[41] = ((sniExt.size ushr 8) and 0xFF).toByte()
+            this[42] = (sniExt.size and 0xFF).toByte()
+            System.arraycopy(sniExt, 0, this, 43, sniExt.size)
+        }
+        val hsLen = body.size
+        val recLen = 4 + hsLen
+        val hello = byteArrayOf(
+            0x16, 0x03, 0x01, ((recLen ushr 8) and 0xFF).toByte(), (recLen and 0xFF).toByte(),
+            0x01, ((hsLen ushr 16) and 0xFF).toByte(), ((hsLen ushr 8) and 0xFF).toByte(), (hsLen and 0xFF).toByte(),
+        ) + body
+
+        val driver = SniSpoofDriver()
+        val range = driver.findSniRange(hello, hello.size)
+        assertNotNull(range)
+        assertEquals("example.com", hello.copyOfRange(range.first, range.last + 1).decodeToString())
+        val splits = driver.computeSplitOffsets(hello, hello.size, "combined")
+        assertTrue(splits.size >= 3 && splits.last() == hello.size)
+
+        // End-to-end echo test through SniSpoofDriver
+        val upstreamPort = PortAllocator.allocateTcp()
+        val listenPort = PortAllocator.allocateTcp(exclude = setOf(upstreamPort))
+        val server = java.net.ServerSocket(upstreamPort, 4, java.net.InetAddress.getByName("127.0.0.1"))
+        val echoThread = kotlin.concurrent.thread(isDaemon = true) {
+            runCatching {
+                server.accept().use { s ->
+                    val buf = ByteArray(1024)
+                    val total = java.io.ByteArrayOutputStream()
+                    while (total.size() < hello.size) {
+                        val n = s.getInputStream().read(buf)
+                        if (n < 0) break
+                        total.write(buf, 0, n)
+                    }
+                    s.getOutputStream().write(total.toByteArray())
+                    s.getOutputStream().flush()
+                }
+            }
+        }
+        try {
+            val started = driver.startSingle(listenPort, "127.0.0.1", upstreamPort, "cdnjs.cloudflare.com", "combined")
+            assertTrue(started.isSuccess)
+            java.net.Socket("127.0.0.1", listenPort).use { client ->
+                client.soTimeout = 3_000
+                client.getOutputStream().write(hello)
+                client.getOutputStream().flush()
+                val received = ByteArray(hello.size)
+                var read = 0
+                while (read < received.size) {
+                    val n = client.getInputStream().read(received, read, received.size - read)
+                    if (n < 0) break
+                    read += n
+                }
+                assertEquals(hello.size, read)
+                assertTrue(hello.contentEquals(received))
+            }
+        } finally {
+            driver.stop()
+            runCatching { server.close() }
+            echoThread.join(1000)
+        }
     }
 }

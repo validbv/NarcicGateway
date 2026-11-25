@@ -8,6 +8,7 @@ import dev.valid7996.narcicgeteway.data.config.ConfigRepository
 import dev.valid7996.narcicgeteway.data.net.PingService
 import dev.valid7996.narcicgeteway.desktop.DesktopBuildConfig
 import dev.valid7996.narcicgeteway.desktop.engines.DesktopAetherActions
+import dev.valid7996.narcicgeteway.desktop.engines.SniSpoofDriver
 import dev.valid7996.narcicgeteway.desktop.probe.DesktopProbeEngine
 import dev.valid7996.narcicgeteway.desktop.sys.HostOs
 import dev.valid7996.narcicgeteway.desktop.sys.ProcessSupervisor
@@ -102,6 +103,9 @@ class DesktopContainer {
         }
         PingService.dnsEngineTunnel = { profile, measure ->
             DesktopProbeEngine.runDnsEngineDelayProbe(profile, measure)
+        }
+        PingService.rstaSpoofLease = {
+            SniSpoofDriver.lease(settingsRepository.settings.value)
         }
 
         AutoSelect.supportsPinning = false

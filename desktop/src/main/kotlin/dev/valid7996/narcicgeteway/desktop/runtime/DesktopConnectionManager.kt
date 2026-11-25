@@ -9,6 +9,7 @@ import dev.valid7996.narcicgeteway.desktop.engines.DnsTunnelDriver
 import dev.valid7996.narcicgeteway.desktop.engines.Ikev2Driver
 import dev.valid7996.narcicgeteway.desktop.engines.PsiphonDriver
 import dev.valid7996.narcicgeteway.desktop.engines.SingBoxDriver
+import dev.valid7996.narcicgeteway.desktop.engines.SniSpoofDriver
 import dev.valid7996.narcicgeteway.desktop.engines.SstpDriver
 import dev.valid7996.narcicgeteway.desktop.engines.TorDriver
 import dev.valid7996.narcicgeteway.desktop.engines.XrayDriver
@@ -18,6 +19,7 @@ import dev.valid7996.narcicgeteway.desktop.sys.PortAllocator
 import dev.valid7996.narcicgeteway.desktop.sys.ServerEndpointExtractor
 import dev.valid7996.narcicgeteway.desktop.sys.SystemProxyController
 import dev.valid7996.narcicgeteway.desktop.sys.TunController
+import dev.valid7996.narcicgeteway.domain.config.SniSpoofConfig
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.domain.model.RunMode
@@ -55,6 +57,7 @@ class DesktopConnectionManager(
     private val psiphonDriver = PsiphonDriver()
     private val dnsTunnelDriver = DnsTunnelDriver()
     private val aetherDriver = AetherDriver()
+    private val sniSpoofDriver = SniSpoofDriver()
     private val outerTorDriver = TorDriver()
     private val outerXrayDriver = XrayDriver()
     private val outerSingBoxDriver = SingBoxDriver()
@@ -93,6 +96,7 @@ class DesktopConnectionManager(
             try {
                 val plan = planner.plan(profile)
                 if (plan is DesktopPlanner.Plan.Failure) {
+                    LogBus.append("E/DesktopVpn ${plan.message}")
                     VpnManager.onError(plan.message)
                     onToast(plan.message)
                     return@launch
@@ -102,6 +106,7 @@ class DesktopConnectionManager(
                 val startResult = executePlan(plan, settings)
                 if (startResult.isFailure) {
                     val msg = startResult.exceptionOrNull()?.message ?: "Connection failed"
+                    LogBus.append("E/DesktopVpn $msg")
                     stopAllDriversAndRouting()
                     VpnManager.onError(msg)
                     onToast(msg)
@@ -129,6 +134,7 @@ class DesktopConnectionManager(
                             )
                             if (tunRes.isFailure) {
                                 val err = tunRes.exceptionOrNull()?.message ?: "TUN startup failed"
+                                LogBus.append("E/DesktopVpn TUN failed: $err")
                                 stopAllDriversAndRouting()
                                 VpnManager.onError(err)
                                 onToast(err)
@@ -326,8 +332,43 @@ class DesktopConnectionManager(
                 aetherDriver.start(plan.profile, settings, backendPort, plan.frontConfigJson).flatMap { socks ->
                     val bypass = buildSet {
                         plan.profile.server.takeIf { it.isNotBlank() }?.let { add(it) }
+                        aetherDriver.activePeerHost?.takeIf { it.isNotBlank() }?.let { add(it) }
                     }
                     wrapWithHttpAndStatsBridge(plan.remark, socks, plan.socksPort, settings, bypassHosts = bypass)
+                }
+            }
+
+            is DesktopPlanner.Plan.SniSpoof -> {
+                VpnManager.setActiveKind(VpnManager.KIND_SNISPOOF)
+                val (origHost, origPort) = SniSpoofConfig.outboundOf(plan.xrayConfigJson)
+                    ?: ("127.0.0.1" to SniSpoofConfig.RSTA_LOCAL_PORT)
+                val target = SniSpoofConfig.target(plan.profile, origHost, origPort)
+                    ?: (SniSpoofConfig.defaultConnectIp to SniSpoofConfig.defaultConnectPort)
+                val targetIp = runCatching { java.net.InetAddress.getByName(target.first).hostAddress }.getOrNull()
+                    ?: target.first
+                val localSpoofPort = PortAllocator.allocateTcp()
+                sniSpoofDriver.startSingle(
+                    listenPort = localSpoofPort,
+                    targetHost = targetIp,
+                    targetPort = target.second,
+                    fakeSni = plan.profile.fakeSni,
+                    method = plan.profile.method,
+                ).flatMap { boundPort ->
+                    val rewritten = SniSpoofConfig.withOutbound(plan.xrayConfigJson, "127.0.0.1", boundPort)
+                    val prepared = xrayDriver.prepareConfig(
+                        rawConfigJson = rewritten,
+                        preferredSocksPort = plan.socksPort,
+                        preferredHttpPort = plan.httpPort,
+                        allowLan = settings.proxySharing,
+                    )
+                    xrayDriver.start(prepared).map {
+                        EndpointResult(
+                            remark = plan.remark,
+                            socksPort = prepared.socksPort,
+                            httpPort = prepared.httpPort,
+                            bypassHosts = setOf(targetIp, target.first),
+                        )
+                    }
                 }
             }
 
@@ -481,6 +522,7 @@ class DesktopConnectionManager(
                 val kind = VpnManager.activeKind.value
                 val died = when (kind) {
                     VpnManager.KIND_XRAY, VpnManager.KIND_MHRV -> !xrayDriver.isAlive()
+                    VpnManager.KIND_SNISPOOF -> !xrayDriver.isAlive() || !sniSpoofDriver.isAlive()
                     VpnManager.KIND_SINGBOX, VpnManager.KIND_OPENCONNECT -> !singBoxDriver.isAlive()
                     VpnManager.KIND_PSIPHON -> !psiphonDriver.isAlive()
                     else -> false
@@ -513,6 +555,7 @@ class DesktopConnectionManager(
         runCatching { psiphonDriver.stop() }
         runCatching { dnsTunnelDriver.stop() }
         runCatching { aetherDriver.stop() }
+        runCatching { sniSpoofDriver.stop() }
         runCatching { sshController?.stop() }
         sshController = null
         runCatching { outerTorDriver.stop() }

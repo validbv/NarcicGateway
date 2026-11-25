@@ -1,6 +1,7 @@
 package dev.valid7996.narcicgeteway.desktop.runtime
 
 import dev.valid7996.narcicgeteway.data.assets.GeoAssets
+import dev.valid7996.narcicgeteway.desktop.engines.SniSpoofDriver
 import dev.valid7996.narcicgeteway.desktop.sys.HostOs
 import dev.valid7996.narcicgeteway.platform.LanAddresses
 import dev.valid7996.narcicgeteway.ui.platform.AutomaticRendering
@@ -43,6 +44,9 @@ class DesktopPlatform(
 
     // GPU acceleration avoids sluggish CPU Skia rendering on Windows/macOS/Linux
     override val automaticRendering: AutomaticRendering = AutomaticRendering.Gpu
+
+    override fun rstaSpoofStatus(): String = SniSpoofDriver.statusSummary()
+    override fun rstaSpoofLog(): List<String> = SniSpoofDriver.recentLog()
 
     override val deviceAbis: List<String> = listOf(HostOs.arch)
 

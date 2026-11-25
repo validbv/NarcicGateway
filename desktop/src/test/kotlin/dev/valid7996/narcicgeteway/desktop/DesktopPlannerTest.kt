@@ -73,5 +73,17 @@ class DesktopPlannerTest {
             addedAt = 0L,
         )
         assertTrue(p.plan(torProfile) is DesktopPlanner.Plan.Tor)
+
+        val rstaSpoofProfile = VpnProfile(
+            id = "r1",
+            name = "Narcic irancell",
+            protocol = "VLESS",
+            address = "127.0.0.1",
+            port = 40433,
+            transportLabel = "ws",
+            source = ProfileSource.Link("vless://11111111-1111-1111-1111-111111111111@127.0.0.1:40433?security=tls&sni=example.pages.dev&type=ws#Spoof"),
+            addedAt = 0L,
+        )
+        assertTrue(p.plan(rstaSpoofProfile) is DesktopPlanner.Plan.SniSpoof)
     }
 }

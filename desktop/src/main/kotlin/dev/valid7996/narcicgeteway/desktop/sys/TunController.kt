@@ -2,6 +2,7 @@ package dev.valid7996.narcicgeteway.desktop.sys
 
 import dev.valid7996.narcicgeteway.core.LogBus
 import java.io.File
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
@@ -37,15 +38,85 @@ object PhysicalRouteDetector {
         return null
     }
 
+    private val VIRTUAL_IFACE_MARKERS = listOf(
+        "wintun", "zeptun", "narcictun", "loopback", "fsvpnsdk", "hydra", "wireguard", "openvpn", "tap", "tailscale",
+    )
+
+    private fun isVirtualAdapter(name: String): Boolean {
+        val low = name.lowercase()
+        return VIRTUAL_IFACE_MARKERS.any { it in low }
+    }
+
+    internal fun parseWindowsNetshOutput(routeOut: String, ifaceOut: String): DefaultRouteInfo? {
+        val ifaces = mutableMapOf<Int, Pair<Int, String>>()
+        val ifRegex = Regex("^\\s*(\\d+)\\s+(\\d+)\\s+\\d+\\s+\\S+\\s+(.+?)\\s*$", RegexOption.MULTILINE)
+        for (m in ifRegex.findAll(ifaceOut)) {
+            val idx = m.groupValues[1].toIntOrNull() ?: continue
+            val met = m.groupValues[2].toIntOrNull() ?: 0
+            val name = m.groupValues[3].trim()
+            if (name.isNotEmpty()) ifaces[idx] = met to name
+        }
+
+        val routeRegex = Regex("^\\s*\\S+\\s+\\S+\\s+(\\d+)\\s+0\\.0\\.0\\.0/0\\s+(\\d+)\\s+(\\d+\\.\\d+\\.\\d+\\.\\d+)\\b", RegexOption.MULTILINE)
+        data class Candidate(val metric: Int, val info: DefaultRouteInfo)
+        val candidates = mutableListOf<Candidate>()
+        for (m in routeRegex.findAll(routeOut)) {
+            val routeMet = m.groupValues[1].toIntOrNull() ?: 0
+            val idx = m.groupValues[2].toIntOrNull() ?: continue
+            val gw = m.groupValues[3].trim()
+            if (gw == "0.0.0.0") continue
+            val (ifMet, name) = ifaces[idx] ?: (0 to "Interface#$idx")
+            if (isVirtualAdapter(name)) continue
+            candidates += Candidate(routeMet + ifMet, DefaultRouteInfo(gw, name, idx))
+        }
+        return candidates.minByOrNull { it.metric }?.info
+    }
+
+    internal fun parseWindowsRoutePrintOutput(output: String): DefaultRouteInfo? {
+        val regex = Regex("^\\s*0\\.0\\.0\\.0\\s+0\\.0\\.0\\.0\\s+(\\d+\\.\\d+\\.\\d+\\.\\d+)\\s+\\d+\\.\\d+\\.\\d+\\.\\d+\\s+(\\d+)\\s*$")
+        var bestMetric = Int.MAX_VALUE
+        var bestGw: String? = null
+        for (raw in output.lines()) {
+            val line = raw.trim()
+            if (line.contains("Persistent", ignoreCase = true)) break
+            val m = regex.matchEntire(line) ?: continue
+            val gw = m.groupValues[1]
+            val met = m.groupValues[2].toIntOrNull() ?: Int.MAX_VALUE
+            if (gw != "0.0.0.0" && met < bestMetric) {
+                bestMetric = met
+                bestGw = gw
+            }
+        }
+        return bestGw?.let { DefaultRouteInfo(gateway = it, interfaceName = "Default", interfaceIndex = null) }
+    }
+
+    internal fun encodePowerShellCommand(script: String): String =
+        Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
+
     private fun detectWindows(): DefaultRouteInfo? {
+        val routeOut = runCmd(listOf("netsh", "interface", "ipv4", "show", "route"), timeoutSec = 5)
+        val ifaceOut = runCmd(listOf("netsh", "interface", "ipv4", "show", "interfaces"), timeoutSec = 5)
+        if (!routeOut.isNullOrBlank()) {
+            parseWindowsNetshOutput(routeOut, ifaceOut.orEmpty())?.let { return it }
+        }
+
+        val routePrint = runCmd(listOf("route", "print", "0.0.0.0"), timeoutSec = 5)
+        if (!routePrint.isNullOrBlank()) {
+            parseWindowsRoutePrintOutput(routePrint)?.let { return it }
+        }
+
         val script = """
             Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' |
-            Where-Object { ${'$'}_.NextHop -ne '0.0.0.0' -and ${'$'}_.InterfaceAlias -notlike '*Wintun*' -and ${'$'}_.InterfaceAlias -notlike '*zeptun*' -and ${'$'}_.InterfaceAlias -notlike '*Loopback*' } |
+            Where-Object { ${'$'}_.NextHop -ne '0.0.0.0' -and ${'$'}_.InterfaceAlias -notlike '*Wintun*' -and ${'$'}_.InterfaceAlias -notlike '*zeptun*' -and ${'$'}_.InterfaceAlias -notlike '*Loopback*' -and ${'$'}_.InterfaceAlias -notlike '*FSVpn*' -and ${'$'}_.InterfaceAlias -notlike '*Hydra*' } |
             Sort-Object RouteMetric, InterfaceMetric |
             Select-Object -First 1 |
             ForEach-Object { "${'$'}(${'$'}_.NextHop)|${'$'}(${'$'}_.InterfaceAlias)|${'$'}(${'$'}_.InterfaceIndex)" }
         """.trimIndent()
-        val out = runCmd(listOf("powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script))
+        val encoded = encodePowerShellCommand(script)
+        val out = runCmd(
+            listOf("powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded),
+            timeoutSec = 10,
+        )
         return out?.let(::parseWindowsRouteOutput)
     }
 
@@ -87,10 +158,19 @@ object PhysicalRouteDetector {
         return parseLinuxRouteOutput(out)
     }
 
-    private fun runCmd(cmd: List<String>): String? = runCatching {
+    private fun runCmd(cmd: List<String>, timeoutSec: Long = 6): String? = runCatching {
         val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
-        val txt = p.inputStream.bufferedReader().readText()
-        if (p.waitFor(5, TimeUnit.SECONDS) && p.exitValue() == 0) txt else null
+        val outBuf = StringBuilder()
+        val reader = thread(isDaemon = true, name = "route-cmd-read") {
+            runCatching { outBuf.append(p.inputStream.bufferedReader().readText()) }
+        }
+        val exited = p.waitFor(timeoutSec, TimeUnit.SECONDS)
+        if (!exited) {
+            runCatching { p.destroyForcibly() }
+            return@runCatching null
+        }
+        reader.join(1000)
+        if (p.exitValue() == 0) outBuf.toString() else null
     }.getOrNull()
 }
 
@@ -230,7 +310,10 @@ class TunController {
                 ${'$'}tunName = 'NarcicTun'
                 for (${'$'}i = 0; ${'$'}i -lt 50; ${'$'}i++) {
                     if (${'$'}proc.HasExited) { break }
-                    ${'$'}adapter = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { ${'$'}_.Name -eq 'NarcicTun' -or ${'$'}_.InterfaceDescription -like '*Wintun*' } | Select-Object -First 1
+                    ${'$'}adapter = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { ${'$'}_.Name -eq 'NarcicTun' } | Select-Object -First 1
+                    if (-not ${'$'}adapter) {
+                        ${'$'}adapter = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { ${'$'}_.InterfaceDescription -like '*Wintun*' -and ${'$'}_.Name -notlike '*FSVpn*' -and ${'$'}_.Name -notlike '*Hydra*' } | Select-Object -First 1
+                    }
                     if (${'$'}adapter) {
                         ${'$'}tunIfIdx = ${'$'}adapter.ifIndex
                         ${'$'}tunName = ${'$'}adapter.Name
@@ -240,7 +323,9 @@ class TunController {
                 }
 
                 if (${'$'}tunIfIdx -eq 0 -or ${'$'}proc.HasExited) {
-                    ${'$'}errOut = ${'$'}proc.StandardError.ReadToEnd()
+                    if (-not ${'$'}proc.HasExited) { try { ${'$'}proc.Kill() } catch {} }
+                    ${'$'}errOut = ""
+                    try { ${'$'}errOut = (${'$'}proc.StandardOutput.ReadToEnd() + " " + ${'$'}proc.StandardError.ReadToEnd()).Trim() } catch {}
                     Write-Log "TUN adapter failed to come up: ${'$'}errOut"
                     Set-Content -Path ${'$'}readyPath -Value "ERR:TUN adapter did not initialize"
                 } else {
@@ -280,9 +365,18 @@ class TunController {
         val launcherCmd = if (isWindowsAdmin()) {
             listOf("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", scriptFile.absolutePath)
         } else {
+            val escapedScript = scriptFile.absolutePath.replace("'", "''")
+            val escapedReady = readyFile.absolutePath.replace("'", "''")
+            val elevatePs = """
+                try {
+                    Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File','$escapedScript') -ErrorAction Stop
+                } catch {
+                    Set-Content -LiteralPath '$escapedReady' -Value ("ERR:Administrator elevation failed or declined: " + ${'$'}_.Exception.Message)
+                }
+            """.trimIndent()
             listOf(
-                "powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
-                "Start-Process powershell -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File \"${scriptFile.absolutePath}\"'",
+                "powershell", "-NoProfile", "-WindowStyle", "Hidden",
+                "-EncodedCommand", PhysicalRouteDetector.encodePowerShellCommand(elevatePs),
             )
         }
         val launchRes = runCatching {
@@ -472,6 +566,13 @@ class TunController {
         """.trimIndent() + "\n"
 
     private fun isWindowsAdmin(): Boolean = runCatching {
+        val p = ProcessBuilder("whoami", "/groups").redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        if (p.waitFor(3, TimeUnit.SECONDS) && p.exitValue() == 0) {
+            return@runCatching "S-1-16-12288" in out || ("S-1-5-32-544" in out && "deny only" !in out.lowercase())
+        }
+        false
+    }.getOrDefault(false) || runCatching {
         val p = ProcessBuilder("net", "session").redirectErrorStream(true).start()
         p.waitFor(2, TimeUnit.SECONDS) && p.exitValue() == 0
     }.getOrDefault(false)

@@ -28,6 +28,10 @@ class AetherDriver {
     private var aetherProc: ManagedProcess? = null
     private var frontXray: XrayDriver? = null
 
+    @Volatile
+    var activePeerHost: String? = null
+        private set
+
     fun start(
         profile: AetherProfile,
         settings: AppSettings,
@@ -71,6 +75,8 @@ class AetherDriver {
         val needsReadyWord = AetherCommands.readyNeedsWord(args)
 
         val readyWordSeen = AtomicBoolean(false)
+        activePeerHost = null
+        val peerRegex = Regex("using (?:cloudflare edge|forced peer|peer) (\\[?([0-9a-fA-F:.]+)\\]?):")
         val proc = ProcessSupervisor.start(
             tag = "Aether",
             command = args,
@@ -79,6 +85,10 @@ class AetherDriver {
         ) { line ->
             if (needsReadyWord && AetherCommands.isReadyWord(line)) {
                 readyWordSeen.set(true)
+            }
+            peerRegex.find(line)?.let { m ->
+                val host = m.groupValues[2].trim()
+                if (host.isNotBlank()) activePeerHost = host
             }
         }
         aetherProc = proc

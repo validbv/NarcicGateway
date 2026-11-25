@@ -74,16 +74,25 @@ class Ikev2Driver {
         }
 
         val proc = pb.start()
-        val output = proc.inputStream.bufferedReader().readText()
+        val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val readerThread = kotlin.concurrent.thread(isDaemon = true, name = "ikev2-ps-log") {
+            runCatching {
+                proc.inputStream.bufferedReader().forEachLine { line ->
+                    if (line.isNotBlank()) {
+                        lines.add(line)
+                        if (!line.startsWith("NRG_IKE_")) LogBus.append("I/$logTag $line")
+                    }
+                }
+            }
+        }
         val finished = proc.waitFor(45, TimeUnit.SECONDS)
         if (!finished) {
             runCatching { proc.destroyForcibly() }
+            readerThread.join(1000)
             return Result.failure(IllegalStateException("IKEv2 connection timed out (UDP 500/4500 may be blocked)"))
         }
-
-        output.lines().filter { it.isNotBlank() }.forEach { line ->
-            LogBus.append("I/$logTag $line")
-        }
+        readerThread.join(2000)
+        val output = lines.joinToString("\n")
 
         if (proc.exitValue() == 0 && output.contains("NRG_IKE_CONNECTED")) {
             return Result.success(Unit)

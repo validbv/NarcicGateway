@@ -23,6 +23,7 @@ import dev.valid7996.narcicgeteway.domain.config.PsiphonProfile
 import dev.valid7996.narcicgeteway.domain.config.RoutingMigration
 import dev.valid7996.narcicgeteway.domain.config.ServerConfig
 import dev.valid7996.narcicgeteway.domain.config.ServerlessHopException
+import dev.valid7996.narcicgeteway.domain.config.SniSpoofProfile
 import dev.valid7996.narcicgeteway.domain.config.SshProfile
 import dev.valid7996.narcicgeteway.domain.config.SstpProfile
 import dev.valid7996.narcicgeteway.domain.config.UdpHopUnsupportedException
@@ -77,6 +78,13 @@ class DesktopPlanner(
         data class DnsTunnel(val remark: String, val profile: DnsTunnelProfile, val socksPort: Int) : Plan
         data class MasterDns(val remark: String, val profile: MasterDnsProfile, val socksPort: Int) : Plan
         data class Aether(val remark: String, val profile: AetherProfile, val frontConfigJson: String?, val socksPort: Int) : Plan
+        data class SniSpoof(
+            val remark: String,
+            val profile: SniSpoofProfile,
+            val xrayConfigJson: String,
+            val socksPort: Int,
+            val httpPort: Int,
+        ) : Plan
         data class CrossChain(val remark: String, val inner: Plan, val outer: Plan) : Plan
         data class Failure(val message: String) : Plan
     }
@@ -168,11 +176,12 @@ class DesktopPlanner(
             return Plan.SingBox(displayName, src.json, socksPort, httpPort, VpnManager.KIND_SINGBOX)
         }
 
-        profile.sniSpoofSettings()?.let {
-            return Plan.Failure("Android no-root SNI spoof requires native kernel sockets; use Xray Fragment/ECH on desktop")
-        }
-
         val geoReady = geoAssets.allPresent()
+        profile.sniSpoofSettings()?.let { sni ->
+            val options = settings.buildOptions(geoReady, isCarrier, profile)
+            val xrayConfigJson = profile.toXrayConfigJson(options, forSpeedtest = false)
+            return Plan.SniSpoof(displayName, sni, xrayConfigJson, socksPort, httpPort)
+        }
         if (profile.isAutoSelect) {
             val build = configRepository.buildAutoSelectConfig(
                 profile,

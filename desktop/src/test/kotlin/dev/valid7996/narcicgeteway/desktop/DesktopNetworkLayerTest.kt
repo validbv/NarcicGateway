@@ -90,6 +90,37 @@ class DesktopNetworkLayerTest {
         assertNotNull(lin)
         assertEquals("172.16.0.1", lin.gateway)
         assertEquals("wlan0", lin.interfaceName)
+
+        val netshRoutes = """
+            Publish  Type      Met  Prefix                    Idx  Gateway/Interface Name
+            -------  --------  ---  ------------------------  ---  ------------------------
+            No       Manual    0    0.0.0.0/0                  19  192.168.1.1
+            No       Manual    0    0.0.0.0/0                  17  100.127.255.254
+        """.trimIndent()
+        val netshIfaces = """
+            Idx     Met         MTU          State                Name
+            ---  ----------  ----------  ------------  ---------------------------
+              1          75  4294967295  connected     Loopback Pseudo-Interface 1
+             17           5       65535  connected     FSVpnSDK-HydraTunnel
+             19          35        1500  connected     Ethernet
+        """.trimIndent()
+        val netsh = PhysicalRouteDetector.parseWindowsNetshOutput(netshRoutes, netshIfaces)
+        assertNotNull(netsh)
+        assertEquals("192.168.1.1", netsh.gateway)
+        assertEquals("Ethernet", netsh.interfaceName)
+        assertEquals(19, netsh.interfaceIndex)
+
+        val routePrint = """
+            Active Routes:
+            Network Destination        Netmask          Gateway       Interface  Metric
+                      0.0.0.0          0.0.0.0      192.168.1.1     192.168.1.11     35
+            Persistent Routes:
+              Network Address          Netmask  Gateway Address  Metric
+                      0.0.0.0          0.0.0.0  100.127.255.254       1
+        """.trimIndent()
+        val rp = PhysicalRouteDetector.parseWindowsRoutePrintOutput(routePrint)
+        assertNotNull(rp)
+        assertEquals("192.168.1.1", rp.gateway)
     }
 
     @Test
