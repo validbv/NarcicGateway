@@ -32,7 +32,9 @@ class DesktopPlannerTest {
             protocol = "VLESS",
             address = "198.51.100.1",
             port = 443,
+            transportLabel = "ws",
             source = ProfileSource.Link("vless://11111111-1111-1111-1111-111111111111@198.51.100.1:443?security=tls&type=ws#Test"),
+            addedAt = 0L,
         )
         assertTrue(p.plan(vlessProfile) is DesktopPlanner.Plan.Xray)
 
@@ -42,7 +44,9 @@ class DesktopPlannerTest {
             protocol = "OPENVPN",
             address = "85.204.70.113",
             port = 1443,
+            transportLabel = "tcp",
             source = ProfileSource.SingBoxConfig("""{ "endpoints": [ { "type": "openvpn-client", "tag": "ovpn", "server": "85.204.70.113", "server_port": 1443 } ] }"""),
+            addedAt = 0L,
         )
         assertTrue(p.plan(sbProfile) is DesktopPlanner.Plan.SingBox)
 
@@ -52,7 +56,9 @@ class DesktopPlannerTest {
             protocol = "IKEV2",
             address = "45.136.155.55",
             port = 500,
+            transportLabel = "",
             source = ProfileSource.Ikev2(Ikev2Profile(server = "45.136.155.55", username = "u", password = "p")),
+            addedAt = 0L,
         )
         assertTrue(p.plan(ikeProfile) is DesktopPlanner.Plan.Ikev2)
 
@@ -62,7 +68,9 @@ class DesktopPlannerTest {
             protocol = "TOR",
             address = "127.0.0.1",
             port = 9050,
+            transportLabel = "",
             source = ProfileSource.Tor,
+            addedAt = 0L,
         )
         assertTrue(p.plan(torProfile) is DesktopPlanner.Plan.Tor)
     }

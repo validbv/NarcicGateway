@@ -1,26 +1,28 @@
 package dev.valid7996.narcicgeteway.desktop.runtime
 
 import dev.valid7996.narcicgeteway.core.AutoSelect
+import dev.valid7996.narcicgeteway.core.LogBus
 import dev.valid7996.narcicgeteway.core.VpnManager
 import dev.valid7996.narcicgeteway.data.assets.GeoAssets
+import dev.valid7996.narcicgeteway.data.assets.GeoCodeReader
 import dev.valid7996.narcicgeteway.data.config.ConfigRepository
 import dev.valid7996.narcicgeteway.data.config.CrossChainUnsupportedException
 import dev.valid7996.narcicgeteway.data.config.ProxyChainMemberMissingException
-import dev.valid7996.narcicgeteway.data.settings.SettingsRepository
 import dev.valid7996.narcicgeteway.desktop.sys.HostOs
 import dev.valid7996.narcicgeteway.domain.config.AetherFront
 import dev.valid7996.narcicgeteway.domain.config.AetherProfile
 import dev.valid7996.narcicgeteway.domain.config.AutoSelectNoMembersException
-import dev.valid7996.narcicgeteway.domain.config.ConfigParser
+import dev.valid7996.narcicgeteway.domain.config.DnsGuard
 import dev.valid7996.narcicgeteway.domain.config.DnsTunnelProfile
 import dev.valid7996.narcicgeteway.domain.config.Ikev2Profile
-import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.MasterDnsProfile
 import dev.valid7996.narcicgeteway.domain.config.MhrvRelayProfile
 import dev.valid7996.narcicgeteway.domain.config.OpenConnectProfile
+import dev.valid7996.narcicgeteway.domain.config.ProfileSource
 import dev.valid7996.narcicgeteway.domain.config.PsiphonProfile
+import dev.valid7996.narcicgeteway.domain.config.RoutingMigration
+import dev.valid7996.narcicgeteway.domain.config.ServerConfig
 import dev.valid7996.narcicgeteway.domain.config.ServerlessHopException
-import dev.valid7996.narcicgeteway.domain.config.SingBoxConfigs
 import dev.valid7996.narcicgeteway.domain.config.SshProfile
 import dev.valid7996.narcicgeteway.domain.config.SstpProfile
 import dev.valid7996.narcicgeteway.domain.config.UdpHopUnsupportedException
@@ -31,19 +33,23 @@ import dev.valid7996.narcicgeteway.domain.config.autoSelectTuning
 import dev.valid7996.narcicgeteway.domain.config.effectiveLocalProxyPort
 import dev.valid7996.narcicgeteway.domain.config.toBuildOptions
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
-import dev.valid7996.narcicgeteway.domain.model.RunMode
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
+import dev.valid7996.narcicgeteway.domain.model.OutboundDomainResolve
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.putJsonObject
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.URLEncoder
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class DesktopPlanner(
     private val configRepository: ConfigRepository,
-    private val settingsRepository: SettingsRepository,
+    private val settingsRepository: DesktopSettingsRepository,
     private val geoAssets: GeoAssets,
 ) {
     sealed interface Plan {
@@ -158,7 +164,7 @@ class DesktopPlanner(
             return Plan.Aether(displayName, aether, frontJson, socksPort)
         }
 
-        (profile.source as? dev.valid7996.narcicgeteway.domain.config.ProfileSource.SingBoxConfig)?.let { src ->
+        (profile.source as? ProfileSource.SingBoxConfig)?.let { src ->
             return Plan.SingBox(displayName, src.json, socksPort, httpPort, VpnManager.KIND_SINGBOX)
         }
 
@@ -174,8 +180,7 @@ class DesktopPlanner(
                 settings.autoSelectTuning(),
             )
             AutoSelect.prepare(profile.id, build.memberProfiles)
-            val label = if (profile.isAutoSelect) "Auto · ${profile.name}" else displayName
-            return Plan.Xray(label, build.json, socksPort, httpPort, VpnManager.KIND_XRAY)
+            return Plan.Xray("Auto · ${profile.name}", build.json, socksPort, httpPort, VpnManager.KIND_XRAY)
         }
 
         val options = settings.buildOptions(geoReady, isCarrier, profile)
@@ -185,6 +190,79 @@ class DesktopPlanner(
             profile.toXrayConfigJson(options)
         }
         return Plan.Xray(displayName, configJson, socksPort, httpPort, VpnManager.KIND_XRAY)
+    }
+
+    private fun AppSettings.buildOptions(
+        geoReady: Boolean,
+        carrier: Boolean = false,
+        resolveFor: VpnProfile? = null,
+    ): XrayJsonBuilder.BuildOptions {
+        val rulesets = RoutingMigration.effectiveRulesets(this)
+        val ruleOutbounds = configRepository.resolveRuleOutbounds(rulesets)
+        val ruleGroups = if (carrier) emptyMap() else configRepository.resolveRuleGroups(rulesets, autoSelectExcludedCountries.toSet())
+        val hosts = if (resolveFor != null && outboundDomainResolve != OutboundDomainResolve.DoNotResolve) {
+            resolveServerHosts(physicalServersOf(resolveFor) + ruleOutbounds.values, preferIpv6)
+        } else {
+            emptyMap()
+        }
+        return toBuildOptions(
+            geoAssetsAvailable = geoReady,
+            geoCodes = if (geoReady) GeoCodeReader.readFor(HostOs.geoDir(), rulesets) else null,
+            carrier = carrier,
+            ruleOutbounds = ruleOutbounds,
+            ruleGroups = ruleGroups,
+            resolvedServerHosts = hosts,
+            networkType = null,
+        ).let { if (carrier) it.copy(lan = null, appendHttpProxy = false) else it }
+    }
+
+    private fun physicalServersOf(profile: VpnProfile): List<ServerConfig> {
+        val server = when (profile.source) {
+            is ProfileSource.ProxyChain -> profile.proxyChainSettings()?.firstOrNull()
+                ?.let { configRepository.profile(it) }
+                ?.linkServer
+            else -> profile.linkServer
+        }
+        return listOfNotNull(server)
+    }
+
+    private fun resolveServerHosts(servers: Collection<ServerConfig>, preferIpv6: Boolean): Map<String, List<String>> {
+        val hosts = servers.map { it.address.trim() }
+            .filter { it.isNotEmpty() && !XrayJsonBuilder.isIpLiteral(it) }
+            .distinct()
+        if (hosts.isEmpty()) return emptyMap()
+        val pool = Executors.newFixedThreadPool(hosts.size.coerceAtMost(4))
+        return try {
+            val pending = hosts.associateWith { host ->
+                pool.submit(Callable { guardedLookup(host) })
+            }
+            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(2_500L)
+            pending.mapNotNull { (host, future) ->
+                val left = (deadline - System.nanoTime()).coerceAtLeast(0)
+                val addresses = runCatching { future.get(left, TimeUnit.NANOSECONDS) }.getOrNull()
+                    ?: return@mapNotNull null
+                orderAddresses(addresses, preferIpv6).takeIf { it.isNotEmpty() }?.let { host to it }
+            }.toMap()
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    private fun guardedLookup(host: String): List<InetAddress> {
+        val found = InetAddress.getAllByName(host).toList()
+        val clean = found.filterNot { DnsGuard.isPoisoned(it.hostAddress.orEmpty()) }
+        if (clean.isNotEmpty() || found.isEmpty()) return clean
+        LogBus.append("W/DNS: $host resolved to poisoned address; checking DoH")
+        val real = runBlocking { DnsGuard.lookup(host) } ?: return emptyList()
+        LogBus.append("I/DNS: $host resolved via DoH -> $real")
+        return listOf(InetAddress.getByName(real))
+    }
+
+    private fun orderAddresses(addresses: List<InetAddress>, preferIpv6: Boolean): List<String> {
+        val v4 = addresses.filterIsInstance<Inet4Address>().mapNotNull { it.hostAddress }
+        if (!preferIpv6) return v4.distinct()
+        val v6 = addresses.filterIsInstance<Inet6Address>().mapNotNull { it.hostAddress?.substringBefore('%') }
+        return (v6 + v4).distinct()
     }
 
     private fun applyGlobalDnsTunnelSettings(dnsTunnel: DnsTunnelProfile, s: AppSettings): DnsTunnelProfile {
@@ -212,6 +290,7 @@ class DesktopPlanner(
         val ip = mhrv.googleIp.trim().ifEmpty { MhrvRelayProfile.DEFAULT_GOOGLE_IP }
         val sni = mhrv.sniList().firstOrNull()?.trim()?.ifEmpty { null }
             ?: mhrv.frontDomain.trim().ifEmpty { MhrvRelayProfile.DEFAULT_FRONT_DOMAIN }
+        val encodedName = URLEncoder.encode(name, "UTF-8")
         val synth = VpnProfile(
             id = "mhrv-$name",
             name = name,
@@ -219,9 +298,10 @@ class DesktopPlanner(
             address = ip,
             port = 443,
             transportLabel = "ws",
-            source = dev.valid7996.narcicgeteway.domain.config.ProfileSource.Link(
-                "vless://${mhrv.password}@$ip:443?encryption=none&security=tls&sni=$sni&type=ws&path=/#${java.net.URLEncoder.encode(name, "UTF-8")}",
+            source = ProfileSource.Link(
+                "vless://${mhrv.authKey}@$ip:443?encryption=none&security=tls&sni=$sni&type=ws&path=/#$encodedName",
             ),
+            addedAt = 0L,
         )
         return synth.toXrayConfigJson(settings.buildOptions(geoAssets.allPresent(), false, synth))
     }

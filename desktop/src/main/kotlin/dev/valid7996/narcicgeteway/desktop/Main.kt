@@ -98,6 +98,7 @@ fun main(args: Array<String>) {
             val statusLabel = when (vpnStatus.state) {
                 ConnectionState.Connected -> "Connected: ${vpnStatus.serverName ?: "Active"}"
                 ConnectionState.Connecting -> "Connecting..."
+                ConnectionState.Reconnecting -> "Reconnecting..."
                 ConnectionState.Disconnecting -> "Disconnecting..."
                 ConnectionState.Error -> "Error: ${vpnStatus.error ?: "Failed"}"
                 ConnectionState.Idle -> "Disconnected"

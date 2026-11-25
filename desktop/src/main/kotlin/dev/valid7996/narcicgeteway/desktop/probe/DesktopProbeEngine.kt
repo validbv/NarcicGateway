@@ -14,7 +14,6 @@ import dev.valid7996.narcicgeteway.desktop.sys.ProcessSupervisor
 import dev.valid7996.narcicgeteway.domain.config.AetherProfile
 import dev.valid7996.narcicgeteway.domain.config.VpnProfile
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
-import dev.valid7996.narcicgeteway.platform.httpTimedTransfer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -25,28 +24,50 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import java.io.EOFException
 import java.io.File
+import java.io.InputStream
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URI
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 
 object DesktopProbeEngine {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val seq = AtomicInteger(0)
 
+    private val permissiveSslContext: SSLContext by lazy {
+        val sc = SSLContext.getInstance("TLS")
+        sc.init(
+            null,
+            arrayOf<TrustManager>(
+                object : X509TrustManager {
+                    override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                    override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+                },
+            ),
+            SecureRandom(),
+        )
+        sc
+    }
+
     fun measureActiveDelayDetailed(url: String): CoreProbe.DelayOutcome {
         val socksPort = VpnManager.activeSocksPort
         return runCatching {
-            val timing = kotlinx.coroutines.runBlocking {
-                httpTimedTransfer(
-                    url = url,
-                    socksPort = socksPort,
-                    upload = false,
-                    uploadBytes = 0,
-                    connectTimeoutMs = 5_000,
-                    readTimeoutMs = 6_000,
-                )
+            val ms = if (socksPort != null) {
+                measureViaSocks5(url, socksPort, timeoutMs = 5_500)
+            } else {
+                measureDirectHttp(url, timeoutMs = 5_500)
             }
-            val ms = (timing.ttfbNanos / 1_000_000L).coerceAtLeast(1L)
-            CoreProbe.DelayOutcome(ms, null)
+            if (ms > 0) CoreProbe.DelayOutcome(ms, null) else CoreProbe.DelayOutcome(-1L, "No response")
         }.getOrElse { e ->
             CoreProbe.DelayOutcome(-1L, e.message ?: e.toString())
         }
@@ -85,21 +106,10 @@ object DesktopProbeEngine {
                 return -1L
             }
 
-            // Retry a brief HTTP probe if the inner tunnel (e.g. OpenVPN TLS handshake) needs an extra second
             val maxAttempts = if (heavy) 2 else 1
             for (attempt in 1..maxAttempts) {
                 val res = runCatching {
-                    kotlinx.coroutines.runBlocking {
-                        val t = httpTimedTransfer(
-                            url = url,
-                            socksPort = port,
-                            upload = false,
-                            uploadBytes = 0,
-                            connectTimeoutMs = if (heavy) 8_000 else 4_500,
-                            readTimeoutMs = if (heavy) 8_000 else 4_500,
-                        )
-                        (t.ttfbNanos / 1_000_000L).coerceAtLeast(1L)
-                    }
+                    measureViaSocks5(url, port, timeoutMs = if (heavy) 8_000 else 4_500)
                 }.getOrDefault(-1L)
                 if (res > 0) return res
                 if (attempt < maxAttempts && proc.isAlive) Thread.sleep(250)
@@ -147,6 +157,107 @@ object DesktopProbeEngine {
         }
     }
 
+    internal fun measureViaSocks5(urlStr: String, socksPort: Int, timeoutMs: Int): Long {
+        val uri = URI.create(urlStr)
+        val https = uri.scheme.equals("https", ignoreCase = true)
+        val host = uri.host ?: error("Missing host in $urlStr")
+        val targetPort = if (uri.port > 0) uri.port else if (https) 443 else 80
+        val path = buildString {
+            append(uri.rawPath?.takeIf { it.isNotEmpty() } ?: "/")
+            uri.rawQuery?.let { append('?').append(it) }
+        }
+
+        val startNanos = System.nanoTime()
+        Socket().use { raw ->
+            raw.connect(InetSocketAddress("127.0.0.1", socksPort), timeoutMs)
+            raw.soTimeout = timeoutMs
+
+            val out = raw.getOutputStream()
+            val inp = raw.getInputStream()
+
+            // SOCKS5 greeting: version 5, 1 auth method (no auth)
+            out.write(byteArrayOf(5, 1, 0))
+            out.flush()
+            val authReply = readFully(inp, 2)
+            if (authReply[0].toInt() != 5 || authReply[1].toInt() != 0) {
+                error("SOCKS5 auth failed")
+            }
+
+            // SOCKS5 CONNECT with remote domain resolution (ATYP 0x03)
+            val hostBytes = host.toByteArray(Charsets.US_ASCII)
+            val req = ByteArray(7 + hostBytes.size)
+            req[0] = 5
+            req[1] = 1 // CONNECT
+            req[2] = 0
+            req[3] = 3 // Domain name
+            req[4] = hostBytes.size.toByte()
+            System.arraycopy(hostBytes, 0, req, 5, hostBytes.size)
+            req[5 + hostBytes.size] = (targetPort ushr 8).toByte()
+            req[6 + hostBytes.size] = (targetPort and 0xFF).toByte()
+            out.write(req)
+            out.flush()
+
+            val rep = readFully(inp, 4)
+            if (rep[1].toInt() != 0) error("SOCKS5 connect rejected (${rep[1].toInt() and 0xFF})")
+            val skipLen = when (rep[3].toInt() and 0xFF) {
+                1 -> 6
+                3 -> (readFully(inp, 1)[0].toInt() and 0xFF) + 2
+                4 -> 18
+                else -> error("Invalid ATYP")
+            }
+            readFully(inp, skipLen)
+
+            val transportSocket: Socket = if (https) {
+                val ssl = permissiveSslContext.socketFactory.createSocket(raw, host, targetPort, true) as SSLSocket
+                ssl.sslParameters = ssl.sslParameters.apply {
+                    serverNames = listOf(SNIHostName(host))
+                }
+                ssl.soTimeout = timeoutMs
+                ssl.startHandshake()
+                ssl
+            } else {
+                raw
+            }
+
+            val reqText = "GET $path HTTP/1.1\r\nHost: $host\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n"
+            transportSocket.getOutputStream().write(reqText.toByteArray(Charsets.US_ASCII))
+            transportSocket.getOutputStream().flush()
+
+            val statusLine = transportSocket.getInputStream().bufferedReader().readLine()
+                ?: error("Empty HTTP response")
+            val code = statusLine.split(' ').getOrNull(1)?.toIntOrNull() ?: 0
+            if (code !in 100..499) error("Unexpected HTTP status: $statusLine")
+            return ((System.nanoTime() - startNanos) / 1_000_000L).coerceAtLeast(1L)
+        }
+    }
+
+    private fun measureDirectHttp(urlStr: String, timeoutMs: Int): Long {
+        val start = System.nanoTime()
+        val conn = (URI.create(urlStr).toURL().openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
+            requestMethod = "GET"
+            instanceFollowRedirects = false
+        }
+        return try {
+            val code = conn.responseCode
+            if (code in 100..499) ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L) else -1L
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun readFully(inp: InputStream, count: Int): ByteArray {
+        val buf = ByteArray(count)
+        var off = 0
+        while (off < count) {
+            val n = inp.read(buf, off, count - off)
+            if (n < 0) throw EOFException("Unexpected EOF from SOCKS5")
+            off += n
+        }
+        return buf
+    }
+
     internal fun isRawSingBoxConfig(configJson: String): Boolean {
         val root = runCatching { json.parseToJsonElement(configJson).jsonObject }.getOrNull() ?: return false
         if (root.containsKey("endpoints")) return true
@@ -167,7 +278,6 @@ object DesktopProbeEngine {
                     allowLan = false,
                 )
             }.getOrNull() ?: return null
-            // Override socksPort inside mixed inbound cleanly to exact allocated probe port
             val root = json.parseToJsonElement(prepared.configJson).jsonObject
             return buildJsonObject {
                 root.forEach { (k, v) ->

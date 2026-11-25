@@ -6,7 +6,6 @@ import dev.valid7996.narcicgeteway.desktop.sys.HostOs
 import dev.valid7996.narcicgeteway.desktop.sys.ManagedProcess
 import dev.valid7996.narcicgeteway.desktop.sys.PortAllocator
 import dev.valid7996.narcicgeteway.desktop.sys.ProcessSupervisor
-import dev.valid7996.narcicgeteway.domain.config.SingBoxJson
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -45,7 +44,7 @@ class SingBoxDriver {
         enableIpv6: Boolean = false,
         allowLan: Boolean = false,
     ): PreparedConfig {
-        val root = runCatching { SingBoxJson.parse(rawSingBoxJson).jsonObject }
+        val root = runCatching { json.parseToJsonElement(stripJsonComments(rawSingBoxJson)).jsonObject }
             .getOrElse { throw IllegalArgumentException("Invalid sing-box JSON configuration") }
 
         val listenAddr = if (allowLan) "0.0.0.0" else "127.0.0.1"
@@ -292,6 +291,40 @@ class SingBoxDriver {
                 conn.disconnect()
             }
         }.getOrNull()
+    }
+
+    private fun stripJsonComments(input: String): String {
+        val sb = StringBuilder(input.length)
+        var i = 0
+        var inString = false
+        var escaped = false
+        while (i < input.length) {
+            val c = input[i]
+            if (inString) {
+                sb.append(c)
+                if (escaped) escaped = false
+                else if (c == '\\') escaped = true
+                else if (c == '"') inString = false
+                i++
+                continue
+            }
+            if (c == '"') {
+                inString = true
+                sb.append(c)
+                i++
+            } else if (c == '/' && i + 1 < input.length && input[i + 1] == '/') {
+                i += 2
+                while (i < input.length && input[i] != '\n') i++
+            } else if (c == '/' && i + 1 < input.length && input[i + 1] == '*') {
+                i += 2
+                while (i + 1 < input.length && !(input[i] == '*' && input[i + 1] == '/')) i++
+                i += 2
+            } else {
+                sb.append(c)
+                i++
+            }
+        }
+        return sb.toString()
     }
 
     fun isAlive(): Boolean = process?.isAlive == true

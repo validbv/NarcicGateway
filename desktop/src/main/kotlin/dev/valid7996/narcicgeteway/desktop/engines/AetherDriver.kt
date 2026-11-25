@@ -7,8 +7,8 @@ import dev.valid7996.narcicgeteway.desktop.sys.ManagedProcess
 import dev.valid7996.narcicgeteway.desktop.sys.PortAllocator
 import dev.valid7996.narcicgeteway.desktop.sys.ProcessSupervisor
 import dev.valid7996.narcicgeteway.domain.config.AetherCommands
-import dev.valid7996.narcicgeteway.domain.config.AetherFront
 import dev.valid7996.narcicgeteway.domain.config.AetherProfile
+import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.ui.servers.AetherActions
 import dev.valid7996.narcicgeteway.ui.servers.AetherCoreInfo
@@ -22,6 +22,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class AetherDriver {
     private var aetherProc: ManagedProcess? = null
@@ -47,14 +48,14 @@ class AetherDriver {
         val listenPort = AetherCommands.listenerPortOf(args) ?: aetherSocksPort
         val needsReadyWord = AetherCommands.readyNeedsWord(args)
 
-        @Volatile var readyWordSeen = false
+        val readyWordSeen = AtomicBoolean(false)
         val proc = ProcessSupervisor.start(
             tag = "Aether",
             command = args,
             workingDir = keysDir,
         ) { line ->
             if (needsReadyWord && AetherCommands.isReadyWord(line)) {
-                readyWordSeen = true
+                readyWordSeen.set(true)
             }
         }
         aetherProc = proc
@@ -68,10 +69,10 @@ class AetherDriver {
 
         if (needsReadyWord) {
             val deadline = System.currentTimeMillis() + 60_000L
-            while (!readyWordSeen && proc.isAlive && System.currentTimeMillis() < deadline) {
+            while (!readyWordSeen.get() && proc.isAlive && System.currentTimeMillis() < deadline) {
                 Thread.sleep(200)
             }
-            if (!readyWordSeen) {
+            if (!readyWordSeen.get()) {
                 val out = proc.recentOutput(10)
                 stop()
                 return Result.failure(IllegalStateException("Psiphon carrier inside Aether did not complete tunnel setup: $out"))
@@ -81,10 +82,10 @@ class AetherDriver {
         if (frontConfigJson != null) {
             val front = XrayDriver()
             val rewrittenFront = frontConfigJson.replace(
-                "\"port\": ${AetherFront.UPSTREAM_PORT}",
+                "\"port\": ${LocalPorts.AETHER_SOCKS}",
                 "\"port\": $listenPort",
             ).replace(
-                "\"port\":${AetherFront.UPSTREAM_PORT}",
+                "\"port\":${LocalPorts.AETHER_SOCKS}",
                 "\"port\":$listenPort",
             )
             val prepared = front.prepareConfig(
