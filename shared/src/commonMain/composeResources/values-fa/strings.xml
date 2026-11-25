@@ -895,6 +895,7 @@
     <string name="update_action_later">بعداً</string>
     <string name="update_check_title">بررسی به‌روزرسانی</string>
     <string name="update_check_summary">جست‌وجوی نسخهٔ جدیدتر در گوگل‌پلی</string>
+    <string name="update_check_summary_direct">بررسی انتشار نسخهٔ جدید برنامه</string>
     <string name="update_checking">در حال بررسی…</string>
     <string name="update_up_to_date">آخرین نسخه را دارید</string>
     <string name="update_check_failed">بررسی به‌روزرسانی ناموفق بود</string>
@@ -1020,6 +1021,15 @@
     <string name="cert_error_not_bundle">این فایل بستهٔ PKCS#12 نیست (p12. یا pfx.).</string>
     <string name="cert_error_not_certificate">این فایل گواهی نیست.</string>
     <string name="cert_error_install_failed">این دستگاه امکان نصب گواهی را ندارد.</string>
+    <string name="cert_surfshark_builtin_title">گواهی پیش‌فرض Surfshark IKEv2</string>
+    <string name="cert_surfshark_builtin_trusted">نصب‌شده و معتبر در انبار گواهی ویندوز</string>
+    <string name="cert_surfshark_builtin_missing">هنوز در ویندوز نصب نشده — برای اتصال Surfshark IKEv2 کلیک کنید</string>
+    <string name="cert_surfshark_use_builtin">نصب و استفاده از گواهی پیش‌فرض Surfshark</string>
+    <string name="cert_import_system_ca_title">نصب گواهی CA از فایل (‎.crt / .cer / .pem)</string>
+    <string name="cert_import_system_ca_sub">افزودن دستی گواهی ریشه به انبار گواهی‌های معتبر ویندوز</string>
+    <string name="cert_installed_toast">گواهی با موفقیت نصب شد: %1$s</string>
+    <string name="cert_profile_only_toast">گواهی «%1$s» خوانده شد — برای ثبت در ویندوز دسترسی مدیر لازم است.</string>
+    <string name="cert_import_use_server_sheet">گواهی «%1$s» خوانده شد. برای اتصال آن به پروفایل، از ویرایشگر سرور IKEv2 یا OpenConnect استفاده کنید.</string>
 
     <string name="map_title">نقشه</string>
     <string name="map_subtitle">از کجا وصل می‌شوی و از کجا بیرون می‌آیی</string>

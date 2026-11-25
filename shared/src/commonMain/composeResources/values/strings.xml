@@ -902,6 +902,7 @@
     <string name="update_action_later">Later</string>
     <string name="update_check_title">Check for updates</string>
     <string name="update_check_summary">Look for a newer version on Google Play</string>
+    <string name="update_check_summary_direct">Check for a newer app release</string>
     <string name="update_checking">Checking…</string>
     <string name="update_up_to_date">You're on the latest version</string>
     <string name="update_check_failed">Couldn't check for updates</string>
@@ -1027,6 +1028,15 @@
     <string name="cert_error_not_bundle">That file is not a PKCS#12 bundle (.p12 or .pfx).</string>
     <string name="cert_error_not_certificate">That file is not a certificate.</string>
     <string name="cert_error_install_failed">This device cannot install certificates.</string>
+    <string name="cert_surfshark_builtin_title">Built-in Surfshark IKEv2 CA Certificate</string>
+    <string name="cert_surfshark_builtin_trusted">Installed and trusted in Windows Root store</string>
+    <string name="cert_surfshark_builtin_missing">Not installed in Windows Root store — click to install for Surfshark IKEv2</string>
+    <string name="cert_surfshark_use_builtin">Use built-in Surfshark CA</string>
+    <string name="cert_import_system_ca_title">Install CA certificate from file (.crt / .cer / .pem)</string>
+    <string name="cert_import_system_ca_sub">Add a root certificate directly to Windows Trusted Root Store</string>
+    <string name="cert_installed_toast">Certificate installed: %1$s</string>
+    <string name="cert_profile_only_toast">Certificate “%1$s” selected — grant administrator permission if prompted to trust it in Windows.</string>
+    <string name="cert_import_use_server_sheet">Certificate “%1$s” read. Open the IKEv2 or OpenConnect server editor to attach it to a profile.</string>
 
     <string name="map_title">Map</string>
     <string name="map_subtitle">Where you connect from, and where you come out</string>

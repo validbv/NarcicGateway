@@ -6,6 +6,8 @@ import dev.valid7996.narcicgeteway.desktop.sys.SessionTrafficTracker
 import dev.valid7996.narcicgeteway.desktop.sys.WindowsNative
 import dev.valid7996.narcicgeteway.domain.config.Ikev2Auth
 import dev.valid7996.narcicgeteway.domain.config.Ikev2Profile
+import dev.valid7996.narcicgeteway.ui.servers.CertImport
+import dev.valid7996.narcicgeteway.ui.servers.CertInspector
 import java.io.File
 import java.net.InetAddress
 import java.util.UUID
@@ -67,11 +69,13 @@ class Ikev2Driver {
     }
 
     internal fun resolveCaPem(profile: Ikev2Profile): String? {
-        profile.caCertPem.trim().takeIf { it.isNotEmpty() }?.let { return it }
+        profile.caCertPem.trim().takeIf { it.isNotEmpty() }?.let { raw ->
+            return CertInspector.readCaCertPem(raw.toByteArray()) ?: raw
+        }
         if (profile.server.contains("surfshark", ignoreCase = true) ||
             profile.effectiveRemoteId.contains("surfshark", ignoreCase = true)
         ) {
-            return Ikev2Profile.SURFSHARK_ROOT_CA_PEM
+            return CertImport.builtInIkev2CaPem?.invoke() ?: Ikev2Profile.SURFSHARK_ROOT_CA_PEM
         }
         return null
     }
@@ -301,7 +305,7 @@ class Ikev2Driver {
             ?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.toIntOrNull()
         return when (code) {
             809 -> "The server did not answer on UDP 500 and 4500 (blocked by network/ISP or firewall)"
-            13801 -> "Windows does not trust the server's IKEv2 CA certificate (13801)"
+            13801 -> "Windows does not trust the server's IKEv2 CA certificate (13801) — install the Surfshark/server .crt certificate in IKEv2 or VPN settings"
             13868 -> "IPsec policy negotiation mismatch with server (13868)"
             691, 703 -> "The connection requires valid EAP credentials or is not authorized ($code)"
             789 -> "IKEv2 negotiation timed out or cipher rejected (789)"

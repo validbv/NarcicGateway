@@ -28,6 +28,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.rememberWindowState
 import dev.valid7996.narcicgeteway.core.VpnManager
+import dev.valid7996.narcicgeteway.desktop.runtime.CertImportDesktop
 import dev.valid7996.narcicgeteway.desktop.runtime.DesktopContainer
 import dev.valid7996.narcicgeteway.desktop.sys.TunController
 import dev.valid7996.narcicgeteway.desktop.ui.DesktopRenderConfig
@@ -66,6 +67,8 @@ fun main(args: Array<String>) {
     }
 
     val container = DesktopContainer()
+    CertImportDesktop.install()
+    CertImportDesktop.ensureBuiltInCaIfElevatedAsync()
     DesktopRenderConfig.configureBeforeApplication(container.settingsRepository.settings.value.renderingMode)
 
     Runtime.getRuntime().addShutdownHook(

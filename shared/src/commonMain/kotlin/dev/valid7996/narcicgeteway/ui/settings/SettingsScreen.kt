@@ -61,8 +61,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
+import dev.valid7996.narcicgeteway.ui.servers.CertImport
+import dev.valid7996.narcicgeteway.ui.servers.CertImportHelper
 import dev.valid7996.narcicgeteway.ui.motion.transitionDecoration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -336,6 +341,49 @@ private fun RootPage(
             val shapeLeftTop = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 32.dp, bottomEnd = 8.dp)
             val shapeLeftMid = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 8.dp, bottomEnd = 32.dp)
 
+            val revealedTiles = listOfNotNull(
+                ExtraSettingTileSpec(
+                    title = stringResource(Res.string.assets_title),
+                    subtitle = stringResource(Res.string.assets_subtitle),
+                    icon = Res.drawable.ic_download,
+                    accentColor = Color(0xFF00C7BE),
+                    gradientColors = listOf(Color(0xFF072B2E), Color(0xFF031719)),
+                    borderColor = Color(0x6000C7BE),
+                    onClick = { onOpen(SettingsPage.Assets) },
+                ),
+                ExtraSettingTileSpec(
+                    title = stringResource(Res.string.title_ssh_settings),
+                    subtitle = stringResource(Res.string.summary_ssh_settings),
+                    icon = Res.drawable.ic_encrypted,
+                    accentColor = Color(0xFF6366F1),
+                    gradientColors = listOf(Color(0xFF1A1B4B), Color(0xFF0E0F2B)),
+                    borderColor = Color(0x606366F1),
+                    onClick = { onOpen(SettingsPage.Ssh) },
+                ),
+                ExtraSettingTileSpec(
+                    title = stringResource(Res.string.rsta_title),
+                    subtitle = stringResource(Res.string.rsta_sub),
+                    icon = Res.drawable.ic_bolt,
+                    accentColor = Color(0xFFFF9500),
+                    gradientColors = listOf(Color(0xFF331D06), Color(0xFF1E1003)),
+                    borderColor = Color(0x60FF9500),
+                    onClick = { showRstaSpoof = true },
+                ),
+                if (hasAi) {
+                    ExtraSettingTileSpec(
+                        title = stringResource(Res.string.ai_title),
+                        subtitle = stringResource(Res.string.ai_subtitle),
+                        icon = Res.drawable.ic_star,
+                        accentColor = Color(0xFFAF52DE),
+                        gradientColors = listOf(Color(0xFF2B1040), Color(0xFF170824)),
+                        borderColor = Color(0x60AF52DE),
+                        onClick = { onOpen(SettingsPage.Ai) },
+                    )
+                } else {
+                    null
+                },
+            )
+
             when (settings.settingsTileLayout) {
                 SettingsTileLayout.HorizontalCards -> {
                     // Horizontal Scrollable Cards (Categorized & Complete)
@@ -371,6 +419,20 @@ private fun RootPage(
                             MasonrySettingTile(title = stringResource(Res.string.tile_tor_title), subtitle = stringResource(Res.string.tile_tor_sub), icon = Res.drawable.ic_encrypted, accentColor = Color(0xFFA855F7), gradientColors = listOf(Color(0xFF2B1044), Color(0xFF170825)), borderColor = Color(0x60A855F7), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.Tor) })
                             MasonrySettingTile(title = stringResource(Res.string.tile_mux_title), subtitle = stringResource(Res.string.tile_mux_sub), icon = Res.drawable.ic_sync, accentColor = Color(0xFFEAB308), gradientColors = listOf(Color(0xFF332607), Color(0xFF1A1303)), borderColor = Color(0x60EAB308), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightMid, onClick = { onOpen(SettingsPage.Mux) })
                             MasonrySettingTile(title = stringResource(Res.string.tile_advanced_title), subtitle = stringResource(Res.string.tile_advanced_sub), icon = Res.drawable.ic_settings, accentColor = Color(0xFF64748B), gradientColors = listOf(Color(0xFF1E293B), Color(0xFF0F172A)), borderColor = Color(0x6064748B), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.Advanced) })
+                            revealedTiles.forEachIndexed { idx, tile ->
+                                MasonrySettingTile(
+                                    title = tile.title,
+                                    subtitle = tile.subtitle,
+                                    icon = tile.icon,
+                                    accentColor = tile.accentColor,
+                                    gradientColors = tile.gradientColors,
+                                    borderColor = tile.borderColor,
+                                    minHeight = 150.dp,
+                                    modifier = Modifier.width(160.dp),
+                                    shape = if (idx % 2 == 0) shapeLeftMid else shapeRightTop,
+                                    onClick = tile.onClick,
+                                )
+                            }
                         }
                     }
                 }
@@ -398,6 +460,18 @@ private fun RootPage(
                         MasonryWideTile(title = stringResource(Res.string.tile_mux_title), subtitle = stringResource(Res.string.tile_mux_sub), icon = Res.drawable.ic_sync, accentColor = Color(0xFFEAB308), gradientColors = listOf(Color(0xFF332607), Color(0xFF1A1303)), borderColor = Color(0x60EAB308), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Mux) })
                         MasonryWideTile(title = stringResource(Res.string.tile_observatory_title), subtitle = stringResource(Res.string.tile_observatory_sub), icon = Res.drawable.ic_schedule, accentColor = Color(0xFF10B981), gradientColors = listOf(Color(0xFF0D2E20), Color(0xFF061811)), borderColor = Color(0x6010B981), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Observatory) })
                         MasonryWideTile(title = stringResource(Res.string.tile_advanced_title), subtitle = stringResource(Res.string.tile_advanced_sub), icon = Res.drawable.ic_settings, accentColor = Color(0xFF64748B), gradientColors = listOf(Color(0xFF1E293B), Color(0xFF0F172A)), borderColor = Color(0x6064748B), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Advanced) })
+                        revealedTiles.forEach { tile ->
+                            MasonryWideTile(
+                                title = tile.title,
+                                subtitle = tile.subtitle,
+                                icon = tile.icon,
+                                accentColor = tile.accentColor,
+                                gradientColors = tile.gradientColors,
+                                borderColor = tile.borderColor,
+                                shape = RoundedCornerShape(20.dp),
+                                onClick = tile.onClick,
+                            )
+                        }
                     }
                 }
                 SettingsTileLayout.MasonryGrid -> {
@@ -527,6 +601,19 @@ private fun RootPage(
                                 shape = shapeRightTop,
                                 onClick = { onOpen(SettingsPage.Advanced) },
                             )
+                            revealedTiles.filterIndexed { idx, _ -> idx % 2 == 1 }.forEach { tile ->
+                                MasonrySettingTile(
+                                    title = tile.title,
+                                    subtitle = tile.subtitle,
+                                    icon = tile.icon,
+                                    accentColor = tile.accentColor,
+                                    gradientColors = tile.gradientColors,
+                                    borderColor = tile.borderColor,
+                                    minHeight = 165.dp,
+                                    shape = shapeRightMid,
+                                    onClick = tile.onClick,
+                                )
+                            }
                         }
 
                         // Left Column (in RTL):
@@ -651,6 +738,19 @@ private fun RootPage(
                                 shape = shapeLeftTop,
                                 onClick = { onOpen(SettingsPage.WhiteDns) },
                             )
+                            revealedTiles.filterIndexed { idx, _ -> idx % 2 == 0 }.forEachIndexed { colIdx, tile ->
+                                MasonrySettingTile(
+                                    title = tile.title,
+                                    subtitle = tile.subtitle,
+                                    icon = tile.icon,
+                                    accentColor = tile.accentColor,
+                                    gradientColors = tile.gradientColors,
+                                    borderColor = tile.borderColor,
+                                    minHeight = 165.dp,
+                                    shape = if (colIdx % 2 == 0) shapeLeftMid else shapeLeftTop,
+                                    onClick = tile.onClick,
+                                )
+                            }
                         }
                     }
                 }
@@ -668,6 +768,51 @@ private fun RootPage(
                 borderColor = Color(0x6022C55E),
                 shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 24.dp, bottomEnd = 8.dp),
                 onClick = { onOpen(SettingsPage.Backup) },
+            )
+
+            if (onDeviceCode != null) {
+                Spacer(Modifier.height(12.dp))
+                MasonryWideTile(
+                    title = stringResource(Res.string.device_code_title),
+                    subtitle = stringResource(Res.string.device_code_desc),
+                    icon = Res.drawable.ic_key,
+                    accentColor = Color(0xFFEC4899),
+                    gradientColors = listOf(Color(0xFF380E23), Color(0xFF1F0713)),
+                    borderColor = Color(0x60EC4899),
+                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 8.dp),
+                    onClick = onDeviceCode,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            val fromPlay = platform.distribution == Distribution.PlayStore
+            MasonryWideTile(
+                title = stringResource(Res.string.update_check_title),
+                subtitle = when {
+                    checking -> stringResource(Res.string.update_checking)
+                    fromPlay -> stringResource(Res.string.update_check_summary)
+                    else -> stringResource(Res.string.update_check_summary_direct)
+                },
+                icon = Res.drawable.ic_sync,
+                accentColor = Color(0xFF34C759),
+                gradientColors = listOf(Color(0xFF0D2D20), Color(0xFF061811)),
+                borderColor = Color(0x6034C759),
+                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 8.dp, bottomEnd = 22.dp),
+                onClick = { if (!checking) { checking = true; checkTrigger++ } },
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            MasonryWideTile(
+                title = stringResource(Res.string.privacy_title),
+                subtitle = stringResource(Res.string.privacy_settings_sub),
+                icon = Res.drawable.ic_policy,
+                accentColor = Color(0xFFFF3B30),
+                gradientColors = listOf(Color(0xFF381010), Color(0xFF1E0808)),
+                borderColor = Color(0x60FF3B30),
+                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 8.dp),
+                onClick = { onOpen(SettingsPage.Privacy) },
             )
 
             Spacer(Modifier.height(12.dp))
@@ -729,6 +874,16 @@ private fun RootPage(
         if (showRstaSpoof) RstaSpoofSheet(settings = settings, onUpdate = { updated -> onUpdate { updated } }, onDismiss = { showRstaSpoof = false })
     }
 }
+
+private data class ExtraSettingTileSpec(
+    val title: String,
+    val subtitle: String,
+    val icon: org.jetbrains.compose.resources.DrawableResource,
+    val accentColor: Color,
+    val gradientColors: List<Color>,
+    val borderColor: Color,
+    val onClick: () -> Unit,
+)
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -1797,6 +1952,56 @@ private fun VpnPage(
                 enabled = s.effectiveLocalProxy,
                 onCheckedChange = { v -> onUpdate { it.copy(appendHttpProxy = v) } },
             )
+        }
+
+        val builtInIkev2CaPem = remember { CertImport.builtInIkev2CaPem?.invoke() }
+        val systemCaInstaller = CertImport.installCaToSystem
+        if (builtInIkev2CaPem != null && systemCaInstaller != null) {
+            val certPlatform = LocalPlatform.current
+            val certScope = rememberCoroutineScope()
+            var builtInTrusted by remember {
+                mutableStateOf(CertImport.isCaTrustedInSystem?.invoke(builtInIkev2CaPem) == true)
+            }
+            SettingsGroup {
+                SettingsActionRow(
+                    title = stringResource(Res.string.cert_surfshark_builtin_title),
+                    summary = stringResource(
+                        if (builtInTrusted) Res.string.cert_surfshark_builtin_trusted
+                        else Res.string.cert_surfshark_builtin_missing,
+                    ),
+                    onClick = {
+                        certScope.launch {
+                            val ok = systemCaInstaller(builtInIkev2CaPem, "surfshark_ikev2.crt")
+                            builtInTrusted = ok || CertImport.isCaTrustedInSystem?.invoke(builtInIkev2CaPem) == true
+                            certPlatform.toast(
+                                getString(
+                                    if (ok) Res.string.cert_installed_toast else Res.string.cert_error_install_failed,
+                                    "Surfshark Root CA",
+                                ),
+                            )
+                        }
+                    },
+                )
+                SettingsDivider(hasIcon = false)
+                SettingsActionRow(
+                    title = stringResource(Res.string.cert_import_system_ca_title),
+                    summary = stringResource(Res.string.cert_import_system_ca_sub),
+                    onClick = {
+                        certScope.launch {
+                            val file = certPlatform.pickFileBytes() ?: return@launch
+                            val handled = CertImportHelper.tryHandleImportedCertificateFile(
+                                bytes = file.bytes,
+                                fileName = file.name,
+                                platform = certPlatform,
+                            )
+                            if (!handled) {
+                                certPlatform.toast(getString(Res.string.cert_error_not_certificate))
+                            }
+                            builtInTrusted = CertImport.isCaTrustedInSystem?.invoke(builtInIkev2CaPem) == true
+                        }
+                    },
+                )
+            }
         }
 
         if (LocalPlatform.current.choosesTunEngine) {

@@ -334,6 +334,15 @@ fun ServersScreen(
                 if (tryHandleLocked(link)) return@launch
             }
 
+            if (CertImportHelper.tryHandleImportedCertificateFile(
+                    bytes = bytes,
+                    fileName = picked.name,
+                    platform = platform,
+                )
+            ) {
+                return@launch
+            }
+
             val text = bytes.decodeToString()
             if (text.isBlank()) {
                 toastRes(Res.string.config_invalid)

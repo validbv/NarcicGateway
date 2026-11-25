@@ -17,11 +17,11 @@ import com.sun.jna.ptr.PointerByReference
 import com.sun.jna.win32.StdCallLibrary
 import com.sun.jna.win32.W32APIOptions
 import dev.valid7996.narcicgeteway.core.LogBus
+import dev.valid7996.narcicgeteway.ui.servers.CertInspector
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.security.MessageDigest
-import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 
@@ -148,10 +148,15 @@ internal object WindowsNative {
         }.getOrDefault(false)
     }
 
-    fun parseX509Certificates(pem: String): List<X509Certificate> = runCatching {
-        val cf = CertificateFactory.getInstance("X.509")
-        cf.generateCertificates(pem.byteInputStream()).mapNotNull { it as? X509Certificate }
-    }.getOrDefault(emptyList())
+    fun parseX509Certificates(pem: String): List<X509Certificate> =
+        CertInspector.readCertificates(pem.toByteArray())
+
+    fun isPemTrustedInMachineRoot(pem: String): Boolean {
+        if (HostOs.current != HostOs.WINDOWS) return true
+        val certs = parseX509Certificates(pem)
+        if (certs.isEmpty()) return false
+        return certs.all { isCertSha1InStore(sha1Digest(it.encoded), machineStore = true) }
+    }
 
     fun sha1Digest(derBytes: ByteArray): ByteArray =
         MessageDigest.getInstance("SHA-1").digest(derBytes)
@@ -222,8 +227,8 @@ internal object WindowsNative {
     }
 
     /**
-     * Installs every X.509 certificate in [pem] into CurrentUser\Root and LocalMachine\Root.
-     * LocalMachine\Root is required by Windows IKEEXT service (LocalSystem).
+     * Installs every X.509 certificate in [pem] into LocalMachine\Root.
+     * LocalMachine\Root is required by Windows IKEEXT service (LocalSystem) and inherited by users.
      * Avoids prompting for elevation when all certificates are already present in LocalMachine\Root.
      */
     fun ensureCaCertTrustedForMachine(pem: String, caFile: File): Boolean {
@@ -231,30 +236,45 @@ internal object WindowsNative {
         val certs = parseX509Certificates(pem)
         if (certs.isEmpty()) return false
 
-        var allInMachine = true
+        val missing = mutableListOf<X509Certificate>()
         for (cert in certs) {
             val der = cert.encoded
             val sha1 = sha1Digest(der)
-            if (!isCertSha1InStore(sha1, machineStore = false)) {
-                addCertToSystemRootStore(der, machineStore = false)
-            }
             if (!isCertSha1InStore(sha1, machineStore = true)) {
                 if (!addCertToSystemRootStore(der, machineStore = true)) {
-                    allInMachine = false
+                    missing.add(cert)
                 }
             }
         }
-        if (allInMachine) return true
+        if (missing.isEmpty()) return true
 
-        // Request single UAC elevation via built-in certutil.exe (no PowerShell needed)
-        caFile.parentFile?.mkdirs()
-        caFile.writeText(pem)
-        val rc = shellExecuteElevateAndWait(
-            exePath = "certutil.exe",
-            arguments = "-addstore -f Root \"${caFile.absolutePath}\"",
-            workingDir = caFile.parentFile,
-            timeoutMs = 30_000L,
-        )
+        // Request single UAC elevation via built-in System32 certutil.exe using binary DER .cer files.
+        val caDir = (caFile.parentFile ?: File(".")).apply { mkdirs() }
+        val certutilExe = windowsSystem32Exe("certutil.exe")
+        val rc = if (missing.size == 1) {
+            val base = caFile.nameWithoutExtension.ifBlank { "ikev2-ca" }
+            val derFile = File(caDir, "$base.cer")
+            derFile.writeBytes(missing.first().encoded)
+            shellExecuteElevateAndWait(
+                exePath = certutilExe,
+                arguments = "-addstore -f Root \"${derFile.absolutePath}\"",
+                workingDir = caDir,
+                timeoutMs = 30_000L,
+            )
+        } else {
+            val derFiles = missing.mapIndexed { idx, cert ->
+                File(caDir, "ca-root-$idx.cer").apply { writeBytes(cert.encoded) }
+            }
+            val cmdChain = derFiles.joinToString(" && ") { f ->
+                "\"$certutilExe\" -addstore -f Root \"${f.name}\""
+            }
+            shellExecuteElevateAndWait(
+                exePath = windowsSystem32Exe("cmd.exe"),
+                arguments = "/c $cmdChain",
+                workingDir = caDir,
+                timeoutMs = 30_000L,
+            )
+        }
         if (rc != 0) {
             LogBus.append("W/WindowsNative certutil elevation returned $rc")
         }
@@ -355,12 +375,17 @@ internal object WindowsNative {
         val hostname: String = "",
     )
 
-    fun windowsHostsFile(): File {
-        val sysRoot = System.getenv("SystemRoot")?.takeIf { it.isNotBlank() }
+    private fun windowsRootDir(): String =
+        System.getenv("SystemRoot")?.takeIf { it.isNotBlank() }
             ?: System.getenv("WINDIR")?.takeIf { it.isNotBlank() }
             ?: "C:\\Windows"
-        return File(sysRoot, "System32\\drivers\\etc\\hosts")
+
+    private fun windowsSystem32Exe(exeName: String): String {
+        val candidate = File(windowsRootDir(), "System32\\$exeName")
+        return if (candidate.isFile) candidate.absolutePath else exeName
     }
+
+    fun windowsHostsFile(): File = File(windowsRootDir(), "System32\\drivers\\etc\\hosts")
 
     fun isProcessElevated(): Boolean = runCatching {
         val p = ProcessBuilder("whoami", "/groups").redirectErrorStream(true).start()

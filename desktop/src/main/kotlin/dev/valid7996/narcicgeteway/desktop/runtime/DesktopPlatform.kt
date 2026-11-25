@@ -105,13 +105,32 @@ class DesktopPlatform(
 
     override suspend fun pickFileBytes(): FilePick? = withContext(Dispatchers.Swing) {
         runCatching {
-            val dlg = FileDialog(null as Frame?, "Select Configuration File", FileDialog.LOAD).apply {
+            val owner = java.awt.Frame.getFrames().firstOrNull { it.isShowing && it.isVisible }
+            val dlg = FileDialog(owner, "Select Configuration or Certificate File", FileDialog.LOAD).apply {
+                isMultipleMode = false
                 isVisible = true
             }
-            val dir = dlg.directory ?: return@runCatching null
-            val name = dlg.file ?: return@runCatching null
-            val f = File(dir, name)
-            if (f.exists()) FilePick(name, f.readBytes()) else null
+            val selected = dlg.files?.firstOrNull() ?: run {
+                val dir = dlg.directory ?: return@runCatching null
+                val name = dlg.file ?: return@runCatching null
+                File(dir, name)
+            }
+            if (selected.isFile && selected.canRead()) {
+                val bytes = selected.readBytes()
+                dev.valid7996.narcicgeteway.core.LogBus.append(
+                    "I/DesktopPlatform picked file=${selected.name} (${bytes.size} bytes)",
+                )
+                FilePick(selected.name, bytes)
+            } else {
+                dev.valid7996.narcicgeteway.core.LogBus.append(
+                    "W/DesktopPlatform selected path unreadable: ${selected.absolutePath}",
+                )
+                null
+            }
+        }.onFailure { err ->
+            dev.valid7996.narcicgeteway.core.LogBus.append(
+                "E/DesktopPlatform file dialog failed: ${err.message}",
+            )
         }.getOrNull()
     }
 

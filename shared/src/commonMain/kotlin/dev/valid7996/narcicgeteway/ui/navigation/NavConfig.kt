@@ -7,13 +7,13 @@ package dev.valid7996.narcicgeteway.ui.navigation
 object NavConfig {
 
     /** The active-config card of the home screen. */
-    const val SHOW_ACTIVE_CONFIG: Boolean = false
+    const val SHOW_ACTIVE_CONFIG: Boolean = true
 
     /** The servers tab of the bottom bar; the list itself lives on the home screen. */
     const val SHOW_SERVERS_TAB: Boolean = true
 
     /** Every settings page; false leaves only the individually-enabled pages below. */
-    const val SHOW_ALL_SETTINGS: Boolean = false
+    const val SHOW_ALL_SETTINGS: Boolean = true
 
     /** The Mode page (VPN / proxy / system-proxy). */
     const val SHOW_MODE: Boolean = true

@@ -3,6 +3,7 @@ package dev.valid7996.narcicgeteway.desktop
 import dev.valid7996.narcicgeteway.desktop.engines.AetherDriver
 import dev.valid7996.narcicgeteway.desktop.engines.Ikev2Driver
 import dev.valid7996.narcicgeteway.desktop.engines.SstpDriver
+import dev.valid7996.narcicgeteway.desktop.runtime.CertImportDesktop
 import dev.valid7996.narcicgeteway.desktop.sys.HostOs
 import dev.valid7996.narcicgeteway.desktop.sys.InterfaceTrafficMonitor
 import dev.valid7996.narcicgeteway.desktop.sys.PhysicalRouteDetector
@@ -14,6 +15,8 @@ import dev.valid7996.narcicgeteway.desktop.ui.DesktopRenderConfig
 import dev.valid7996.narcicgeteway.domain.config.AetherProfile
 import dev.valid7996.narcicgeteway.domain.config.Ikev2Auth
 import dev.valid7996.narcicgeteway.domain.config.Ikev2Profile
+import dev.valid7996.narcicgeteway.ui.servers.CertInspector
+import dev.valid7996.narcicgeteway.ui.servers.CertKind
 import java.io.File
 import java.nio.file.Files
 import javax.xml.parsers.DocumentBuilderFactory
@@ -21,6 +24,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DesktopNetworkLayerTest {
@@ -271,5 +275,85 @@ class DesktopNetworkLayerTest {
         val tracker = SessionTrafficTracker(listOf(Ikev2Driver.WIN_CONN_NAME))
         // Simulate baseline capture and subsequent delta, plus OS counter reset
         assertEquals(100L to 50L, tracker.computeDelta(100L, 50L))
+    }
+
+    @Test
+    fun `certInspector parses surfshark PEM certificate correctly`() {
+        val pemBytes = Ikev2Profile.SURFSHARK_ROOT_CA_PEM.toByteArray()
+        val info = CertInspector.inspect(pemBytes, "surfshark_ikev2.crt")
+        assertEquals(CertKind.Certificate, info.kind)
+        assertNotNull(info.pem)
+        assertTrue(info.pem!!.contains("BEGIN CERTIFICATE"))
+        assertTrue(info.description.contains("Surfshark", ignoreCase = true))
+
+        val certs = CertInspector.readCertificates(pemBytes)
+        assertEquals(1, certs.size)
+        assertEquals("Surfshark Root CA", CertInspector.subjectLabel(certs.first()))
+    }
+
+    @Test
+    fun `certInspector handles BOM and CRLF variants`() {
+        val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+        val pemWithBom = bom + Ikev2Profile.SURFSHARK_ROOT_CA_PEM.replace("\n", "\r\n").toByteArray()
+        val info = CertInspector.inspect(pemWithBom, "surfshark.pem")
+        assertEquals(CertKind.Certificate, info.kind)
+        assertNotNull(info.pem)
+        assertTrue(info.description.contains("Surfshark", ignoreCase = true))
+    }
+
+    @Test
+    fun `certInspector returns unknown for ovpn and json files`() {
+        val ovpnContent = "dev tun\nremote vpn.example.com 443\nproto tcp\n".toByteArray()
+        val ovpnInfo = CertInspector.inspect(ovpnContent, "config.ovpn")
+        assertEquals(CertKind.Unknown, ovpnInfo.kind)
+
+        val jsonContent = """{"server":"1.2.3.4","port":443}""".toByteArray()
+        val jsonInfo = CertInspector.inspect(jsonContent, "config.json")
+        assertEquals(CertKind.Unknown, jsonInfo.kind)
+    }
+
+    @Test
+    fun `certInspector detects DER binary certificate`() {
+        val cert = CertInspector.readCertificates(Ikev2Profile.SURFSHARK_ROOT_CA_PEM.toByteArray()).first()
+        val derBytes = cert.encoded
+        val info = CertInspector.inspect(derBytes, "surfshark.cer")
+        assertEquals(CertKind.Certificate, info.kind)
+        assertNotNull(info.pem)
+    }
+
+    @Test
+    fun `certInspector readCaCertPem returns null for garbage`() {
+        assertNull(CertInspector.readCaCertPem(byteArrayOf(1, 2, 3)))
+        assertNull(CertInspector.readCaCertPem(ByteArray(0)))
+    }
+
+    @Test
+    fun `certImportDesktop builtInSurfsharkPem returns valid PEM`() {
+        val pem = CertImportDesktop.builtInSurfsharkPem()
+        assertTrue(pem.contains("BEGIN CERTIFICATE"))
+        assertTrue(pem.contains("Surfshark") || pem == Ikev2Profile.SURFSHARK_ROOT_CA_PEM)
+        val certs = CertInspector.readCertificates(pem.toByteArray())
+        assertEquals(1, certs.size)
+    }
+
+    @Test
+    fun `ikev2Driver resolveCaPem uses builtInIkev2CaPem for surfshark profiles`() {
+        CertImportDesktop.install()
+        val surfsharkProfile = Ikev2Profile(
+            server = "192.228.119.25",
+            remoteId = "ae-dxb.prod.surfshark.com",
+            authType = Ikev2Auth.EAP_MSCHAPV2,
+            username = "test",
+            password = "pass",
+        )
+        val pem = driver.resolveCaPem(surfsharkProfile)
+        assertNotNull(pem)
+        assertTrue(pem.contains("BEGIN CERTIFICATE"))
+
+        val windscribeProfile = Ikev2Profile(
+            server = "jfk-106-ike.whiskergalaxy.com",
+            remoteId = "jfk-106-ike.whiskergalaxy.com",
+        )
+        assertNull(driver.resolveCaPem(windscribeProfile))
     }
 }

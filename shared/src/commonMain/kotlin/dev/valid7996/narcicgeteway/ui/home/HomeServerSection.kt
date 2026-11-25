@@ -261,6 +261,15 @@ internal fun HomeServerSection(
                 if (tryHandleLocked(link)) return@launch
             }
 
+            if (dev.valid7996.narcicgeteway.ui.servers.CertImportHelper.tryHandleImportedCertificateFile(
+                    bytes = bytes,
+                    fileName = picked.name,
+                    platform = platform,
+                )
+            ) {
+                return@launch
+            }
+
             val text = bytes.decodeToString()
             if (text.isBlank()) {
                 platform.toast(importFailed)

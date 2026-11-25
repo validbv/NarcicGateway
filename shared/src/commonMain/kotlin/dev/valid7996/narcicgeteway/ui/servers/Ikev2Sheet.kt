@@ -202,6 +202,10 @@ fun Ikev2Sheet(
             }
 
             val caNotCert = stringResource(Res.string.cert_error_not_certificate)
+            val builtInPem = remember { CertImport.builtInIkev2CaPem?.invoke() }
+            var builtInTrusted by remember {
+                mutableStateOf(builtInPem != null && CertImport.isCaTrustedInSystem?.invoke(builtInPem) == true)
+            }
             CertSourceRow(
                 label = stringResource(Res.string.ikev2_ca),
                 value = when {
@@ -224,13 +228,59 @@ fun Ikev2Sheet(
                         if (pem == null) {
                             caError = caNotCert
                         } else {
+                            val label = info?.description?.takeIf { it.isNotBlank() } ?: file.name
                             caCertPem = pem
-                            caCertLabel = info?.description.orEmpty()
+                            caCertLabel = label
+                            val sysInstaller = CertImport.installCaToSystem
+                            if (sysInstaller != null) {
+                                val ok = sysInstaller(pem, file.name)
+                                if (builtInPem != null) {
+                                    builtInTrusted = CertImport.isCaTrustedInSystem?.invoke(builtInPem) == true
+                                }
+                                platform.toast(
+                                    org.jetbrains.compose.resources.getString(
+                                        if (ok) Res.string.cert_installed_toast else Res.string.cert_profile_only_toast,
+                                        label,
+                                    ),
+                                )
+                            }
                         }
                     }
                 },
                 onClear = { caCertPem = ""; caCertLabel = ""; caError = null },
             )
+            if (builtInPem != null && CertImport.installCaToSystem != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                caError = null
+                                val label = "Surfshark Root CA"
+                                caCertPem = builtInPem
+                                caCertLabel = label
+                                val ok = CertImport.installCaToSystem?.invoke(builtInPem, "surfshark_ikev2.crt") == true
+                                builtInTrusted = ok || CertImport.isCaTrustedInSystem?.invoke(builtInPem) == true
+                                platform.toast(
+                                    org.jetbrains.compose.resources.getString(
+                                        if (ok) Res.string.cert_installed_toast else Res.string.cert_profile_only_toast,
+                                        label,
+                                    ),
+                                )
+                            }
+                        },
+                    ) {
+                        Text(stringResource(Res.string.cert_surfshark_use_builtin))
+                    }
+                    Text(
+                        text = stringResource(
+                            if (builtInTrusted) Res.string.cert_surfshark_builtin_trusted
+                            else Res.string.cert_surfshark_builtin_missing,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (builtInTrusted) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
 
             Field(name, Res.string.ikev2_profile_name) { name = it }
 
