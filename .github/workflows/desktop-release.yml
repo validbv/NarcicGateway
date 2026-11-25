@@ -82,6 +82,7 @@ jobs:
           ls -l "$dest"
 
       - name: Run desktop unit tests
+        shell: bash
         run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Build .deb, .rpm and the application directory
@@ -204,6 +205,7 @@ jobs:
           ls -l "$dest"
 
       - name: Run desktop unit tests
+        shell: bash
         run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Build the installer and the portable build
@@ -298,6 +300,7 @@ jobs:
           file "$dest"/*
 
       - name: Run desktop unit tests
+        shell: bash
         run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Build the disk image

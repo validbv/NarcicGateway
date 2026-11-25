@@ -1,3 +1,10 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
@@ -14,39 +21,49 @@ kotlin {
     }
 }
 
-val versionNameProp = project.property("narcicgeteway.versionName") as String
-val versionCodeProp = (project.property("narcicgeteway.versionCode") as String).toInt()
-val includeDefaultSubsProp = (project.findProperty("narcicgeteway.includeDefaultSubs") as? String) != "false"
+abstract class GenerateDesktopBuildConfigTask : DefaultTask() {
+    @get:Input
+    abstract val versionName: Property<String>
 
-val generateDesktopBuildConfig by tasks.registering {
-    val outDir = layout.buildDirectory.dir("generated/source/buildConfig/main/kotlin")
-    inputs.property("versionName", versionNameProp)
-    inputs.property("versionCode", versionCodeProp)
-    inputs.property("includeDefaultSubs", includeDefaultSubsProp)
-    outputs.dir(outDir)
-    doLast {
-        val dir = outDir.get().asFile.resolve("dev/valid7996/narcicgeteway/desktop")
+    @get:Input
+    abstract val versionCode: Property<Int>
+
+    @get:Input
+    abstract val includeDefaultSubs: Property<Boolean>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val dir = outputDir.get().asFile.resolve("dev/valid7996/narcicgeteway/desktop")
         dir.mkdirs()
         dir.resolve("DesktopBuildConfig.kt").writeText(
             """
             package dev.valid7996.narcicgeteway.desktop
 
             object DesktopBuildConfig {
-                const val VERSION_NAME: String = "$versionNameProp"
-                const val VERSION_CODE: Int = $versionCodeProp
-                const val INCLUDE_DEFAULT_SUBSCRIPTIONS: Boolean = $includeDefaultSubsProp
+                const val VERSION_NAME: String = "${versionName.get()}"
+                const val VERSION_CODE: Int = ${versionCode.get()}
+                const val INCLUDE_DEFAULT_SUBSCRIPTIONS: Boolean = ${includeDefaultSubs.get()}
             }
             """.trimIndent() + "\n",
         )
     }
 }
 
-sourceSets.named("main") {
-    kotlin.srcDir(generateDesktopBuildConfig.map { layout.buildDirectory.dir("generated/source/buildConfig/main/kotlin") })
-    resources.srcDir(layout.buildDirectory.dir("generated/desktopResources"))
+val versionNameProp = project.property("narcicgeteway.versionName") as String
+val versionCodeProp = (project.property("narcicgeteway.versionCode") as String).toInt()
+val includeDefaultSubsProp = (project.findProperty("narcicgeteway.includeDefaultSubs") as? String) != "false"
+
+val generateDesktopBuildConfig = tasks.register<GenerateDesktopBuildConfigTask>("generateDesktopBuildConfig") {
+    versionName.set(versionNameProp)
+    versionCode.set(versionCodeProp)
+    includeDefaultSubs.set(includeDefaultSubsProp)
+    outputDir.set(layout.buildDirectory.dir("generated/source/buildConfig/main/kotlin"))
 }
 
-val copyDesktopCommonAssets by tasks.registering(Copy::class) {
+val copyDesktopCommonAssets = tasks.register<Copy>("copyDesktopCommonAssets") {
     val caFile = rootProject.file("app/src/main/assets/nrg-ca.crt")
     val whiteResolvers = rootProject.file("app/src/main/assets/whitedns_default_resolvers.txt")
     val bridges = rootProject.file("app/src/main/assets/tor/bridges_default.lst")
@@ -57,8 +74,21 @@ val copyDesktopCommonAssets by tasks.registering(Copy::class) {
     into(layout.buildDirectory.dir("generated/desktopResources/assets"))
 }
 
+sourceSets.named("main") {
+    kotlin.srcDir(generateDesktopBuildConfig.flatMap { it.outputDir })
+    resources.srcDir(layout.buildDirectory.dir("generated/desktopResources"))
+}
+
 tasks.named("processResources") {
     dependsOn(copyDesktopCommonAssets)
+}
+
+tasks.withType<Test>().configureEach {
+    testLogging {
+        events("failed", "skipped")
+        exceptionFormat = TestExceptionFormat.FULL
+        showStandardStreams = true
+    }
 }
 
 configurations.configureEach {
@@ -74,7 +104,6 @@ configurations.configureEach {
 dependencies {
     implementation(project(":shared"))
     implementation(compose.desktop.currentOs)
-    implementation(compose.material3)
     implementation(libs.compose.material3.mp)
     implementation(libs.compose.components.resources)
     implementation(libs.kotlinx.coroutines.swing)

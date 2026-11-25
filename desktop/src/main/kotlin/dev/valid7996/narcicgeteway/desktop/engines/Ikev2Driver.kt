@@ -298,52 +298,42 @@ class Ikev2Driver {
         val uuid1 = UUID.randomUUID().toString().uppercase()
         val uuid2 = UUID.randomUUID().toString().uppercase()
         val authBlock = if (isPsk) {
-            """
-            <key>AuthenticationMethod</key><string>SharedSecret</string>
-            <key>SharedSecret</key><string>$psk</string>
-            """.trimIndent()
+            "<key>AuthenticationMethod</key><string>SharedSecret</string>\n        <key>SharedSecret</key><string>$psk</string>"
         } else {
-            """
-            <key>AuthenticationMethod</key><string>None</string>
-            <key>ExtendedAuthEnabled</key><integer>1</integer>
-            <key>AuthName</key><string>$user</string>
-            <key>AuthPassword</key><string>$pass</string>
-            """.trimIndent()
+            "<key>AuthenticationMethod</key><string>None</string>\n        <key>ExtendedAuthEnabled</key><integer>1</integer>\n        <key>AuthName</key><string>$user</string>\n        <key>AuthPassword</key><string>$pass</string>"
         }
 
-        return """
-            <?xml version="1.0" encoding="UTF-8"?>
-            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-            <plist version="1.0">
-            <dict>
-              <key>PayloadContent</key>
-              <array>
-                <dict>
-                  <key>IKEv2</key>
-                  <dict>
-                    <key>RemoteAddress</key><string>$server</string>
-                    <key>RemoteIdentifier</key><string>$remoteId</string>
-                    <key>LocalIdentifier</key><string>$user</string>
-                    $authBlock
-                  </dict>
-                  <key>PayloadDescription</key><string>Narcic Getway IKEv2</string>
-                  <key>PayloadDisplayName</key><string>$WIN_CONN_NAME</string>
-                  <key>PayloadIdentifier</key><string>dev.valid7996.narcicgeteway.ikev2</string>
-                  <key>PayloadType</key><string>com.apple.vpn.managed</string>
-                  <key>PayloadUUID</key><string>$uuid1</string>
-                  <key>PayloadVersion</key><integer>1</integer>
-                  <key>UserDefinedName</key><string>$WIN_CONN_NAME</string>
-                  <key>VPNType</key><string>IKEv2</string>
-                </dict>
-              </array>
-              <key>PayloadDisplayName</key><string>Narcic Getway IKEv2</string>
-              <key>PayloadIdentifier</key><string>dev.valid7996.narcicgeteway.profile</string>
-              <key>PayloadType</key><string>Configuration</string>
-              <key>PayloadUUID</key><string>$uuid2</string>
-              <key>PayloadVersion</key><integer>1</integer>
-            </dict>
-            </plist>
-        """.trimIndent()
+        return """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>IKEv2</key>
+      <dict>
+        <key>RemoteAddress</key><string>$server</string>
+        <key>RemoteIdentifier</key><string>$remoteId</string>
+        <key>LocalIdentifier</key><string>$user</string>
+        $authBlock
+      </dict>
+      <key>PayloadDescription</key><string>Narcic Getway IKEv2</string>
+      <key>PayloadDisplayName</key><string>$WIN_CONN_NAME</string>
+      <key>PayloadIdentifier</key><string>dev.valid7996.narcicgeteway.ikev2</string>
+      <key>PayloadType</key><string>com.apple.vpn.managed</string>
+      <key>PayloadUUID</key><string>$uuid1</string>
+      <key>PayloadVersion</key><integer>1</integer>
+      <key>UserDefinedName</key><string>$WIN_CONN_NAME</string>
+      <key>VPNType</key><string>IKEv2</string>
+    </dict>
+  </array>
+  <key>PayloadDisplayName</key><string>Narcic Getway IKEv2</string>
+  <key>PayloadIdentifier</key><string>dev.valid7996.narcicgeteway.profile</string>
+  <key>PayloadType</key><string>Configuration</string>
+  <key>PayloadUUID</key><string>$uuid2</string>
+  <key>PayloadVersion</key><integer>1</integer>
+</dict>
+</plist>"""
     }
 
     private fun connectMacos(profile: Ikev2Profile, workDir: File): Result<Unit> {
