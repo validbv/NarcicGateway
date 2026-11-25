@@ -17,10 +17,13 @@ import com.sun.jna.ptr.PointerByReference
 import com.sun.jna.win32.StdCallLibrary
 import com.sun.jna.win32.W32APIOptions
 import dev.valid7996.narcicgeteway.core.LogBus
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import java.util.concurrent.TimeUnit
 
 internal object WindowsNative {
     private const val INTERNET_OPTION_REFRESH = 37
@@ -341,4 +344,158 @@ internal object WindowsNative {
         pbkFile.parentFile?.mkdirs()
         pbkFile.writeText(combined)
     }
+
+    const val HOSTS_MARKER = "# NarcicGetway-IKEv2"
+    private val helperJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    @Serializable
+    internal data class WindowsHostsJob(
+        val action: String, // "set" or "clear"
+        val ip: String = "",
+        val hostname: String = "",
+    )
+
+    fun windowsHostsFile(): File {
+        val sysRoot = System.getenv("SystemRoot")?.takeIf { it.isNotBlank() }
+            ?: System.getenv("WINDIR")?.takeIf { it.isNotBlank() }
+            ?: "C:\\Windows"
+        return File(sysRoot, "System32\\drivers\\etc\\hosts")
+    }
+
+    fun isProcessElevated(): Boolean = runCatching {
+        val p = ProcessBuilder("whoami", "/groups").redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        if (p.waitFor(3, TimeUnit.SECONDS) && p.exitValue() == 0) {
+            return@runCatching "S-1-16-12288" in out || ("S-1-5-32-544" in out && "deny only" !in out.lowercase())
+        }
+        false
+    }.getOrDefault(false) || runCatching {
+        val p = ProcessBuilder("net", "session").redirectErrorStream(true).start()
+        p.waitFor(2, TimeUnit.SECONDS) && p.exitValue() == 0
+    }.getOrDefault(false)
+
+    fun resolveSelfHelperCommand(
+        flag: String,
+        argPath: String,
+        workDir: File,
+        argFileName: String,
+    ): Triple<String, List<String>, String> {
+        val appPath = System.getProperty("jpackage.app-path")?.takeIf { it.isNotBlank() }?.let(::File)
+        if (appPath != null && appPath.exists()) {
+            val args = listOf(flag, argPath)
+            val argStr = "\"$flag\" \"$argPath\""
+            return Triple(appPath.absolutePath, args, argStr)
+        }
+        val javaHome = File(System.getProperty("java.home"))
+        val javaw = File(javaHome, "bin\\javaw.exe").takeIf { it.exists() }
+            ?: File(javaHome, "bin\\java.exe")
+        val cp = System.getProperty("java.class.path").orEmpty().replace("\\", "\\\\").replace("\"", "\\\"")
+        val jobEscaped = argPath.replace("\\", "\\\\").replace("\"", "\\\"")
+        workDir.mkdirs()
+        val argFile = File(workDir, argFileName).apply {
+            writeText("-cp\n\"$cp\"\ndev.valid7996.narcicgeteway.desktop.MainKt\n$flag\n\"$jobEscaped\"\n")
+        }
+        val atArg = "@${argFile.absolutePath}"
+        return Triple(javaw.absolutePath, listOf(atArg), "\"$atArg\"")
+    }
+
+    fun hasManagedHostsEntry(hostsFile: File = windowsHostsFile()): Boolean = runCatching {
+        hostsFile.isFile && hostsFile.readLines().any { HOSTS_MARKER in it }
+    }.getOrDefault(false)
+
+    internal fun upsertManagedHostsText(existing: String, ip: String, hostname: String): String {
+        val eol = if ("\r\n" in existing) "\r\n" else "\n"
+        val cleaned = existing.lines().filterNot { HOSTS_MARKER in it }.dropLastWhile { it.isBlank() }
+        val entry = "$ip $hostname $HOSTS_MARKER"
+        return (cleaned + entry).joinToString(eol) + eol
+    }
+
+    internal fun removeManagedHostsText(existing: String): String {
+        val eol = if ("\r\n" in existing) "\r\n" else "\n"
+        val cleaned = existing.lines().filterNot { HOSTS_MARKER in it }.dropLastWhile { it.isBlank() }
+        return if (cleaned.isEmpty()) "" else cleaned.joinToString(eol) + eol
+    }
+
+    fun setIkev2HostsMapping(ip: String, hostname: String, workDir: File): Boolean {
+        if (HostOs.current != HostOs.WINDOWS) return true
+        if (!isSafeIpLiteral(ip) || !isSafeHostname(hostname)) return false
+        return runHostsJob(WindowsHostsJob(action = "set", ip = ip.trim(), hostname = hostname.trim()), workDir)
+    }
+
+    fun clearIkev2HostsMapping(workDir: File): Boolean {
+        if (HostOs.current != HostOs.WINDOWS) return true
+        if (!hasManagedHostsEntry()) return true
+        return runHostsJob(WindowsHostsJob(action = "clear"), workDir)
+    }
+
+    private fun runHostsJob(job: WindowsHostsJob, workDir: File): Boolean {
+        workDir.mkdirs()
+        val jobFile = File(workDir, "hosts-job.json").apply {
+            writeText(helperJson.encodeToString(WindowsHostsJob.serializer(), job))
+        }
+        return try {
+            if (isProcessElevated()) {
+                runWindowsHostsHelper(jobFile) == 0
+            } else {
+                val (exe, _, argStr) = resolveSelfHelperCommand(
+                    flag = "--hosts-helper",
+                    argPath = jobFile.absolutePath,
+                    workDir = workDir,
+                    argFileName = "hosts-helper.args",
+                )
+                shellExecuteElevateAndWait(exe, argStr, workDir, timeoutMs = 30_000L) == 0
+            }
+        } finally {
+            runCatching { jobFile.delete() }
+        }
+    }
+
+    fun runWindowsHostsHelper(jobFile: File): Int {
+        val job = runCatching {
+            helperJson.decodeFromString(WindowsHostsJob.serializer(), jobFile.readText())
+        }.getOrNull() ?: return 1
+        val hosts = windowsHostsFile()
+        return runCatching {
+            val current = if (hosts.exists()) hosts.readText() else ""
+            val updated = when (job.action) {
+                "set" -> {
+                    if (!isSafeIpLiteral(job.ip) || !isSafeHostname(job.hostname)) return 2
+                    upsertManagedHostsText(current, job.ip, job.hostname)
+                }
+                "clear" -> removeManagedHostsText(current)
+                else -> return 3
+            }
+            if (updated != current) {
+                hosts.parentFile?.mkdirs()
+                hosts.writeText(updated)
+            }
+            flushDnsCache()
+            0
+        }.getOrDefault(1)
+    }
+
+    fun flushDnsCache(): Boolean = runQuietCommand(listOf("ipconfig", "/flushdns"), timeoutSec = 4)
+
+    fun trySetWindowsInterfaceMtu(interfaceName: String, mtu: Int): Boolean {
+        if (HostOs.current != HostOs.WINDOWS) return false
+        return runQuietCommand(
+            listOf("netsh", "interface", "ipv4", "set", "subinterface", interfaceName, "mtu=$mtu", "store=active"),
+            timeoutSec = 4,
+        )
+    }
+
+    private fun runQuietCommand(cmd: List<String>, timeoutSec: Long): Boolean = runCatching {
+        val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
+        p.inputStream.bufferedReader().readText()
+        p.waitFor(timeoutSec, TimeUnit.SECONDS) && p.exitValue() == 0
+    }.getOrDefault(false)
+
+    internal fun isSafeIpLiteral(ip: String): Boolean {
+        val t = ip.trim()
+        return Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(t) ||
+            Regex("^[0-9a-fA-F:]+$").matches(t)
+    }
+
+    internal fun isSafeHostname(host: String): Boolean =
+        Regex("^[a-zA-Z0-9.-]{1,253}$").matches(host.trim())
 }

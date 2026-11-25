@@ -2,10 +2,12 @@ package dev.valid7996.narcicgeteway.desktop.engines
 
 import dev.valid7996.narcicgeteway.core.LogBus
 import dev.valid7996.narcicgeteway.desktop.sys.HostOs
+import dev.valid7996.narcicgeteway.desktop.sys.SessionTrafficTracker
 import dev.valid7996.narcicgeteway.desktop.sys.WindowsNative
 import dev.valid7996.narcicgeteway.domain.config.Ikev2Auth
 import dev.valid7996.narcicgeteway.domain.config.Ikev2Profile
 import java.io.File
+import java.net.InetAddress
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -19,30 +21,42 @@ class Ikev2Driver {
         internal const val IPSEC_POLICY_GCMAES256 = "020000000600000004000000080000000500000004000000"
         internal const val IPSEC_POLICY_AES256_SHA256 = "020000000400000003000000050000000200000000000000"
         internal const val IPSEC_POLICY_AES128_SHA256 = "020000000200000003000000030000000200000000000000"
+
+        internal const val DEFAULT_WINDOWS_IKEV2_MTU = 1360
     }
 
     private val logTag = "IKEv2"
+    private val trafficTracker = SessionTrafficTracker(listOf(WIN_CONN_NAME, LINUX_CONN_NAME, "ipsec0", "ppp0"))
 
-    fun connect(profile: Ikev2Profile, workDir: File = HostOs.workDir("ikev2")): Result<Unit> {
+    fun connect(
+        profile: Ikev2Profile,
+        workDir: File = HostOs.workDir("ikev2"),
+        enableIpv6: Boolean = false,
+        mtu: Int = DEFAULT_WINDOWS_IKEV2_MTU,
+    ): Result<Unit> {
         if (profile.effectiveAuth == Ikev2Auth.CERTIFICATE) {
             return Result.failure(
                 IllegalStateException("Certificate-based IKEv2 authentication requires the OS key store and is not supported automatically"),
             )
         }
         return when (HostOs.current) {
-            HostOs.WINDOWS -> connectWindows(profile, workDir)
+            HostOs.WINDOWS -> connectWindows(profile, workDir, enableIpv6, mtu)
             HostOs.LINUX -> connectLinux(profile, workDir)
             HostOs.MACOS -> connectMacos(profile, workDir)
         }
     }
 
     fun disconnect(): Boolean = when (HostOs.current) {
-        HostOs.WINDOWS -> runCmd(listOf("rasdial", WIN_CONN_NAME, "/DISCONNECT"))
+        HostOs.WINDOWS -> runCmd(listOf("rasdial", WIN_CONN_NAME, "/DISCONNECT")).also {
+            runCatching { WindowsNative.clearIkev2HostsMapping(HostOs.workDir("ikev2")) }
+        }
         HostOs.LINUX -> runCmd(listOf("nmcli", "connection", "down", LINUX_CONN_NAME))
         HostOs.MACOS -> runCmd(listOf("scutil", "--nc", "stop", WIN_CONN_NAME))
     }.also {
         LogBus.append("I/$logTag disconnected")
     }
+
+    fun queryTrafficTotals(): Pair<Long, Long>? = trafficTracker.querySessionTotals()
 
     fun isConnected(): Boolean = when (HostOs.current) {
         HostOs.WINDOWS -> runCmdOutput(listOf("rasdial"))?.contains(WIN_CONN_NAME, ignoreCase = true) == true
@@ -68,14 +82,22 @@ class Ikev2Driver {
         return File(workDir, "ikev2-ca.cer").apply { writeText(pem) }
     }
 
-    private fun connectWindows(profile: Ikev2Profile, workDir: File): Result<Unit> {
+    private fun connectWindows(
+        profile: Ikev2Profile,
+        workDir: File,
+        enableIpv6: Boolean,
+        mtu: Int,
+    ): Result<Unit> {
         if (profile.effectiveAuth == Ikev2Auth.PSK) {
             return Result.failure(
                 IllegalStateException("IKEv2 Pre-Shared Key (PSK) is not supported by the built-in Windows IKEv2 client"),
             )
         }
 
+        val effectiveMtu = minOf(mtu.coerceIn(1200, 1400), DEFAULT_WINDOWS_IKEV2_MTU)
+        trafficTracker.captureBaseline()
         runCmd(listOf("rasdial", WIN_CONN_NAME, "/DISCONNECT"))
+        WindowsNative.clearIkev2HostsMapping(workDir)
 
         val caPem = resolveCaPem(profile)
         if (caPem != null) {
@@ -102,8 +124,10 @@ class Ikev2Driver {
             profile = profile,
             user = user,
             password = secret,
+            enableIpv6 = enableIpv6,
         )
         if (primaryRc == 0) {
+            onWindowsConnected(effectiveMtu)
             return Result.success(Unit)
         }
 
@@ -114,6 +138,22 @@ class Ikev2Driver {
             !remoteId.equals(primaryServer, ignoreCase = true) &&
             !isIpAddressLiteral(remoteId)
         ) {
+            val dnsHealthy = isHostnameResolvablePublicly(remoteId)
+            if (!dnsHealthy && isIpAddressLiteral(primaryServer)) {
+                return dialWithTemporaryHostsMapping(
+                    pbkFile = pbkPath,
+                    ip = primaryServer,
+                    hostname = remoteId,
+                    profile = profile,
+                    user = user,
+                    password = secret,
+                    enableIpv6 = enableIpv6,
+                    mtu = effectiveMtu,
+                    workDir = workDir,
+                    reasonLog = "DNS lookup for $remoteId is unavailable or poisoned; mapping $remoteId -> $primaryServer temporarily",
+                )
+            }
+
             LogBus.append("I/$logTag certificate mismatch on IP ($primaryServer); retrying with hostname $remoteId")
             val hostRc = dialWindowsTarget(
                 pbkFile = pbkPath,
@@ -122,14 +162,95 @@ class Ikev2Driver {
                 profile = profile,
                 user = user,
                 password = secret,
+                enableIpv6 = enableIpv6,
             )
             if (hostRc == 0) {
+                onWindowsConnected(effectiveMtu)
                 return Result.success(Unit)
+            }
+            if (hostRc == 809 && isIpAddressLiteral(primaryServer)) {
+                return dialWithTemporaryHostsMapping(
+                    pbkFile = pbkPath,
+                    ip = primaryServer,
+                    hostname = remoteId,
+                    profile = profile,
+                    user = user,
+                    password = secret,
+                    enableIpv6 = enableIpv6,
+                    mtu = effectiveMtu,
+                    workDir = workDir,
+                    reasonLog = "hostname $remoteId failed on UDP 500/4500 (rasdial 809); mapping $remoteId -> $primaryServer temporarily",
+                )
             }
             return Result.failure(IllegalStateException(translateWindowsError("IKEv2 failed (rasdial $hostRc)")))
         }
 
         return Result.failure(IllegalStateException(translateWindowsError("IKEv2 failed (rasdial $primaryRc)")))
+    }
+
+    private fun dialWithTemporaryHostsMapping(
+        pbkFile: File,
+        ip: String,
+        hostname: String,
+        profile: Ikev2Profile,
+        user: String,
+        password: String,
+        enableIpv6: Boolean,
+        mtu: Int,
+        workDir: File,
+        reasonLog: String,
+    ): Result<Unit> {
+        LogBus.append("I/$logTag $reasonLog")
+        if (!WindowsNative.setIkev2HostsMapping(ip = ip, hostname = hostname, workDir = workDir)) {
+            return Result.failure(
+                IllegalStateException("Blocked DNS hostname $hostname could not be mapped to $ip (administrator permission required)"),
+            )
+        }
+        val rc = dialWindowsTarget(
+            pbkFile = pbkFile,
+            serverAddress = hostname,
+            remoteId = hostname,
+            profile = profile,
+            user = user,
+            password = password,
+            enableIpv6 = enableIpv6,
+        )
+        return if (rc == 0) {
+            onWindowsConnected(mtu)
+            Result.success(Unit)
+        } else {
+            WindowsNative.clearIkev2HostsMapping(workDir)
+            Result.failure(IllegalStateException(translateWindowsError("IKEv2 failed (rasdial $rc)")))
+        }
+    }
+
+    private fun onWindowsConnected(mtu: Int) {
+        if (WindowsNative.trySetWindowsInterfaceMtu(WIN_CONN_NAME, mtu)) {
+            LogBus.append("I/$logTag set $WIN_CONN_NAME interface MTU=$mtu")
+        }
+        WindowsNative.flushDnsCache()
+    }
+
+    internal fun isHostnameResolvablePublicly(host: String): Boolean = runCatching {
+        val addrs = InetAddress.getAllByName(host.trim())
+        addrs.any { isPublicRoutableAddress(it) }
+    }.getOrDefault(false)
+
+    internal fun isPublicRoutableAddress(addr: InetAddress): Boolean {
+        if (addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress ||
+            addr.isSiteLocalAddress || addr.isMulticastAddress
+        ) {
+            return false
+        }
+        val b = addr.address
+        if (b.size == 4) {
+            val o0 = b[0].toInt() and 0xFF
+            val o1 = b[1].toInt() and 0xFF
+            // Exclude RFC6598 CGNAT (100.64.0.0/10) and benchmark/reserved blocks commonly used for DNS sinkholes
+            if (o0 == 0 || o0 == 127) return false
+            if (o0 == 100 && o1 in 64..127) return false
+        }
+        return true
     }
 
     private fun dialWindowsTarget(
@@ -139,6 +260,7 @@ class Ikev2Driver {
         profile: Ikev2Profile,
         user: String,
         password: String,
+        enableIpv6: Boolean,
     ): Int {
         val proposals = buildList {
             add(ipsecPolicyHex(profile))
@@ -159,6 +281,7 @@ class Ikev2Driver {
                     serverAddress = serverAddress,
                     remoteId = remoteId,
                     policyHex = hexPolicy,
+                    enableIpv6 = enableIpv6,
                 ),
             )
             lastRc = WindowsNative.rasDial(
@@ -207,9 +330,11 @@ class Ikev2Driver {
         serverAddress: String,
         remoteId: String,
         policyHex: String,
+        enableIpv6: Boolean = false,
     ): String {
         val guidHex = UUID.randomUUID().toString().replace("-", "").uppercase()
         val uid = abs(UUID.randomUUID().leastSignificantBits % 89999999L) + 10000000L
+        val ipv6Flag = if (enableIpv6) 1 else 0
         return """
             [$entryName]
             Encoding=1
@@ -264,12 +389,12 @@ class Ikev2Driver {
             UseFlags=2
             IpSecFlags=0
             IpDnsSuffix=
-            Ipv6Assign=1
+            Ipv6Assign=$ipv6Flag
             Ipv6Address=::
             Ipv6PrefixLength=0
-            Ipv6PrioritizeRemote=1
+            Ipv6PrioritizeRemote=$ipv6Flag
             Ipv6InterfaceMetric=0
-            Ipv6NameAssign=1
+            Ipv6NameAssign=$ipv6Flag
             Ipv6DnsAddress=::
             Ipv6Dns2Address=::
             Ipv6Prefix=0000000000000000

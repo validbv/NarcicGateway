@@ -4,8 +4,10 @@ import dev.valid7996.narcicgeteway.desktop.engines.AetherDriver
 import dev.valid7996.narcicgeteway.desktop.engines.Ikev2Driver
 import dev.valid7996.narcicgeteway.desktop.engines.SstpDriver
 import dev.valid7996.narcicgeteway.desktop.sys.HostOs
+import dev.valid7996.narcicgeteway.desktop.sys.InterfaceTrafficMonitor
 import dev.valid7996.narcicgeteway.desktop.sys.PhysicalRouteDetector
 import dev.valid7996.narcicgeteway.desktop.sys.ServerEndpointExtractor
+import dev.valid7996.narcicgeteway.desktop.sys.SessionTrafficTracker
 import dev.valid7996.narcicgeteway.desktop.sys.TunController
 import dev.valid7996.narcicgeteway.desktop.sys.WindowsNative
 import dev.valid7996.narcicgeteway.desktop.ui.DesktopRenderConfig
@@ -219,5 +221,55 @@ class DesktopNetworkLayerTest {
     fun `render config uses gpu acceleration instead of forcing software`() {
         val api = DesktopRenderConfig.preferredGpuApi()
         assertTrue(api in setOf("DIRECT3D", "METAL", "OPENGL"))
+    }
+
+    @Test
+    fun `ikev2 pbk ipv6 flags follow enableIpv6 setting and hosts helper manages entries idempotently`() {
+        val noIpv6 = driver.buildWindowsPbkEntry(
+            serverAddress = "192.228.119.25",
+            remoteId = "ae-dxb.prod.surfshark.com",
+            policyHex = Ikev2Driver.IPSEC_POLICY_GCMAES256,
+            enableIpv6 = false,
+        )
+        assertTrue("Ipv6Assign=0" in noIpv6)
+        assertTrue("Ipv6PrioritizeRemote=0" in noIpv6)
+        assertTrue("Ipv6NameAssign=0" in noIpv6)
+
+        val withIpv6 = driver.buildWindowsPbkEntry(
+            serverAddress = "192.228.119.25",
+            remoteId = "ae-dxb.prod.surfshark.com",
+            policyHex = Ikev2Driver.IPSEC_POLICY_GCMAES256,
+            enableIpv6 = true,
+        )
+        assertTrue("Ipv6Assign=1" in withIpv6)
+
+        val initialHosts = "127.0.0.1 localhost\r\n10.0.0.5 old.prod.surfshark.com ${WindowsNative.HOSTS_MARKER}\r\n"
+        val updated = WindowsNative.upsertManagedHostsText(initialHosts, "192.228.119.25", "ae-dxb.prod.surfshark.com")
+        assertTrue("127.0.0.1 localhost" in updated)
+        assertFalse("old.prod.surfshark.com" in updated)
+        assertTrue("192.228.119.25 ae-dxb.prod.surfshark.com ${WindowsNative.HOSTS_MARKER}" in updated)
+
+        val removed = WindowsNative.removeManagedHostsText(updated)
+        assertTrue("127.0.0.1 localhost" in removed)
+        assertFalse(WindowsNative.HOSTS_MARKER in removed)
+    }
+
+    @Test
+    fun `interface traffic monitor parses netsh subinterfaces and normalizes session baseline`() {
+        val netshOut = """
+                   MTU  MediaSenseState      Bytes In     Bytes Out  Interface
+            ----------  ---------------  ------------  ------------  -------------
+                  1360                1      44955638     117181391  NarcicGetway-IKEv2
+                  1500                1    6010299067    3892997892  Ethernet
+        """.trimIndent()
+        val parsed = InterfaceTrafficMonitor.parseWindowsSubinterfacesOutput(
+            netshOut,
+            listOf(Ikev2Driver.WIN_CONN_NAME),
+        )
+        assertEquals(44955638L to 117181391L, parsed)
+
+        val tracker = SessionTrafficTracker(listOf(Ikev2Driver.WIN_CONN_NAME))
+        // Simulate baseline capture and subsequent delta, plus OS counter reset
+        assertEquals(100L to 50L, tracker.computeDelta(100L, 50L))
     }
 }

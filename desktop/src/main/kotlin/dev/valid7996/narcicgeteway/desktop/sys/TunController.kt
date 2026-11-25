@@ -285,8 +285,13 @@ class TunController {
         startLogTailer(logFile)
 
         // Elevate self-helper directly via Win32 ShellExecuteEx("runas") without PowerShell
-        val (launcherExe, launcherArgsList, launcherArgsStr) = resolveWindowsHelperCommand(jobFile, work)
-        if (isWindowsAdmin()) {
+        val (launcherExe, launcherArgsList, launcherArgsStr) = WindowsNative.resolveSelfHelperCommand(
+            flag = "--tun-helper",
+            argPath = jobFile.absolutePath,
+            workDir = work,
+            argFileName = "tun-helper.args",
+        )
+        if (WindowsNative.isProcessElevated()) {
             val launchRes = runCatching {
                 ProcessBuilder(listOf(launcherExe) + launcherArgsList)
                     .directory(work)
@@ -481,37 +486,6 @@ class TunController {
           task-stack-size: 81920
           log-level: warn
         """.trimIndent() + "\n"
-
-    private fun isWindowsAdmin(): Boolean = runCatching {
-        val p = ProcessBuilder("whoami", "/groups").redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().readText()
-        if (p.waitFor(3, TimeUnit.SECONDS) && p.exitValue() == 0) {
-            return@runCatching "S-1-16-12288" in out || ("S-1-5-32-544" in out && "deny only" !in out.lowercase())
-        }
-        false
-    }.getOrDefault(false) || runCatching {
-        val p = ProcessBuilder("net", "session").redirectErrorStream(true).start()
-        p.waitFor(2, TimeUnit.SECONDS) && p.exitValue() == 0
-    }.getOrDefault(false)
-
-    private fun resolveWindowsHelperCommand(jobFile: File, workDir: File): Triple<String, List<String>, String> {
-        val appPath = System.getProperty("jpackage.app-path")?.takeIf { it.isNotBlank() }?.let(::File)
-        if (appPath != null && appPath.exists()) {
-            val args = listOf("--tun-helper", jobFile.absolutePath)
-            val argStr = "\"--tun-helper\" \"${jobFile.absolutePath}\""
-            return Triple(appPath.absolutePath, args, argStr)
-        }
-        val javaHome = File(System.getProperty("java.home"))
-        val javaw = File(javaHome, "bin\\javaw.exe").takeIf { it.exists() }
-            ?: File(javaHome, "bin\\java.exe")
-        val cp = System.getProperty("java.class.path").orEmpty().replace("\\", "\\\\").replace("\"", "\\\"")
-        val jobEscaped = jobFile.absolutePath.replace("\\", "\\\\").replace("\"", "\\\"")
-        val argFile = File(workDir, "tun-helper.args").apply {
-            writeText("-cp\n\"$cp\"\ndev.valid7996.narcicgeteway.desktop.MainKt\n--tun-helper\n\"$jobEscaped\"\n")
-        }
-        val atArg = "@${argFile.absolutePath}"
-        return Triple(javaw.absolutePath, listOf(atArg), "\"$atArg\"")
-    }
 
     @Serializable
     internal data class WindowsTunJob(

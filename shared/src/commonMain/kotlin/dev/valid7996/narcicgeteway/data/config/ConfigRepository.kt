@@ -1385,6 +1385,7 @@ class ConfigRepository(private val store: KeyValueStore) {
 
     fun clearPings(ids: Collection<String>, persist: Boolean = true) {
         if (ids.isEmpty()) return
+        dev.valid7996.narcicgeteway.data.net.PingService.clearRealTestResults(ids)
         val target = ids.toSet()
         _profiles.update { list ->
             list.map { if (it.id in target && it.lastPingMs != null) it.copy(lastPingMs = null) else it }

@@ -52,6 +52,9 @@ fun main(args: Array<String>) {
     if (args.size >= 2 && args[0] == "--tun-helper") {
         exitProcess(TunController.runWindowsTunHelper(File(args[1])))
     }
+    if (args.size >= 2 && args[0] == "--hosts-helper") {
+        exitProcess(dev.valid7996.narcicgeteway.desktop.sys.WindowsNative.runWindowsHostsHelper(File(args[1])))
+    }
     if ("--version" in args || "-v" in args) {
         println("Narcic Getway ${DesktopBuildConfig.VERSION_NAME}")
         return

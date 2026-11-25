@@ -385,3 +385,59 @@ internal actual suspend fun dnsOverTcp(
         readFully(length)
     }
 }
+
+actual suspend fun httpCheck204(
+    url: String,
+    socksPort: Int?,
+    timeoutMs: Int,
+): Long = withContext(Dispatchers.IO) {
+    if (socksPort != null) {
+        val t0 = System.nanoTime()
+        val response = rawHttpViaSocks(
+            method = "GET",
+            url = url,
+            headers = mapOf("User-Agent" to "NarcicGetway-RealTest"),
+            body = null,
+            socksPort = socksPort,
+            connectTimeoutMs = timeoutMs,
+            readTimeoutMs = timeoutMs,
+            redirects = 0,
+        )
+        if (response.code != 204) throw HttpStatusException(response.code)
+        return@withContext ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+    }
+
+    val opener = VpnNet.urlOpener
+    val parsedUrl = URL(url)
+    val connection = if (opener != null && dev.valid7996.narcicgeteway.core.VpnManager.deviceVpnActive()) {
+        opener(parsedUrl)
+    } else {
+        parsedUrl.openConnection() as HttpURLConnection
+    }
+    connection.apply {
+        requestMethod = "GET"
+        connectTimeout = timeoutMs
+        readTimeout = timeoutMs
+        instanceFollowRedirects = false
+        setRequestProperty("User-Agent", "NarcicGetway-RealTest")
+        setRequestProperty("Accept-Encoding", "identity")
+        setRequestProperty("Connection", "close")
+    }
+    val t0 = System.nanoTime()
+    try {
+        val code = connection.responseCode
+        val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+        if (code != 204) throw HttpStatusException(code)
+        elapsedMs
+    } catch (e: NullPointerException) {
+        throw platformHttpFailure(e)
+    } finally {
+        connection.disconnectQuietly()
+    }
+}
+
+internal actual suspend fun probeWireGuardTunnelHandshake(
+    profile: dev.valid7996.narcicgeteway.domain.config.VpnProfile,
+    timeoutMs: Int,
+): dev.valid7996.narcicgeteway.data.net.RealTestResult? =
+    dev.valid7996.narcicgeteway.data.net.WireGuardHandshakeProbe.verifyHandshake(profile, timeoutMs)

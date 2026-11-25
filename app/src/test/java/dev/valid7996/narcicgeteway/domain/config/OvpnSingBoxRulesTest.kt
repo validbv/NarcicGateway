@@ -164,7 +164,7 @@ class OvpnSingBoxRulesTest {
     @Test
     fun `the endpoint carries no field the core does not define`() {
         val known = setOf(
-            "type", "tag", "detour", "server", "server_port", "servers", "network", "remote_random",
+            "type", "tag", "detour", "domain_resolver", "server", "server_port", "servers", "network", "remote_random",
             "mode", "address", "peer_address", "peer_address_ipv6", "topology", "username", "password",
             "auth_retry", "static_challenge", "static_challenge_echo", "static_key", "key_direction",
             "tls", "cipher", "data_ciphers", "data_ciphers_fallback", "auth", "mss_fix",

@@ -265,14 +265,22 @@ class DesktopConnectionManager(
 
             is DesktopPlanner.Plan.Ikev2 -> {
                 VpnManager.setActiveKind(VpnManager.KIND_IKEV2)
-                ikev2Driver.connect(plan.profile).map {
+                ikev2Driver.connect(
+                    profile = plan.profile,
+                    enableIpv6 = settings.enableIpv6,
+                    mtu = settings.vpnMtu,
+                ).map {
                     EndpointResult(remark = plan.remark, socksPort = null, httpPort = null, systemTunnel = true)
                 }
             }
 
             is DesktopPlanner.Plan.Sstp -> {
                 VpnManager.setActiveKind(VpnManager.KIND_SSTP)
-                sstpDriver.connect(plan.profile).map {
+                sstpDriver.connect(
+                    profile = plan.profile,
+                    enableIpv6 = settings.enableIpv6,
+                    mtu = settings.vpnMtu,
+                ).map {
                     EndpointResult(remark = plan.remark, socksPort = null, httpPort = null, systemTunnel = true)
                 }
             }
@@ -504,14 +512,18 @@ class DesktopConnectionManager(
             val startTimeMs = System.currentTimeMillis()
             var prevDown = 0L
             var prevUp = 0L
+            var systemMissCount = 0
             while (VpnManager.status.value.state == ConnectionState.Connected &&
                 VpnManager.status.value.sessionId == sessionId
             ) {
                 delay(1000)
+                val kind = VpnManager.activeKind.value
                 val totals = when {
                     xrayDriver.isAlive() -> xrayDriver.queryTrafficTotals()
                     bridgeXrayDriver.isAlive() -> bridgeXrayDriver.queryTrafficTotals()
                     singBoxDriver.isAlive() -> singBoxDriver.queryTrafficTotals()
+                    kind == VpnManager.KIND_IKEV2 -> ikev2Driver.queryTrafficTotals()
+                    kind == VpnManager.KIND_SSTP -> sstpDriver.queryTrafficTotals()
                     else -> null
                 }
                 val totalDown = totals?.first ?: prevDown
@@ -524,13 +536,20 @@ class DesktopConnectionManager(
                 val duration = ((System.currentTimeMillis() - startTimeMs) / 1000L).toInt()
                 VpnManager.onMetrics(duration, downBps, upBps, totalDown, totalUp)
 
-                // Check unexpected process exit
-                val kind = VpnManager.activeKind.value
+                // Check unexpected process / OS tunnel drop
                 val died = when (kind) {
                     VpnManager.KIND_XRAY, VpnManager.KIND_MHRV -> !xrayDriver.isAlive()
                     VpnManager.KIND_SNISPOOF -> !xrayDriver.isAlive() || !sniSpoofDriver.isAlive()
                     VpnManager.KIND_SINGBOX, VpnManager.KIND_OPENCONNECT -> !singBoxDriver.isAlive()
                     VpnManager.KIND_PSIPHON -> !psiphonDriver.isAlive()
+                    VpnManager.KIND_IKEV2 -> {
+                        systemMissCount = if (ikev2Driver.isConnected()) 0 else systemMissCount + 1
+                        systemMissCount >= 2
+                    }
+                    VpnManager.KIND_SSTP -> {
+                        systemMissCount = if (sstpDriver.isConnected()) 0 else systemMissCount + 1
+                        systemMissCount >= 2
+                    }
                     else -> false
                 }
                 if (died) {

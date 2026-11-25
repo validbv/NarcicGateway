@@ -76,6 +76,14 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    private var realTestConsentPending: CompletableDeferred<Boolean>? = null
+    private val realTestConsentLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val pending = realTestConsentPending
+            realTestConsentPending = null
+            pending?.complete(result.resultCode == RESULT_OK)
+        }
+
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -253,6 +261,7 @@ class MainActivity : ComponentActivity() {
         dev.valid7996.narcicgeteway.core.Ikev2CertBridgeAndroid.install(this)
         dev.valid7996.narcicgeteway.core.CertImportAndroid.installer = ::installCredential
         dev.valid7996.narcicgeteway.core.CertImportAndroid.install()
+        dev.valid7996.narcicgeteway.core.AndroidRealTestRunner.consentRequester = ::requestRealTestConsent
         maybeRequestNotificationPermission()
 
         if (savedInstanceState == null) {
@@ -451,6 +460,21 @@ class MainActivity : ComponentActivity() {
                 notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+    }
+
+    private suspend fun requestRealTestConsent(consentIntent: Intent): Boolean {
+        realTestConsentPending?.complete(false)
+        val deferred = CompletableDeferred<Boolean>()
+        realTestConsentPending = deferred
+        realTestConsentLauncher.launch(consentIntent)
+        return deferred.await()
+    }
+
+    override fun onDestroy() {
+        dev.valid7996.narcicgeteway.core.AndroidRealTestRunner.consentRequester = null
+        realTestConsentPending?.complete(false)
+        realTestConsentPending = null
+        super.onDestroy()
     }
 
     private fun toast(message: String) {

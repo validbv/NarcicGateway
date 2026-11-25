@@ -11,7 +11,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 object PingCoordinator {
-    data class Progress(val done: Int, val total: Int, val real: Boolean)
+    data class Progress(
+        val done: Int,
+        val total: Int,
+        val real: Boolean,
+        val currentIndex: Int = (done + 1).coerceAtMost(total.coerceAtLeast(1)),
+        val activeName: String? = null,
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _progress = MutableStateFlow<Progress?>(null)
@@ -37,7 +43,12 @@ object PingCoordinator {
     ) {
         job?.cancel()
         val mine = ++generation
-        _progress.value = Progress(0, profiles.size, useRealDelay)
+        _progress.value = Progress(
+            done = 0,
+            total = profiles.size,
+            real = useRealDelay,
+            currentIndex = if (profiles.isEmpty()) 0 else 1,
+        )
         job = scope.launch {
             try {
                 clearPings(profiles.map { it.id })
@@ -49,7 +60,14 @@ object PingCoordinator {
                     chainConfig = chainConfig,
                     detectCountry = detectCountry,
                     onProgress = { done, total ->
-                        if (mine == generation) _progress.value = Progress(done, total, useRealDelay)
+                        if (mine == generation) {
+                            _progress.value = Progress(
+                                done = done,
+                                total = total,
+                                real = useRealDelay,
+                                currentIndex = if (done >= total) total else done + 1,
+                            )
+                        }
                     },
                     onResult = onResult,
                 )

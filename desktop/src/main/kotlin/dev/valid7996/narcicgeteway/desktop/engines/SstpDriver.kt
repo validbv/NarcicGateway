@@ -4,6 +4,7 @@ import dev.valid7996.narcicgeteway.core.LogBus
 import dev.valid7996.narcicgeteway.desktop.sys.HostOs
 import dev.valid7996.narcicgeteway.desktop.sys.ManagedProcess
 import dev.valid7996.narcicgeteway.desktop.sys.ProcessSupervisor
+import dev.valid7996.narcicgeteway.desktop.sys.SessionTrafficTracker
 import dev.valid7996.narcicgeteway.desktop.sys.WindowsNative
 import dev.valid7996.narcicgeteway.domain.config.SstpProfile
 import java.io.File
@@ -17,14 +18,25 @@ class SstpDriver {
     }
 
     private var linuxProcess: ManagedProcess? = null
+    private val trafficTracker = SessionTrafficTracker(listOf(WIN_CONN_NAME, "ppp0"))
 
-    fun connect(profile: SstpProfile, workDir: File = HostOs.workDir("sstp")): Result<Unit> {
+    fun connect(
+        profile: SstpProfile,
+        workDir: File = HostOs.workDir("sstp"),
+        enableIpv6: Boolean = false,
+        mtu: Int = 1360,
+    ): Result<Unit> {
         return when (HostOs.current) {
-            HostOs.WINDOWS -> connectWindows(profile)
-            HostOs.LINUX -> connectLinux(profile)
+            HostOs.WINDOWS -> connectWindows(profile, enableIpv6, mtu)
+            HostOs.LINUX -> {
+                trafficTracker.captureBaseline()
+                connectLinux(profile)
+            }
             HostOs.MACOS -> Result.failure(IllegalStateException("Native SSTP is not supported on macOS"))
         }
     }
+
+    fun queryTrafficTotals(): Pair<Long, Long>? = trafficTracker.querySessionTotals()
 
     fun disconnect() {
         when (HostOs.current) {
@@ -49,7 +61,8 @@ class SstpDriver {
         HostOs.MACOS -> false
     }
 
-    private fun connectWindows(profile: SstpProfile): Result<Unit> {
+    private fun connectWindows(profile: SstpProfile, enableIpv6: Boolean, mtu: Int): Result<Unit> {
+        trafficTracker.captureBaseline()
         disconnect()
         val host = profile.serverHost()
         val port = profile.effectivePort()
@@ -59,7 +72,7 @@ class SstpDriver {
         WindowsNative.upsertPbkSection(
             pbkFile = pbkFile,
             entryName = WIN_CONN_NAME,
-            sectionText = buildWindowsPbkEntry(serverAddress = server),
+            sectionText = buildWindowsPbkEntry(serverAddress = server, enableIpv6 = enableIpv6),
         )
 
         val rc = WindowsNative.rasDial(
@@ -69,6 +82,8 @@ class SstpDriver {
             password = profile.password,
         )
         return if (rc == 0) {
+            WindowsNative.trySetWindowsInterfaceMtu(WIN_CONN_NAME, minOf(mtu.coerceIn(1200, 1400), 1360))
+            WindowsNative.flushDnsCache()
             LogBus.append("I/SSTP connected to $server")
             Result.success(Unit)
         } else {
@@ -79,6 +94,7 @@ class SstpDriver {
     internal fun buildWindowsPbkEntry(
         entryName: String = WIN_CONN_NAME,
         serverAddress: String,
+        enableIpv6: Boolean = false,
     ): String {
         val guidHex = UUID.randomUUID().toString().replace("-", "").uppercase()
         val uid = abs(UUID.randomUUID().leastSignificantBits % 89999999L) + 10000000L
@@ -134,12 +150,12 @@ class SstpDriver {
             UseFlags=2
             IpSecFlags=0
             IpDnsSuffix=
-            Ipv6Assign=1
+            Ipv6Assign=${if (enableIpv6) 1 else 0}
             Ipv6Address=::
             Ipv6PrefixLength=0
-            Ipv6PrioritizeRemote=1
+            Ipv6PrioritizeRemote=${if (enableIpv6) 1 else 0}
             Ipv6InterfaceMetric=0
-            Ipv6NameAssign=1
+            Ipv6NameAssign=${if (enableIpv6) 1 else 0}
             Ipv6DnsAddress=::
             Ipv6Dns2Address=::
             Ipv6Prefix=0000000000000000
