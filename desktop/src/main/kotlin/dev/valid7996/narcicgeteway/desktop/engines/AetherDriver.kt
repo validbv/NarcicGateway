@@ -40,11 +40,33 @@ class AetherDriver {
 
         val work = HostOs.workDir("aether").apply { mkdirs() }
         val keysDir = HostOs.workDir("aether-keys").apply { mkdirs() }
+
+        // Ensure companion Psiphon & Tor binaries exist in coresDir for Aether carriers
+        val psiphonBin = EngineWorkspace.extractBinary("psiphon")
+        val torBin = EngineWorkspace.ensureTorTree()
+        val aetherEnv = buildMap<String, String> {
+            val pathSep = File.pathSeparator
+            val coresPath = HostOs.coresDir().absolutePath
+            val torPath = torBin?.parentFile?.absolutePath
+            val existingPath = System.getenv("PATH").orEmpty()
+            put("PATH", listOfNotNull(coresPath, torPath, existingPath.takeIf { it.isNotBlank() }).joinToString(pathSep))
+            psiphonBin?.let { put("AETHER_PSIPHON_BIN", it.absolutePath) }
+            torBin?.let { put("AETHER_TOR_BIN", it.absolutePath) }
+        }
+
+        val effectiveProfile = if (!settings.enableIpv6 && profile.ipVersion == AetherProfile.IP_V6 &&
+            !profile.server.trim().startsWith("[") && !profile.server.contains(":")
+        ) {
+            profile.copy(ipVersion = AetherProfile.IP_V4)
+        } else {
+            profile
+        }
+
         val aetherSocksPort = PortAllocator.allocateTcp(
             preferred = if (frontConfigJson != null) null else preferredSocksPort,
         )
 
-        val args = prepareArguments(bin, profile, aetherSocksPort, scan = false, workDir = work)
+        val args = prepareArguments(bin, effectiveProfile, aetherSocksPort, scan = false, workDir = work)
         val listenPort = AetherCommands.listenerPortOf(args) ?: aetherSocksPort
         val needsReadyWord = AetherCommands.readyNeedsWord(args)
 
@@ -53,6 +75,7 @@ class AetherDriver {
             tag = "Aether",
             command = args,
             workingDir = keysDir,
+            env = aetherEnv,
         ) { line ->
             if (needsReadyWord && AetherCommands.isReadyWord(line)) {
                 readyWordSeen.set(true)
@@ -183,7 +206,18 @@ class DesktopAetherActions : AetherActions {
         val driver = AetherDriver()
         val args = driver.prepareArguments(bin, profile, port, scan = true, workDir = scanWorkDir())
         var discoveredEndpoint: String? = null
-        val proc = ProcessSupervisor.start("AetherScan", args, keysDir(), logToBus = false) { line ->
+        val psiphonBin = EngineWorkspace.extractBinary("psiphon")
+        val torBin = EngineWorkspace.ensureTorTree()
+        val scanEnv = buildMap<String, String> {
+            val pathSep = File.pathSeparator
+            val coresPath = HostOs.coresDir().absolutePath
+            val torPath = torBin?.parentFile?.absolutePath
+            val existingPath = System.getenv("PATH").orEmpty()
+            put("PATH", listOfNotNull(coresPath, torPath, existingPath.takeIf { it.isNotBlank() }).joinToString(pathSep))
+            psiphonBin?.let { put("AETHER_PSIPHON_BIN", it.absolutePath) }
+            torBin?.let { put("AETHER_TOR_BIN", it.absolutePath) }
+        }
+        val proc = ProcessSupervisor.start("AetherScan", args, keysDir(), env = scanEnv, logToBus = false) { line ->
             onOutput(line)
             val m = Regex("(\\d+\\.\\d+\\.\\d+\\.\\d+:\\d+)").find(line)
             if (m != null && ("selected" in line.lowercase() || "best" in line.lowercase() || "connected" in line.lowercase() || "working" in line.lowercase())) {

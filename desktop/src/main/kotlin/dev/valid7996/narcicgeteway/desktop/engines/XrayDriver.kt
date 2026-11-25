@@ -121,12 +121,40 @@ class XrayDriver {
             }
         }
 
+        val hasObservatory = root.containsKey("observatory") || root.containsKey("burstObservatory")
+        val rawDns = root["dns"] as? JsonObject
+        val rebuiltDns = rawDns?.let { dnsObj ->
+            val servers = (dnsObj["servers"] as? JsonArray)
+            if (servers != null) {
+                val updatedServers = buildJsonArray {
+                    var replacedCf = false
+                    for (srv in servers) {
+                        val prim = (srv as? JsonPrimitive)?.contentOrNull
+                        if (prim != null && prim.equals("https://cloudflare-dns.com/dns-query", ignoreCase = true)) {
+                            add(JsonPrimitive("tcp://8.8.8.8"))
+                            replacedCf = true
+                        } else {
+                            add(srv)
+                        }
+                    }
+                    if (!replacedCf && servers.isEmpty()) add(JsonPrimitive("tcp://8.8.8.8"))
+                }
+                buildJsonObject {
+                    dnsObj.forEach { (k, v) -> if (k != "servers") put(k, v) }
+                    put("servers", updatedServers)
+                }
+            } else {
+                dnsObj
+            }
+        }
+
         val rewritten = buildJsonObject {
             root.forEach { (k, v) ->
-                if (k != "inbounds" && k != "routing" && k != "stats" && k != "api" && k != "policy") {
+                if (k != "inbounds" && k != "routing" && k != "stats" && k != "api" && k != "policy" && k != "dns") {
                     put(k, v)
                 }
             }
+            if (rebuiltDns != null) put("dns", rebuiltDns)
             put("inbounds", rebuiltInbounds)
             put("routing", rebuiltRouting)
             putJsonObject("stats") {}
@@ -134,7 +162,7 @@ class XrayDriver {
                 put("tag", "api")
                 putJsonArray("services") {
                     add(JsonPrimitive("StatsService"))
-                    add(JsonPrimitive("ObservatoryService"))
+                    if (hasObservatory) add(JsonPrimitive("ObservatoryService"))
                 }
             }
             val oldPolicy = root["policy"] as? JsonObject

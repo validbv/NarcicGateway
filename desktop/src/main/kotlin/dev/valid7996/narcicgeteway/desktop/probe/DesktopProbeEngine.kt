@@ -312,10 +312,12 @@ object DesktopProbeEngine {
                     }
                 }
             }
+            putJsonObject("routing") {
+                put("domainStrategy", "AsIs")
+            }
             putJsonObject("dns") {
                 putJsonArray("servers") {
-                    add(JsonPrimitive("https://1.1.1.1/dns-query"))
-                    add(JsonPrimitive("8.8.8.8"))
+                    add(JsonPrimitive("tcp://8.8.8.8"))
                 }
             }
         }.toString()

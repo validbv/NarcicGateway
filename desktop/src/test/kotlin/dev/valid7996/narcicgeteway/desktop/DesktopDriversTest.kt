@@ -9,7 +9,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -20,9 +22,10 @@ class DesktopDriversTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test
-    fun `xray driver prepares socks, http, and api inbounds with stats enabled`() {
+    fun `xray driver prepares socks, http, and api inbounds without ObservatoryService unless observatory exists`() {
         val raw = """
             {
+              "dns": { "servers": ["https://cloudflare-dns.com/dns-query", "223.5.5.5"] },
               "outbounds": [
                 { "tag": "proxy", "protocol": "vless", "settings": { "vnext": [{ "address": "example.com", "port": 443 }] } }
               ]
@@ -38,7 +41,31 @@ class DesktopDriversTest {
         assertTrue("http-in" in tags, "missing http-in: $tags")
         assertTrue("api" in tags, "missing api: $tags")
         assertNotNull(root["stats"])
-        assertNotNull(root["api"])
+
+        val services = (root["api"] as JsonObject)["services"]!!.jsonArray.map { it.jsonPrimitive.contentOrNull }
+        assertTrue("StatsService" in services)
+        assertFalse("ObservatoryService" in services, "ObservatoryService causes 'not all dependencies are resolved' without observatory block")
+
+        val dnsServers = (root["dns"] as JsonObject)["servers"]!!.jsonArray.map { (it as? JsonPrimitive)?.contentOrNull }
+        assertTrue("tcp://8.8.8.8" in dnsServers, "should migrate CF DoH to reliable tcp://8.8.8.8")
+        assertFalse("https://cloudflare-dns.com/dns-query" in dnsServers)
+    }
+
+    @Test
+    fun `xray driver includes ObservatoryService when observatory block is present`() {
+        val raw = """
+            {
+              "observatory": { "subjectSelector": ["proxy"] },
+              "outbounds": [
+                { "tag": "proxy", "protocol": "vless", "settings": { "vnext": [{ "address": "example.com", "port": 443 }] } }
+              ]
+            }
+        """.trimIndent()
+        val prepared = XrayDriver().prepareConfig(raw, preferredSocksPort = 0, preferredHttpPort = 0)
+        val root = json.parseToJsonElement(prepared.configJson).jsonObject
+        val services = (root["api"] as JsonObject)["services"]!!.jsonArray.map { it.jsonPrimitive.contentOrNull }
+        assertTrue("StatsService" in services)
+        assertTrue("ObservatoryService" in services)
     }
 
     @Test
