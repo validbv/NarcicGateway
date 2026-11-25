@@ -143,6 +143,8 @@ class DesktopConnectionManager(
                                 onToast(err)
                                 return@launch
                             }
+                            val http = endpointInfo.httpPort ?: endpointInfo.socksPort
+                            SystemProxyController.enable(httpPort = http, socksPort = endpointInfo.socksPort)
                         }
                         RunMode.SystemProxy -> {
                             val http = endpointInfo.httpPort ?: endpointInfo.socksPort
@@ -547,6 +549,8 @@ class DesktopConnectionManager(
 
         if (SystemProxyController.isApplied) {
             SystemProxyController.clear()
+        } else {
+            SystemProxyController.clearIfLocalProxyActive()
         }
         tunController.stop()
 

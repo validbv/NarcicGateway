@@ -29,6 +29,7 @@ import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.rememberWindowState
 import dev.valid7996.narcicgeteway.core.VpnManager
 import dev.valid7996.narcicgeteway.desktop.runtime.DesktopContainer
+import dev.valid7996.narcicgeteway.desktop.sys.TunController
 import dev.valid7996.narcicgeteway.desktop.ui.DesktopRenderConfig
 import dev.valid7996.narcicgeteway.desktop.ui.DesktopToastHost
 import dev.valid7996.narcicgeteway.desktop.ui.SingleInstanceGuard
@@ -43,9 +44,14 @@ import dev.valid7996.narcicgeteway.ui.servers.LocalAetherActions
 import dev.valid7996.narcicgeteway.ui.theme.NrgSecureTheme
 import java.awt.Dimension
 import java.awt.SystemTray
+import java.io.File
 import java.util.Locale
+import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
+    if (args.size >= 2 && args[0] == "--tun-helper") {
+        exitProcess(TunController.runWindowsTunHelper(File(args[1])))
+    }
     if ("--version" in args || "-v" in args) {
         println("Narcic Getway ${DesktopBuildConfig.VERSION_NAME}")
         return

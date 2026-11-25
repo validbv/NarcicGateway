@@ -1,19 +1,24 @@
 package dev.valid7996.narcicgeteway.desktop.engines
 
 import dev.valid7996.narcicgeteway.core.LogBus
-import dev.valid7996.narcicgeteway.desktop.sys.EngineWorkspace
 import dev.valid7996.narcicgeteway.desktop.sys.HostOs
+import dev.valid7996.narcicgeteway.desktop.sys.WindowsNative
 import dev.valid7996.narcicgeteway.domain.config.Ikev2Auth
 import dev.valid7996.narcicgeteway.domain.config.Ikev2Profile
 import java.io.File
-import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 class Ikev2Driver {
     companion object {
         const val WIN_CONN_NAME = "NarcicGetway-IKEv2"
         const val LINUX_CONN_NAME = "narcicgeteway-ikev2"
+
+        internal const val IPSEC_POLICY_GCMAES128 = "020000000500000004000000060000000300000004000000"
+        internal const val IPSEC_POLICY_GCMAES256 = "020000000600000004000000080000000500000004000000"
+        internal const val IPSEC_POLICY_AES256_SHA256 = "020000000400000003000000050000000200000000000000"
+        internal const val IPSEC_POLICY_AES128_SHA256 = "020000000200000003000000030000000200000000000000"
     }
 
     private val logTag = "IKEv2"
@@ -47,65 +52,129 @@ class Ikev2Driver {
             ?.lines()?.firstOrNull()?.trim()?.equals("Connected", ignoreCase = true) == true
     }
 
+    internal fun resolveCaPem(profile: Ikev2Profile): String? {
+        profile.caCertPem.trim().takeIf { it.isNotEmpty() }?.let { return it }
+        if (profile.server.contains("surfshark", ignoreCase = true) ||
+            profile.effectiveRemoteId.contains("surfshark", ignoreCase = true)
+        ) {
+            return Ikev2Profile.SURFSHARK_ROOT_CA_PEM
+        }
+        return null
+    }
+
     private fun prepareCaFile(profile: Ikev2Profile, workDir: File): File? {
+        val pem = resolveCaPem(profile) ?: return null
         workDir.mkdirs()
-        val pem = profile.caCertPem.trim().takeIf { it.isNotEmpty() }
-            ?: EngineWorkspace.extractCommonAsset("nrg-ca.crt", workDir)?.readText()?.trim()?.takeIf { it.isNotEmpty() }
-            ?: Ikev2Profile.SURFSHARK_ROOT_CA_PEM
         return File(workDir, "ikev2-ca.cer").apply { writeText(pem) }
     }
 
     private fun connectWindows(profile: Ikev2Profile, workDir: File): Result<Unit> {
-        val caFile = prepareCaFile(profile, workDir)
-        val script = buildWindowsScript(profile, caFile)
-        val scriptFile = File(workDir, "ikev2-connect.ps1").apply { writeText(script) }
-
-        val user = profile.username
-        val secret = if (profile.effectiveAuth == Ikev2Auth.PSK) profile.plainPsk() else profile.plainPassword()
-        val userB64 = Base64.getEncoder().encodeToString(user.toByteArray(Charsets.UTF_8))
-        val passB64 = Base64.getEncoder().encodeToString(secret.toByteArray(Charsets.UTF_8))
-
-        val pb = ProcessBuilder(
-            "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", scriptFile.absolutePath,
-        ).apply {
-            redirectErrorStream(true)
-            environment()["NRG_IKE_USER_B64"] = userB64
-            environment()["NRG_IKE_PASS_B64"] = passB64
+        if (profile.effectiveAuth == Ikev2Auth.PSK) {
+            return Result.failure(
+                IllegalStateException("IKEv2 Pre-Shared Key (PSK) is not supported by the built-in Windows IKEv2 client"),
+            )
         }
 
-        val proc = pb.start()
-        val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val readerThread = kotlin.concurrent.thread(isDaemon = true, name = "ikev2-ps-log") {
-            runCatching {
-                proc.inputStream.bufferedReader().forEachLine { line ->
-                    if (line.isNotBlank()) {
-                        lines.add(line)
-                        if (!line.startsWith("NRG_IKE_")) LogBus.append("I/$logTag $line")
-                    }
-                }
+        runCmd(listOf("rasdial", WIN_CONN_NAME, "/DISCONNECT"))
+
+        val caPem = resolveCaPem(profile)
+        if (caPem != null) {
+            workDir.mkdirs()
+            val caFile = File(workDir, "ikev2-ca.cer").apply { writeText(caPem) }
+            val trusted = WindowsNative.ensureCaCertTrustedForMachine(caPem, caFile)
+            if (!trusted) {
+                LogBus.append("W/$logTag CA certificate could not be confirmed in LocalMachine\\Root")
             }
         }
-        val finished = proc.waitFor(45, TimeUnit.SECONDS)
-        if (!finished) {
-            runCatching { proc.destroyForcibly() }
-            readerThread.join(1000)
-            return Result.failure(IllegalStateException("IKEv2 connection timed out (UDP 500/4500 may be blocked)"))
-        }
-        readerThread.join(2000)
-        val output = lines.joinToString("\n")
 
-        if (proc.exitValue() == 0 && output.contains("NRG_IKE_CONNECTED")) {
+        val pbkPath = WindowsNative.windowsPhonebookFile()
+        pbkPath.parentFile?.mkdirs()
+
+        val user = profile.username
+        val secret = profile.plainPassword()
+        val remoteId = profile.effectiveRemoteId.ifBlank { profile.server }.trim()
+        val primaryServer = profile.server.trim()
+
+        val primaryRc = dialWindowsTarget(
+            pbkFile = pbkPath,
+            serverAddress = primaryServer,
+            remoteId = remoteId,
+            profile = profile,
+            user = user,
+            password = secret,
+        )
+        if (primaryRc == 0) {
             return Result.success(Unit)
         }
 
-        val errLine = output.lines().lastOrNull { it.startsWith("NRG_IKE_ERR:") }?.removePrefix("NRG_IKE_ERR:")?.trim()
-            ?: output.lines().lastOrNull { it.isNotBlank() }
-            ?: "IKEv2 failed (exit ${proc.exitValue()})"
-        return Result.failure(IllegalStateException(translateWindowsError(errLine)))
+        // Windows IKEEXT verifies certificate SAN against PhoneNumber/ServerAddress rather than IDR.
+        // If connecting by raw IP fails with 13801 and remoteId is a hostname (e.g. Surfshark), retry with remoteId.
+        if (primaryRc == 13801 &&
+            remoteId.isNotBlank() &&
+            !remoteId.equals(primaryServer, ignoreCase = true) &&
+            !isIpAddressLiteral(remoteId)
+        ) {
+            LogBus.append("I/$logTag certificate mismatch on IP ($primaryServer); retrying with hostname $remoteId")
+            val hostRc = dialWindowsTarget(
+                pbkFile = pbkPath,
+                serverAddress = remoteId,
+                remoteId = remoteId,
+                profile = profile,
+                user = user,
+                password = secret,
+            )
+            if (hostRc == 0) {
+                return Result.success(Unit)
+            }
+            return Result.failure(IllegalStateException(translateWindowsError("IKEv2 failed (rasdial $hostRc)")))
+        }
+
+        return Result.failure(IllegalStateException(translateWindowsError("IKEv2 failed (rasdial $primaryRc)")))
+    }
+
+    private fun dialWindowsTarget(
+        pbkFile: File,
+        serverAddress: String,
+        remoteId: String,
+        profile: Ikev2Profile,
+        user: String,
+        password: String,
+    ): Int {
+        val proposals = buildList {
+            add(ipsecPolicyHex(profile))
+            add(IPSEC_POLICY_GCMAES256)
+            add(IPSEC_POLICY_AES128_SHA256)
+        }.distinct()
+
+        var lastRc = 1
+        for ((idx, hexPolicy) in proposals.withIndex()) {
+            if (idx > 0) {
+                LogBus.append("I/$logTag proposal retry #$idx after rasdial $lastRc")
+            }
+            WindowsNative.upsertPbkSection(
+                pbkFile = pbkFile,
+                entryName = WIN_CONN_NAME,
+                sectionText = buildWindowsPbkEntry(
+                    entryName = WIN_CONN_NAME,
+                    serverAddress = serverAddress,
+                    remoteId = remoteId,
+                    policyHex = hexPolicy,
+                ),
+            )
+            lastRc = WindowsNative.rasDial(
+                pbkPath = pbkFile.absolutePath,
+                entryName = WIN_CONN_NAME,
+                username = user,
+                password = password,
+            )
+            if (lastRc == 0) return 0
+            if (lastRc != 13868 && lastRc != 809) return lastRc
+        }
+        return lastRc
     }
 
     internal fun translateWindowsError(raw: String): String {
-        val code = Regex("\\(rasdial (\\d+)\\)|code[=:\\s]+(\\d+)").find(raw)
+        val code = Regex("\\(rasdial (-?\\d+)\\)|code[=:\\s]+(-?\\d+)").find(raw)
             ?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.toIntOrNull()
         return when (code) {
             809 -> "The server did not answer on UDP 500 and 4500 (blocked by network/ISP or firewall)"
@@ -117,153 +186,124 @@ class Ikev2Driver {
         }
     }
 
-    internal fun buildWindowsScript(profile: Ikev2Profile, caFile: File?): String {
-        val remoteId = profile.effectiveRemoteId.ifBlank { profile.server }
-        val isPsk = profile.effectiveAuth == Ikev2Auth.PSK
-        val ipsecCmd = buildIpsecConfigCmdlet(profile)
-        val certImport = if (caFile != null) {
-            val escaped = caFile.absolutePath.replace("'", "''")
-            """
-            if (Test-Path -LiteralPath '$escaped') {
-                try { Import-Certificate -FilePath '$escaped' -CertStoreLocation Cert:\CurrentUser\Root -ErrorAction SilentlyContinue | Out-Null } catch {}
-                try { Import-Certificate -FilePath '$escaped' -CertStoreLocation Cert:\LocalMachine\Root -ErrorAction SilentlyContinue | Out-Null } catch {}
-            }
-            """.trimIndent()
-        } else ""
-
-        val directRasDialerBlock = buildString {
-            appendLine("Add-Type -TypeDefinition @\"")
-            appendLine(
-                """
-                using System;
-                using System.Runtime.InteropServices;
-                public class DirectRasDialer {
-                    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-                    public struct RASDIALPARAMS {
-                        public int dwSize;
-                        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 257)] public string szEntryName;
-                        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 129)] public string szPhoneNumber;
-                        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 129)] public string szCallbackNumber;
-                        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 257)] public string szUserName;
-                        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 257)] public string szPassword;
-                        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 16)]  public string szDomain;
-                    }
-                    [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
-                    public static extern int RasDial(IntPtr lpRasDialExtensions, string lpszPhonebook, ref RASDIALPARAMS lpRasDialParams, int dwNotifierType, IntPtr lpvNotifier, out IntPtr lphRasConn);
-                    [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
-                    public static extern int RasHangUp(IntPtr hRasConn);
-                    [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
-                    public static extern int RasSetEapUserData(IntPtr hToken, string pszPhonebook, string pszEntry, byte[] pbEapData, int dwSizeofEapData);
-
-                    public static int Dial(string entry, string user, string pass, string pbk) {
-                        var p = new RASDIALPARAMS();
-                        p.dwSize = Marshal.SizeOf(typeof(RASDIALPARAMS));
-                        p.szEntryName = entry;
-                        p.szPhoneNumber = "";
-                        p.szCallbackNumber = "";
-                        p.szUserName = user;
-                        p.szPassword = pass;
-                        p.szDomain = "";
-                        IntPtr hConn = IntPtr.Zero;
-                        int rc = RasDial(IntPtr.Zero, pbk, ref p, 0, IntPtr.Zero, out hConn);
-                        if (rc != 0 && hConn != IntPtr.Zero) RasHangUp(hConn);
-                        return rc;
-                    }
-                }
-                """.trimIndent(),
-            )
-            append("\"@")
-        }
-
-        val addConnCmd = if (isPsk) {
-            "Add-VpnConnection -Name \$connName -ServerAddress \$server -TunnelType Ikev2 -AuthenticationMethod PSK -PresharedKey \$pass -EncryptionLevel Required -SplitTunneling:\$false -Force -RememberCredential:\$true"
-        } else {
-            "Add-VpnConnection -Name \$connName -ServerAddress \$server -TunnelType Ikev2 -AuthenticationMethod Eap -EncryptionLevel Required -SplitTunneling:\$false -Force -RememberCredential:\$true"
-        }
-        val authMode = if (isPsk) "PSK" else "EAP"
-
-        val template = """
-            ${'$'}ErrorActionPreference = 'Continue'
-            ${'$'}connName = '$WIN_CONN_NAME'
-            ${'$'}server = '${profile.server.replace("'", "''")}'
-            ${'$'}remoteId = '${remoteId.replace("'", "''")}'
-            ${'$'}user = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String(${'$'}env:NRG_IKE_USER_B64))
-            ${'$'}pass = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String(${'$'}env:NRG_IKE_PASS_B64))
-
-            __CERT_IMPORT__
-
-            try { rasdial ${'$'}connName /DISCONNECT 2>&1 | Out-Null } catch {}
-            try { Remove-VpnConnection -Name ${'$'}connName -Force -PassThru -ErrorAction SilentlyContinue | Out-Null } catch {}
-
-            $addConnCmd
-
-            $ipsecCmd -ErrorAction SilentlyContinue | Out-Null
-
-            ${'$'}pbkPath = Join-Path ${'$'}env:APPDATA 'Microsoft\Network\Connections\Pbk\rasphone.pbk'
-            if (Test-Path -LiteralPath ${'$'}pbkPath) {
-                ${'$'}rawPbk = Get-Content -LiteralPath ${'$'}pbkPath -Raw
-                ${'$'}sectionPattern = "(?ms)(\[" + [regex]::Escape(${'$'}connName) + "\].*?)(?=\r?\n\[|\z)"
-                ${'$'}rawPbk = [regex]::Replace(${'$'}rawPbk, ${'$'}sectionPattern, {
-                    param(${'$'}m)
-                    ${'$'}sec = ${'$'}m.Value
-                    ${'$'}sec = ${'$'}sec -replace 'IDR=.*', "IDR=${'$'}remoteId"
-                    ${'$'}sec = ${'$'}sec -replace 'IdrType=\d+', 'IdrType=1'
-                    ${'$'}sec = ${'$'}sec -replace 'UseMachineRootCert=\d+', 'UseMachineRootCert=1'
-                    ${'$'}sec = ${'$'}sec -replace 'DisableIKENameEkuCheck=\d+', 'DisableIKENameEkuCheck=1'
-                    ${'$'}sec = ${'$'}sec -replace 'AuthenticateServer=\d+', 'AuthenticateServer=0'
-                    ${'$'}sec
-                })
-                Set-Content -LiteralPath ${'$'}pbkPath -Value ${'$'}rawPbk -NoNewline
-            }
-
-            __DIRECT_RAS_DIALER__
-
-            function Invoke-DialAttempt {
-                if ('$authMode' -eq 'EAP') {
-                    return [DirectRasDialer]::Dial(${'$'}connName, ${'$'}user, ${'$'}pass, ${'$'}pbkPath)
-                } else {
-                    rasdial ${'$'}connName ${'$'}user ${'$'}pass | Out-Null
-                    return ${'$'}LASTEXITCODE
-                }
-            }
-
-            ${'$'}rc = Invoke-DialAttempt
-            if (${'$'}rc -eq 13868 -or ${'$'}rc -eq 809) {
-                Write-Output "Proposal retry with GCMAES256 (after rc=${'$'}rc)"
-                Set-VpnConnectionIPsecConfiguration -ConnectionName ${'$'}connName -AuthenticationTransformConstants GCMAES256 -CipherTransformConstants GCMAES256 -EncryptionMethod GCMAES256 -IntegrityCheckMethod SHA256 -DHGroup ECP256 -PfsGroup ECP256 -Force -ErrorAction SilentlyContinue | Out-Null
-                ${'$'}rc = Invoke-DialAttempt
-            }
-            if (${'$'}rc -eq 13868 -or ${'$'}rc -eq 809) {
-                Write-Output "Proposal retry with AES128/SHA256 (after rc=${'$'}rc)"
-                Set-VpnConnectionIPsecConfiguration -ConnectionName ${'$'}connName -AuthenticationTransformConstants SHA256128 -CipherTransformConstants AES128 -EncryptionMethod AES128 -IntegrityCheckMethod SHA256 -DHGroup Group14 -PfsGroup None -Force -ErrorAction SilentlyContinue | Out-Null
-                ${'$'}rc = Invoke-DialAttempt
-            }
-
-            if (${'$'}rc -eq 0) {
-                Write-Output "NRG_IKE_CONNECTED"
-                exit 0
-            } else {
-                Write-Output "NRG_IKE_ERR:IKEv2 failed (rasdial ${'$'}rc)"
-                exit 1
-            }
-        """.trimIndent()
-
-        return template
-            .replace("__CERT_IMPORT__", certImport)
-            .replace("__DIRECT_RAS_DIALER__", directRasDialerBlock)
+    internal fun isIpAddressLiteral(host: String): Boolean {
+        val t = host.trim()
+        return Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(t) || t.contains(':')
     }
 
-    internal fun buildIpsecConfigCmdlet(profile: Ikev2Profile): String {
+    internal fun ipsecPolicyHex(profile: Ikev2Profile): String {
         val ike = profile.ikeProposal.lowercase()
         val esp = profile.espProposal.lowercase()
         return when {
-            "gcm" in ike && "128" in ike ->
-                "Set-VpnConnectionIPsecConfiguration -ConnectionName \$connName -AuthenticationTransformConstants GCMAES128 -CipherTransformConstants GCMAES128 -EncryptionMethod GCMAES128 -IntegrityCheckMethod SHA256 -DHGroup ECP256 -PfsGroup ECP256 -Force"
-            "gcm" in ike || "gcm" in esp ->
-                "Set-VpnConnectionIPsecConfiguration -ConnectionName \$connName -AuthenticationTransformConstants GCMAES256 -CipherTransformConstants GCMAES256 -EncryptionMethod GCMAES256 -IntegrityCheckMethod SHA256 -DHGroup ECP256 -PfsGroup ECP256 -Force"
-            else ->
-                "Set-VpnConnectionIPsecConfiguration -ConnectionName \$connName -AuthenticationTransformConstants SHA256128 -CipherTransformConstants AES256 -EncryptionMethod AES256 -IntegrityCheckMethod SHA256 -DHGroup Group14 -PfsGroup None -Force"
+            "gcm" in ike && "128" in ike -> IPSEC_POLICY_GCMAES128
+            "gcm" in ike || "gcm" in esp -> IPSEC_POLICY_GCMAES256
+            "aes128" in ike || "aes128" in esp -> IPSEC_POLICY_AES128_SHA256
+            else -> IPSEC_POLICY_AES256_SHA256
         }
+    }
+
+    internal fun buildWindowsPbkEntry(
+        entryName: String = WIN_CONN_NAME,
+        serverAddress: String,
+        remoteId: String,
+        policyHex: String,
+    ): String {
+        val guidHex = UUID.randomUUID().toString().replace("-", "").uppercase()
+        val uid = abs(UUID.randomUUID().leastSignificantBits % 89999999L) + 10000000L
+        return """
+            [$entryName]
+            Encoding=1
+            PBVersion=8
+            Type=2
+            AutoLogon=0
+            UseRasCredentials=1
+            DialParamsUID=$uid
+            Guid=$guidHex
+            VpnStrategy=7
+            ExcludedProtocols=0
+            LcpExtensions=1
+            DataEncryption=256
+            SwCompression=0
+            NegotiateMultilinkAlways=0
+            SkipDoubleDialDialog=0
+            DialMode=0
+            OverridePref=15
+            RedialAttempts=3
+            RedialSeconds=60
+            IdleDisconnectSeconds=0
+            RedialOnLinkFailure=1
+            CallbackMode=0
+            ForceSecureCompartment=0
+            DisableIKENameEkuCheck=1
+            AuthenticateServer=0
+            ShareMsFilePrint=1
+            BindMsNetClient=1
+            SharedPhoneNumbers=0
+            GlobalDeviceSettings=0
+            PreviewUserPw=1
+            PreviewDomain=1
+            PreviewPhoneNumber=0
+            ShowDialingProgress=0
+            ShowMonitorIconInTaskBar=1
+            CustomAuthKey=26
+            CustomAuthData=314442431A00000008000000010000000000000000000000
+            AuthRestrictions=128
+            IpPrioritizeRemote=1
+            IpInterfaceMetric=0
+            IpHeaderCompression=0
+            IpAddress=0.0.0.0
+            IpDnsAddress=0.0.0.0
+            IpDns2Address=0.0.0.0
+            IpWinsAddress=0.0.0.0
+            IpWins2Address=0.0.0.0
+            IpAssign=1
+            IpNameAssign=1
+            IpDnsFlags=0
+            IpNBTFlags=1
+            TcpWindowSize=0
+            UseFlags=2
+            IpSecFlags=0
+            IpDnsSuffix=
+            Ipv6Assign=1
+            Ipv6Address=::
+            Ipv6PrefixLength=0
+            Ipv6PrioritizeRemote=1
+            Ipv6InterfaceMetric=0
+            Ipv6NameAssign=1
+            Ipv6DnsAddress=::
+            Ipv6Dns2Address=::
+            Ipv6Prefix=0000000000000000
+            Ipv6InterfaceId=0000000000000000
+            DisableClassBasedDefaultRoute=0
+            DisableMobility=0
+            NetworkOutageTime=1800
+            IDI=
+            IDR=$remoteId
+            ImsConfig=0
+            IdiType=0
+            IdrType=1
+            ProvisionType=0
+            PreSharedKey=
+            CacheCredentials=1
+            NumCustomPolicy=1
+            CustomIPSecPolicies=$policyHex
+            NumEku=0
+            UseMachineRootCert=1
+            Disable_IKEv2_Fragmentation=0
+            PlumbIKEv2TSAsRoutes=0
+
+            NETCOMPONENTS=
+            ms_msclient=1
+            ms_server=1
+
+            MEDIA=rastapi
+            Port=VPN2-0
+            Device=WAN Miniport (IKEv2)
+
+            DEVICE=vpn
+            PhoneNumber=$serverAddress
+            TryNextAlternateOnFail=1
+        """.trimIndent().replace("\n", "\r\n")
     }
 
     internal fun linuxAddCommand(profile: Ikev2Profile, caFile: File?): List<String> {

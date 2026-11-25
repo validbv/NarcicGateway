@@ -1,8 +1,12 @@
 package dev.valid7996.narcicgeteway.desktop.sys
 
 import dev.valid7996.narcicgeteway.core.LogBus
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.io.File
-import java.util.Base64
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
@@ -90,9 +94,6 @@ object PhysicalRouteDetector {
         return bestGw?.let { DefaultRouteInfo(gateway = it, interfaceName = "Default", interfaceIndex = null) }
     }
 
-    internal fun encodePowerShellCommand(script: String): String =
-        Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
-
     private fun detectWindows(): DefaultRouteInfo? {
         val routeOut = runCmd(listOf("netsh", "interface", "ipv4", "show", "route"), timeoutSec = 5)
         val ifaceOut = runCmd(listOf("netsh", "interface", "ipv4", "show", "interfaces"), timeoutSec = 5)
@@ -105,19 +106,7 @@ object PhysicalRouteDetector {
             parseWindowsRoutePrintOutput(routePrint)?.let { return it }
         }
 
-        val script = """
-            Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' |
-            Where-Object { ${'$'}_.NextHop -ne '0.0.0.0' -and ${'$'}_.InterfaceAlias -notlike '*Wintun*' -and ${'$'}_.InterfaceAlias -notlike '*zeptun*' -and ${'$'}_.InterfaceAlias -notlike '*Loopback*' -and ${'$'}_.InterfaceAlias -notlike '*FSVpn*' -and ${'$'}_.InterfaceAlias -notlike '*Hydra*' } |
-            Sort-Object RouteMetric, InterfaceMetric |
-            Select-Object -First 1 |
-            ForEach-Object { "${'$'}(${'$'}_.NextHop)|${'$'}(${'$'}_.InterfaceAlias)|${'$'}(${'$'}_.InterfaceIndex)" }
-        """.trimIndent()
-        val encoded = encodePowerShellCommand(script)
-        val out = runCmd(
-            listOf("powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded),
-            timeoutSec = 10,
-        )
-        return out?.let(::parseWindowsRouteOutput)
+        return null
     }
 
     internal fun parseMacosRouteOutput(output: String): DefaultRouteInfo? {
@@ -251,155 +240,69 @@ class TunController {
         val useZeptun = engine == DesktopTunEngine.ZEPTUN && zeptunBin != null
 
         val binPath: String
-        val binArgs: String
+        val binArgs: List<String>
         if (useZeptun) {
             binPath = zeptunBin!!.absolutePath
-            val excludes = bypassIpv4s.distinct().joinToString(" ") { "--exclude $it/32" }
-            binArgs = "'run', '--tun', 'NarcicTun', '--preset', 'desktop', '--mtu', '$tunMtu', '--address', '172.19.0.1/24', '--socks5', '127.0.0.1:$socksPort', '--fake-ip', '--dns-hijack'${if (excludes.isNotEmpty()) ", '$excludes'" else ""}"
+            binArgs = buildList {
+                add("run")
+                add("--tun"); add("NarcicTun")
+                add("--preset"); add("desktop")
+                add("--mtu"); add(tunMtu.toString())
+                add("--address"); add("172.19.0.1/24")
+                add("--socks5"); add("127.0.0.1:$socksPort")
+                add("--fake-ip")
+                add("--dns-hijack")
+                bypassIpv4s.distinct().forEach { ip ->
+                    add("--exclude"); add("$ip/32")
+                }
+            }
         } else {
             val hev = hevBin ?: return Result.failure(IllegalStateException("hev-socks5-tunnel.exe missing"))
             val yaml = buildHevYaml(socksPort, tunMtu, "NarcicTun")
             val ymlFile = File(work, "hev-tun.yml").apply { writeText(yaml) }
             binPath = hev.absolutePath
-            binArgs = "'\"${ymlFile.absolutePath.replace("'", "''")}\"'"
+            binArgs = listOf(ymlFile.absolutePath)
         }
 
-        val bypassArray = bypassIpv4s.distinct().joinToString(",") { "'$it'" }
-        val scriptFile = File(work, "tun-runner.ps1")
-        scriptFile.writeText(
-            """
-            ${'$'}ErrorActionPreference = 'Continue'
-            ${'$'}logPath = '${logFile.absolutePath.replace("'", "''")}'
-            ${'$'}readyPath = '${readyFile.absolutePath.replace("'", "''")}'
-            ${'$'}runningPath = '${runningFile.absolutePath.replace("'", "''")}'
-            ${'$'}stopPath = '${sigFile.absolutePath.replace("'", "''")}'
-            ${'$'}gw = '${route.gateway}'
-            ${'$'}ifIdx = ${route.interfaceIndex ?: 0}
-            ${'$'}bypass = @($bypassArray)
-
-            function Write-Log(${'$'}msg) {
-                Add-Content -Path ${'$'}logPath -Value "[$(Get-Date -Format 'HH:mm:ss')] ${'$'}msg"
-            }
-
-            Set-Content -Path ${'$'}runningPath -Value ${'$'}PID
-            ${'$'}addedRoutes = @()
-
-            try {
-                foreach (${'$'}ip in ${'$'}bypass) {
-                    if (${'$'}ifIdx -gt 0) {
-                        route add ${'$'}ip mask 255.255.255.255 ${'$'}gw metric 1 if ${'$'}ifIdx 2>&1 | Out-Null
-                    } else {
-                        route add ${'$'}ip mask 255.255.255.255 ${'$'}gw metric 1 2>&1 | Out-Null
-                    }
-                    ${'$'}addedRoutes += ${'$'}ip
-                }
-                Write-Log "Installed ${'$'}(${'$'}addedRoutes.Count) bypass host routes"
-
-                ${'$'}psi = New-Object System.Diagnostics.ProcessStartInfo
-                ${'$'}psi.FileName = '${binPath.replace("'", "''")}'
-                ${'$'}psi.Arguments = (@($binArgs) -join ' ')
-                ${'$'}psi.WorkingDirectory = '${HostOs.coresDir().absolutePath.replace("'", "''")}'
-                ${'$'}psi.UseShellExecute = ${'$'}false
-                ${'$'}psi.CreateNoWindow = ${'$'}true
-                ${'$'}psi.RedirectStandardOutput = ${'$'}true
-                ${'$'}psi.RedirectStandardError = ${'$'}true
-                ${'$'}proc = [System.Diagnostics.Process]::Start(${'$'}psi)
-                Write-Log "Started TUN core PID=${'$'}(${'$'}proc.Id)"
-
-                ${'$'}tunIfIdx = 0
-                ${'$'}tunName = 'NarcicTun'
-                for (${'$'}i = 0; ${'$'}i -lt 100; ${'$'}i++) {
-                    if (${'$'}proc.HasExited) { break }
-                    try {
-                        ${'$'}nics = [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()
-                        ${'$'}nic = ${'$'}nics | Where-Object { ${'$'}_.Name -eq 'NarcicTun' } | Select-Object -First 1
-                        if (-not ${'$'}nic) {
-                            ${'$'}nic = ${'$'}nics | Where-Object { ${'$'}_.Description -like '*Wintun*' -and ${'$'}_.Name -notlike '*FSVpn*' -and ${'$'}_.Name -notlike '*Hydra*' } | Select-Object -First 1
-                        }
-                        if (${'$'}nic) {
-                            ${'$'}ipv4 = ${'$'}nic.GetIPProperties().GetIPv4Properties()
-                            if (${'$'}ipv4 -and ${'$'}ipv4.Index -gt 0) {
-                                ${'$'}tunIfIdx = ${'$'}ipv4.Index
-                                ${'$'}tunName = ${'$'}nic.Name
-                                break
-                            }
-                        }
-                    } catch {}
-                    if (${'$'}i -gt 20 -and (${'$'}i % 10 -eq 0)) {
-                        ${'$'}adapter = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { ${'$'}_.Name -eq 'NarcicTun' } | Select-Object -First 1
-                        if (${'$'}adapter) {
-                            ${'$'}tunIfIdx = ${'$'}adapter.ifIndex
-                            ${'$'}tunName = ${'$'}adapter.Name
-                            break
-                        }
-                    }
-                    Start-Sleep -Milliseconds 100
-                }
-
-                if (${'$'}tunIfIdx -eq 0 -or ${'$'}proc.HasExited) {
-                    if (-not ${'$'}proc.HasExited) { try { ${'$'}proc.Kill() } catch {} }
-                    ${'$'}errOut = ""
-                    try { ${'$'}errOut = (${'$'}proc.StandardOutput.ReadToEnd() + " " + ${'$'}proc.StandardError.ReadToEnd()).Trim() } catch {}
-                    Write-Log "TUN adapter failed to come up: ${'$'}errOut"
-                    Set-Content -Path ${'$'}readyPath -Value "ERR:TUN adapter did not initialize"
-                } else {
-                    netsh interface ipv4 set address name="${'$'}tunName" static 172.19.0.1 255.255.255.0 2>&1 | Out-Null
-                    netsh interface ipv4 set dnsservers name="${'$'}tunName" static 8.8.8.8 primary 2>&1 | Out-Null
-                    netsh interface ipv4 add dnsservers name="${'$'}tunName" 1.1.1.1 index=2 2>&1 | Out-Null
-                    netsh interface ipv4 set subinterface "${'$'}tunName" mtu=$tunMtu store=active 2>&1 | Out-Null
-                    route add 0.0.0.0 mask 128.0.0.0 172.19.0.2 metric 1 if ${'$'}tunIfIdx 2>&1 | Out-Null
-                    route add 128.0.0.0 mask 128.0.0.0 172.19.0.2 metric 1 if ${'$'}tunIfIdx 2>&1 | Out-Null
-                    ipconfig /flushdns 2>&1 | Out-Null
-                    Write-Log "TUN interface ${'$'}tunName (#${'$'}tunIfIdx) configured cleanly"
-                    Set-Content -Path ${'$'}readyPath -Value "OK"
-
-                    while (-not ${'$'}proc.HasExited -and -not (Test-Path ${'$'}stopPath)) {
-                        Start-Sleep -Milliseconds 200
-                    }
-                }
-            } finally {
-                if (${'$'}proc -and -not ${'$'}proc.HasExited) {
-                    try { ${'$'}proc.Kill() } catch {}
-                }
-                route delete 0.0.0.0 mask 128.0.0.0 172.19.0.2 2>&1 | Out-Null
-                route delete 128.0.0.0 mask 128.0.0.0 172.19.0.2 2>&1 | Out-Null
-                foreach (${'$'}ip in ${'$'}addedRoutes) {
-                    route delete ${'$'}ip mask 255.255.255.255 2>&1 | Out-Null
-                }
-                ipconfig /flushdns 2>&1 | Out-Null
-                Remove-Item ${'$'}runningPath -Force -ErrorAction SilentlyContinue
-                Write-Log "TUN torn down cleanly"
-            }
-            """.trimIndent(),
+        val job = WindowsTunJob(
+            tunName = "NarcicTun",
+            binPath = binPath,
+            binArgs = binArgs,
+            coresDir = HostOs.coresDir().absolutePath,
+            gateway = route.gateway,
+            interfaceIndex = route.interfaceIndex ?: 0,
+            bypassIps = bypassIpv4s.distinct(),
+            mtu = tunMtu,
+            logPath = logFile.absolutePath,
+            readyPath = readyFile.absolutePath,
+            runningPath = runningFile.absolutePath,
+            stopPath = sigFile.absolutePath,
         )
+        val jobFile = File(work, "tun-job.json").apply {
+            writeText(helperJson.encodeToString(WindowsTunJob.serializer(), job))
+        }
 
         startLogTailer(logFile)
 
-        // Elevate via RunAs if needed; if already elevated this starts quietly
-        val launcherCmd = if (isWindowsAdmin()) {
-            listOf("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", scriptFile.absolutePath)
+        // Elevate self-helper directly via Win32 ShellExecuteEx("runas") without PowerShell
+        val (launcherExe, launcherArgsList, launcherArgsStr) = resolveWindowsHelperCommand(jobFile, work)
+        if (isWindowsAdmin()) {
+            val launchRes = runCatching {
+                ProcessBuilder(listOf(launcherExe) + launcherArgsList)
+                    .directory(work)
+                    .redirectErrorStream(true)
+                    .start()
+            }
+            if (launchRes.isFailure) {
+                stop()
+                return Result.failure(IllegalStateException("Failed to start TUN helper: ${launchRes.exceptionOrNull()?.message}"))
+            }
         } else {
-            val escapedScript = scriptFile.absolutePath.replace("'", "''")
-            val escapedReady = readyFile.absolutePath.replace("'", "''")
-            val elevatePs = """
-                try {
-                    Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File','$escapedScript') -ErrorAction Stop
-                } catch {
-                    Set-Content -LiteralPath '$escapedReady' -Value ("ERR:Administrator elevation failed or declined: " + ${'$'}_.Exception.Message)
-                }
-            """.trimIndent()
-            listOf(
-                "powershell", "-NoProfile", "-WindowStyle", "Hidden",
-                "-EncodedCommand", PhysicalRouteDetector.encodePowerShellCommand(elevatePs),
-            )
-        }
-        val launchRes = runCatching {
-            val p = ProcessBuilder(launcherCmd).redirectErrorStream(true).start()
-            p.waitFor(5, TimeUnit.SECONDS)
-        }
-        if (launchRes.isFailure) {
-            stop()
-            return Result.failure(IllegalStateException("Administrator elevation declined or failed"))
+            val launched = WindowsNative.launchElevated(launcherExe, launcherArgsStr, work)
+            if (!launched) {
+                stop()
+                return Result.failure(IllegalStateException("Administrator elevation declined or failed"))
+            }
         }
 
         // Wait up to 45s for user to accept UAC and TUN to initialize
@@ -590,4 +493,177 @@ class TunController {
         val p = ProcessBuilder("net", "session").redirectErrorStream(true).start()
         p.waitFor(2, TimeUnit.SECONDS) && p.exitValue() == 0
     }.getOrDefault(false)
+
+    private fun resolveWindowsHelperCommand(jobFile: File, workDir: File): Triple<String, List<String>, String> {
+        val appPath = System.getProperty("jpackage.app-path")?.takeIf { it.isNotBlank() }?.let(::File)
+        if (appPath != null && appPath.exists()) {
+            val args = listOf("--tun-helper", jobFile.absolutePath)
+            val argStr = "\"--tun-helper\" \"${jobFile.absolutePath}\""
+            return Triple(appPath.absolutePath, args, argStr)
+        }
+        val javaHome = File(System.getProperty("java.home"))
+        val javaw = File(javaHome, "bin\\javaw.exe").takeIf { it.exists() }
+            ?: File(javaHome, "bin\\java.exe")
+        val cp = System.getProperty("java.class.path").orEmpty().replace("\\", "\\\\").replace("\"", "\\\"")
+        val jobEscaped = jobFile.absolutePath.replace("\\", "\\\\").replace("\"", "\\\"")
+        val argFile = File(workDir, "tun-helper.args").apply {
+            writeText("-cp\n\"$cp\"\ndev.valid7996.narcicgeteway.desktop.MainKt\n--tun-helper\n\"$jobEscaped\"\n")
+        }
+        val atArg = "@${argFile.absolutePath}"
+        return Triple(javaw.absolutePath, listOf(atArg), "\"$atArg\"")
+    }
+
+    @Serializable
+    internal data class WindowsTunJob(
+        val tunName: String,
+        val binPath: String,
+        val binArgs: List<String>,
+        val coresDir: String,
+        val gateway: String,
+        val interfaceIndex: Int,
+        val bypassIps: List<String>,
+        val mtu: Int,
+        val logPath: String,
+        val readyPath: String,
+        val runningPath: String,
+        val stopPath: String,
+    )
+
+    companion object {
+        private val helperJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+        internal fun findWindowsTunInterface(ifaceOut: String, preferredName: String): Pair<Int, String>? {
+            val lineRegex = Regex("^\\s*(\\d+)\\s+\\d+\\s+\\d+\\s+\\S+\\s+(.+?)\\s*$")
+            val entries = ifaceOut.lines().mapNotNull { line ->
+                val m = lineRegex.matchEntire(line) ?: return@mapNotNull null
+                val idx = m.groupValues[1].toIntOrNull() ?: return@mapNotNull null
+                val name = m.groupValues[2].trim()
+                if (name.isEmpty()) null else idx to name
+            }
+            entries.firstOrNull { it.second.equals(preferredName, ignoreCase = true) }?.let { return it }
+            return entries.firstOrNull { (_, name) ->
+                val low = name.lowercase()
+                ("wintun" in low || "tun" in low) &&
+                    "fsvpn" !in low && "hydra" !in low && "loopback" !in low
+            }
+        }
+
+        private fun execQuiet(cmd: List<String>, timeoutSec: Long = 5): Int = runCatching {
+            val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
+            p.inputStream.bufferedReader().readText()
+            if (p.waitFor(timeoutSec, TimeUnit.SECONDS)) p.exitValue() else -1
+        }.getOrDefault(-1)
+
+        private fun execCapture(cmd: List<String>, timeoutSec: Long = 5): String = runCatching {
+            val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().readText()
+            p.waitFor(timeoutSec, TimeUnit.SECONDS)
+            out
+        }.getOrDefault("")
+
+        fun runWindowsTunHelper(jobFile: File): Int {
+            val job = runCatching {
+                helperJson.decodeFromString(WindowsTunJob.serializer(), jobFile.readText())
+            }.getOrNull() ?: return 1
+
+            val logFile = File(job.logPath)
+            val readyFile = File(job.readyPath)
+            val runningFile = File(job.runningPath)
+            val stopFile = File(job.stopPath)
+            val fmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+
+            fun writeLog(msg: String) {
+                runCatching { logFile.appendText("[${fmt.format(Date())}] $msg\n") }
+            }
+
+            runCatching { runningFile.writeText(ProcessHandle.current().pid().toString()) }
+            val addedRoutes = mutableListOf<String>()
+            var proc: Process? = null
+
+            try {
+                for (ip in job.bypassIps) {
+                    val cmd = buildList {
+                        add("route"); add("add"); add(ip); add("mask"); add("255.255.255.255")
+                        add(job.gateway); add("metric"); add("1")
+                        if (job.interfaceIndex > 0) {
+                            add("if"); add(job.interfaceIndex.toString())
+                        }
+                    }
+                    execQuiet(cmd)
+                    addedRoutes += ip
+                }
+                writeLog("Installed ${addedRoutes.size} bypass host routes")
+
+                val pb = ProcessBuilder(listOf(job.binPath) + job.binArgs)
+                    .directory(File(job.coresDir))
+                    .redirectErrorStream(true)
+                proc = pb.start()
+                writeLog("Started TUN core PID=${proc.pid()}")
+
+                val coreOutBuf = StringBuilder()
+                val readerThread = thread(isDaemon = true, name = "tun-core-out") {
+                    runCatching {
+                        proc.inputStream.bufferedReader().forEachLine { line ->
+                            synchronized(coreOutBuf) {
+                                if (coreOutBuf.length < 4096) coreOutBuf.appendLine(line)
+                            }
+                        }
+                    }
+                }
+
+                var matched: Pair<Int, String>? = null
+                repeat(120) {
+                    if (!proc.isAlive) return@repeat
+                    val ifOut = execCapture(listOf("netsh", "interface", "ipv4", "show", "interfaces"), timeoutSec = 3)
+                    matched = findWindowsTunInterface(ifOut, job.tunName)
+                    if (matched != null) return@repeat
+                    Thread.sleep(100)
+                }
+
+                val found = matched
+                if (found == null || !proc.isAlive) {
+                    runCatching { proc.destroyForcibly() }
+                    runCatching { readerThread.join(500) }
+                    val detail = synchronized(coreOutBuf) { coreOutBuf.toString().trim() }
+                    writeLog("TUN adapter failed to come up: $detail")
+                    readyFile.writeText("ERR:TUN adapter did not initialize")
+                    return 1
+                }
+
+                val (tunIfIdx, tunName) = found
+                execQuiet(listOf("netsh", "interface", "ipv4", "set", "address", "name=$tunName", "static", "172.19.0.1", "255.255.255.0"))
+                execQuiet(listOf("netsh", "interface", "ipv4", "set", "interface", tunName, "metric=1", "mtu=${job.mtu}", "store=active"))
+                execQuiet(listOf("netsh", "interface", "ipv4", "set", "dnsservers", "name=$tunName", "static", "8.8.8.8", "primary"))
+                execQuiet(listOf("netsh", "interface", "ipv4", "add", "dnsservers", "name=$tunName", "1.1.1.1", "index=2"))
+                execQuiet(listOf("route", "add", "0.0.0.0", "mask", "128.0.0.0", "172.19.0.2", "metric", "1", "if", tunIfIdx.toString()))
+                execQuiet(listOf("route", "add", "128.0.0.0", "mask", "128.0.0.0", "172.19.0.2", "metric", "1", "if", tunIfIdx.toString()))
+                execQuiet(listOf("ipconfig", "/flushdns"))
+                writeLog("TUN interface $tunName (#$tunIfIdx) configured cleanly")
+                readyFile.writeText("OK")
+
+                while (proc.isAlive && !stopFile.exists()) {
+                    Thread.sleep(200)
+                }
+                return 0
+            } catch (t: Throwable) {
+                writeLog("TUN helper error: ${t.message}")
+                runCatching {
+                    if (!readyFile.exists()) readyFile.writeText("ERR:${t.message ?: "TUN error"}")
+                }
+                return 1
+            } finally {
+                runCatching {
+                    if (proc != null && proc.isAlive) proc.destroyForcibly()
+                }
+                execQuiet(listOf("route", "delete", "0.0.0.0", "mask", "128.0.0.0", "172.19.0.2"))
+                execQuiet(listOf("route", "delete", "128.0.0.0", "mask", "128.0.0.0", "172.19.0.2"))
+                for (ip in addedRoutes) {
+                    execQuiet(listOf("route", "delete", ip, "mask", "255.255.255.255"))
+                }
+                execQuiet(listOf("ipconfig", "/flushdns"))
+                runCatching { runningFile.delete() }
+                writeLog("TUN torn down cleanly")
+            }
+        }
+    }
 }

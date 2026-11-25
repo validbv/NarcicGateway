@@ -18,6 +18,8 @@ object SystemProxyController {
         if (lockFile.exists()) {
             LogBus.append("I/$TAG recovering stale system proxy from previous session")
             clear()
+        } else {
+            clearIfLocalProxyActive()
         }
     }
 
@@ -89,13 +91,7 @@ object SystemProxyController {
     }
 
     private fun notifyWindowsWinInet() {
-        val script = """
-            Add-Type -Namespace Win32 -Name WinINet -MemberDefinition '[System.Runtime.InteropServices.DllImport("wininet.dll", SetLastError=true)] public static extern bool InternetSetOption(System.IntPtr hInternet, int dwOption, System.IntPtr lpBuffer, int dwBufferLength);'
-            [Win32.WinINet]::InternetSetOption([System.IntPtr]::Zero, 39, [System.IntPtr]::Zero, 0) | Out-Null
-            [Win32.WinINet]::InternetSetOption([System.IntPtr]::Zero, 37, [System.IntPtr]::Zero, 0) | Out-Null
-        """.trimIndent()
-        val encoded = PhysicalRouteDetector.encodePowerShellCommand(script)
-        exec(listOf("powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded), timeoutSec = 5)
+        WindowsNative.notifyWinInetProxyChanged()
     }
 
     private fun enableMacos(httpPort: Int, socksPort: Int?): Boolean {

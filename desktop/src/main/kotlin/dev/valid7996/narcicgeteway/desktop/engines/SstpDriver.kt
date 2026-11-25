@@ -4,10 +4,12 @@ import dev.valid7996.narcicgeteway.core.LogBus
 import dev.valid7996.narcicgeteway.desktop.sys.HostOs
 import dev.valid7996.narcicgeteway.desktop.sys.ManagedProcess
 import dev.valid7996.narcicgeteway.desktop.sys.ProcessSupervisor
+import dev.valid7996.narcicgeteway.desktop.sys.WindowsNative
 import dev.valid7996.narcicgeteway.domain.config.SstpProfile
 import java.io.File
-import java.util.Base64
+import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 class SstpDriver {
     companion object {
@@ -18,7 +20,7 @@ class SstpDriver {
 
     fun connect(profile: SstpProfile, workDir: File = HostOs.workDir("sstp")): Result<Unit> {
         return when (HostOs.current) {
-            HostOs.WINDOWS -> connectWindows(profile, workDir)
+            HostOs.WINDOWS -> connectWindows(profile)
             HostOs.LINUX -> connectLinux(profile)
             HostOs.MACOS -> Result.failure(IllegalStateException("Native SSTP is not supported on macOS"))
         }
@@ -47,34 +49,114 @@ class SstpDriver {
         HostOs.MACOS -> false
     }
 
-    private fun connectWindows(profile: SstpProfile, workDir: File): Result<Unit> {
-        workDir.mkdirs()
+    private fun connectWindows(profile: SstpProfile): Result<Unit> {
+        disconnect()
         val host = profile.serverHost()
         val port = profile.effectivePort()
         val server = if (port != 443) "$host:$port" else host
-        val script = """
-            ${'$'}ErrorActionPreference = 'Continue'
-            ${'$'}connName = '$WIN_CONN_NAME'
-            ${'$'}server = '${server.replace("'", "''")}'
-            ${'$'}user = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String(${'$'}env:NRG_SSTP_USER_B64))
-            ${'$'}pass = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String(${'$'}env:NRG_SSTP_PASS_B64))
 
-            try { rasdial ${'$'}connName /DISCONNECT 2>&1 | Out-Null } catch {}
-            try { Remove-VpnConnection -Name ${'$'}connName -Force -PassThru -ErrorAction SilentlyContinue | Out-Null } catch {}
-            Add-VpnConnection -Name ${'$'}connName -ServerAddress ${'$'}server -TunnelType Sstp -AuthenticationMethod MSChapv2 -EncryptionLevel Required -SplitTunneling:${'$'}false -Force -RememberCredential:${'$'}true
-            rasdial ${'$'}connName ${'$'}user ${'$'}pass
-            exit ${'$'}LASTEXITCODE
-        """.trimIndent()
-        val file = File(workDir, "sstp-connect.ps1").apply { writeText(script) }
-        val p = ProcessBuilder("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", file.absolutePath).apply {
-            redirectErrorStream(true)
-            environment()["NRG_SSTP_USER_B64"] = Base64.getEncoder().encodeToString(profile.username.toByteArray())
-            environment()["NRG_SSTP_PASS_B64"] = Base64.getEncoder().encodeToString(profile.password.toByteArray())
-        }.start()
-        val out = p.inputStream.bufferedReader().readText()
-        val ok = p.waitFor(30, TimeUnit.SECONDS) && p.exitValue() == 0
-        out.lines().filter { it.isNotBlank() }.forEach { LogBus.append("I/SSTP $it") }
-        return if (ok) Result.success(Unit) else Result.failure(IllegalStateException("SSTP failed: ${out.lines().lastOrNull().orEmpty()}"))
+        val pbkFile = WindowsNative.windowsPhonebookFile()
+        WindowsNative.upsertPbkSection(
+            pbkFile = pbkFile,
+            entryName = WIN_CONN_NAME,
+            sectionText = buildWindowsPbkEntry(serverAddress = server),
+        )
+
+        val rc = WindowsNative.rasDial(
+            pbkPath = pbkFile.absolutePath,
+            entryName = WIN_CONN_NAME,
+            username = profile.username,
+            password = profile.password,
+        )
+        return if (rc == 0) {
+            LogBus.append("I/SSTP connected to $server")
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException("SSTP failed (rasdial $rc)"))
+        }
+    }
+
+    internal fun buildWindowsPbkEntry(
+        entryName: String = WIN_CONN_NAME,
+        serverAddress: String,
+    ): String {
+        val guidHex = UUID.randomUUID().toString().replace("-", "").uppercase()
+        val uid = abs(UUID.randomUUID().leastSignificantBits % 89999999L) + 10000000L
+        return """
+            [$entryName]
+            Encoding=1
+            PBVersion=8
+            Type=2
+            AutoLogon=0
+            UseRasCredentials=1
+            DialParamsUID=$uid
+            Guid=$guidHex
+            VpnStrategy=5
+            ExcludedProtocols=0
+            LcpExtensions=1
+            DataEncryption=256
+            SwCompression=0
+            NegotiateMultilinkAlways=0
+            SkipDoubleDialDialog=0
+            DialMode=0
+            OverridePref=15
+            RedialAttempts=3
+            RedialSeconds=60
+            IdleDisconnectSeconds=0
+            RedialOnLinkFailure=1
+            CallbackMode=0
+            DisableIKENameEkuCheck=0
+            AuthenticateServer=0
+            ShareMsFilePrint=1
+            BindMsNetClient=1
+            SharedPhoneNumbers=0
+            GlobalDeviceSettings=0
+            PreviewUserPw=1
+            PreviewDomain=1
+            PreviewPhoneNumber=0
+            ShowDialingProgress=0
+            ShowMonitorIconInTaskBar=1
+            CustomAuthKey=0
+            AuthRestrictions=512
+            IpPrioritizeRemote=1
+            IpInterfaceMetric=0
+            IpHeaderCompression=0
+            IpAddress=0.0.0.0
+            IpDnsAddress=0.0.0.0
+            IpDns2Address=0.0.0.0
+            IpWinsAddress=0.0.0.0
+            IpWins2Address=0.0.0.0
+            IpAssign=1
+            IpNameAssign=1
+            IpDnsFlags=0
+            IpNBTFlags=1
+            TcpWindowSize=0
+            UseFlags=2
+            IpSecFlags=0
+            IpDnsSuffix=
+            Ipv6Assign=1
+            Ipv6Address=::
+            Ipv6PrefixLength=0
+            Ipv6PrioritizeRemote=1
+            Ipv6InterfaceMetric=0
+            Ipv6NameAssign=1
+            Ipv6DnsAddress=::
+            Ipv6Dns2Address=::
+            Ipv6Prefix=0000000000000000
+            Ipv6InterfaceId=0000000000000000
+
+            NETCOMPONENTS=
+            ms_msclient=1
+            ms_server=1
+
+            MEDIA=rastapi
+            Port=VPN1-0
+            Device=WAN Miniport (SSTP)
+
+            DEVICE=vpn
+            PhoneNumber=$serverAddress
+            TryNextAlternateOnFail=1
+        """.trimIndent().replace("\n", "\r\n")
     }
 
     private fun connectLinux(profile: SstpProfile): Result<Unit> {

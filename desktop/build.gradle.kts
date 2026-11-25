@@ -111,6 +111,8 @@ dependencies {
     implementation(libs.compose.native.tray)
     implementation(libs.bouncycastle)
     implementation(libs.jsch)
+    implementation(libs.jna)
+    implementation(libs.jna.platform)
 
     testImplementation(kotlin("test"))
     testImplementation(libs.kotlinx.coroutines.test)

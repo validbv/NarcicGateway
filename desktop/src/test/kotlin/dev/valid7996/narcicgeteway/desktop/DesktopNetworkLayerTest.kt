@@ -2,9 +2,12 @@ package dev.valid7996.narcicgeteway.desktop
 
 import dev.valid7996.narcicgeteway.desktop.engines.AetherDriver
 import dev.valid7996.narcicgeteway.desktop.engines.Ikev2Driver
+import dev.valid7996.narcicgeteway.desktop.engines.SstpDriver
+import dev.valid7996.narcicgeteway.desktop.sys.HostOs
 import dev.valid7996.narcicgeteway.desktop.sys.PhysicalRouteDetector
 import dev.valid7996.narcicgeteway.desktop.sys.ServerEndpointExtractor
 import dev.valid7996.narcicgeteway.desktop.sys.TunController
+import dev.valid7996.narcicgeteway.desktop.sys.WindowsNative
 import dev.valid7996.narcicgeteway.desktop.ui.DesktopRenderConfig
 import dev.valid7996.narcicgeteway.domain.config.AetherProfile
 import dev.valid7996.narcicgeteway.domain.config.Ikev2Auth
@@ -29,18 +32,57 @@ class DesktopNetworkLayerTest {
     )
 
     @Test
-    fun `windows ikev2 script patches pbk remoteId, keeps credentials out, and includes fallback`() {
-        val ca = Files.createTempFile("ca", ".cer").toFile().apply { deleteOnExit() }
-        val script = driver.buildWindowsScript(eapProfile, ca)
+    fun `windows ikev2 pbk entry configures remoteId, machine root cert, and ipsec policy without powershell`() {
+        val pbkEntry = driver.buildWindowsPbkEntry(
+            serverAddress = "45.136.155.55",
+            remoteId = "fr-par.prod.surfshark.com",
+            policyHex = Ikev2Driver.IPSEC_POLICY_GCMAES256,
+        )
+        assertTrue("VpnStrategy=7" in pbkEntry)
+        assertTrue("IDR=fr-par.prod.surfshark.com" in pbkEntry && "IdrType=1" in pbkEntry)
+        assertTrue("UseMachineRootCert=1" in pbkEntry && "DisableIKENameEkuCheck=1" in pbkEntry)
+        assertTrue("CustomIPSecPolicies=${Ikev2Driver.IPSEC_POLICY_GCMAES256}" in pbkEntry)
+        assertTrue("PhoneNumber=45.136.155.55" in pbkEntry)
+        assertFalse("alice" in pbkEntry || "p<a>ss" in pbkEntry, "credentials must never be written into pbk")
 
-        assertTrue("-TunnelType Ikev2" in script && "-AuthenticationMethod Eap" in script)
-        assertTrue("IDR=" in script && "IdrType=1" in script)
-        assertTrue("UseMachineRootCert=1" in script && "DisableIKENameEkuCheck=1" in script)
-        assertTrue("DirectRasDialer" in script && "RasSetEapUserData" in script)
-        assertTrue("GCMAES256" in script && "AES128" in script)
-        assertFalse("alice" in script || "p<a>ss" in script, "credentials must stay in environment variables only")
-        assertTrue(script.lines().any { it == "\"@" }, "PowerShell here-string terminator must start at column 0")
-        assertTrue(script.lines().none { it.contains("\"@") && it != "\"@" }, "PowerShell here-string terminator must not have leading whitespace")
+        val surfsharkCa = driver.resolveCaPem(eapProfile.copy(caCertPem = ""))
+        assertEquals(Ikev2Profile.SURFSHARK_ROOT_CA_PEM, surfsharkCa)
+        val windscribeCa = driver.resolveCaPem(
+            Ikev2Profile(server = "jfk-106-ike.whiskergalaxy.com", remoteId = "jfk-106-ike.whiskergalaxy.com"),
+        )
+        assertEquals(null, windscribeCa, "Must not fall back to unrelated MasterHttpRelayVPN CA")
+
+        val tmpPbk = Files.createTempFile("ras", ".pbk").toFile().apply { deleteOnExit() }
+        tmpPbk.writeText("[OtherVPN]\r\nPhoneNumber=1.1.1.1\r\n")
+        WindowsNative.upsertPbkSection(tmpPbk, Ikev2Driver.WIN_CONN_NAME, pbkEntry)
+        WindowsNative.upsertPbkSection(tmpPbk, Ikev2Driver.WIN_CONN_NAME, pbkEntry.replace("45.136.155.55", "tr-ist.prod.surfshark.com"))
+        val content = tmpPbk.readText()
+        assertTrue("[OtherVPN]" in content)
+        assertTrue("PhoneNumber=tr-ist.prod.surfshark.com" in content)
+        assertFalse("PhoneNumber=45.136.155.55" in content)
+
+        val sstpEntry = SstpDriver().buildWindowsPbkEntry(serverAddress = "vpn.example.com")
+        assertTrue("VpnStrategy=5" in sstpEntry && "Device=WAN Miniport (SSTP)" in sstpEntry)
+
+        if (HostOs.current == HostOs.WINDOWS) {
+            assertEquals(2096, WindowsNative.RasDialParamsW().size())
+            val certs = WindowsNative.parseX509Certificates(Ikev2Profile.SURFSHARK_ROOT_CA_PEM)
+            assertEquals(1, certs.size)
+            assertFalse(WindowsNative.isCertSha1InStore(ByteArray(20), machineStore = true))
+        }
+    }
+
+    @Test
+    fun `tun controller finds NarcicTun interface index from netsh output`() {
+        val out = """
+            Idx     Met         MTU          State                Name
+            ---  ----------  ----------  ------------  ---------------------------
+             17          25        1500  connected     NarcicTun
+              1        4300  4294967295  connected     Loopback Pseudo-Interface 1
+             19          35        1500  connected     Ethernet
+        """.trimIndent()
+        val match = TunController.findWindowsTunInterface(out, "NarcicTun")
+        assertEquals(17 to "NarcicTun", match)
     }
 
     @Test
