@@ -1,5 +1,6 @@
 package dev.valid7996.narcicgeteway.ui.narcissus
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,11 +11,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -42,18 +45,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import dev.valid7996.narcicgeteway.domain.config.NarcissusProfile
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusAccount
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusActions
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusSignInState
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
+import dev.valid7996.narcicgeteway.ui.platform.decodeDataUrlImageBitmap
 import dev.valid7996.narcicgeteway.ui.servers.LocalNarcissusActions
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -104,6 +111,7 @@ private fun NarcissusAuthDialog(
     var password by remember { mutableStateOf("") }
     var challengeInput by remember { mutableStateOf("") }
     var signInState by remember { mutableStateOf<NarcissusSignInState?>(null) }
+    var pollGeneration by remember { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var statusError by remember { mutableStateOf<String?>(prompt.reason) }
     var infoBanner by remember { mutableStateOf<String?>(null) }
@@ -128,15 +136,20 @@ private fun NarcissusAuthDialog(
             signInState = started
             statusError = null
             challengeInput = ""
+            pollGeneration++
         }
     }
 
     val currentSignIn = signInState
-    LaunchedEffect(currentSignIn?.id, currentSignIn?.step) {
+    LaunchedEffect(currentSignIn?.step, currentSignIn?.captcha) {
+        challengeInput = ""
+    }
+
+    LaunchedEffect(currentSignIn?.id, currentSignIn?.step, pollGeneration) {
         val activeId = currentSignIn?.id?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         if (currentSignIn.isTerminal || currentSignIn.needsInput) return@LaunchedEffect
         while (isActive) {
-            delay(1500)
+            delay(900)
             val polled = actions.pollSignIn(activeId).getOrNull() ?: continue
             signInState = polled
             if (polled.step == NarcissusSignInState.STEP_DONE) {
@@ -281,9 +294,20 @@ private fun NarcissusAuthDialog(
                                 busy = true
                                 statusError = null
                                 actions.submitSignInInput(challenge.id, challengeInput)
-                                    .onSuccess {
-                                        signInState = it
+                                    .onSuccess { next ->
+                                        val unchanged = next.step == challenge.step &&
+                                            next.captcha == challenge.captcha &&
+                                            next.error == challenge.error
+                                        signInState = if (unchanged && !next.isTerminal) {
+                                            next.copy(
+                                                step = NarcissusSignInState.STEP_WORKING,
+                                                message = "در حال بررسی...",
+                                            )
+                                        } else {
+                                            next
+                                        }
                                         challengeInput = ""
+                                        pollGeneration++
                                     }
                                     .onFailure { statusError = it.message }
                                 busy = false
@@ -298,8 +322,8 @@ private fun NarcissusAuthDialog(
                         },
                     )
                 } else {
-                    if (challenge?.step == NarcissusSignInState.STEP_FAILED && challenge.error.isNotBlank()) {
-                        BannerBox(text = challenge.error, color = MaterialTheme.colorScheme.error)
+                    if (challenge?.step == NarcissusSignInState.STEP_FAILED && (challenge.error.isNotBlank() || challenge.errorCode.isNotBlank())) {
+                        BannerBox(text = localizeSignInError(challenge), color = MaterialTheme.colorScheme.error)
                     }
 
                     Text(
@@ -632,18 +656,84 @@ private fun SignInChallengeCard(
                 NarcissusSignInState.STEP_EMAIL_CODE -> "کد تایید ارسال‌شده به ایمیل"
                 NarcissusSignInState.STEP_TOTP -> "کد دو مرحله‌ای (Authenticator)"
                 NarcissusSignInState.STEP_UNBLOCK_CODE -> "کد رفع مسدودیت ارسال‌شده به ایمیل"
-                NarcissusSignInState.STEP_CAPTCHA -> "پاسخ امنیتی (CAPTCHA)"
+                NarcissusSignInState.STEP_CAPTCHA -> "حروف داخل کادر امنیتی (CAPTCHA)"
                 else -> "کد تایید"
             }
-            Text(state.message.ifBlank { label }, style = MaterialTheme.typography.bodySmall)
-            if (state.error.isNotBlank()) {
-                Text(state.error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            val promptText = when (state.step) {
+                NarcissusSignInState.STEP_CAPTCHA -> "تایید امنیتی (CAPTCHA): حروف یا اعداد تصویر زیر را وارد کنید."
+                else -> state.message.ifBlank { label }
+            }
+            Text(promptText, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            if (state.error.isNotBlank() || state.errorCode.isNotBlank()) {
+                Text(
+                    text = localizeSignInError(state),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (state.step == NarcissusSignInState.STEP_CAPTCHA || state.captcha.isNotBlank()) {
+                val captchaBitmap = remember(state.captcha) {
+                    if (state.captcha.isNotBlank()) decodeDataUrlImageBitmap(state.captcha) else null
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 104.dp, max = 188.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White)
+                        .border(1.5.dp, Color(0xFFCBD5E1), RoundedCornerShape(12.dp))
+                        .padding(10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        captchaBitmap != null -> {
+                            Image(
+                                bitmap = captchaBitmap,
+                                contentDescription = "تصویر امنیتی CAPTCHA",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 84.dp, max = 168.dp),
+                            )
+                        }
+                        state.captcha.isNotBlank() -> {
+                            AsyncImage(
+                                model = state.captcha,
+                                contentDescription = "تصویر امنیتی CAPTCHA",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 84.dp, max = 168.dp),
+                            )
+                        }
+                        else -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Text(
+                                    text = "در حال دریافت تصویر امنیتی...",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFF475569),
+                                )
+                            }
+                        }
+                    }
+                }
             }
             OutlinedTextField(
                 value = challengeInput,
                 onValueChange = onChallengeInputChange,
                 label = { Text(label) },
+                placeholder = if (state.step == NarcissusSignInState.STEP_CAPTCHA) {
+                    { Text("حروف تصویر را وارد کنید") }
+                } else null,
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = { if (!busy && challengeInput.isNotBlank()) onSubmit() },
+                ),
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -659,5 +749,28 @@ private fun SignInChallengeCard(
                 }
             }
         }
+    }
+}
+
+private fun localizeSignInError(state: NarcissusSignInState): String {
+    val base = when (state.errorCode) {
+        "no_account" -> "حساب Firefox با این ایمیل ثبت نشده است. ابتدا با دکمه «ساخت حساب رایگان» ثبت‌نام را کامل کنید و سپس اینجا وارد شوید."
+        "wrong_password" -> "رمز عبور حساب Firefox اشتباه است."
+        "no_password" -> "این حساب با Google یا Apple ساخته شده و رمز ندارد؛ از مرورگر برای ورود استفاده کنید."
+        "too_many_attempts" -> "تعداد تلاش‌ها زیاد بوده است؛ چند دقیقه بعد دوباره امتحان کنید."
+        "unblock_code_rejected" -> "کد رفع مسدودیت معتبر نبود؛ ایمیل جدید را بررسی کنید."
+        "wrong_code" -> "کد تایید ایمیل اشتباه یا منقضی است."
+        "wrong_totp" -> "کد دو مرحله‌ای اشتباه است."
+        "too_many_codes" -> "تعداد دفعات ورود کد اشتباه زیاد بود؛ دوباره احراز هویت را شروع کنید."
+        "timed_out" -> "زمان وارد کردن کد یا کپچا به پایان رسید؛ دوباره امتحان کنید."
+        "network" -> "ارتباط با سرورهای Mozilla برقرار نشد؛ تنظیمات Relay یا اینترنت را بررسی کنید."
+        "blocked", "token_blocked" -> "محدودیت امنیتی Fastly مانع احراز هویت مستقیم شد؛ شبکه/IP را تغییر دهید یا با مرورگر وارد شوید."
+        else -> ""
+    }
+    val detail = state.error.trim()
+    return when {
+        base.isNotEmpty() && detail.isNotEmpty() -> "$base\n($detail)"
+        base.isNotEmpty() -> base
+        else -> detail
     }
 }

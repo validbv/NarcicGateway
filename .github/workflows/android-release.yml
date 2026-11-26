@@ -39,14 +39,14 @@ jobs:
     timeout-minutes: 180
     steps:
       - name: Make room
-        timeout-minutes: 2
+        timeout-minutes: 3
         continue-on-error: true
         run: |
           df -h / | tail -1
-          sudo rm -rf /usr/share/dotnet "$AGENT_TOOLSDIRECTORY/CodeQL" 2>/dev/null || true
+          sudo rm -rf /usr/share/dotnet "$AGENT_TOOLSDIRECTORY/CodeQL" /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost /usr/local/lib/android/sdk/system-images /usr/local/lib/android/sdk/extras 2>/dev/null || true
           sudo swapoff -a 2>/dev/null || true
           sudo rm -f /swapfile_extra
-          sudo fallocate -l 6G /swapfile_extra || sudo dd if=/dev/zero of=/swapfile_extra bs=1M count=6144
+          sudo fallocate -l 4G /swapfile_extra || sudo dd if=/dev/zero of=/swapfile_extra bs=1M count=4096
           sudo chmod 600 /swapfile_extra
           sudo mkswap /swapfile_extra
           sudo swapon /swapfile_extra
@@ -165,23 +165,22 @@ jobs:
             [ -x "$so" ] || { echo "::error::$abi narcissus was not built"; exit 1; }
             readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | grep -qv 0x4000 && { echo "::error::$abi narcissus is not 16 KB aligned"; exit 1; } || true
           done
+          go clean -modcache
 
-      - name: Install an NDK that can link cronet
+      - name: Install NDK 28 that can link cronet
         run: |
           set -e
+          TARGET_NDK="28.2.13676358"
           echo "before: $(ls -1 "$ANDROID_HOME/ndk" | tr '\n' ' ')"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$TARGET_NDK"
           echo "after:  $(ls -1 "$ANDROID_HOME/ndk" | tr '\n' ' ')"
-          newest=$(ls -1 "$ANDROID_HOME/ndk" | sort -V | tail -1)
-          case "$newest" in
-            2[0-7].*) echo "::error::still on NDK $newest; its linker cannot read the cronet archive"; exit 1 ;;
-          esac
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$newest" >> "$GITHUB_ENV"
-          for old in $(ls -1 "$ANDROID_HOME/ndk" | grep -v "^$newest$"); do
-            sudo rm -rf "$ANDROID_HOME/ndk/$old"
+          [ -d "$ANDROID_HOME/ndk/$TARGET_NDK" ] || { echo "::error::failed to install NDK $TARGET_NDK"; exit 1; }
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$TARGET_NDK" >> "$GITHUB_ENV"
+          for other in $(ls -1 "$ANDROID_HOME/ndk" | grep -v "^$TARGET_NDK$"); do
+            sudo rm -rf "$ANDROID_HOME/ndk/$other"
           done
-          echo "will build with NDK $newest"
+          echo "will build with NDK $TARGET_NDK"
           df -h / | tail -1
 
       - name: Clone every engine at its pinned revision
@@ -202,12 +201,14 @@ jobs:
       - name: Build the combined core and reclaim temp space
         env:
           NRGCORE_TMPDIR: ${{ runner.temp }}/nrgcore
+          TARGETS: "android/arm64,android/arm,android/amd64"
         run: |
           set -e
+          df -h / | tail -1
           mkdir -p "$NRGCORE_TMPDIR"
           bash tools/build-nrgcore.sh
           ls -lh app/libs/nrgcore.aar
-          rm -rf "$NRGCORE_TMPDIR"
+          rm -rf "$NRGCORE_TMPDIR" reference vendor "$HOME/.cache/go-build"
           go clean -modcache
           df -h / | tail -1
 
