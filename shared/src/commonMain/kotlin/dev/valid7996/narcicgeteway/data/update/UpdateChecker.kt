@@ -22,7 +22,7 @@ object PlayStore {
 enum class Distribution { PlayStore, GitHub }
 
 object GitHubReleases {
-    const val REPO = "valid7996/Narcic-Getway"
+    const val REPO = "validbv/NarcicGateway"
 
     const val PROJECT_URL = "https://github.com/$REPO"
 

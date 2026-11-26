@@ -38,7 +38,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.LayoutDirection
 
-private const val POLICY_URL = "https://valid7996.github.io/Narcic-Getway/"
+private const val POLICY_URL = "https://validbv.github.io/NarcicGateway/"
 
 @Composable
 fun PrivacyPage(
