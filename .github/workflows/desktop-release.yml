@@ -17,7 +17,38 @@ permissions:
   actions: read
 
 jobs:
+  prepare-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.info.outputs.tag }}
+      version: ${{ steps.info.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare GitHub release
+        id: info
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          V=$(grep '^narcicgeteway.versionName=' gradle.properties | cut -d= -f2)
+          TAG='${{ inputs.tag_name }}'
+          if [ -z "$TAG" ]; then
+            TAG="$GITHUB_REF_NAME"
+          fi
+          if [ -z "$TAG" ] || [ "$TAG" = "main" ]; then
+            TAG="${V}-desk"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Narcic Getway Desktop $TAG" \
+              --notes "Release $TAG for Desktop (Windows, Linux, macOS)."
+          fi
+
   linux:
+    needs: prepare-release
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
@@ -143,13 +174,27 @@ jobs:
           echo "tar.gz: $got"
           [ "$got" = "Narcic Getway $V" ]
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: desktop-linux
-          path: dist/*
-          retention-days: 14
+      - name: Upload desktop release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare-release.outputs.tag }}
+          V: ${{ needs.prepare-release.outputs.version }}
+        run: |
+          set -e
+          for i in 1 2 3; do
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber && break || {
+              if [ "$i" -eq 3 ]; then exit 1; fi
+              sleep 5
+            }
+          done
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            for i in 1 2 3; do
+              gh release upload "v$V" dist/* --repo "$GITHUB_REPOSITORY" --clobber && break || sleep 5
+            done || true
+          fi
 
   windows:
+    needs: prepare-release
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -241,13 +286,28 @@ jobs:
           ( cd dist && sha256sum NarcicGetway-* > SHA256SUMS-windows.txt )
           ls -l dist
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: desktop-windows
-          path: dist/*
-          retention-days: 14
+      - name: Upload desktop release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare-release.outputs.tag }}
+          V: ${{ needs.prepare-release.outputs.version }}
+        run: |
+          set -e
+          for i in 1 2 3; do
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber && break || {
+              if [ "$i" -eq 3 ]; then exit 1; fi
+              sleep 5
+            }
+          done
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            for i in 1 2 3; do
+              gh release upload "v$V" dist/* --repo "$GITHUB_REPOSITORY" --clobber && break || sleep 5
+            done || true
+          fi
 
   macos:
+    needs: prepare-release
     strategy:
       fail-fast: false
       matrix:
@@ -302,7 +362,11 @@ jobs:
           else
             echo "::warning::the Aether core (aether-macos-$ARCH) is not in the natives run"
           fi
-          ( cd tools/narcissus-core && CGO_ENABLED=0 GOOS=darwin GOARCH="$ARCH" \
+          GO_ARCH="$ARCH"
+          if [ "$GO_ARCH" = "x86_64" ]; then
+            GO_ARCH="amd64"
+          fi
+          ( cd tools/narcissus-core && CGO_ENABLED=0 GOOS=darwin GOARCH="$GO_ARCH" \
             go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
             -o "$GITHUB_WORKSPACE/$dest/narcissus" ./cmd/arman-vpn-core )
           chmod +x "$dest"/*
@@ -330,56 +394,35 @@ jobs:
           ( cd dist && shasum -a 256 NarcicGetway-* > "SHA256SUMS-macos-${{ matrix.arch }}.txt" )
           ls -l dist
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: desktop-macos-${{ matrix.arch }}
-          path: dist/*
-          retention-days: 14
+      - name: Upload desktop release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare-release.outputs.tag }}
+          V: ${{ needs.prepare-release.outputs.version }}
+        run: |
+          set -e
+          for i in 1 2 3; do
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber && break || {
+              if [ "$i" -eq 3 ]; then exit 1; fi
+              sleep 5
+            }
+          done
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            for i in 1 2 3; do
+              gh release upload "v$V" dist/* --repo "$GITHUB_REPOSITORY" --clobber && break || sleep 5
+            done || true
+          fi
 
   publish:
-    needs: [linux, windows, macos]
+    needs: [prepare-release, linux, windows, macos]
     if: always() && !cancelled() && (needs.linux.result == 'success' || needs.windows.result == 'success' || needs.macos.result == 'success')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Read the version
-        id: v
-        run: echo "name=$(grep '^narcicgeteway.versionName=' gradle.properties | cut -d= -f2)" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with: { name: desktop-windows, path: dist }
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with: { name: desktop-linux, path: dist }
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with: { name: desktop-macos-arm64, path: dist }
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with: { name: desktop-macos-x86_64, path: dist }
-      - name: Create or update release for desktop
+      - name: Verify desktop release assets
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare-release.outputs.tag }}
         run: |
           set -e
-          V='${{ steps.v.outputs.name }}'
-          TAG='${{ inputs.tag_name }}'
-          if [ -z "$TAG" ]; then
-            TAG="$GITHUB_REF_NAME"
-          fi
-          if [ -z "$TAG" ] || [ "$TAG" = "main" ]; then
-            TAG="4.3.0-desk"
-          fi
-          echo "Target tag: $TAG"
-          ls -lh dist
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $TAG already exists, uploading assets..."
-            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
-              --title "Narcic Getway Desktop $TAG" --notes "Release $TAG for Desktop (Windows, Linux, macOS)."
-          fi
-          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Also uploading desktop assets to v$V..."
-            gh release upload "v$V" dist/* --repo "$GITHUB_REPOSITORY" --clobber || true
-          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,url,assets \
+            --jq '{tag: .tagName, url: .url, assets: [.assets[] | {name, size}]}'

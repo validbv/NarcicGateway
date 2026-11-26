@@ -27,6 +27,8 @@ jobs:
   android:
     needs: version
     uses: ./.github/workflows/android-release.yml
+    with:
+      release_tag: ${{ github.ref_name }}
     secrets: inherit
 
   publish:
@@ -34,25 +36,17 @@ jobs:
     if: always() && !cancelled() && needs.android.result == 'success'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
-        with: { name: android-apks, path: dist }
-      - name: Create release for mobile
+      - name: Verify mobile release assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           V='${{ needs.version.outputs.name }}'
-          ls -l dist
+          assets=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          echo "$assets"
           for f in "NarcicGetway-$V-arm64-v8a.apk" "NarcicGetway-$V-armeabi-v7a.apk" \
                    "NarcicGetway-$V-universal.apk" "NarcicGetway-$V-x86_64.apk" \
                    "NarcicGetway-$V-arm64-v8a-clean.apk" "NarcicGetway-$V-armeabi-v7a-clean.apk" \
                    "NarcicGetway-$V-universal-clean.apk" "NarcicGetway-$V-x86_64-clean.apk"; do
-            [ -f "dist/$f" ] || { echo "::error::$f is missing"; exit 1; }
+            printf '%s\n' "$assets" | grep -qx "$f" || { echo "::error::$f is missing from release $GITHUB_REF_NAME"; exit 1; }
           done
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $GITHUB_REF_NAME already exists, uploading assets..."
-            gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-              --title "Narcic Getway $V" --notes "Release $V for Android."
-          fi
