@@ -17,6 +17,7 @@ import dev.valid7996.narcicgeteway.domain.config.DnsTunnelProfile
 import dev.valid7996.narcicgeteway.domain.config.Ikev2Profile
 import dev.valid7996.narcicgeteway.domain.config.MasterDnsProfile
 import dev.valid7996.narcicgeteway.domain.config.MhrvRelayProfile
+import dev.valid7996.narcicgeteway.domain.config.NarcissusProfile
 import dev.valid7996.narcicgeteway.domain.config.OpenConnectProfile
 import dev.valid7996.narcicgeteway.domain.config.ProfileSource
 import dev.valid7996.narcicgeteway.domain.config.PsiphonProfile
@@ -52,6 +53,8 @@ class DesktopPlanner(
     private val configRepository: ConfigRepository,
     private val settingsRepository: DesktopSettingsRepository,
     private val geoAssets: GeoAssets,
+    private val narcissusAvailable: () -> Boolean = { true },
+    private val narcissusHasAccount: () -> Boolean = { true },
 ) {
     sealed interface Plan {
         data class Xray(
@@ -78,6 +81,8 @@ class DesktopPlanner(
         data class DnsTunnel(val remark: String, val profile: DnsTunnelProfile, val socksPort: Int) : Plan
         data class MasterDns(val remark: String, val profile: MasterDnsProfile, val socksPort: Int) : Plan
         data class Aether(val remark: String, val profile: AetherProfile, val frontConfigJson: String?, val socksPort: Int) : Plan
+        data class Narcissus(val remark: String, val profile: NarcissusProfile, val socksPort: Int) : Plan
+        data class NeedsNarcissusAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
         data class SniSpoof(
             val remark: String,
             val profile: SniSpoofProfile,
@@ -170,6 +175,16 @@ class DesktopPlanner(
             val options = settings.buildOptions(geoReady, isCarrier)
             val frontJson = if (AetherFront.needed(options)) AetherFront.config(aether, options) else null
             return Plan.Aether(displayName, aether, frontJson, socksPort)
+        }
+
+        profile.narcissusSettings()?.let { narcissus ->
+            if (!isCarrier && !narcissusAvailable()) {
+                return Plan.Failure("هسته Firefox VPN (narcissus) در این نسخه دسکتاپ موجود نیست")
+            }
+            if (!isCarrier && !narcissusHasAccount()) {
+                return Plan.NeedsNarcissusAuth(profile.id, displayName)
+            }
+            return Plan.Narcissus(displayName, narcissus, socksPort)
         }
 
         (profile.source as? ProfileSource.SingBoxConfig)?.let { src ->

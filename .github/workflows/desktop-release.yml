@@ -6,7 +6,7 @@ on:
       tag_name:
         description: "Release tag"
         required: false
-        default: "4.2.5-desk"
+        default: "4.3.0-desk"
   workflow_call:
   push:
     tags:
@@ -24,6 +24,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.27.3" }
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Read the version
@@ -71,6 +73,9 @@ jobs:
           else
             echo "::warning::the Aether core (aether-linux) is not in the natives run"
           fi
+          ( cd tools/narcissus-core && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+            go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
+            -o "$GITHUB_WORKSPACE/$dest/narcissus" ./cmd/arman-vpn-core )
           chmod +x "$dest"/*
           find /tmp/nat -name 'libcronet.so' -exec cp {} "$dest/" \; || true
           rm -rf "/tmp/nat/tor-linux" "$dest/tor"
@@ -151,6 +156,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.27.3" }
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Read the version
@@ -196,6 +203,9 @@ jobs:
           else
             echo "::warning::the Aether core (aether-windows) is not in the natives run"
           fi
+          ( cd tools/narcissus-core && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+            go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
+            -o "$GITHUB_WORKSPACE/$dest/narcissus.exe" ./cmd/arman-vpn-core )
           rm -rf "/tmp/nat/tor-windows" "$dest/tor"
           gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "tor-windows" --dir "/tmp/nat/tor-windows" \
             || { echo "::error::artifact 'tor-windows' is missing; run the desktop-natives workflow first"; exit 1; }
@@ -250,6 +260,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.27.3" }
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Read the version
@@ -290,6 +302,9 @@ jobs:
           else
             echo "::warning::the Aether core (aether-macos-$ARCH) is not in the natives run"
           fi
+          ( cd tools/narcissus-core && CGO_ENABLED=0 GOOS=darwin GOARCH="$ARCH" \
+            go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
+            -o "$GITHUB_WORKSPACE/$dest/narcissus" ./cmd/arman-vpn-core )
           chmod +x "$dest"/*
           rm -rf "/tmp/nat/tor-macos-$ARCH" "$dest/tor"
           gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "tor-macos-$ARCH" --dir "/tmp/nat/tor-macos-$ARCH" \
@@ -353,7 +368,7 @@ jobs:
             TAG="$GITHUB_REF_NAME"
           fi
           if [ -z "$TAG" ] || [ "$TAG" = "main" ]; then
-            TAG="4.2.5-desk"
+            TAG="4.3.0-desk"
           fi
           echo "Target tag: $TAG"
           ls -lh dist

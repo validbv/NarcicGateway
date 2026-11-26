@@ -36,7 +36,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import dev.valid7996.narcicgeteway.ui.theme.LocalMotionBudget
+import dev.valid7996.narcicgeteway.ui.theme.MotionBudget
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -306,25 +309,35 @@ fun ConnectionRouteMapCard(
     val camW by animateFloatAsState(targetCam[2], tween(650, easing = FastOutSlowInEasing), label = "camW")
     val camH by animateFloatAsState(targetCam[3], tween(650, easing = FastOutSlowInEasing), label = "camH")
 
-    val infinite = rememberInfiniteTransition(label = "route-map-anim")
-    val dashPhase by infinite.animateFloat(
-        initialValue = 36f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
-        label = "dash-phase",
-    )
-    val packetT by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2100, easing = FastOutSlowInEasing), RepeatMode.Restart),
-        label = "packet-t",
-    )
-    val pulse by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart),
-        label = "pin-pulse",
-    )
+    val animateRoute = LocalMotionBudget.current != MotionBudget.Paused
+    val dashPhase: Float
+    val packetT: Float
+    val pulse: Float
+    if (animateRoute) {
+        val infinite = rememberInfiniteTransition(label = "route-map-anim")
+        dashPhase = infinite.animateFloat(
+            initialValue = 36f,
+            targetValue = 0f,
+            animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
+            label = "dash-phase",
+        ).value
+        packetT = infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(2100, easing = FastOutSlowInEasing), RepeatMode.Restart),
+            label = "packet-t",
+        ).value
+        pulse = infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart),
+            label = "pin-pulse",
+        ).value
+    } else {
+        dashPhase = 0f
+        packetT = 0.5f
+        pulse = 0.5f
+    }
 
     val currentLocale = if (language != null && !language.tag.isNullOrBlank()) java.util.Locale.forLanguageTag(language.tag) else java.util.Locale.getDefault()
     val isFa = language?.let { it == AppLanguage.Persian } ?: currentLocale.language.equals("fa", ignoreCase = true)

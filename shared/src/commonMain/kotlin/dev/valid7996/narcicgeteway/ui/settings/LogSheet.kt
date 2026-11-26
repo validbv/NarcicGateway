@@ -83,7 +83,7 @@ private enum class LogCategory(val tags: Set<String>) {
 }
 
 private fun categoriesFor(kind: String?): Set<LogCategory> = when (kind) {
-    VpnManager.KIND_XRAY, VpnManager.KIND_SNISPOOF, VpnManager.KIND_SINGBOX, VpnManager.KIND_AETHER -> setOf(LogCategory.Xray)
+    VpnManager.KIND_XRAY, VpnManager.KIND_SNISPOOF, VpnManager.KIND_SINGBOX, VpnManager.KIND_AETHER, VpnManager.KIND_NARCISSUS -> setOf(LogCategory.Xray)
     VpnManager.KIND_PSIPHON -> setOf(LogCategory.Psiphon)
     VpnManager.KIND_TOR -> setOf(LogCategory.Tor)
     VpnManager.KIND_DNS_TUNNEL -> setOf(LogCategory.Dns)

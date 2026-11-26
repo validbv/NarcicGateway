@@ -695,6 +695,32 @@ class ConfigRepository(private val store: KeyValueStore) {
         return profile
     }
 
+    fun addNarcissus(
+        settings: dev.valid7996.narcicgeteway.domain.config.NarcissusProfile,
+        name: String,
+        id: String? = null,
+        subscriptionId: String = "",
+        countryCode: String? = null,
+    ): VpnProfile {
+        val existing = id?.let { profile(it) }
+        val profile = VpnProfile.fromNarcissus(
+            settings = settings,
+            id = existing?.id ?: newId(),
+            addedAt = existing?.addedAt ?: currentTimeMillis(),
+            name = name,
+            subscriptionId = subscriptionId.ifBlank { existing?.subscriptionId ?: "" },
+            countryCode = countryCode ?: existing?.countryCode,
+        ).let { carryOver(existing, it) }
+        _profiles.value = if (existing != null) {
+            _profiles.value.map { if (it.id == profile.id) profile else it }
+        } else {
+            listOf(profile) + _profiles.value
+        }
+        persistProfiles()
+        if (_activeId.value == null && subscriptionId.isBlank()) setActive(profile.id)
+        return profile
+    }
+
     fun addSstp(
         settings: dev.valid7996.narcicgeteway.domain.config.SstpProfile,
         name: String,
@@ -993,6 +1019,7 @@ class ConfigRepository(private val store: KeyValueStore) {
             is ProfileSource.Ikev2 -> { addIkev2(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.Aether -> { addAether(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.Sstp -> { addSstp(src.settings, name, subscriptionId = subscriptionId); 1 }
+            is ProfileSource.Narcissus -> { addNarcissus(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.ProxyChain, is ProfileSource.CrossChain -> {
                 val ids = payload.members.map { link ->
                     val before = _profiles.value.map { it.id }.toSet()
@@ -1623,6 +1650,31 @@ class ConfigRepository(private val store: KeyValueStore) {
                 ?: throw IllegalArgumentException("unknown subscription")
 
             if (sub.url.isBlank()) return@runCatching 0
+            if (id == DEFAULT_SUB_FIREFOX_VPN) {
+                val response = runCatching { fetch(sub.url, DEFAULT_UA) }
+                    .getOrElse { throw SubscriptionUnreachableException(it) }
+                val previous = _profiles.value.filter { it.subscriptionId == id }
+                val previousActive = _activeId.value
+                val parsed = dev.valid7996.narcicgeteway.domain.narcissus.NarcissusBuiltInServers.parseRemoteSettingsToProfiles(
+                    rawJson = response.body,
+                    idGenerator = ::newId,
+                    addedAt = currentTimeMillis(),
+                    subscriptionId = id,
+                )
+                if (parsed.isEmpty()) throw IllegalArgumentException("no Firefox VPN locations in response")
+                val keptOthers = _profiles.value.filterNot { it.subscriptionId == id }
+                _profiles.value = keptOthers + parsed
+                persistProfiles()
+                reuseIdentities(id, previous)
+                if (previousActive != null && _activeId.value != previousActive && profile(previousActive) != null) {
+                    setActive(previousActive)
+                }
+                _subscriptions.value = _subscriptions.value.map {
+                    if (it.id == id) it.copy(lastUpdated = currentTimeMillis(), serverCount = parsed.size) else it
+                }
+                persistSubscriptions()
+                return@runCatching parsed.size
+            }
             val primaryUa = resolveUa(sub.userAgent)
             val response = runCatching { fetch(sub.url, primaryUa) }
                 .getOrElse { throw SubscriptionUnreachableException(it) }
@@ -1993,6 +2045,48 @@ class ConfigRepository(private val store: KeyValueStore) {
     )
 
     /**
+     * Seeds the ready-to-use Firefox VPN (Narcissus) server list locally so users see all
+     * locations right away and are prompted to sign in / create an account on connect.
+     */
+    fun ensureBuiltInNarcissusServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_FIREFOX_VPN }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_FIREFOX_VPN }
+        if (existingServers.isNotEmpty() && hasSub) return 0
+
+        val seeded = if (existingServers.isEmpty()) {
+            dev.valid7996.narcicgeteway.domain.narcissus.NarcissusBuiltInServers.defaultProfiles(
+                idGenerator = ::newId,
+                addedAt = currentTimeMillis(),
+                subscriptionId = DEFAULT_SUB_FIREFOX_VPN,
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            _profiles.value = _profiles.value + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_FIREFOX_VPN }
+        val sub = Subscription(
+            id = DEFAULT_SUB_FIREFOX_VPN,
+            name = dev.valid7996.narcicgeteway.domain.narcissus.NarcissusBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.narcissus.NarcissusBuiltInServers.REMOTE_SETTINGS_URL,
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_FIREFOX_VPN) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
+    /**
      * Writes the shipped subscriptions when the store has none, and with [autoFetch] fetches their
      * servers once, quietly. Also updates existing default subscription names to Persian and adds
      * any new default subscriptions (such as Spoof) on app updates.
@@ -2075,6 +2169,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         const val DEFAULT_SUB_SURFSHARK_WIREGUARD = "default-surfshark-wireguard"
         const val DEFAULT_SUB_SPOOF = "default-spoof"
         const val DEFAULT_SUB_HAMEDVPNS = "default-hamedvpns"
+        const val DEFAULT_SUB_FIREFOX_VPN = dev.valid7996.narcicgeteway.domain.narcissus.NarcissusBuiltInServers.SUBSCRIPTION_ID
         val DEFAULT_SUB_IRANCELL_URL: String get() = DefaultSubscriptionVault.irancellUrl
         val DEFAULT_SUB_MCI_URL: String get() = DefaultSubscriptionVault.mciUrl
         val DEFAULT_SUB_WIREGUARD_URL: String get() = DefaultSubscriptionVault.wireguardUrl
@@ -2101,6 +2196,7 @@ class ConfigRepository(private val store: KeyValueStore) {
             DEFAULT_SUB_SURFSHARK_WIREGUARD,
             DEFAULT_SUB_SPOOF,
             DEFAULT_SUB_HAMEDVPNS,
+            DEFAULT_SUB_FIREFOX_VPN,
         )
 
         fun isDefaultSubscription(id: String?): Boolean {

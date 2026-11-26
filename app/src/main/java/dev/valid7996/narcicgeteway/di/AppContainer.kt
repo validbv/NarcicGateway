@@ -16,24 +16,36 @@ import dev.valid7996.narcicgeteway.platform.DeviceIdentity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import libv2ray.Libv2ray
 
 class AppContainer(context: Context) {
     val settingsRepository: SettingsRepository = SettingsRepository(context)
     val configRepository: ConfigRepository = ConfigRepository(AndroidKeyValueStore(context, "nrg_configs")).apply {
+        ensureBuiltInNarcissusServers()
         // The shipped subscriptions land on the first start and fetch their servers once.
         if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             ensureDefaultSubscriptions(autoFetch = true)
         }
     }
+    val narcissusControlHost: dev.valid7996.narcicgeteway.core.NarcissusControlHost =
+        dev.valid7996.narcicgeteway.core.NarcissusControlHost(context)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     init {
         AppInfo.versionName = BuildConfig.VERSION_NAME
+        dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.setCoreAvailable(
+            dev.valid7996.narcicgeteway.core.NarcissusSupport.isBinaryAvailable(context),
+        )
+        scope.launch(Dispatchers.IO) {
+            narcissusControlHost.syncAccountsQuietly()
+        }
 
         DeviceIdentity.id = runCatching {
             android.provider.Settings.Secure.getString(
@@ -114,23 +126,32 @@ class AppContainer(context: Context) {
             }
         }
 
+        // Sleep reactively until the active locked profile actually expires instead of polling every second 24/7.
         scope.launch {
-            while (true) {
-                kotlinx.coroutines.delay(1000)
-                if (VpnManager.status.value.state.isActive) {
-                    val active = configRepository.activeProfile()
-                    val exp = active?.expiresAt
-                    if (active?.isLocked == true && exp != null && System.currentTimeMillis() >= exp) {
-                        android.util.Log.i("AppContainer", "Active locked profile has expired, disconnecting VPN")
-                        if (dev.valid7996.narcicgeteway.core.Ikev2Controller.isActive) {
-                            dev.valid7996.narcicgeteway.core.Ikev2Controller.stop(context)
-                        } else {
-                            dev.valid7996.narcicgeteway.core.AndroidVpn.stop(context)
-                        }
-                        VpnManager.onError(context.getString(dev.valid7996.narcicgeteway.R.string.zsx_expired))
-                    }
-                }
+            combine(
+                VpnManager.status.map { it.state.isActive }.distinctUntilChanged(),
+                configRepository.activeId,
+                configRepository.profiles,
+            ) { active, activeId, profiles ->
+                if (!active || activeId == null) null
+                else profiles.firstOrNull { it.id == activeId }?.takeIf { it.isLocked }?.expiresAt
             }
+                .distinctUntilChanged()
+                .collectLatest { exp ->
+                    if (exp == null) return@collectLatest
+                    while (true) {
+                        val remaining = exp - System.currentTimeMillis()
+                        if (remaining <= 0L) break
+                        kotlinx.coroutines.delay(remaining.coerceAtMost(60L * 60_000L))
+                    }
+                    android.util.Log.i("AppContainer", "Active locked profile has expired, disconnecting VPN")
+                    if (dev.valid7996.narcicgeteway.core.Ikev2Controller.isActive) {
+                        dev.valid7996.narcicgeteway.core.Ikev2Controller.stop(context)
+                    } else {
+                        dev.valid7996.narcicgeteway.core.AndroidVpn.stop(context)
+                    }
+                    VpnManager.onError(context.getString(dev.valid7996.narcicgeteway.R.string.zsx_expired))
+                }
         }
     }
 }

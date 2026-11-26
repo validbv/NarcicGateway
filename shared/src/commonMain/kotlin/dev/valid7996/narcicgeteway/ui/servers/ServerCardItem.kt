@@ -528,13 +528,22 @@ fun ExpiryCountdownBadge(
     fontWeight: FontWeight = FontWeight.Bold,
 ) {
     var now by remember(expiresAt) { mutableLongStateOf(currentTimeMillis()) }
+    val motionPaused = dev.valid7996.narcicgeteway.ui.theme.LocalMotionBudget.current ==
+        dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Paused
 
-    LaunchedEffect(expiresAt) {
+    dev.valid7996.narcicgeteway.ui.components.WhileStarted(expiresAt, motionPaused) {
+        if (motionPaused) return@WhileStarted
         while (true) {
             now = currentTimeMillis()
             val remainingMs = expiresAt - now
             if (remainingMs <= 0) break
-            delay(1000L)
+            // When >= 24h remain, only days/hours/minutes are shown, so minute-aligned ticks preserve display cleanly at 1/60th wakeups.
+            val waitMs = if (remainingMs >= 24L * 3_600_000L) {
+                (remainingMs % 60_000L).let { if (it == 0L) 60_000L else it }.coerceAtLeast(1_000L)
+            } else {
+                1_000L
+            }
+            delay(waitMs)
         }
     }
 

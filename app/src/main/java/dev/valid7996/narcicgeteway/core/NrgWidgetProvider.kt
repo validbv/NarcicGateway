@@ -91,6 +91,15 @@ open class NrgWidgetProvider : AppWidgetProvider() {
                         ctx.startActivity(connectIntent(ctx))
                     }
                 }
+                is StartPlanner.Plan.NeedsNarcissusAuth -> {
+                    dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                    ctx.startActivity(connectIntent(ctx))
+                }
                 else -> {
                     ctx.startActivity(connectIntent(ctx))
                 }
@@ -115,6 +124,18 @@ open class NrgWidgetProvider : AppWidgetProvider() {
             NrgWidgetToggleProvider::class.java,
             NrgWidgetProvider::class.java,
         )
+
+        fun hasAnyWidgets(ctx: Context): Boolean {
+            hasWidgets?.let { return it }
+            val mgr = android.appwidget.AppWidgetManager.getInstance(ctx) ?: return false
+            val active = PROVIDER_CLASSES.any { cls ->
+                runCatching {
+                    mgr.getAppWidgetIds(android.content.ComponentName(ctx, cls)).isNotEmpty()
+                }.getOrDefault(false)
+            }
+            hasWidgets = active
+            return active
+        }
 
         fun refresh(ctx: Context, force: Boolean = false) {
             if (hasWidgets == false && !force) return

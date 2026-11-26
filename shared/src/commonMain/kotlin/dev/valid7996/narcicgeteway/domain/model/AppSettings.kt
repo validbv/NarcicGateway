@@ -421,7 +421,7 @@ data class AppSettings(
     val fragmentInterval: String = "10-20",
     val fragmentMaxSplit: Int = 10,
 
-    val autoSelectCheckSeconds: Int = 30,
+    val autoSelectCheckSeconds: Int = 60,
 
     val autoSelectSweepMinutes: Int = 10,
 
@@ -447,7 +447,7 @@ data class AppSettings(
     val geoFilesSource: GeoFilesSource = GeoFilesSource.Loyalsoldier,
 
     val autoUpdateSubscriptions: Boolean = true,
-    val subscriptionUpdateIntervalHours: Int = 1,
+    val subscriptionUpdateIntervalHours: Int = 6,
     val autoTestAfterUpdate: Boolean = false,
     val autoRemoveInvalidAfterTest: Boolean = false,
     val autoSortAfterTest: Boolean = true,

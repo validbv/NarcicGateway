@@ -96,6 +96,25 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: native-soar, path: "out/*", retention-days: 5 }
 
+  narcissus:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.27.3" }
+      - name: Narcissus Firefox VPN core (tools/narcissus-core) for every ABI
+        run: |
+          set -e
+          OUT="$PWD/out" bash tools/build-narcissus.sh
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            so="out/$abi/libnarcissus.so"
+            [ -x "$so" ] || { echo "::error::$abi narcissus was not built"; exit 1; }
+            readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | grep -qv 0x4000 && { echo "::error::$abi narcissus is not 16 KB aligned"; exit 1; } || true
+          done
+          ls -lR out
+      - uses: actions/upload-artifact@v4
+        with: { name: native-narcissus, path: "out/*", retention-days: 5 }
+
   hev:
     runs-on: ubuntu-latest
     steps:

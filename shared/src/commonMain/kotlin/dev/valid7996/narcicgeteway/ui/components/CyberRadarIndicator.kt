@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import dev.valid7996.narcicgeteway.ui.theme.LocalMotionBudget
+import dev.valid7996.narcicgeteway.ui.theme.MotionBudget
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -30,25 +32,33 @@ fun CyberRadarIndicator(
     accentColor: Color = Color(0xFFFFE066),
     secondaryColor: Color = LocalContentColor.current,
 ) {
-    val transition = rememberInfiniteTransition(label = "cyber-radar")
-    val outerAngle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1150, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "outer-angle",
-    )
-    val innerAngle by transition.animateFloat(
-        initialValue = 360f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1650, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "inner-angle",
-    )
+    val animate = LocalMotionBudget.current != MotionBudget.Paused
+    val outerAngle: Float
+    val innerAngle: Float
+    if (animate) {
+        val transition = rememberInfiniteTransition(label = "cyber-radar")
+        outerAngle = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1150, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "outer-angle",
+        ).value
+        innerAngle = transition.animateFloat(
+            initialValue = 360f,
+            targetValue = 0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1650, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "inner-angle",
+        ).value
+    } else {
+        outerAngle = 35f
+        innerAngle = 140f
+    }
 
     Canvas(modifier = modifier) {
         val d = size.minDimension

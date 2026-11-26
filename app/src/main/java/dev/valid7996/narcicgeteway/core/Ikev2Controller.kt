@@ -211,33 +211,66 @@ object Ikev2Controller {
         synchronized(notifyLock) { notifying = true }
         showNotification(app, startedAt, 0, 0, 0, 0, force = true)
         metricsJob = metricsScope.launch {
-            var waitMs = dev.valid7996.narcicgeteway.domain.power.PowerPolicy.cadence(screenOn = true).tickMs
+            val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+            val wakeJob = launch {
+                kotlinx.coroutines.flow.combine(
+                    dev.valid7996.narcicgeteway.domain.power.PowerPolicy.screenAwake,
+                    dev.valid7996.narcicgeteway.domain.power.PowerPolicy.appInForeground,
+                    dev.valid7996.narcicgeteway.domain.power.PowerPolicy.powerSaveMode,
+                ) { sw, fg, ps -> Triple(sw, fg, ps) }.collect { (sw, fg, _) ->
+                    if (sw && fg) wake.trySend(Unit)
+                }
+            }
+            var waitMs = dev.valid7996.narcicgeteway.domain.power.PowerPolicy.cadence(
+                screenOn = runCatching { power?.isInteractive }.getOrNull() ?: true,
+                appInForeground = dev.valid7996.narcicgeteway.domain.power.PowerPolicy.appInForeground.value,
+                showSpeedNotification = true,
+                powerSaveMode = runCatching { power?.isPowerSaveMode == true }.getOrDefault(false),
+            ).tickMs
             var wasAwake = true
-            while (isActive) {
-                delay(waitMs)
-                if (activeRemark == null) break
-                val awake = runCatching { power?.isInteractive }.getOrNull() ?: true
-                waitMs = dev.valid7996.narcicgeteway.domain.power.PowerPolicy.cadence(screenOn = awake).tickMs
-                val rx = android.net.TrafficStats.getTotalRxBytes()
-                val tx = android.net.TrafficStats.getTotalTxBytes()
+            try {
+                while (isActive) {
+                    kotlinx.coroutines.withTimeoutOrNull(waitMs) { wake.receive() }
+                    if (activeRemark == null) break
+                    val awake = runCatching { power?.isInteractive }.getOrNull() ?: true
+                    val powerSave = runCatching { power?.isPowerSaveMode }.getOrNull()
+                        ?: dev.valid7996.narcicgeteway.domain.power.PowerPolicy.powerSaveMode.value
+                    val speedSurface = (runCatching {
+                        (app as dev.valid7996.narcicgeteway.NrgSecureApp).container.settingsRepository.settings.value.speedInNotification
+                    }.getOrDefault(false)) || NrgWidgetProvider.hasAnyWidgets(app)
+                    waitMs = dev.valid7996.narcicgeteway.domain.power.PowerPolicy.cadence(
+                        screenOn = awake,
+                        appInForeground = dev.valid7996.narcicgeteway.domain.power.PowerPolicy.appInForeground.value,
+                        showSpeedNotification = speedSurface,
+                        powerSaveMode = powerSave,
+                    ).tickMs
+                    if (!awake) {
+                        wasAwake = false
+                        continue
+                    }
+                    val rx = android.net.TrafficStats.getTotalRxBytes()
+                    val tx = android.net.TrafficStats.getTotalTxBytes()
 
-                val down = if (rx >= 0 && lastRx >= 0 && rx >= lastRx) rx - lastRx else 0L
-                val up = if (tx >= 0 && lastTx >= 0 && tx >= lastTx) tx - lastTx else 0L
-                lastRx = rx
-                lastTx = tx
-                totalDown += down
-                totalUp += up
-                val now = android.os.SystemClock.elapsedRealtime()
-                val spanMs = (now - lastAt).coerceAtLeast(1L)
-                lastAt = now
-                val downBps = down * 1000L / spanMs
-                val upBps = up * 1000L / spanMs
-                VpnManager.onMetrics(
-                    ((System.currentTimeMillis() - startedAt) / 1000).toInt(),
-                    downBps, upBps, totalDown, totalUp,
-                )
-                if (awake) showNotification(app, startedAt, downBps, upBps, totalDown, totalUp, force = !wasAwake)
-                wasAwake = awake
+                    val down = if (rx >= 0 && lastRx >= 0 && rx >= lastRx) rx - lastRx else 0L
+                    val up = if (tx >= 0 && lastTx >= 0 && tx >= lastTx) tx - lastTx else 0L
+                    lastRx = rx
+                    lastTx = tx
+                    totalDown += down
+                    totalUp += up
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val spanMs = (now - lastAt).coerceAtLeast(1L)
+                    lastAt = now
+                    val downBps = down * 1000L / spanMs
+                    val upBps = up * 1000L / spanMs
+                    VpnManager.onMetrics(
+                        ((System.currentTimeMillis() - startedAt) / 1000).toInt(),
+                        downBps, upBps, totalDown, totalUp,
+                    )
+                    showNotification(app, startedAt, downBps, upBps, totalDown, totalUp, force = !wasAwake)
+                    wasAwake = true
+                }
+            } finally {
+                wakeJob.cancel()
             }
         }
     }

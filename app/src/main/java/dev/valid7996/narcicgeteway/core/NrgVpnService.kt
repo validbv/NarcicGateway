@@ -78,6 +78,7 @@ private var bentoCard: Boolean = false
     private var rstaHeld = false
     private var openConnect: OpenConnectController? = null
     private var sstp: dev.valid7996.narcicgeteway.core.sstp.SstpController? = null
+    private var narcissus: NarcissusController? = null
     private var singBox: SingBoxEngine? = null
 
     private var singBoxLastUp = 0L
@@ -220,6 +221,16 @@ private var bentoCard: Boolean = false
                     VpnManager.onError(getString(R.string.engine_ikev2_needs_app))
                     stopEverything()
                 }
+                is StartPlanner.Plan.NeedsNarcissusAuth -> {
+                    dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                    VpnManager.onError("ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید")
+                    stopEverything()
+                }
                 is StartPlanner.Plan.Failure -> {
                     VpnManager.onError(plan.message)
                     stopEverything()
@@ -323,6 +334,7 @@ private var bentoCard: Boolean = false
         when (kind) {
             VpnManager.KIND_PSIPHON -> startPsiphon(configJson, descriptor, tunMtu)
             VpnManager.KIND_AETHER -> startAether(configJson, descriptor, tunMtu)
+            VpnManager.KIND_NARCISSUS -> startNarcissus(configJson, descriptor, tunMtu)
             VpnManager.KIND_DNS_TUNNEL -> startDnsTunnel(configJson, descriptor, tunMtu, settings)
             VpnManager.KIND_MASTERDNS -> startMasterDns(configJson, descriptor, tunMtu, settings)
             VpnManager.KIND_WHITEDNS -> startWhiteDns(configJson, descriptor, tunMtu, settings)
@@ -943,6 +955,7 @@ private var bentoCard: Boolean = false
             VpnManager.KIND_WHITEDNS -> startWhiteDns(configJson, null, mtu, settings)
             VpnManager.KIND_TOR -> startTor(settings, null, mtu)
             VpnManager.KIND_SSH -> startSsh(configJson, null, mtu, settings)
+            VpnManager.KIND_NARCISSUS -> startNarcissus(configJson, null, mtu)
         }
     }
 
@@ -1177,6 +1190,24 @@ private var bentoCard: Boolean = false
         if (!controller.start()) stopEverything()
     }
 
+    private fun startNarcissus(configJson: String, descriptor: ParcelFileDescriptor?, tunMtu: Int) {
+        val bridged = java.util.concurrent.atomic.AtomicBoolean(false)
+        val controller = NarcissusController(
+            context = this,
+            profileJson = configJson,
+            onEstablished = { port ->
+                if (bridged.compareAndSet(false, true)) {
+                    bridgeEngine(descriptor, port, tunMtu)
+                }
+            },
+            onStopped = { reason ->
+                onTunnelFailed(reason)
+            },
+        )
+        narcissus = controller
+        if (!controller.start()) stopEverything()
+    }
+
     private fun bridge(
         descriptor: ParcelFileDescriptor,
         socksPort: Int,
@@ -1280,6 +1311,7 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_SSH -> "SSH"
         VpnManager.KIND_OPENCONNECT -> "OpenConnect"
         VpnManager.KIND_SSTP -> "MS-SSTP"
+        VpnManager.KIND_NARCISSUS -> "Firefox VPN"
         VpnManager.KIND_SINGBOX -> "sing-box"
         VpnManager.KIND_IKEV2 -> "IKEv2"
         VpnManager.KIND_SNISPOOF -> "Xray · SNI"
@@ -1297,6 +1329,7 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_MHRV -> "MHRV Relay"
         VpnManager.KIND_TOR -> "Tor"
         VpnManager.KIND_SSH -> "SSH"
+        VpnManager.KIND_NARCISSUS -> "Firefox VPN"
         else -> "Xray"
     }
 
@@ -1374,16 +1407,28 @@ private var bentoCard: Boolean = false
     private fun registerScreenReceiver() {
         if (screenReceiver != null) return
         isScreenAwake = runCatching { powerManager.isInteractive }.getOrDefault(true)
+        dev.valid7996.narcicgeteway.domain.power.PowerPolicy.setScreenAwake(isScreenAwake)
+        val powerSaveNow = runCatching { powerManager.isPowerSaveMode }.getOrDefault(false)
+        dev.valid7996.narcicgeteway.domain.power.PowerPolicy.setPowerSaveMode(powerSaveNow)
         val receiver = object : android.content.BroadcastReceiver() {
             override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
                 when (intent?.action) {
                     android.content.Intent.ACTION_SCREEN_ON,
                     android.content.Intent.ACTION_USER_PRESENT -> {
                         isScreenAwake = true
+                        dev.valid7996.narcicgeteway.domain.power.PowerPolicy.setScreenAwake(true)
+                        singBox?.setAwake(true)
                         statsWake.trySend(Unit)
                     }
                     android.content.Intent.ACTION_SCREEN_OFF -> {
                         isScreenAwake = false
+                        dev.valid7996.narcicgeteway.domain.power.PowerPolicy.setScreenAwake(false)
+                        singBox?.setAwake(false)
+                    }
+                    android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
+                        val ps = runCatching { powerManager.isPowerSaveMode }.getOrDefault(false)
+                        dev.valid7996.narcicgeteway.domain.power.PowerPolicy.setPowerSaveMode(ps)
+                        statsWake.trySend(Unit)
                     }
                 }
             }
@@ -1392,6 +1437,7 @@ private var bentoCard: Boolean = false
             addAction(android.content.Intent.ACTION_SCREEN_ON)
             addAction(android.content.Intent.ACTION_SCREEN_OFF)
             addAction(android.content.Intent.ACTION_USER_PRESENT)
+            addAction(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
         }
         runCatching {
             androidx.core.content.ContextCompat.registerReceiver(
@@ -1412,134 +1458,164 @@ private var bentoCard: Boolean = false
         lastUidTx = -1L
         statsJob = scope.launch {
             val startedAt = android.os.SystemClock.elapsedRealtime()
-            var lastTickAt = startedAt
+            var lastSampleAt = startedAt
             var elapsed: Int
             var totalDown = 0L
             var totalUp = 0L
 
-            var waitMs = dev.valid7996.narcicgeteway.domain.power.PowerPolicy.cadence(screenOn = isScreenAwake).tickMs
+            var waitMs = dev.valid7996.narcicgeteway.domain.power.PowerPolicy.cadence(
+                screenOn = isScreenAwake,
+                appInForeground = dev.valid7996.narcicgeteway.domain.power.PowerPolicy.appInForeground.value,
+                showSpeedNotification = showSpeed || NrgWidgetProvider.hasAnyWidgets(this@NrgVpnService),
+                powerSaveMode = dev.valid7996.narcicgeteway.domain.power.PowerPolicy.powerSaveMode.value,
+            ).tickMs
             var lastPollSec = 0
             var lastNotifySec = 0
             var wasAwake = true
             var shownKey: String? = null
             var engineDeadSince = -1L
-            while (isActive) {
-                kotlinx.coroutines.withTimeoutOrNull(waitMs) { statsWake.receive() }
-                val running = when (kind) {
-                    VpnManager.KIND_PSIPHON -> psiphon?.isRunning == true
-                    VpnManager.KIND_DNS_TUNNEL -> dnsTunnel?.isRunning == true
-                    VpnManager.KIND_MASTERDNS -> masterDns?.isRunning == true
-                    VpnManager.KIND_WHITEDNS -> whiteDns?.isRunning == true
-                    VpnManager.KIND_MHRV -> mhrv?.isRunning == true
-                    VpnManager.KIND_TOR -> tor?.isRunning == true
-                    VpnManager.KIND_SSH -> ssh?.isRunning == true
-                    VpnManager.KIND_OPENCONNECT -> openConnect?.isRunning == true
-                    VpnManager.KIND_SSTP -> sstp?.isRunning == true
-                    VpnManager.KIND_SINGBOX -> singBox?.isRunning == true
-                    // Aether had no branch here and fell through to Xray's: with the exit proxy down (or a command
-                    // that dials out on its own) Xray never runs, so the tunnel was torn down at the first tick.
-                    VpnManager.KIND_AETHER -> aether?.isRunning == true
-
-                    VpnManager.KIND_CROSS_CHAIN ->
-                        engineAlive(crossInnerKind, outer = false) && engineAlive(crossOuterKind, outer = true)
-                    else -> XrayController.isRunning
+            val wakeJob = launch {
+                kotlinx.coroutines.flow.combine(
+                    dev.valid7996.narcicgeteway.domain.power.PowerPolicy.appInForeground,
+                    dev.valid7996.narcicgeteway.domain.power.PowerPolicy.powerSaveMode,
+                ) { fg, ps -> fg to ps }.drop(1).collect { (fg, _) ->
+                    if (fg) statsWake.trySend(Unit)
                 }
-                if (!running) {
-                    // A single stray reading must not tear a working tunnel down: the core probe
-                    // can briefly report not-running. Declare the engine lost only when it stays
-                    // gone, and log once what the core had last said, for diagnoses.
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    if (engineDeadSince < 0) {
-                        engineDeadSince = now
-                        val coreError = XrayController.lastError ?: FrontCore.lastError
-                        LogBus.append("W/engine $kind did not answer the alive check; confirming" +
-                            (coreError?.let { " (core said: $it)" } ?: ""))
-                        Log.w(TAG, "engine $kind not running; last core error: ${coreError ?: "none"}")
+            }
+            try {
+                while (isActive) {
+                    kotlinx.coroutines.withTimeoutOrNull(waitMs) { statsWake.receive() }
+                    val running = when (kind) {
+                        VpnManager.KIND_PSIPHON -> psiphon?.isRunning == true
+                        VpnManager.KIND_DNS_TUNNEL -> dnsTunnel?.isRunning == true
+                        VpnManager.KIND_MASTERDNS -> masterDns?.isRunning == true
+                        VpnManager.KIND_WHITEDNS -> whiteDns?.isRunning == true
+                        VpnManager.KIND_MHRV -> mhrv?.isRunning == true
+                        VpnManager.KIND_TOR -> tor?.isRunning == true
+                        VpnManager.KIND_SSH -> ssh?.isRunning == true
+                        VpnManager.KIND_OPENCONNECT -> openConnect?.isRunning == true
+                        VpnManager.KIND_SSTP -> sstp?.isRunning == true
+                        VpnManager.KIND_SINGBOX -> singBox?.isRunning == true
+                        // Aether had no branch here and fell through to Xray's: with the exit proxy down (or a command
+                        // that dials out on its own) Xray never runs, so the tunnel was torn down at the first tick.
+                        VpnManager.KIND_AETHER -> aether?.isRunning == true
+                        VpnManager.KIND_NARCISSUS -> narcissus?.isRunning == true
+
+                        VpnManager.KIND_CROSS_CHAIN ->
+                            engineAlive(crossInnerKind, outer = false) && engineAlive(crossOuterKind, outer = true)
+                        else -> XrayController.isRunning
                     }
-                    if (now - engineDeadSince >= ENGINE_LOST_AFTER_MS) {
-                        LogBus.append("E/engine $kind stayed down; stopping the tunnel")
-                        onTunnelFailed(null)
+                    if (!running) {
+                        // A single stray reading must not tear a working tunnel down: the core probe
+                        // can briefly report not-running. Declare the engine lost only when it stays
+                        // gone, and log once what the core had last said, for diagnoses.
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (engineDeadSince < 0) {
+                            engineDeadSince = now
+                            val coreError = XrayController.lastError ?: FrontCore.lastError
+                            LogBus.append("W/engine $kind did not answer the alive check; confirming" +
+                                (coreError?.let { " (core said: $it)" } ?: ""))
+                            Log.w(TAG, "engine $kind not running; last core error: ${coreError ?: "none"}")
+                        }
+                        if (now - engineDeadSince >= ENGINE_LOST_AFTER_MS) {
+                            LogBus.append("E/engine $kind stayed down; stopping the tunnel")
+                            onTunnelFailed(null)
+                            break
+                        }
+                        continue
+                    }
+                    engineDeadSince = -1L
+                    val activeProfile = container.configRepository.activeProfile()
+                    val exp = activeProfile?.expiresAt
+                    if (activeProfile?.isLocked == true && exp != null && System.currentTimeMillis() >= exp) {
+                        Log.i(TAG, "Active locked profile has expired; disconnecting VPN immediately")
+                        userStop = true
+                        stopEverything()
+                        VpnManager.onError(getString(R.string.zsx_expired))
                         break
                     }
-                    continue
-                }
-                engineDeadSince = -1L
-                val activeProfile = container.configRepository.activeProfile()
-                val exp = activeProfile?.expiresAt
-                if (activeProfile?.isLocked == true && exp != null && System.currentTimeMillis() >= exp) {
-                    Log.i(TAG, "Active locked profile has expired; disconnecting VPN immediately")
-                    userStop = true
-                    stopEverything()
-                    VpnManager.onError(getString(R.string.zsx_expired))
-                    break
-                }
-                val now = android.os.SystemClock.elapsedRealtime()
-                val spanMs = (now - lastTickAt).coerceAtLeast(1L)
-                lastTickAt = now
-                elapsed = ((now - startedAt) / 1000).toInt()
-                val awake = isScreenAwake
-                val cadence = dev.valid7996.narcicgeteway.domain.power.PowerPolicy.cadence(screenOn = awake)
-                waitMs = cadence.tickMs
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    elapsed = ((now - startedAt) / 1000).toInt()
+                    val awake = isScreenAwake
+                    val foreground = dev.valid7996.narcicgeteway.domain.power.PowerPolicy.appInForeground.value
+                    val powerSave = dev.valid7996.narcicgeteway.domain.power.PowerPolicy.powerSaveMode.value
+                    val hasWidgets = NrgWidgetProvider.hasAnyWidgets(this@NrgVpnService)
+                    val cadence = dev.valid7996.narcicgeteway.domain.power.PowerPolicy.cadence(
+                        screenOn = awake,
+                        appInForeground = foreground,
+                        showSpeedNotification = showSpeed || hasWidgets,
+                        powerSaveMode = powerSave,
+                    )
+                    waitMs = cadence.tickMs
 
-                val pollEvery = cadence.autoPollSeconds
-                if (autoSelectSession && elapsed - lastPollSec >= pollEvery) {
-                    lastPollSec = elapsed
-                    pollAutoSelect()
-                }
-
-                val (down, up) = if (FrontCore.isRunning) FrontCore.readTrafficDelta() else when (kind) {
-                    VpnManager.KIND_XRAY, VpnManager.KIND_SNISPOOF -> XrayController.readTrafficDelta()
-
-                    // The core and its carriers are processes of this app, so their sockets are the tunnel's own traffic.
-                    VpnManager.KIND_PSIPHON, VpnManager.KIND_AETHER -> uidTrafficDelta()
-                    VpnManager.KIND_OPENCONNECT -> { openConnect?.pokeStats(); openConnect?.trafficDelta() ?: (0L to 0L) }
-                    VpnManager.KIND_SSTP -> sstp?.trafficDelta() ?: (0L to 0L)
-                    VpnManager.KIND_MHRV -> socksShim?.readDelta() ?: (0L to 0L)
-
-                    VpnManager.KIND_SINGBOX -> singBox?.let { engine ->
-                        val down = (engine.downlinkTotal - singBoxLastDown).coerceAtLeast(0)
-                        val up = (engine.uplinkTotal - singBoxLastUp).coerceAtLeast(0)
-                        singBoxLastDown = engine.downlinkTotal
-                        singBoxLastUp = engine.uplinkTotal
-                        down to up
-                    } ?: (0L to 0L)
-
-                    else -> when (crossInnerKind) {
-                        VpnManager.KIND_PSIPHON -> uidTrafficDelta()
-                        VpnManager.KIND_DNS_TUNNEL, VpnManager.KIND_MASTERDNS, VpnManager.KIND_WHITEDNS,
-                        VpnManager.KIND_TOR, VpnManager.KIND_SSH ->
-                            socksShim?.readDelta() ?: (0L to 0L)
-                        else -> XrayController.readTrafficDelta()
+                    // Skip JNI stats, StatusMessage parsing, notifications, and widgets while screen is off.
+                    if (!awake) {
+                        wasAwake = false
+                        continue
                     }
-                }
-                totalDown += down
-                totalUp += up
 
-                val downBps = down * 1000L / spanMs
-                val upBps = up * 1000L / spanMs
-                VpnManager.onMetrics(elapsed, downBps, upBps, totalDown, totalUp)
-                lastDownBps = downBps
-                lastUpBps = upBps
-                lastTotalDown = totalDown
-                lastTotalUp = totalUp
+                    val woke = !wasAwake
+                    wasAwake = true
+                    val pollEvery = cadence.autoPollSeconds
+                    if (autoSelectSession && (woke || elapsed - lastPollSec >= pollEvery)) {
+                        lastPollSec = elapsed
+                        pollAutoSelect()
+                    }
 
-                if (!awake) {
-                    wasAwake = false
-                    continue
-                }
-                val woke = !wasAwake
-                wasAwake = true
-                if (woke || (cadence.notifySeconds > 0 && elapsed - lastNotifySec >= cadence.notifySeconds)) {
-                    lastNotifySec = elapsed
-                    if (showSpeed) {
-                        val key = notificationKey(downBps, upBps, totalDown, totalUp, elapsed)
-                        if (woke || key != shownKey) {
-                            shownKey = key
-                            notify(connectedNotification(downBps, upBps, totalDown, totalUp))
+                    val spanMs = (now - lastSampleAt).coerceAtLeast(1L)
+                    lastSampleAt = now
+                    val (down, up) = if (FrontCore.isRunning) FrontCore.readTrafficDelta() else when (kind) {
+                        VpnManager.KIND_XRAY, VpnManager.KIND_SNISPOOF -> XrayController.readTrafficDelta()
+
+                        // The core and its carriers are processes of this app, so their sockets are the tunnel's own traffic.
+                        VpnManager.KIND_PSIPHON, VpnManager.KIND_AETHER, VpnManager.KIND_NARCISSUS -> uidTrafficDelta()
+                        VpnManager.KIND_OPENCONNECT -> { openConnect?.pokeStats(); openConnect?.trafficDelta() ?: (0L to 0L) }
+                        VpnManager.KIND_SSTP -> sstp?.trafficDelta() ?: (0L to 0L)
+                        VpnManager.KIND_MHRV -> socksShim?.readDelta() ?: (0L to 0L)
+
+                        VpnManager.KIND_SINGBOX -> singBox?.let { engine ->
+                            val down = (engine.downlinkTotal - singBoxLastDown).coerceAtLeast(0)
+                            val up = (engine.uplinkTotal - singBoxLastUp).coerceAtLeast(0)
+                            singBoxLastDown = engine.downlinkTotal
+                            singBoxLastUp = engine.uplinkTotal
+                            down to up
+                        } ?: (0L to 0L)
+
+                        else -> when (crossInnerKind) {
+                            VpnManager.KIND_PSIPHON -> uidTrafficDelta()
+                            VpnManager.KIND_DNS_TUNNEL, VpnManager.KIND_MASTERDNS, VpnManager.KIND_WHITEDNS,
+                            VpnManager.KIND_TOR, VpnManager.KIND_SSH ->
+                                socksShim?.readDelta() ?: (0L to 0L)
+                            else -> XrayController.readTrafficDelta()
                         }
                     }
-                    NrgWidgetProvider.refresh(this@NrgVpnService)
+                    totalDown += down
+                    totalUp += up
+
+                    val downBps = down * 1000L / spanMs
+                    val upBps = up * 1000L / spanMs
+                    VpnManager.onMetrics(elapsed, downBps, upBps, totalDown, totalUp)
+                    lastDownBps = downBps
+                    lastUpBps = upBps
+                    lastTotalDown = totalDown
+                    lastTotalUp = totalUp
+
+                    if (woke || (cadence.notifySeconds > 0 && elapsed - lastNotifySec >= cadence.notifySeconds)) {
+                        lastNotifySec = elapsed
+                        if (showSpeed) {
+                            val key = notificationKey(downBps, upBps, totalDown, totalUp, elapsed)
+                            if (woke || key != shownKey) {
+                                shownKey = key
+                                notify(connectedNotification(downBps, upBps, totalDown, totalUp))
+                            }
+                        }
+                        if (hasWidgets) {
+                            NrgWidgetProvider.refresh(this@NrgVpnService)
+                        }
+                    }
                 }
+            } finally {
+                wakeJob.cancel()
             }
         }
     }
@@ -1724,6 +1800,7 @@ private var bentoCard: Boolean = false
         if (rstaHeld) { RstaSpoofClient.release(this); rstaHeld = false } else RstaSpoofClient.stop(this)
         openConnect?.stop(); openConnect = null
         sstp?.stop(); sstp = null
+        narcissus?.stop(); narcissus = null
         singBox?.stop(); singBox = null
         socksShim?.stop(); socksShim = null
         outerPsiphon?.stop(); outerPsiphon = null

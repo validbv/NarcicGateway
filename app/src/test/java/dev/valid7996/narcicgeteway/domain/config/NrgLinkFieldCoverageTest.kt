@@ -77,6 +77,10 @@ class NrgLinkFieldCoverageTest {
         assertAllFieldsPresent("PsiphonProfile.kt", "PsiphonProfile", ProfileSource.Psiphon(PsiphonProfile()))
 
     @Test
+    fun `narcissus carries every field`() =
+        assertAllFieldsPresent("NarcissusProfile.kt", "NarcissusProfile", ProfileSource.Narcissus(NarcissusProfile()))
+
+    @Test
     fun `a fully populated openconnect profile is byte-for-byte identical after a round trip`() {
         val p = OpenConnectProfile(
             server = "https://vpn.example.com:8443/grp", protocol = OpenConnectProfile.PROTO_PULSE,

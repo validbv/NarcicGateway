@@ -254,6 +254,15 @@ internal fun CardActionHosts(
                     },
                 )
             }
+            target.isNarcissus -> {
+                dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.requestAuth(
+                    profileId = target.id,
+                    serverName = target.name,
+                    autoConnectAfterAuth = false,
+                    reason = null,
+                )
+                onDismissEdit()
+            }
             target.isIkev2 -> {
                 Ikev2Sheet(
                     initial = target.ikev2Settings(),

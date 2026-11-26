@@ -7,6 +7,7 @@ import dev.valid7996.narcicgeteway.data.config.ConfigRepository
 import dev.valid7996.narcicgeteway.desktop.engines.AetherDriver
 import dev.valid7996.narcicgeteway.desktop.engines.DnsTunnelDriver
 import dev.valid7996.narcicgeteway.desktop.engines.Ikev2Driver
+import dev.valid7996.narcicgeteway.desktop.engines.NarcissusDriver
 import dev.valid7996.narcicgeteway.desktop.engines.PsiphonDriver
 import dev.valid7996.narcicgeteway.desktop.engines.SingBoxDriver
 import dev.valid7996.narcicgeteway.desktop.engines.SniSpoofDriver
@@ -45,6 +46,7 @@ class DesktopConnectionManager(
     private val planner: DesktopPlanner,
     private val scope: CoroutineScope,
     private val onToast: (String) -> Unit,
+    private val narcissusDriver: NarcissusDriver = NarcissusDriver(),
 ) {
     private val busy = AtomicBoolean(false)
 
@@ -95,6 +97,16 @@ class DesktopConnectionManager(
         scope.launch(Dispatchers.IO) {
             try {
                 val plan = planner.plan(profile)
+                if (plan is DesktopPlanner.Plan.NeedsNarcissusAuth) {
+                    VpnManager.onDisconnected()
+                    dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                    return@launch
+                }
                 if (plan is DesktopPlanner.Plan.Failure) {
                     LogBus.append("E/DesktopVpn ${plan.message}")
                     VpnManager.onError(plan.message)
@@ -226,6 +238,10 @@ class DesktopConnectionManager(
         return when (plan) {
             is DesktopPlanner.Plan.Failure -> Result.failure(IllegalStateException(plan.message))
 
+            is DesktopPlanner.Plan.NeedsNarcissusAuth -> Result.failure(
+                IllegalStateException("ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید"),
+            )
+
             is DesktopPlanner.Plan.Xray -> {
                 VpnManager.setActiveKind(plan.kind)
                 val prepared = xrayDriver.prepareConfig(
@@ -349,6 +365,13 @@ class DesktopConnectionManager(
                         aetherDriver.activePeerHost?.takeIf { it.isNotBlank() }?.let { add(it) }
                     }
                     wrapWithHttpAndStatsBridge(plan.remark, socks, plan.socksPort, settings, bypassHosts = bypass)
+                }
+            }
+
+            is DesktopPlanner.Plan.Narcissus -> {
+                VpnManager.setActiveKind(VpnManager.KIND_NARCISSUS)
+                narcissusDriver.start(plan.profile).flatMap { socks ->
+                    wrapWithHttpAndStatsBridge(plan.remark, socks, plan.socksPort, settings)
                 }
             }
 
@@ -542,6 +565,7 @@ class DesktopConnectionManager(
                     VpnManager.KIND_SNISPOOF -> !xrayDriver.isAlive() || !sniSpoofDriver.isAlive()
                     VpnManager.KIND_SINGBOX, VpnManager.KIND_OPENCONNECT -> !singBoxDriver.isAlive()
                     VpnManager.KIND_PSIPHON -> !psiphonDriver.isAlive()
+                    VpnManager.KIND_NARCISSUS -> !narcissusDriver.isAlive() || !bridgeXrayDriver.isAlive()
                     VpnManager.KIND_IKEV2 -> {
                         systemMissCount = if (ikev2Driver.isConnected()) 0 else systemMissCount + 1
                         systemMissCount >= 2
@@ -582,6 +606,7 @@ class DesktopConnectionManager(
         runCatching { psiphonDriver.stop() }
         runCatching { dnsTunnelDriver.stop() }
         runCatching { aetherDriver.stop() }
+        runCatching { narcissusDriver.stopTunnel() }
         runCatching { sniSpoofDriver.stop() }
         runCatching { sshController?.stop() }
         sshController = null

@@ -13,9 +13,9 @@ class DesktopBundledEnginesTest {
             return
         }
         val required = when (HostOs.current) {
-            HostOs.WINDOWS -> listOf("xray.exe", "hev-socks5-tunnel.exe", "zeptun.exe", "zeddns.exe", "psiphon.exe", "wintun.dll", "libcronet.dll")
-            HostOs.LINUX -> listOf("xray", "hev-socks5-tunnel", "zeddns", "psiphon", "libcronet.so")
-            HostOs.MACOS -> listOf("xray", "hev-socks5-tunnel", "zeptun", "zeddns", "psiphon")
+            HostOs.WINDOWS -> listOf("xray.exe", "hev-socks5-tunnel.exe", "zeptun.exe", "zeddns.exe", "psiphon.exe", "narcissus.exe", "wintun.dll", "libcronet.dll")
+            HostOs.LINUX -> listOf("xray", "hev-socks5-tunnel", "zeddns", "psiphon", "narcissus", "libcronet.so")
+            HostOs.MACOS -> listOf("xray", "hev-socks5-tunnel", "zeptun", "zeddns", "psiphon", "narcissus")
         }
         required.forEach { file ->
             assertTrue(

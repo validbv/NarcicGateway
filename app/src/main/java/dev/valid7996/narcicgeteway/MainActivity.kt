@@ -190,8 +190,52 @@ class MainActivity : ComponentActivity() {
         LocaleManager.reassert(SettingsRepository.readLanguageTag(this))
     }
 
+    private var powerSaveReceiver: android.content.BroadcastReceiver? = null
+
+    override fun onStart() {
+        super.onStart()
+        dev.valid7996.narcicgeteway.domain.power.PowerPolicy.setAppForeground(true)
+        syncDevicePowerState()
+        registerPowerSaveReceiver()
+    }
+
+    override fun onStop() {
+        unregisterPowerSaveReceiver()
+        dev.valid7996.narcicgeteway.domain.power.PowerPolicy.setAppForeground(false)
+        super.onStop()
+    }
+
+    private fun syncDevicePowerState() {
+        val pm = getSystemService(android.os.PowerManager::class.java) ?: return
+        runCatching {
+            dev.valid7996.narcicgeteway.domain.power.PowerPolicy.setScreenAwake(pm.isInteractive)
+            dev.valid7996.narcicgeteway.domain.power.PowerPolicy.setPowerSaveMode(pm.isPowerSaveMode)
+        }
+    }
+
+    private fun registerPowerSaveReceiver() {
+        if (powerSaveReceiver != null) return
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                syncDevicePowerState()
+            }
+        }
+        val filter = android.content.IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                this, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }.onSuccess { powerSaveReceiver = receiver }
+    }
+
+    private fun unregisterPowerSaveReceiver() {
+        powerSaveReceiver?.let { runCatching { unregisterReceiver(it) } }
+        powerSaveReceiver = null
+    }
+
     override fun onResume() {
         super.onResume()
+        syncDevicePowerState()
         runCatching { dev.valid7996.narcicgeteway.core.Ikev2Controller.resync(this) }
     }
 
@@ -282,6 +326,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalPlatform provides androidPlatform,
                     dev.valid7996.narcicgeteway.ui.servers.LocalAetherActions provides aetherActions,
+                    dev.valid7996.narcicgeteway.ui.servers.LocalNarcissusActions provides (application as NrgSecureApp).container.narcissusControlHost.actions,
                 ) {
                     val aiBridge = androidx.compose.runtime.remember {
                         dev.valid7996.narcicgeteway.ai.AndroidAiBridge.create(
@@ -333,6 +378,7 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                     dev.valid7996.narcicgeteway.ui.OpenConnectSsoDialog()
+                    dev.valid7996.narcicgeteway.ui.NarcissusWebSignInDialog()
                 }
             }
         }
@@ -385,6 +431,14 @@ class MainActivity : ComponentActivity() {
             }
             when (plan) {
                 is StartPlanner.Plan.Ikev2 -> startIkev2(plan.remark, plan.profile)
+                is StartPlanner.Plan.NeedsNarcissusAuth -> {
+                    dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                }
                 is StartPlanner.Plan.Failure -> toast(plan.message)
                 is StartPlanner.Plan.Start -> {
                     if (plan.proxyOnly) {

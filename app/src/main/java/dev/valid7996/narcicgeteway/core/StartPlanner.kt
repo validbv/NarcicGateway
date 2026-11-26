@@ -48,6 +48,12 @@ class StartPlanner(context: Context) {
 
         data class Ikev2(val remark: String, val profile: Ikev2Profile) : Plan
 
+        data class NeedsNarcissusAuth(
+            val profileId: String,
+            val remark: String,
+            val reason: String? = null,
+        ) : Plan
+
         data class Failure(val message: String) : Plan
     }
 
@@ -62,6 +68,14 @@ class StartPlanner(context: Context) {
         }
         val effective = profile.resolveUnsealed() ?: profile
         effective.ikev2Settings()?.let { return Plan.Ikev2(profile.name, it) }
+        effective.narcissusSettings()?.let {
+            if (!NarcissusSupport.isBinaryAvailable(appContext)) {
+                return Plan.Failure("هسته Firefox VPN (libnarcissus.so) در این نسخه موجود نیست")
+            }
+            if (!NarcissusSupport.hasUsableAccount(appContext)) {
+                return Plan.NeedsNarcissusAuth(profile.id, profile.name)
+            }
+        }
         effective.mhrvRelaySettings()?.let {
             if (!it.isValid) return Plan.Failure(appContext.getString(R.string.mhrv_missing_creds))
         }
@@ -138,6 +152,7 @@ class StartPlanner(context: Context) {
         profile.aetherSettings() != null -> VpnManager.KIND_AETHER
         profile.ikev2Settings() != null -> VpnManager.KIND_IKEV2
         profile.sstpSettings() != null -> VpnManager.KIND_SSTP
+        profile.narcissusSettings() != null -> VpnManager.KIND_NARCISSUS
         profile.isTor -> VpnManager.KIND_TOR
         profile.sshSettings() != null -> VpnManager.KIND_SSH
         profile.sniSpoofSettings() != null -> VpnManager.KIND_SNISPOOF
@@ -231,6 +246,11 @@ class StartPlanner(context: Context) {
         profile.sstpSettings()?.let {
             return kotlinx.serialization.json.Json.encodeToString(
                 dev.valid7996.narcicgeteway.domain.config.SstpProfile.serializer(), it,
+            )
+        }
+        profile.narcissusSettings()?.let {
+            return kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.config.NarcissusProfile.serializer(), it,
             )
         }
         profile.dnsTunnelSettings()?.let { dnsTunnel ->
@@ -397,6 +417,7 @@ class StartPlanner(context: Context) {
             VpnManager.KIND_WHITEDNS,
             VpnManager.KIND_TOR,
             VpnManager.KIND_SSH,
+            VpnManager.KIND_NARCISSUS,
         )
     }
 }

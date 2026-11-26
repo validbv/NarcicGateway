@@ -35,6 +35,11 @@ object SubscriptionUpdateScheduler {
         if (pending != null && pending.intervalMillis == periodMs) return
         val job = JobInfo.Builder(JOB_ID, ComponentName(context, SubscriptionUpdateJobService::class.java))
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .apply {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    setRequiresBatteryNotLow(true)
+                }
+            }
             .setPersisted(true)
             .setPeriodic(periodMs, (periodMs / 4).coerceAtLeast(JobInfo.getMinFlexMillis()))
             .build()

@@ -1,0 +1,229 @@
+package dev.valid7996.narcicgeteway.domain.narcissus
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class NarcissusEngineState(
+    val phase: String = PHASE_OFF,
+    val message: String = "",
+    val code: String = "",
+    val address: String = "",
+    val since: String? = null,
+    @SerialName("retry_at") val retryAt: String? = null,
+) {
+    companion object {
+        const val PHASE_STARTING = "starting"
+        const val PHASE_RUNNING = "running"
+        const val PHASE_WAITING = "waiting"
+        const val PHASE_ERROR = "error"
+        const val PHASE_OFF = "off"
+
+        const val CODE_NO_ACCOUNTS = "no_accounts"
+        const val CODE_NO_USABLE_ACCOUNT = "no_usable_account"
+        const val CODE_PROXY_PORT_IN_USE = "proxy_port_in_use"
+        const val CODE_START_FAILED = "start_failed"
+        const val CODE_WAITING_FOR_NETWORK = "waiting_for_network"
+    }
+}
+
+@Serializable
+data class NarcissusProxyView(
+    val listen: String = "",
+    val upstream: String = "",
+    @SerialName("country_code") val countryCode: String = "",
+    @SerialName("country_name") val countryName: String = "",
+    @SerialName("city_name") val cityName: String = "",
+    val transport: String = "",
+    @SerialName("sleeping_since") val sleepingSince: String? = null,
+    @SerialName("wake_error") val wakeError: String = "",
+    @SerialName("wake_error_code") val wakeErrorCode: String = "",
+)
+
+@Serializable
+data class NarcissusTrafficView(
+    val up: Long = 0,
+    val down: Long = 0,
+    @SerialName("direct_up") val directUp: Long = 0,
+    @SerialName("direct_down") val directDown: Long = 0,
+    @SerialName("up_rate") val upRate: Long = 0,
+    @SerialName("down_rate") val downRate: Long = 0,
+)
+
+@Serializable
+data class NarcissusAccountUsage(
+    val unlimited: Boolean = false,
+    @SerialName("limit_bytes") val limitBytes: Long = 0,
+    @SerialName("remaining_bytes") val remainingBytes: Long = 0,
+    @SerialName("reset_at") val resetAt: String? = null,
+    @SerialName("checked_at") val checkedAt: String? = null,
+) {
+    val usedBytes: Long get() = if (unlimited) 0L else (limitBytes - remainingBytes).coerceAtLeast(0L)
+}
+
+@Serializable
+data class NarcissusAccount(
+    val id: String = "",
+    val name: String = "",
+    val email: String = "",
+    val position: Int = 0,
+    val enabled: Boolean = true,
+    val active: Boolean = false,
+    val status: String = "",
+    val reason: String = "",
+    @SerialName("reason_code") val reasonCode: String = "",
+    @SerialName("reason_detail") val reasonDetail: String = "",
+    @SerialName("retry_at") val retryAt: String? = null,
+    val usage: NarcissusAccountUsage? = null,
+    @SerialName("used_percent") val usedPercent: Double = 0.0,
+    @SerialName("has_password") val hasPassword: Boolean = false,
+    @SerialName("device_registered") val deviceRegistered: Boolean = false,
+) {
+    val isReady: Boolean get() = enabled && status == STATUS_READY
+
+    companion object {
+        const val STATUS_READY = "ready"
+        const val STATUS_RESERVED = "reserved"
+        const val STATUS_REAUTH_REQUIRED = "reauth_required"
+        const val STATUS_UNAVAILABLE = "unavailable"
+    }
+}
+
+@Serializable
+data class NarcissusAccountsResponse(
+    val accounts: List<NarcissusAccount> = emptyList(),
+    @SerialName("switch_threshold_percent") val switchThresholdPercent: Double = 95.0,
+)
+
+@Serializable
+data class NarcissusExitView(
+    val ipv4: String = "",
+    val ipv6: String = "",
+    @SerialName("country_code") val countryCode: String = "",
+    @SerialName("country_name") val countryName: String = "",
+    val city: String = "",
+    @SerialName("latency_ms") val latencyMs: Long = 0,
+)
+
+@Serializable
+data class NarcissusConnectionTestResult(
+    val ok: Boolean = false,
+    val error: String = "",
+    @SerialName("error_code") val errorCode: String = "",
+    @SerialName("tunnel_ms") val tunnelMs: Long = 0,
+    @SerialName("tls_ms") val tlsMs: Long = 0,
+    @SerialName("total_ms") val totalMs: Long = 0,
+)
+
+@Serializable
+data class NarcissusStatusView(
+    val state: NarcissusEngineState = NarcissusEngineState(),
+    val proxy: NarcissusProxyView? = null,
+    val selection: String = "",
+    @SerialName("selection_name") val selectionName: String = "",
+    @SerialName("active_account") val activeAccount: NarcissusAccount? = null,
+    val accounts: Map<String, Int> = emptyMap(),
+    @SerialName("switch_threshold_percent") val switchThresholdPercent: Double = 95.0,
+    val exit: NarcissusExitView? = null,
+    @SerialName("last_test") val lastTest: NarcissusConnectionTestResult? = null,
+    @SerialName("connect_pending") val connectPending: Boolean = false,
+    @SerialName("connect_failure") val connectFailure: String = "",
+    val traffic: NarcissusTrafficView? = null,
+)
+
+@Serializable
+data class NarcissusSignInState(
+    val id: String = "",
+    val email: String = "",
+    val step: String = "",
+    val message: String = "",
+    val error: String = "",
+    @SerialName("error_code") val errorCode: String = "",
+    @SerialName("password_accepted") val passwordAccepted: Boolean = false,
+    val captcha: String = "",
+    @SerialName("account_id") val accountId: String = "",
+) {
+    val needsInput: Boolean
+        get() = step == STEP_EMAIL_CODE ||
+            step == STEP_TOTP ||
+            step == STEP_UNBLOCK_CODE ||
+            step == STEP_CAPTCHA
+
+    val isTerminal: Boolean
+        get() = step == STEP_DONE || step == STEP_FAILED || step == STEP_CANCELLED
+
+    companion object {
+        const val STEP_WORKING = "working"
+        const val STEP_EMAIL_CODE = "need_email_code"
+        const val STEP_TOTP = "need_totp"
+        const val STEP_UNBLOCK_CODE = "need_unblock_code"
+        const val STEP_CAPTCHA = "need_captcha"
+        const val STEP_EMAIL_LINK = "need_email_link"
+        const val STEP_DONE = "done"
+        const val STEP_FAILED = "failed"
+        const val STEP_CANCELLED = "cancelled"
+    }
+}
+
+@Serializable
+data class NarcissusNetworkConfig(
+    @SerialName("api_relay") val apiRelay: String = "",
+    @SerialName("api_relay_enabled") val apiRelayEnabled: Boolean = false,
+    @SerialName("shared_relay_enabled") val sharedRelayEnabled: Boolean = true,
+    @SerialName("api_relay_ech") val apiRelayEch: String = "on",
+    @SerialName("api_relay_ech_config") val apiRelayEchConfig: String = "",
+    @SerialName("guardian_endpoint") val guardianEndpoint: String = "",
+    @SerialName("hello_split") val helloSplit: String = "off",
+    @SerialName("upstream_proxy_enabled") val upstreamProxyEnabled: Boolean = false,
+    @SerialName("upstream_proxy") val upstreamProxy: String = "",
+)
+
+@Serializable
+data class NarcissusProxyConfig(
+    val listen: String = "127.0.0.1:10920",
+    val username: String = "",
+    val password: String = "",
+    val country: String = "",
+    val server: String = "",
+    val transport: String = "h2",
+    @SerialName("ip_version") val ipVersion: String = "auto",
+    @SerialName("upstream_connections") val upstreamConnections: Int = 0,
+    @SerialName("max_connections") val maxConnections: Int = 0,
+)
+
+@Serializable
+data class NarcissusAccountsConfig(
+    @SerialName("switch_threshold_percent") val switchThresholdPercent: Double = 95.0,
+)
+
+@Serializable
+data class NarcissusDashboardConfig(
+    val enabled: Boolean = true,
+    val listen: String = "127.0.0.1:10921",
+)
+
+@Serializable
+data class NarcissusSystemProxyConfig(
+    val mode: String = "clear",
+)
+
+@Serializable
+data class NarcissusRoutingConfig(
+    val enabled: Boolean = false,
+)
+
+@Serializable
+data class NarcissusCoreConfig(
+    val version: Int = 2,
+    val proxy: NarcissusProxyConfig = NarcissusProxyConfig(),
+    val accounts: NarcissusAccountsConfig = NarcissusAccountsConfig(),
+    val dashboard: NarcissusDashboardConfig = NarcissusDashboardConfig(),
+    val network: NarcissusNetworkConfig = NarcissusNetworkConfig(),
+    @SerialName("system_proxy") val systemProxy: NarcissusSystemProxyConfig = NarcissusSystemProxyConfig(),
+    val routing: NarcissusRoutingConfig = NarcissusRoutingConfig(),
+)
+
+@Serializable
+data class NarcissusSettingsEnvelope(
+    val config: NarcissusCoreConfig = NarcissusCoreConfig(),
+)

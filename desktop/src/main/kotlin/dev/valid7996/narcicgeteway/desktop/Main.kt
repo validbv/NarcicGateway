@@ -200,6 +200,7 @@ fun main(args: Array<String>) {
                     CompositionLocalProvider(
                         LocalPlatform provides container.platform,
                         LocalAetherActions provides container.aetherActions,
+                        dev.valid7996.narcicgeteway.ui.servers.LocalNarcissusActions provides container.narcissusActions,
                     ) {
                         Box(Modifier.fillMaxSize()) {
                             MainScaffold(

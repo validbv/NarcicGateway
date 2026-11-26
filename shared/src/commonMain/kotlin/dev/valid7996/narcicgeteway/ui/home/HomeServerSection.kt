@@ -1350,7 +1350,7 @@ private suspend fun pingOne(
     val isSpoof = profile.isAether || profile.isNoRootSniSpoof || profile.isSniSpoof || profile.isSstp
     val isSealed = profile.isLocked || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.Sealed
     val isMhrv = profile.isMhrvRelay
-    val isSpecial = isSpoof || isSealed || isMhrv || profile.isIkev2 || profile.isOpenConnect || profile.isOpenVpn || profile.isDnsTunnel || profile.isMasterDns || profile.isWhiteDns
+    val isSpecial = isSpoof || isSealed || isMhrv || profile.isIkev2 || profile.isOpenConnect || profile.isOpenVpn || profile.isDnsTunnel || profile.isMasterDns || profile.isWhiteDns || profile.isNarcissus
     val ms = if (real || isSpecial) {
         PingService.realDelay(
             profile,
@@ -1366,6 +1366,6 @@ private suspend fun pingOne(
         profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
         else -> profile.address
     }
-    val cc = if (ms > 0 && !isSpoof && !isSealed) GeoLookup.countryOf(addressForGeo) else null
+    val cc = if (ms > 0 && !isSpoof && !isSealed && !profile.isNarcissus) GeoLookup.countryOf(addressForGeo) else profile.countryCode
     repository.setPing(profile.id, if (ms > 0) ms.toInt() else PingService.FAILED_PING, cc)
 }

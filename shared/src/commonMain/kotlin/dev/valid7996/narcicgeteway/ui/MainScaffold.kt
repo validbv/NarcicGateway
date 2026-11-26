@@ -173,10 +173,15 @@ fun MainScaffold(
 
     Box(Modifier.fillMaxSize()) {
     val effectiveReduceMotion = settings.reduceMotion || settings.animationMode == dev.valid7996.narcicgeteway.domain.model.AnimationMode.Off
-    val motionBudget = when (settings.animationMode) {
-        dev.valid7996.narcicgeteway.domain.model.AnimationMode.Off -> dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Paused
-        dev.valid7996.narcicgeteway.domain.model.AnimationMode.Slow -> dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Throttled
-        dev.valid7996.narcicgeteway.domain.model.AnimationMode.Normal -> if (settings.reduceMotion) dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Paused else dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Full
+    val appInForeground by dev.valid7996.narcicgeteway.domain.power.PowerPolicy.appInForeground.collectAsStateWithLifecycle()
+    val screenAwake by dev.valid7996.narcicgeteway.domain.power.PowerPolicy.screenAwake.collectAsStateWithLifecycle()
+    val powerSaveMode by dev.valid7996.narcicgeteway.domain.power.PowerPolicy.powerSaveMode.collectAsStateWithLifecycle()
+    val motionBudget = when {
+        !appInForeground || !screenAwake || powerSaveMode -> dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Paused
+        settings.animationMode == dev.valid7996.narcicgeteway.domain.model.AnimationMode.Off -> dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Paused
+        settings.animationMode == dev.valid7996.narcicgeteway.domain.model.AnimationMode.Slow -> dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Throttled
+        settings.animationMode == dev.valid7996.narcicgeteway.domain.model.AnimationMode.Normal -> if (settings.reduceMotion) dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Paused else dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Full
+        else -> dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Full
     }
 
     val layoutDirection = if (settings.language == dev.valid7996.narcicgeteway.domain.model.AppLanguage.Persian || settings.language == dev.valid7996.narcicgeteway.domain.model.AppLanguage.Arabic) {
@@ -359,6 +364,9 @@ fun MainScaffold(
       }
     }
     }
+        dev.valid7996.narcicgeteway.ui.narcissus.NarcissusAuthDialogHost(
+            onAuthCompleteAndConnect = onToggleConnection,
+        )
         }
     }
 }

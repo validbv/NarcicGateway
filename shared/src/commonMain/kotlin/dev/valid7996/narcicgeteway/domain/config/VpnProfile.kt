@@ -92,6 +92,10 @@ sealed interface ProfileSource {
     @Serializable
     @SerialName("sstp")
     data class Sstp(val settings: SstpProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("narcissus")
+    data class Narcissus(val settings: NarcissusProfile) : ProfileSource
 }
 
 @Serializable
@@ -162,6 +166,8 @@ data class VpnProfile(
 
     val isSstp: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Sstp)
 
+    val isNarcissus: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Narcissus)
+
     val isProxyChain: Boolean get() = source is ProfileSource.ProxyChain
 
     val isAutoSelect: Boolean get() = source is ProfileSource.AutoSelect
@@ -214,7 +220,7 @@ data class VpnProfile(
 
     val isManagedTunnel: Boolean
         get() = isPsiphon || isDnsTunnel || isMasterDns || isWhiteDns || isMhrvRelay || isTor || isSsh || isSniSpoof ||
-            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp
+            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus
 
     val isDnsBasedTunnel: Boolean get() = isDnsTunnel || isMasterDns || isWhiteDns
 
@@ -235,6 +241,8 @@ data class VpnProfile(
     fun ikev2Settings(): Ikev2Profile? = (source as? ProfileSource.Ikev2)?.settings
 
     fun sstpSettings(): SstpProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Sstp)?.settings
+
+    fun narcissusSettings(): NarcissusProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Narcissus)?.settings
 
     fun proxyChainSettings(): List<String>? = (source as? ProfileSource.ProxyChain)?.memberIds
 
@@ -482,6 +490,7 @@ data class VpnProfile(
         is ProfileSource.Ikev2 -> NrgLink.build(name, src)
         is ProfileSource.Aether -> AetherLink.build(src.settings, name)
         is ProfileSource.Sstp -> src.settings.toLink(name)
+        is ProfileSource.Narcissus -> NrgLink.build(name, src)
 
         is ProfileSource.ProxyChain -> null
         is ProfileSource.CrossChain -> null
@@ -590,6 +599,7 @@ data class VpnProfile(
         }
         is ProfileSource.Ikev2 -> throw IllegalStateException("IKEv2 profiles do not build Xray config")
         is ProfileSource.Sstp -> throw IllegalStateException("SSTP profiles do not build Xray config")
+        is ProfileSource.Narcissus -> throw IllegalStateException("Firefox VPN profiles do not build Xray config")
         is ProfileSource.Tor -> throw IllegalStateException("Tor profiles do not build Xray config")
         is ProfileSource.Ssh -> throw IllegalStateException("SSH profiles do not build Xray config")
 
@@ -670,6 +680,7 @@ data class VpnProfile(
             is ProfileSource.SniSpoof -> "Xray · SNI"
             is ProfileSource.Aether -> "Aether"
             is ProfileSource.Sstp -> "SSTP"
+            is ProfileSource.Narcissus -> "Firefox VPN"
             is ProfileSource.MhrvRelay -> "MHRV"
             is ProfileSource.CrossChain -> ENGINE_CHAIN
             is ProfileSource.AutoSelect -> ENGINE_AUTO
@@ -913,6 +924,38 @@ data class VpnProfile(
             addedAt = addedAt,
             subscriptionId = subscriptionId,
         )
+
+        fun fromNarcissus(
+            settings: NarcissusProfile,
+            id: String,
+            addedAt: Long,
+            name: String,
+            subscriptionId: String = "",
+            countryCode: String? = null,
+        ): VpnProfile {
+            val iso = (countryCode ?: settings.countryCode).trim().uppercase()
+                .takeIf { it.length == 2 && it != "XX" && it != NarcissusProfile.CODE_RECOMMENDED_CODE }
+            val transportName = when (settings.transport.lowercase()) {
+                NarcissusProfile.TRANSPORT_H3 -> "Firefox · HTTP/3"
+                NarcissusProfile.TRANSPORT_H1 -> "Firefox · HTTP/1.1"
+                else -> "Firefox · HTTP/2"
+            }
+            val displayHost = settings.serverHost.ifBlank {
+                if (settings.isFastest) "fastest.firefox.vpn" else "p.m1.fastly-masque.net"
+            }
+            return VpnProfile(
+                id = id,
+                name = name.ifBlank { settings.countryName.ifBlank { "Firefox VPN" } },
+                protocol = "FX-VPN",
+                address = displayHost,
+                port = settings.serverPort.takeIf { it in 1..65535 } ?: NarcissusProfile.DEFAULT_SERVER_PORT,
+                transportLabel = transportName,
+                source = ProfileSource.Narcissus(settings),
+                addedAt = addedAt,
+                subscriptionId = subscriptionId,
+                countryCode = iso?.lowercase(),
+            )
+        }
 
         fun fromAutoSelect(subscriptionId: String?, groupName: String, members: Int): VpnProfile = VpnProfile(
             id = AutoSelectIds.of(subscriptionId),

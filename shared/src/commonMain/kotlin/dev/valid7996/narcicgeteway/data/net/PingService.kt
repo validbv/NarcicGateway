@@ -180,7 +180,7 @@ object PingService {
         val targets = profiles.filterNot {
             ((it.isManagedTunnel && !it.isSingBoxConfig && !it.isSniSpoof && !it.isNoRootSniSpoof &&
                 !it.isMhrvRelay && !it.isSstp && !it.isDnsBasedTunnel && !it.isIkev2 &&
-                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether
+                !it.isOpenConnect && !it.isOpenVpn && !it.isNarcissus)) || it.isAether
         }
         val aetherTargets = profiles.filter { it.isAether }
         val aetherPermits = Semaphore(1)
@@ -204,7 +204,7 @@ object PingService {
                 val isSpoof = profile.isSniSpoof || profile.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(profile.address, profile.port)
                 val isSealed = profile.isLocked || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.Sealed
                 val isMhrv = profile.isMhrvRelay || (isSealed && profile.resolveUnsealed()?.isMhrvRelay == true)
-                val isSpecial = profile.isIkev2 || profile.isOpenConnect || profile.isOpenVpn || profile.isSstp
+                val isSpecial = profile.isIkev2 || profile.isOpenConnect || profile.isOpenVpn || profile.isSstp || profile.isNarcissus
                 val heavy = useRealDelay || profile.isProxyChain || isSpoof || isSealed || isMhrv || profile.isDnsBasedTunnel || isSpecial
                 val pool = if (heavy && (profile.isCustom || isSealed || isMhrv)) customPermits else permits
                 val ms = pool.withPermit {
@@ -472,6 +472,12 @@ object PingService {
             val probe = sniProbe?.invoke(effective.address, sni)
             return if (probe != null && probe > 0) probe else -1L
         }
+        if (effective.isNarcissus) {
+            val host = effective.address.trim()
+            if (host.isBlank() || host == "-") return -1L
+            val port = if (effective.port in 1..65535) effective.port else 2499
+            return tlsConnectMillis(host, port, 2_500)
+        }
         if (effective.isMhrvRelay) {
             val mhrv = effective.mhrvRelaySettings()
             if (mhrv != null) {
@@ -503,6 +509,7 @@ object PingService {
         if (effective.isOpenConnect) return false
         if (effective.isOpenVpn) return false
         if (effective.isSstp) return false
+        if (effective.isNarcissus) return false
         if (effective.isProxyChain) return false
         if (effective.isSniSpoof || effective.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(effective.address, effective.port)) return false
         if (effective.address.isBlank() || effective.address == "-") return false

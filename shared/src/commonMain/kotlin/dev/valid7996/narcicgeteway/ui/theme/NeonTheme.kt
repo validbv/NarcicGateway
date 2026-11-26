@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -30,6 +32,8 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.valid7996.narcicgeteway.ui.theme.LocalMotionBudget
+import dev.valid7996.narcicgeteway.ui.theme.MotionBudget
 
 object NeonTheme {
     val Base = Color(0xFF050507)
@@ -210,16 +214,19 @@ fun NeonFluidWaterWave(
     alpha: Float = 0.28f,
     speedMillis: Int = 3600,
 ) {
-    val transition = rememberInfiniteTransition(label = "water-wave")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 2f * kotlin.math.PI.toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = speedMillis, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "wave-phase",
-    )
+    val phase by if (LocalMotionBudget.current == MotionBudget.Full) {
+        rememberInfiniteTransition(label = "water-wave").animateFloat(
+            initialValue = 0f,
+            targetValue = 2f * kotlin.math.PI.toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = speedMillis, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "wave-phase",
+        )
+    } else {
+        remember { mutableFloatStateOf(0.8f) }
+    }
 
     Canvas(modifier = modifier) {
         val w = size.width

@@ -67,6 +67,8 @@ object LogBus {
     private fun trim(next: List<String>): List<String> =
         if (next.size > CAPACITY + SLACK) next.subList(next.size - CAPACITY, next.size) else next
 
+    fun hasWatchers(): Boolean = watchers > 0
+
     fun attach() {
         watchers++
         if (watchers == 1) source?.invoke(true)

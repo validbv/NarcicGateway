@@ -7,6 +7,8 @@ keystore.properties
 key.properties
 !keystore/debug.keystore
 !keystore.properties
+!tools/narcissus-core/cmd/arman-vpn-core/extra-roots.pem
+!tools/narcissus-core/mobile/extra-roots.pem
 local.properties
 google-services.json
 play-service-account*.json

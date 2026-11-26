@@ -81,14 +81,27 @@ class SingBoxEngine(
             throw e
         }
         active.set(true)
-        connectClient()
+        if (dev.valid7996.narcicgeteway.domain.power.PowerPolicy.screenAwake.value) {
+            connectClient()
+        }
+    }
+
+    @Synchronized
+    fun setAwake(awake: Boolean) {
+        if (!active.get()) return
+        if (awake) {
+            if (client == null) connectClient()
+        } else {
+            runCatching { client?.disconnect() }
+            client = null
+        }
     }
 
     private fun connectClient() {
         val options = CommandClientOptions().apply {
             addCommand(Libbox.CommandStatus)
             addCommand(Libbox.CommandLog)
-            statusInterval = 1_000_000_000L
+            statusInterval = 3_000_000_000L
         }
         val commandClient = CommandClient(clientHandler, options)
         client = commandClient
@@ -392,9 +405,12 @@ class SingBoxEngine(
 
         override fun writeLogs(messageList: LogIterator?) {
             val logs = messageList ?: return
+            val watchLogs = dev.valid7996.narcicgeteway.core.LogBus.hasWatchers()
             while (logs.hasNext()) {
                 val entry = logs.next() ?: continue
-                onLog("${levelChar(entry.level)}/sing-box: ${entry.message}")
+                if (entry.level <= 3 || watchLogs) {
+                    onLog("${levelChar(entry.level)}/sing-box: ${entry.message}")
+                }
             }
         }
 

@@ -38,13 +38,27 @@ class DesktopContainer {
     val geoAssets = DesktopGeoAssets()
     val platform = DesktopPlatform(geoAssets)
     val aetherActions = DesktopAetherActions()
-    val planner = DesktopPlanner(configRepository, settingsRepository, geoAssets)
+    val narcissusDriver = dev.valid7996.narcicgeteway.desktop.engines.NarcissusDriver()
+    val narcissusActions: dev.valid7996.narcicgeteway.domain.narcissus.NarcissusActions =
+        dev.valid7996.narcicgeteway.domain.narcissus.JvmNarcissusActions(
+            supportsEmbeddedBrowserSignIn = false,
+            isAvailableFn = { narcissusDriver.isAvailable() },
+            ensureDaemonStartedFn = { narcissusDriver.ensureDaemonStarted().getOrThrow() },
+        )
+    val planner = DesktopPlanner(
+        configRepository = configRepository,
+        settingsRepository = settingsRepository,
+        geoAssets = geoAssets,
+        narcissusAvailable = { narcissusDriver.isAvailable() },
+        narcissusHasAccount = { narcissusDriver.hasUsableAccount() },
+    )
     val connectionManager = DesktopConnectionManager(
         configRepository = configRepository,
         settingsRepository = settingsRepository,
         planner = planner,
         scope = scope,
         onToast = { platform.toast(it) },
+        narcissusDriver = narcissusDriver,
     )
 
     val aiBridge: AiAppBridge = AppAiBridge(
@@ -83,8 +97,13 @@ class DesktopContainer {
         }
         DeviceIdentity.id = id
 
-        // Shipped subscriptions load automatically on desktop identically to mobile
+        // Shipped subscriptions and ready-to-use Firefox VPN servers load cleanly on startup
+        configRepository.ensureBuiltInNarcissusServers()
         configRepository.ensureDefaultSubscriptions(autoFetch = DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS)
+        dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.setCoreAvailable(narcissusDriver.isAvailable())
+        scope.launch(Dispatchers.IO) {
+            narcissusDriver.syncAccountsQuietly()
+        }
 
         runCatching {
             RoutingMigration.seedIfFresh(settingsRepository.settings.value)?.let { seeded ->
@@ -173,6 +192,7 @@ class DesktopContainer {
 
     fun shutdown() {
         connectionManager.shutdownSync()
+        narcissusDriver.shutdown()
         ProcessSupervisor.stopAll()
     }
 }

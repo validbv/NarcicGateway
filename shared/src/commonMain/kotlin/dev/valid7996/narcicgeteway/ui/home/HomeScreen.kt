@@ -206,18 +206,23 @@ fun HomeScreen(
     val live = ui.state == ConnectionState.Connected
     val info by homeVm.info.collectAsStateWithLifecycle()
     val infoExpanded by homeVm.expanded.collectAsStateWithLifecycle()
+    val platform = LocalPlatform.current
 
-    LaunchedEffect(live, ui.sessionId, exitGeneration, showConnectionInfo, ipApiUrl, delayTestUrl) {
+    LaunchedEffect(live, showConnectionInfo) {
+        if (!live || !showConnectionInfo) homeVm.clear()
+    }
+    dev.valid7996.narcicgeteway.ui.components.WhileStarted(
+        live, ui.sessionId, exitGeneration, showConnectionInfo, ipApiUrl, delayTestUrl, platform.isComputer,
+    ) {
         homeVm.preferredIpApiUrl = ipApiUrl.ifBlank { null }
         homeVm.preferredDelayUrl = delayTestUrl.ifBlank { null }
         if (live && showConnectionInfo) {
             homeVm.refresh(settleDelayMs = 300)
+            val intervalMs = if (platform.isComputer) 6_000L else 45_000L
             while (true) {
-                kotlinx.coroutines.delay(6_000L)
+                kotlinx.coroutines.delay(intervalMs)
                 homeVm.refreshPingOnly()
             }
-        } else {
-            homeVm.clear()
         }
     }
 
@@ -228,7 +233,6 @@ fun HomeScreen(
     var statusTaps by remember { mutableIntStateOf(0) }
     var statusLastTap by remember { mutableLongStateOf(0L) }
     val haptics = LocalHapticFeedback.current
-    val platform = LocalPlatform.current
     val scope = rememberCoroutineScope()
 
     val isNoir = personalization.themeProfileId == "noir"
@@ -2080,16 +2084,20 @@ private fun LiveTrafficWaveGraph(
     personalization: Personalization,
     modifier: Modifier = Modifier,
 ) {
-    val transition = rememberInfiniteTransition(label = "traffic-graph-phase")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * kotlin.math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(3200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "graph-phase",
-    )
+    val animateWave = (downloadBps > 0L || uploadBps > 0L) && LocalMotionBudget.current != MotionBudget.Paused
+    val phase by if (animateWave) {
+        rememberInfiniteTransition(label = "traffic-graph-phase").animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * kotlin.math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(3200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "graph-phase",
+        )
+    } else {
+        remember { mutableFloatStateOf(0.8f) }
+    }
 
     val downColor = Color(0xFF06B6D4)
     val upColor = personalization.connectColor ?: Color(0xFFF72585)
@@ -2370,16 +2378,19 @@ private fun ConcentricRingsCard(
 ) {
     val upColor = personalization.connectColor ?: Color(0xFFF72585)
     val downColor = Color(0xFF06B6D4)
-    val transition = rememberInfiniteTransition(label = "rings-pulse")
-    val ringPulse by transition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "ring-scale",
-    )
+    val ringPulse by if (LocalMotionBudget.current != MotionBudget.Paused) {
+        rememberInfiniteTransition(label = "rings-pulse").animateFloat(
+            initialValue = 0.92f,
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "ring-scale",
+        )
+    } else {
+        remember { mutableFloatStateOf(1f) }
+    }
 
     Box(
         modifier = modifier

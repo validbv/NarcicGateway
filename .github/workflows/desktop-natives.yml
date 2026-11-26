@@ -147,6 +147,26 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: psiphon, path: "out/psiphon*", retention-days: 30 }
 
+  narcissus:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.27.3" }
+      - name: Build Narcissus Firefox VPN core for desktop
+        run: |
+          set -e
+          mkdir -p out
+          for t in "linux amd64 -linux" "windows amd64 -windows.exe" "darwin arm64 -macos-arm64" "darwin amd64 -macos-x86_64"; do
+            set -- $t
+            (cd tools/narcissus-core && CGO_ENABLED=0 GOOS=$1 GOARCH=$2 \
+              go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o "$GITHUB_WORKSPACE/out/narcissus$3" ./cmd/arman-vpn-core)
+          done
+          chmod +x out/narcissus-linux out/narcissus-macos-*
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with: { name: narcissus, path: "out/narcissus*", retention-days: 30 }
+
   tor:
     runs-on: ubuntu-latest
     steps:

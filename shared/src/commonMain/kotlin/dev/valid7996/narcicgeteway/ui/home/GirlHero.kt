@@ -49,7 +49,8 @@ fun GirlHero(
 ) {
     val isConnected = state.isActive
     val isConnecting = state.isTransitioning
-    val isMoving = isConnected || isConnecting
+    val isMoving = (isConnected || isConnecting) &&
+        dev.valid7996.narcicgeteway.ui.theme.LocalMotionBudget.current != dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Paused
 
     val transition = rememberInfiniteTransition(label = "girl-hero")
 
