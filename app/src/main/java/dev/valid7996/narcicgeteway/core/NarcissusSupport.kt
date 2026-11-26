@@ -4,16 +4,13 @@ import android.content.Context
 import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.NarcissusProfile
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusApiClient
+import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusHostedConfig
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 import java.io.File
 
 /**
@@ -78,60 +75,12 @@ object NarcissusSupport {
         val existing: JsonObject? = if (cfgFile.isFile) {
             runCatching { json.parseToJsonElement(cfgFile.readText()).jsonObject }.getOrNull()
         } else null
-
-        val oldProxy = existing?.get("proxy") as? JsonObject
-        val oldNetwork = existing?.get("network") as? JsonObject
-        val oldAccounts = existing?.get("accounts") as? JsonObject
-
-        val merged = buildJsonObject {
-            put("version", 2)
-            putJsonObject("proxy") {
-                oldProxy?.forEach { (k, v) ->
-                    if (k != "listen" && k != "country" && k != "server" && k != "transport") put(k, v)
-                }
-                put("listen", "127.0.0.1:$socksPort")
-                if (profile != null) {
-                    put("country", profile.effectiveLocationParam())
-                    put("server", "")
-                    put("transport", profile.transport.ifBlank { NarcissusProfile.TRANSPORT_H2 })
-                } else {
-                    put("country", oldProxy?.get("country") ?: JsonPrimitive(""))
-                    put("server", oldProxy?.get("server") ?: JsonPrimitive(""))
-                    put("transport", oldProxy?.get("transport") ?: JsonPrimitive(NarcissusProfile.TRANSPORT_H2))
-                }
-            }
-            putJsonObject("dashboard") {
-                put("enabled", true)
-                put("listen", "127.0.0.1:$apiPort")
-            }
-            putJsonObject("system_proxy") {
-                put("mode", "clear")
-            }
-            putJsonObject("routing") {
-                put("enabled", false)
-            }
-            if (oldAccounts != null) {
-                put("accounts", oldAccounts)
-            }
-            putJsonObject("network") {
-                if (oldNetwork != null) {
-                    oldNetwork.forEach { (k, v) ->
-                        if (profile == null || (k != "shared_relay_enabled" && !(profile.apiRelay.isNotBlank() && (k == "api_relay" || k == "api_relay_enabled")))) {
-                            put(k, v)
-                        }
-                    }
-                }
-                if (profile != null) {
-                    if (profile.apiRelay.isNotBlank()) {
-                        put("api_relay", profile.apiRelay.trim())
-                        put("api_relay_enabled", true)
-                    }
-                    put("shared_relay_enabled", profile.sharedRelayEnabled)
-                } else if (oldNetwork == null) {
-                    put("shared_relay_enabled", true)
-                }
-            }
-        }
+        val merged = NarcissusHostedConfig.buildConfigJson(
+            existing = existing,
+            socksPort = socksPort,
+            apiPort = apiPort,
+            profile = profile,
+        )
         cfgFile.writeText(json.encodeToString(JsonObject.serializer(), merged))
     }
 

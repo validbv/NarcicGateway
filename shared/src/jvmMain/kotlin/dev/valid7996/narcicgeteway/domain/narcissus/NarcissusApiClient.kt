@@ -3,13 +3,17 @@ package dev.valid7996.narcicgeteway.domain.narcissus
 import dev.valid7996.narcicgeteway.domain.config.NarcissusProfile
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
@@ -125,24 +129,73 @@ class NarcissusApiClient(
         request("POST", "/api/app/exit", "{}")
     }
 
-    fun applyLocationAndTransport(profile: NarcissusProfile): Result<Unit> = runCatching {
-        val current = getSettings().getOrThrow()
-        val updated = current.copy(
-            proxy = current.proxy.copy(
-                country = profile.effectiveLocationParam(),
-                server = "",
-                transport = profile.transport.ifBlank { NarcissusProfile.TRANSPORT_H2 },
-            ),
-            network = current.network.copy(
-                apiRelay = profile.apiRelay.ifBlank { current.network.apiRelay },
-                apiRelayEnabled = if (profile.apiRelay.isNotBlank()) true else current.network.apiRelayEnabled,
-                sharedRelayEnabled = profile.sharedRelayEnabled,
-            ),
-        )
-        if (updated != current) {
-            putSettings(updated).getOrThrow()
+    /**
+     * Patches the live daemon configuration losslessly so fields managed by the core
+     * (such as `routing.geosite_url`, `routing.geoip_url`, `routing.update_interval`, `dns`, and `tun`)
+     * are preserved across `PUT /api/settings`.
+     */
+    private fun patchSettingsConfig(mutator: (MutableMap<String, JsonElement>) -> Unit): Result<Boolean> = runCatching {
+        val body = request("GET", "/api/settings")
+        val root = json.parseToJsonElement(body).jsonObject
+        val currentConfig = root["config"]?.jsonObject ?: error("Missing config object in /api/settings")
+        val updatedMap = currentConfig.toMutableMap()
+        mutator(updatedMap)
+        val nextConfig = JsonObject(updatedMap)
+        if (nextConfig == currentConfig) {
+            return@runCatching false
         }
+        val payload = buildJsonObject { put("config", nextConfig) }
+        request("PUT", "/api/settings", json.encodeToString(JsonObject.serializer(), payload))
+        true
+    }
+
+    private fun mergeSection(
+        cfg: MutableMap<String, JsonElement>,
+        section: String,
+        builder: MutableMap<String, JsonElement>.() -> Unit,
+    ) {
+        val current = (cfg[section] as? JsonObject)?.toMutableMap() ?: mutableMapOf()
+        current.builder()
+        cfg[section] = JsonObject(current)
+    }
+
+    fun applyLocationAndTransport(profile: NarcissusProfile): Result<Unit> = runCatching {
+        patchSettingsConfig { cfg ->
+            mergeSection(cfg, "proxy") {
+                put("country", JsonPrimitive(profile.effectiveLocationParam()))
+                put("server", JsonPrimitive(""))
+                put("transport", JsonPrimitive(profile.transport.ifBlank { NarcissusProfile.TRANSPORT_H2 }))
+            }
+            mergeSection(cfg, "network") {
+                if (profile.apiRelay.isNotBlank()) {
+                    put("api_relay", JsonPrimitive(profile.apiRelay.trim()))
+                    put("api_relay_enabled", JsonPrimitive(true))
+                }
+                put("shared_relay_enabled", JsonPrimitive(profile.sharedRelayEnabled))
+            }
+        }.getOrThrow()
         setLocation(profile.effectiveLocationParam()).getOrThrow()
+    }
+
+    fun saveNetworkAndTransport(
+        apiRelay: String,
+        apiRelayEnabled: Boolean,
+        sharedRelayEnabled: Boolean,
+        transport: String,
+    ): Result<Unit> = runCatching {
+        val cleanedRelay = apiRelay.trim()
+        patchSettingsConfig { cfg ->
+            if (transport.isNotBlank()) {
+                mergeSection(cfg, "proxy") {
+                    put("transport", JsonPrimitive(transport.trim()))
+                }
+            }
+            mergeSection(cfg, "network") {
+                put("api_relay", JsonPrimitive(cleanedRelay))
+                put("api_relay_enabled", JsonPrimitive(apiRelayEnabled && cleanedRelay.isNotBlank()))
+                put("shared_relay_enabled", JsonPrimitive(sharedRelayEnabled))
+            }
+        }.getOrThrow()
     }
 
     private fun request(method: String, path: String, jsonBody: String? = null): String {

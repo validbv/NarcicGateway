@@ -371,7 +371,13 @@ class DesktopConnectionManager(
             is DesktopPlanner.Plan.Narcissus -> {
                 VpnManager.setActiveKind(VpnManager.KIND_NARCISSUS)
                 narcissusDriver.start(plan.profile).flatMap { socks ->
-                    wrapWithHttpAndStatsBridge(plan.remark, socks, plan.socksPort, settings)
+                    wrapWithHttpAndStatsBridge(
+                        remark = plan.remark,
+                        backendSocksPort = socks,
+                        preferredFrontPort = plan.socksPort,
+                        settings = settings,
+                        bypassHosts = narcissusDriver.currentBypassHosts(plan.profile),
+                    )
                 }
             }
 

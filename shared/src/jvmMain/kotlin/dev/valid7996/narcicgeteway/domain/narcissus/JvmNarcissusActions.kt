@@ -125,19 +125,12 @@ class JvmNarcissusActions(
         sharedRelayEnabled: Boolean,
         transport: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val client = ensureDaemonStartedFn()
-            val cur = client.getSettings().getOrThrow()
-            val next = cur.copy(
-                proxy = cur.proxy.copy(transport = transport.ifBlank { cur.proxy.transport }),
-                network = cur.network.copy(
-                    apiRelay = apiRelay.trim(),
-                    apiRelayEnabled = apiRelayEnabled && apiRelay.isNotBlank(),
-                    sharedRelayEnabled = sharedRelayEnabled,
-                ),
-            )
-            client.putSettings(next).getOrThrow()
-        }
+        ensureDaemonStartedFn().saveNetworkAndTransport(
+            apiRelay = apiRelay,
+            apiRelayEnabled = apiRelayEnabled,
+            sharedRelayEnabled = sharedRelayEnabled,
+            transport = transport,
+        )
     }
 
     override suspend fun applyLocationAndTransport(profile: NarcissusProfile): Result<Unit> =

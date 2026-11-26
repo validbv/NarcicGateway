@@ -5,6 +5,7 @@ import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.NarcissusProfile
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusApiClient
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusEngineState
+import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusHostedConfig
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
 import dev.valid7996.narcicgeteway.desktop.sys.EngineWorkspace
 import dev.valid7996.narcicgeteway.desktop.sys.HostOs
@@ -13,13 +14,9 @@ import dev.valid7996.narcicgeteway.desktop.sys.PortAllocator
 import dev.valid7996.narcicgeteway.desktop.sys.ProcessSupervisor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -39,6 +36,12 @@ class NarcissusDriver {
     @Volatile private var apiPort: Int = LocalPorts.NARCISSUS_API
     @Volatile private var socksPort: Int = LocalPorts.NARCISSUS_SOCKS
     @Volatile private var tunnelActive: Boolean = false
+    @Volatile private var activeBypassHosts: Set<String> = emptySet()
+
+    fun currentBypassHosts(profile: NarcissusProfile): Set<String> = buildSet {
+        profile.serverHost.trim().takeIf { it.isNotEmpty() }?.let { add(it) }
+        addAll(activeBypassHosts)
+    }
 
     val dataDir: File by lazy { File(HostOs.dataDir(), "narcissus").apply { mkdirs() } }
 
@@ -156,6 +159,10 @@ class NarcissusDriver {
                     error(status.state.message.ifBlank { "Firefox VPN proxy failed" })
                 }
                 if (status.state.phase == NarcissusEngineState.PHASE_RUNNING && canConnectTcp("127.0.0.1", socksPort)) {
+                    activeBypassHosts = buildSet {
+                        profile.serverHost.trim().takeIf { it.isNotEmpty() }?.let { add(it) }
+                        status.proxy?.upstream?.substringBeforeLast(':')?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+                    }
                     LogBus.append("I/Narcissus Firefox VPN proxy ready on 127.0.0.1:$socksPort")
                     return@runCatching socksPort
                 }
@@ -169,6 +176,7 @@ class NarcissusDriver {
 
     fun stopTunnel() {
         tunnelActive = false
+        activeBypassHosts = emptySet()
         if (process?.isAlive == true) {
             runCatching { apiClientFor(apiPort).setPower(on = false) }
         }
@@ -176,6 +184,7 @@ class NarcissusDriver {
 
     fun shutdown() {
         tunnelActive = false
+        activeBypassHosts = emptySet()
         val proc = process ?: return
         process = null
         if (proc.isAlive) {
@@ -199,33 +208,12 @@ class NarcissusDriver {
         val existing: JsonObject? = if (cfgFile.isFile) {
             runCatching { json.parseToJsonElement(cfgFile.readText()).jsonObject }.getOrNull()
         } else null
-        val oldProxy = existing?.get("proxy") as? JsonObject
-        val oldNetwork = existing?.get("network") as? JsonObject
-        val oldAccounts = existing?.get("accounts") as? JsonObject
-
-        val merged = buildJsonObject {
-            put("version", 2)
-            putJsonObject("proxy") {
-                oldProxy?.forEach { (k, v) -> if (k != "listen") put(k, v) }
-                put("listen", "127.0.0.1:$socksPort")
-                if (oldProxy?.containsKey("country") != true) put("country", JsonPrimitive(""))
-                if (oldProxy?.containsKey("transport") != true) put("transport", JsonPrimitive(NarcissusProfile.TRANSPORT_H2))
-            }
-            putJsonObject("dashboard") {
-                put("enabled", true)
-                put("listen", "127.0.0.1:$apiPort")
-            }
-            putJsonObject("system_proxy") { put("mode", "clear") }
-            putJsonObject("routing") { put("enabled", false) }
-            if (oldAccounts != null) put("accounts", oldAccounts)
-            putJsonObject("network") {
-                if (oldNetwork != null) {
-                    oldNetwork.forEach { (k, v) -> put(k, v) }
-                } else {
-                    put("shared_relay_enabled", true)
-                }
-            }
-        }
+        val merged = NarcissusHostedConfig.buildConfigJson(
+            existing = existing,
+            socksPort = socksPort,
+            apiPort = apiPort,
+            profile = null,
+        )
         cfgFile.writeText(json.encodeToString(JsonObject.serializer(), merged))
     }
 
