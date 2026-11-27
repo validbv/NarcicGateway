@@ -6,7 +6,7 @@ on:
       tag_name:
         description: "Release tag"
         required: false
-        default: "4.3.0-desk"
+        default: "4.3.1-desk"
   workflow_call:
   push:
     tags:
@@ -116,6 +116,68 @@ jobs:
           cp app/src/main/assets/tor/bridges_default.lst "$dest/tor/"
           ( cd "$dest/tor" && find . -type f ! -name files.txt | sed 's#^\./##' | sort > files.txt && cat files.txt )
           ls -l "$dest"
+
+      - name: Run clean desktop unit tests
+        shell: bash
+        run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=false
+
+      - name: Build clean .deb, .rpm and the clean application directory
+        run: bash gradlew --no-daemon :desktop:packageDeb :desktop:packageRpm :desktop:createDistributable -Pnarcicgeteway.includeDefaultSubs=false
+
+      - name: Assemble clean Linux release files
+        run: |
+          set -e
+          V='${{ steps.v.outputs.name }}'
+          mkdir -p dist
+          cp desktop/build/compose/binaries/main/deb/*.deb "dist/NarcicGetway-$V-amd64-clean.deb"
+          cp desktop/build/compose/binaries/main/rpm/*.rpm "dist/NarcicGetway-$V-x86_64-clean.rpm"
+
+          APP=$(ls -d desktop/build/compose/binaries/main/app/*/ | head -1)
+          tar -C "$(dirname "$APP")" -czf "dist/NarcicGetway-$V-linux-x86_64-clean.tar.gz" "$(basename "$APP")"
+
+          rm -rf AppDir && mkdir -p AppDir/usr
+          cp -a "$APP." AppDir/usr/
+          BIN=$(find AppDir/usr/bin -maxdepth 1 -type f -executable | head -1)
+          cp desktop/icons/narcicgeteway.png AppDir/narcicgeteway.png
+          cat > AppDir/narcicgeteway.desktop <<EOF
+          [Desktop Entry]
+          Type=Application
+          Name=Narcic Getway
+          Exec=$(basename "$BIN")
+          Icon=narcicgeteway
+          Categories=Network;
+          Terminal=false
+          EOF
+          cat > AppDir/AppRun <<EOF
+          #!/bin/sh
+          HERE=\$(dirname "\$(readlink -f "\$0")")
+          exec "\$HERE/usr/bin/$(basename "$BIN")" "\$@"
+          EOF
+          chmod +x AppDir/AppRun
+          ARCH=x86_64 appimagetool --no-appstream AppDir "dist/NarcicGetway-$V-x86_64-clean.AppImage"
+
+      - name: Verify clean Linux build contains no shipped subscriptions
+        run: |
+          set -e
+          V='${{ steps.v.outputs.name }}'
+          APP=$(ls -d desktop/build/compose/binaries/main/app/*/ | head -1)
+          for jar in "$APP"/lib/app/*.jar; do
+            [ -f "$jar" ] || continue
+            if unzip -p "$jar" 2>/dev/null | grep -aEiq 'nargesbv|Narcic_APK|windscribewg|windscribe_openvpn|windscribe_ikev2|surfshark_ikev2_locked|surfshark_openvpn|surfshark_wireguard|hamedvpns|hamedp-71|default-surfshark|default-windscribe|default-narcic'; then
+              echo "::error::Clean desktop JAR $jar contains default subscription markers"
+              exit 1
+            fi
+          done
+          got=$(APPIMAGE_EXTRACT_AND_RUN=1 "dist/NarcicGetway-$V-x86_64-clean.AppImage" --version)
+          echo "Clean AppImage: $got"
+          [ "$got" = "Narcic Getway $V" ]
+          rm -rf /tmp/zs-tar-clean && mkdir -p /tmp/zs-tar-clean
+          tar -xzf "dist/NarcicGetway-$V-linux-x86_64-clean.tar.gz" -C /tmp/zs-tar-clean
+          bin=$(find /tmp/zs-tar-clean -path '*/bin/*' -type f -perm -u+x | head -1)
+          got=$("$bin" --version)
+          echo "Clean tar.gz: $got"
+          [ "$got" = "Narcic Getway $V" ]
+          rm -rf desktop/build/compose/binaries/main AppDir /tmp/zs-tar-clean
 
       - name: Run desktop unit tests
         shell: bash
@@ -259,6 +321,39 @@ jobs:
           ( cd "$dest/tor" && find . -type f ! -name files.txt | sed 's#^\./##' | sort > files.txt && cat files.txt )
           ls -l "$dest"
 
+      - name: Run clean desktop unit tests
+        shell: bash
+        run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=false
+
+      - name: Build clean Windows installer and portable zip
+        shell: bash
+        run: |
+          for i in 1 2 3; do
+            ./gradlew --no-daemon :desktop:packageMsi :desktop:createDistributable -Pnarcicgeteway.includeDefaultSubs=false && break || {
+              if [ "$i" -eq 3 ]; then exit 1; fi
+              echo "Retrying clean gradle build (attempt $i failed)..."
+              sleep 10
+            }
+          done
+
+      - name: Assemble and verify clean Windows release files
+        shell: bash
+        run: |
+          set -e
+          V='${{ steps.v.outputs.name }}'
+          mkdir -p dist
+          cp desktop/build/compose/binaries/main/msi/*.msi "dist/NarcicGetway-$V-x86_64-clean.msi"
+          app=$(ls -d desktop/build/compose/binaries/main/app/*/ | head -1)
+          for jar in "$app"/app/*.jar "$app"/lib/app/*.jar; do
+            [ -f "$jar" ] || continue
+            if unzip -p "$jar" 2>/dev/null | grep -aEiq 'nargesbv|Narcic_APK|windscribewg|windscribe_openvpn|windscribe_ikev2|surfshark_ikev2_locked|surfshark_openvpn|surfshark_wireguard|hamedvpns|hamedp-71|default-surfshark|default-windscribe|default-narcic'; then
+              echo "::error::Clean Windows JAR $jar contains default subscription markers"
+              exit 1
+            fi
+          done
+          ( cd "$(dirname "$app")" && 7z a -tzip -mx=9 "$OLDPWD/dist/NarcicGetway-$V-windows-x86_64-clean.zip" "$(basename "$app")" >/dev/null )
+          rm -rf desktop/build/compose/binaries/main
+
       - name: Run desktop unit tests
         shell: bash
         run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=true
@@ -377,6 +472,21 @@ jobs:
           cp app/src/main/assets/tor/bridges_default.lst "$dest/tor/"
           ( cd "$dest/tor" && find . -type f ! -name files.txt | sed 's#^\./##' | sort > files.txt && cat files.txt )
           file "$dest"/*
+
+      - name: Run clean desktop unit tests
+        shell: bash
+        run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=false
+
+      - name: Build and pack clean disk image
+        run: bash gradlew --no-daemon :desktop:packageDmg -Pnarcicgeteway.includeDefaultSubs=false
+
+      - name: Assemble and verify clean macOS release file
+        run: |
+          set -e
+          V='${{ steps.v.outputs.name }}'
+          mkdir -p dist
+          cp desktop/build/compose/binaries/main/dmg/*.dmg "dist/NarcicGetway-$V-macos-${{ matrix.arch }}-clean.dmg"
+          rm -rf desktop/build/compose/binaries/main
 
       - name: Run desktop unit tests
         shell: bash

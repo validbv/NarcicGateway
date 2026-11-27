@@ -1,6 +1,8 @@
 package dev.valid7996.narcicgeteway.crypto
 
-import dev.valid7996.narcicgeteway.data.config.DefaultSubscriptionVault
+import dev.valid7996.narcicgeteway.BuildConfig
+import dev.valid7996.narcicgeteway.data.config.ConfigRepository
+import dev.valid7996.narcicgeteway.data.config.InMemoryKeyValueStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -9,55 +11,44 @@ import org.junit.Test
 class NarcicSubscriptionCryptoTest {
 
     @Test
-    fun default_subscription_vault_decodes_all_endpoints_correctly() {
-        assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/vlessirancell_locked.txt",
-            DefaultSubscriptionVault.irancellUrl
+    fun default_subscriptions_match_build_flag() {
+        val repo = ConfigRepository(InMemoryKeyValueStore())
+        repo.ensureDefaultSubscriptions(autoFetch = false)
+        val subs = repo.subscriptions.value
+
+        if (!BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
+            assertTrue("clean build must ship zero default subscriptions", subs.isEmpty())
+            assertFalse(ConfigRepository.isDefaultSubscription("default-surfshark-ikev2"))
+            return
+        }
+
+        val expected = listOf(
+            "default-surfshark-ikev2" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_ikev2_locked.txt",
+            "default-surfshark-ovpn-tcp" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_openvpn_tcp_locked.json",
+            "default-surfshark-ovpn-udp" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_openvpn_udp_locked.json",
+            "default-surfshark-wireguard" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_wireguard_locked.json",
+            "default-windscribe-ikev2" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_ikev2_locked.txt",
+            "default-windscribe-wg-443" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribewg_443_locked.txt",
+            "default-windscribe-wg-80" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribewg_80_locked.txt",
+            "default-windscribe-wg-53" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribewg_53_locked.txt",
+            "default-windscribe-wg-1194" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribewg_1194_locked.txt",
+            "default-windscribe-wg-65142" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribewg_65142_locked.txt",
+            "default-windscribe-ovpn-udp-443" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_openvpn_udp_443_locked.json",
+            "default-windscribe-ovpn-udp-80" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_openvpn_udp_80_locked.json",
+            "default-windscribe-ovpn-udp-53" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_openvpn_udp_53_locked.json",
+            "default-windscribe-ovpn-udp-1194" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_openvpn_udp_1194_locked.json",
+            "default-windscribe-ovpn-udp-54783" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_openvpn_udp_54783_locked.json",
+            "default-windscribe-ovpn-tcp-443" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_openvpn_tcp_443_locked.json",
+            "default-windscribe-ovpn-tcp-80" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_openvpn_tcp_80_locked.json",
+            "default-windscribe-ovpn-tcp-1194" to "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_openvpn_tcp_1194_locked.json",
         )
-        assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/vlessmci_locked.txt",
-            DefaultSubscriptionVault.mciUrl
-        )
-        assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/ngwirguard_locked.txt",
-            DefaultSubscriptionVault.wireguardUrl
-        )
-        assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/windscribewg_locked.txt",
-            DefaultSubscriptionVault.windscribeWgUrl
-        )
-        assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/windscribe_openvpn_locked.json",
-            DefaultSubscriptionVault.windscribeOpenvpnUrl
-        )
-        assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/windscribe_ikev2_locked.txt",
-            DefaultSubscriptionVault.windscribeIkev2Url
-        )
-        assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/surfshark_ikev2_locked.txt",
-            DefaultSubscriptionVault.surfsharkIkev2Url
-        )
-        assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/surfshark_openvpn_tcp_locked.json",
-            DefaultSubscriptionVault.surfsharkOvpnTcpUrl
-        )
-        assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/surfshark_openvpn_udp_locked.json",
-            DefaultSubscriptionVault.surfsharkOvpnUdpUrl
-        )
-        assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/surfshark_wireguard_locked.json",
-            DefaultSubscriptionVault.surfsharkWireguardUrl
-        )
-        assertEquals(
-            "https://raw.githubusercontent.com/validbv7996/Narcic_APK/refs/heads/main/Narcic-Spooof_locked.txt",
-            DefaultSubscriptionVault.spoofUrl
-        )
-        assertEquals(
-            "https://raw.githubusercontent.com/hamedp-71/N_sub_cheker/refs/heads/patch-1/final.txt",
-            DefaultSubscriptionVault.hamedvpnsUrl
-        )
+        assertEquals(expected.size, subs.size)
+        expected.forEach { (id, url) ->
+            val match = subs.firstOrNull { it.id == id }
+            assertEquals("URL mismatch for $id", url, match?.url)
+            assertTrue(ConfigRepository.isDefaultSubscription(id))
+        }
+        assertFalse(subs.any { it.url.contains("Narcic_APK") || it.url.contains("hamedp-71") })
     }
 
     @Test

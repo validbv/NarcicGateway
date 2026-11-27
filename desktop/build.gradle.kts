@@ -54,7 +54,7 @@ abstract class GenerateDesktopBuildConfigTask : DefaultTask() {
 
 val versionNameProp = project.property("narcicgeteway.versionName") as String
 val versionCodeProp = (project.property("narcicgeteway.versionCode") as String).toInt()
-val includeDefaultSubsProp = (project.findProperty("narcicgeteway.includeDefaultSubs") as? String) != "false"
+val includeDefaultSubsProp = (project.findProperty("narcicgeteway.includeDefaultSubs") as? String) == "true"
 
 val generateDesktopBuildConfig = tasks.register<GenerateDesktopBuildConfigTask>("generateDesktopBuildConfig") {
     versionName.set(versionNameProp)

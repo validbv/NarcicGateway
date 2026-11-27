@@ -33,7 +33,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 
-        val includeDefaultSubs = (project.findProperty("narcicgeteway.includeDefaultSubs") as? String) != "false"
+        val includeDefaultSubs = (project.findProperty("narcicgeteway.includeDefaultSubs") as? String) == "true"
         buildConfigField("boolean", "INCLUDE_DEFAULT_SUBSCRIPTIONS", includeDefaultSubs.toString())
     }
 

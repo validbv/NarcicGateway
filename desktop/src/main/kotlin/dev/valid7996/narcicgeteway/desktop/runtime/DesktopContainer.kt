@@ -98,9 +98,11 @@ class DesktopContainer {
         }
         DeviceIdentity.id = id
 
-        // Shipped subscriptions and ready-to-use Firefox VPN servers load cleanly on startup
+        // Shipped subscriptions (when enabled for this build) and ready-to-use Firefox VPN servers load cleanly on startup
         configRepository.ensureBuiltInNarcissusServers()
-        configRepository.ensureDefaultSubscriptions(autoFetch = DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS)
+        if (DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
+            configRepository.ensureDefaultSubscriptions(autoFetch = true)
+        }
         dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.setCoreAvailable(narcissusDriver.isAvailable())
         scope.launch(Dispatchers.IO) {
             narcissusDriver.syncAccountsQuietly()

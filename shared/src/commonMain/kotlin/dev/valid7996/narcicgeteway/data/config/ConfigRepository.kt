@@ -2028,21 +2028,8 @@ class ConfigRepository(private val store: KeyValueStore) {
         return runCatching { json.decodeFromString<List<Subscription>>(raw) }.getOrDefault(emptyList())
     }
 
-    /** The subscriptions the app ships with, present the first time the store starts. */
-    private fun defaultSubscriptions(): List<Subscription> = listOf(
-        Subscription(id = DEFAULT_SUB_IRANCELL, name = "ایرانسل", url = DEFAULT_SUB_IRANCELL_URL),
-        Subscription(id = DEFAULT_SUB_MCI, name = "همراه اول", url = DEFAULT_SUB_MCI_URL),
-        Subscription(id = DEFAULT_SUB_WIREGUARD, name = "وایرگارد", url = DEFAULT_SUB_WIREGUARD_URL),
-        Subscription(id = DEFAULT_SUB_WINDSCRIBE_WG, name = "Windscribe WG", url = DEFAULT_SUB_WINDSCRIBE_WG_URL),
-        Subscription(id = DEFAULT_SUB_WINDSCRIBE_OPENVPN, name = "Windscribe OpenVPN", url = DEFAULT_SUB_WINDSCRIBE_OPENVPN_URL),
-        Subscription(id = DEFAULT_SUB_WINDSCRIBE_IKEV2, name = "Windscribe IKEv2", url = DEFAULT_SUB_WINDSCRIBE_IKEV2_URL),
-        Subscription(id = DEFAULT_SUB_SURFSHARK_IKEV2, name = "Surfshark IKEv2", url = DEFAULT_SUB_SURFSHARK_IKEV2_URL),
-        Subscription(id = DEFAULT_SUB_SURFSHARK_OVPN_TCP, name = "Surfshark OpenVPN TCP", url = DEFAULT_SUB_SURFSHARK_OVPN_TCP_URL),
-        Subscription(id = DEFAULT_SUB_SURFSHARK_OVPN_UDP, name = "Surfshark OpenVPN UDP", url = DEFAULT_SUB_SURFSHARK_OVPN_UDP_URL),
-        Subscription(id = DEFAULT_SUB_SURFSHARK_WIREGUARD, name = "Surfshark WireGuard", url = DEFAULT_SUB_SURFSHARK_WIREGUARD_URL),
-        Subscription(id = DEFAULT_SUB_SPOOF, name = "اسپوف", url = DEFAULT_SUB_SPOOF_URL),
-        Subscription(id = DEFAULT_SUB_HAMEDVPNS, name = "hamedvpns", url = DEFAULT_SUB_HAMEDVPNS_URL),
-    )
+    /** The subscriptions the app ships with when compiled with built-in default configs. */
+    private fun defaultSubscriptions(): List<Subscription> = DefaultSubscriptionCatalog.subscriptions()
 
     /**
      * Seeds the ready-to-use Firefox VPN (Narcissus) server list locally so users see all
@@ -2088,37 +2075,51 @@ class ConfigRepository(private val store: KeyValueStore) {
 
     /**
      * Writes the shipped subscriptions when the store has none, and with [autoFetch] fetches their
-     * servers once, quietly. Also updates existing default subscription names to Persian and adds
-     * any new default subscriptions (such as Spoof) on app updates.
+     * servers once, quietly. Also syncs updated default subscription names/URLs and prunes retired
+     * built-in subscriptions on app updates.
      */
     fun ensureDefaultSubscriptions(autoFetch: Boolean) {
-        val existing = loadSubscriptions().toMutableList()
         val defaults = defaultSubscriptions()
+        if (defaults.isEmpty()) return
+
+        val existing = loadSubscriptions().toMutableList()
+        val obsolete = DefaultSubscriptionCatalog.obsoleteIds
+        val removedObsolete = existing.removeAll { it.id in obsolete }
+        var modified = removedObsolete
+
+        if (obsolete.isNotEmpty() && _profiles.value.any { it.subscriptionId in obsolete }) {
+            _profiles.value = _profiles.value.filterNot { it.subscriptionId in obsolete }
+            persistProfiles()
+            val currentActiveId = _activeId.value
+            if (currentActiveId != null && profile(currentActiveId) == null) {
+                setActive(_profiles.value.firstOrNull()?.id)
+            }
+        }
 
         if (existing.isEmpty()) {
             _subscriptions.value = defaults
             persistSubscriptions()
             if (!autoFetch) return
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                DEFAULT_SUB_IDS.forEach { id ->
-                    runCatching { updateSubscription(id) }
+                defaults.forEach { def ->
+                    runCatching { updateSubscription(def.id) }
                 }
             }
             return
         }
 
-        var modified = false
         val toFetch = mutableListOf<String>()
 
         defaults.forEach { def ->
             val idx = existing.indexOfFirst { it.id == def.id }
             if (idx >= 0) {
                 val current = existing[idx]
-                if (current.name != def.name) {
-                    existing[idx] = current.copy(name = def.name)
+                val urlChanged = current.url != def.url
+                if (current.name != def.name || urlChanged) {
+                    existing[idx] = current.copy(name = def.name, url = def.url)
                     modified = true
                 }
-                if (_profiles.value.none { it.subscriptionId == def.id }) {
+                if (urlChanged || _profiles.value.none { it.subscriptionId == def.id }) {
                     toFetch.add(def.id)
                 }
             } else {
@@ -2157,47 +2158,11 @@ class ConfigRepository(private val store: KeyValueStore) {
         const val KEY_SNISPOOF_SNI = "snispoof_default_sni"
         const val KEY_SNISPOOF_METHOD = "snispoof_default_method"
 
-        const val DEFAULT_SUB_IRANCELL = "default-narcic-irancell"
-        const val DEFAULT_SUB_MCI = "default-mci"
-        const val DEFAULT_SUB_WIREGUARD = "default-wireguard"
-        const val DEFAULT_SUB_WINDSCRIBE_WG = "default-windscribe-wg"
-        const val DEFAULT_SUB_WINDSCRIBE_OPENVPN = "default-windscribe-openvpn"
-        const val DEFAULT_SUB_WINDSCRIBE_IKEV2 = "default-windscribe-ikev2"
-        const val DEFAULT_SUB_SURFSHARK_IKEV2 = "default-surfshark-ikev2"
-        const val DEFAULT_SUB_SURFSHARK_OVPN_TCP = "default-surfshark-ovpn-tcp"
-        const val DEFAULT_SUB_SURFSHARK_OVPN_UDP = "default-surfshark-ovpn-udp"
-        const val DEFAULT_SUB_SURFSHARK_WIREGUARD = "default-surfshark-wireguard"
-        const val DEFAULT_SUB_SPOOF = "default-spoof"
-        const val DEFAULT_SUB_HAMEDVPNS = "default-hamedvpns"
         const val DEFAULT_SUB_FIREFOX_VPN = dev.valid7996.narcicgeteway.domain.narcissus.NarcissusBuiltInServers.SUBSCRIPTION_ID
-        val DEFAULT_SUB_IRANCELL_URL: String get() = DefaultSubscriptionVault.irancellUrl
-        val DEFAULT_SUB_MCI_URL: String get() = DefaultSubscriptionVault.mciUrl
-        val DEFAULT_SUB_WIREGUARD_URL: String get() = DefaultSubscriptionVault.wireguardUrl
-        val DEFAULT_SUB_WINDSCRIBE_WG_URL: String get() = DefaultSubscriptionVault.windscribeWgUrl
-        val DEFAULT_SUB_WINDSCRIBE_OPENVPN_URL: String get() = DefaultSubscriptionVault.windscribeOpenvpnUrl
-        val DEFAULT_SUB_WINDSCRIBE_IKEV2_URL: String get() = DefaultSubscriptionVault.windscribeIkev2Url
-        val DEFAULT_SUB_SURFSHARK_IKEV2_URL: String get() = DefaultSubscriptionVault.surfsharkIkev2Url
-        val DEFAULT_SUB_SURFSHARK_OVPN_TCP_URL: String get() = DefaultSubscriptionVault.surfsharkOvpnTcpUrl
-        val DEFAULT_SUB_SURFSHARK_OVPN_UDP_URL: String get() = DefaultSubscriptionVault.surfsharkOvpnUdpUrl
-        val DEFAULT_SUB_SURFSHARK_WIREGUARD_URL: String get() = DefaultSubscriptionVault.surfsharkWireguardUrl
-        val DEFAULT_SUB_SPOOF_URL: String get() = DefaultSubscriptionVault.spoofUrl
-        val DEFAULT_SUB_HAMEDVPNS_URL: String get() = DefaultSubscriptionVault.hamedvpnsUrl
 
-        val DEFAULT_SUB_IDS = setOf(
-            DEFAULT_SUB_IRANCELL,
-            DEFAULT_SUB_MCI,
-            DEFAULT_SUB_WIREGUARD,
-            DEFAULT_SUB_WINDSCRIBE_WG,
-            DEFAULT_SUB_WINDSCRIBE_OPENVPN,
-            DEFAULT_SUB_WINDSCRIBE_IKEV2,
-            DEFAULT_SUB_SURFSHARK_IKEV2,
-            DEFAULT_SUB_SURFSHARK_OVPN_TCP,
-            DEFAULT_SUB_SURFSHARK_OVPN_UDP,
-            DEFAULT_SUB_SURFSHARK_WIREGUARD,
-            DEFAULT_SUB_SPOOF,
-            DEFAULT_SUB_HAMEDVPNS,
-            DEFAULT_SUB_FIREFOX_VPN,
-        )
+        val DEFAULT_SUB_IDS: Set<String> by lazy {
+            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN
+        }
 
         fun isDefaultSubscription(id: String?): Boolean {
             if (id.isNullOrBlank()) return false

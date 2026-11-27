@@ -223,8 +223,22 @@ jobs:
           "$JAVA_HOME/bin/keytool" -printcert -jarfile "dist/NarcicGetway-$V-arm64-v8a-clean.apk" | grep -E 'Owner|SHA-256' | head -2
           ls -l dist
 
+      - name: Verify clean APKs contain no shipped subscription markers
+        run: |
+          set -e
+          for apk in dist/NarcicGetway-*-clean.apk; do
+            TMP_DEX=$(mktemp -d)
+            unzip -qq -o "$apk" 'classes*.dex' -d "$TMP_DEX"
+            if grep -aEiq 'nargesbv|Narcic_APK|windscribewg|windscribe_openvpn|windscribe_ikev2|surfshark_ikev2_locked|surfshark_openvpn|surfshark_wireguard|hamedvpns|hamedp-71|default-surfshark|default-windscribe|default-narcic' "$TMP_DEX"/classes*.dex; then
+              rm -rf "$TMP_DEX"
+              echo "::error::$apk carries default subscription markers in DEX"
+              exit 1
+            fi
+            rm -rf "$TMP_DEX"
+          done
+
       - name: Build with default subscriptions
-        run: bash gradlew --no-daemon :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=true
+        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Name the with-config APKs
         run: |
