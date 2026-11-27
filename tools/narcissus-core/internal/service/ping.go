@@ -9,7 +9,6 @@ import (
 	"github.com/armanlife/arman-vpn-client/core/internal/accounts"
 	"github.com/armanlife/arman-vpn-client/core/internal/logx"
 	"github.com/armanlife/arman-vpn-client/core/internal/proxy"
-	"github.com/armanlife/arman-vpn-client/core/internal/serverlist"
 )
 
 const (
@@ -85,20 +84,14 @@ func (d *Daemon) offPass(ctx context.Context) (string, error) {
 	return pass.RawToken, nil
 }
 
-type pingRunContextKey struct{}
-
-type pingRunOptions struct {
-	countries []serverlist.Country
-	transport string
-}
-
 // pingLocations measures targets through the tunnel with token; a test
 // measures without one.
+//
+// This is the same meter Narcissus itself uses for its real-delay test: the
+// time a CONNECT to proxy.PingTarget takes through each location's proxy on
+// an established session (best of two), not a full HTTPS request per location.
 var pingLocations = func(ctx context.Context, targets []proxy.Candidate, token string) []proxy.LocationPing {
-	if opts, ok := ctx.Value(pingRunContextKey{}).(pingRunOptions); ok {
-		return proxy.PingLocations(ctx, targets, proxy.GroupConnectionTestMeter(opts.countries, token, opts.transport))
-	}
-	return proxy.PingLocations(ctx, targets, proxy.ConnectionTestMeter(token, ""))
+	return proxy.PingLocations(ctx, targets, proxy.TunnelMeter(token))
 }
 
 const (
@@ -136,10 +129,8 @@ func (d *Daemon) measureLocations(ctx context.Context, token string, codes []str
 		}
 		measure = append(measure, target)
 	}
-	transport := engineTransport(cfg)
-	logx.Info("testing end-to-end tunnel delay locations=%d skipped_slow=%d transport=%s target=%s", len(measure), len(targets)-len(measure), transport, proxy.ConnectionTestURL)
-	runCtx := context.WithValue(ctx, pingRunContextKey{}, pingRunOptions{countries: countries, transport: transport})
-	results := pingLocations(runCtx, measure, token)
+	logx.Info("testing the real delay through the tunnel locations=%d skipped_slow=%d target=%s", len(measure), len(targets)-len(measure), proxy.PingTarget)
+	results := pingLocations(ctx, measure, token)
 	now = time.Now()
 	for _, r := range results {
 		code := strings.ToUpper(r.Code)

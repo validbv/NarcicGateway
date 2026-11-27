@@ -9,6 +9,7 @@ import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusApiClient
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusConnectionTestResult
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusEngineState
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusHostedConfig
+import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusLocationsPingResponse
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusProxyView
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusStatusView
 import kotlinx.coroutines.runBlocking
@@ -63,7 +64,7 @@ class NarcissusRealPingTest {
                         {"code": "NL", "name": "Netherlands", "recommended": true, "ping_ms": 88, "error": ""},
                         {"code": "FR", "name": "France", "ping_ms": 0, "error": ""}
                       ],
-                      "pinged_at": 1700000000,
+                      "pinged_at": "2026-11-27T10:15:00.123456789Z",
                       "target": "www.google.com:443"
                     }
                 """.trimIndent().toByteArray()
@@ -225,11 +226,26 @@ class NarcissusRealPingTest {
             assertEquals(72L, res.tlsMs)
             assertEquals(65L, res.responseMs)
             assertEquals(185L, res.firstByteMs)
-            assertEquals(185L, res.effectiveDelayMs)
+            assertEquals(65L, res.effectiveDelayMs)
             assertEquals("DE", res.exitCountry)
         } finally {
             server.stop(0)
         }
+    }
+
+    @Test
+    fun `locations ping response accepts pinged_at as RFC 3339 string and as number`() {
+        val lenient = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val asString = lenient.decodeFromString(
+            NarcissusLocationsPingResponse.serializer(),
+            """{"locations":[{"code":"DE","ping_ms":90}],"pinged_at":"2026-11-27T10:15:00Z","target":"www.google.com:443"}""",
+        )
+        assertEquals(90L, asString.locations.single().pingMs)
+        val asNumber = lenient.decodeFromString(
+            NarcissusLocationsPingResponse.serializer(),
+            """{"locations":[{"code":"DE","ping_ms":90}],"pinged_at":1700000000}""",
+        )
+        assertEquals(90L, asNumber.locations.single().pingMs)
     }
 
     @Test
@@ -250,7 +266,7 @@ class NarcissusRealPingTest {
                 )
             }
             val okDelay = runBlocking { PingService.realDelayOfActiveConnection() }
-            assertEquals(150L, okDelay)
+            assertEquals(60L, okDelay)
 
             PingService.narcissusConnectionTest = {
                 NarcissusConnectionTestResult(

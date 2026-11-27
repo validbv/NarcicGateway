@@ -124,11 +124,13 @@ data class NarcissusConnectionTestResult(
     @SerialName("exit_network") val exitNetwork: String = "",
     @SerialName("exit_error") val exitError: String = "",
 ) {
+    // Narcissus itself shows response_ms (TLS done -> first byte, already settled by the core) as its delay;
+    // first_byte_ms also counts tunnel + TLS setup, so it is only the fallback.
     val effectiveDelayMs: Long
         get() = if (!ok) {
             -1L
         } else {
-            (firstByteMs.takeIf { it > 0L } ?: responseMs.takeIf { it > 0L } ?: totalMs).coerceAtLeast(1L)
+            (responseMs.takeIf { it > 0L } ?: firstByteMs.takeIf { it > 0L } ?: totalMs).coerceAtLeast(1L)
         }
 }
 
@@ -327,7 +329,9 @@ data class NarcissusLocationPingItem(
 @Serializable
 data class NarcissusLocationsPingResponse(
     val locations: List<NarcissusLocationPingItem> = emptyList(),
+    // The core sends an RFC 3339 time string ("2026-11-27T10:15:00Z"), not a number. Decoding it as Long threw,
+    // so every location ping failed and the real test showed nothing. Kept as a raw element so both forms parse.
     @kotlinx.serialization.SerialName("pinged_at")
-    val pingedAt: Long = 0L,
+    val pingedAt: kotlinx.serialization.json.JsonElement? = null,
     val target: String = "",
 )
