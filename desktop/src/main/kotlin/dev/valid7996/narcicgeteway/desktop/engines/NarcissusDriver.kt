@@ -4,9 +4,9 @@ import dev.valid7996.narcicgeteway.core.LogBus
 import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.NarcissusProfile
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusApiClient
-import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusEngineState
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusHostedConfig
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
+import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusStatusView
 import dev.valid7996.narcicgeteway.desktop.sys.EngineWorkspace
 import dev.valid7996.narcicgeteway.desktop.sys.HostOs
 import dev.valid7996.narcicgeteway.desktop.sys.ManagedProcess
@@ -128,7 +128,8 @@ class NarcissusDriver {
         client.setPower(on = true).getOrThrow()
         tunnelActive = true
 
-        val deadline = System.currentTimeMillis() + 30_000L
+        var lastWakeError = ""
+        val deadline = System.currentTimeMillis() + 45_000L
         while (System.currentTimeMillis() < deadline) {
             val proc = process ?: error("Narcissus process stopped")
             if (!proc.isAlive) {
@@ -138,9 +139,9 @@ class NarcissusDriver {
             val status = client.getStatus().getOrNull()
             NarcissusRuntime.updateStatus(status)
             if (status != null) {
-                when (status.state.code) {
-                    NarcissusEngineState.CODE_NO_ACCOUNTS,
-                    NarcissusEngineState.CODE_NO_USABLE_ACCOUNT -> {
+                status.proxy?.wakeError?.trim()?.takeIf { it.isNotEmpty() }?.let { lastWakeError = it }
+                when (val readiness = status.evaluateStartup(canConnectTcp("127.0.0.1", socksPort))) {
+                    is NarcissusStatusView.StartupReadiness.NeedsAuth -> {
                         tunnelActive = false
                         runCatching { client.setPower(on = false) }
                         val msg = "ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید"
@@ -148,30 +149,31 @@ class NarcissusDriver {
                             profileId = "",
                             serverName = profile.countryName.ifBlank { "Firefox VPN" },
                             autoConnectAfterAuth = true,
-                            reason = status.state.message.ifBlank { msg },
+                            reason = readiness.reason.ifBlank { msg },
                         )
                         error(msg)
                     }
-                }
-                if (status.state.phase == NarcissusEngineState.PHASE_ERROR) {
-                    tunnelActive = false
-                    runCatching { client.setPower(on = false) }
-                    error(status.state.message.ifBlank { "Firefox VPN proxy failed" })
-                }
-                if (status.state.phase == NarcissusEngineState.PHASE_RUNNING && canConnectTcp("127.0.0.1", socksPort)) {
-                    activeBypassHosts = buildSet {
-                        profile.serverHost.trim().takeIf { it.isNotEmpty() }?.let { add(it) }
-                        status.proxy?.upstream?.substringBeforeLast(':')?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+                    is NarcissusStatusView.StartupReadiness.Failed -> {
+                        tunnelActive = false
+                        runCatching { client.setPower(on = false) }
+                        error(readiness.message)
                     }
-                    LogBus.append("I/Narcissus Firefox VPN proxy ready on 127.0.0.1:$socksPort")
-                    return@runCatching socksPort
+                    NarcissusStatusView.StartupReadiness.Ready -> {
+                        activeBypassHosts = buildSet {
+                            profile.serverHost.trim().takeIf { it.isNotEmpty() }?.let { add(it) }
+                            status.proxy?.upstream?.substringBeforeLast(':')?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+                        }
+                        LogBus.append("I/Narcissus Firefox VPN ready on 127.0.0.1:$socksPort (upstream=${status.proxy?.upstream.orEmpty()})")
+                        return@runCatching socksPort
+                    }
+                    NarcissusStatusView.StartupReadiness.Pending -> Unit
                 }
             }
             Thread.sleep(200)
         }
         tunnelActive = false
         runCatching { client.setPower(on = false) }
-        error("Firefox VPN proxy did not become ready in time")
+        error(lastWakeError.ifBlank { "اتصال Firefox VPN به سرور برقرار نشد" })
     }
 
     fun stopTunnel() {
@@ -204,6 +206,13 @@ class NarcissusDriver {
     }
 
     private fun writeConfig(socksPort: Int, apiPort: Int) {
+        val listFile = File(dataDir, "server-list.json")
+        if (!listFile.isFile || listFile.length() == 0L) {
+            runCatching {
+                val payload = NarcissusHostedConfig.buildFallbackServerListCacheJson()
+                listFile.writeText(json.encodeToString(JsonObject.serializer(), payload))
+            }
+        }
         val cfgFile = File(dataDir, "config.json")
         val existing: JsonObject? = if (cfgFile.isFile) {
             runCatching { json.parseToJsonElement(cfgFile.readText()).jsonObject }.getOrNull()

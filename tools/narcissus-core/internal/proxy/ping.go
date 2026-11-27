@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/armanlife/arman-vpn-client/core/internal/logx"
 	"github.com/armanlife/arman-vpn-client/core/internal/serverlist"
 )
 
@@ -25,7 +26,11 @@ const (
 
 	pingAttempts = 2
 
-	pingSessionTimeout = 12 * time.Second
+	pingSessionTimeout = 10 * time.Second
+
+	pingTestTimeout = 10 * time.Second
+
+	pingMaxCandidatesPerLocation = 3
 
 	pingParallel = 8
 
@@ -112,6 +117,143 @@ func TunnelMeter(token string) pingMeter {
 		}
 		if best > 0 {
 			return best, nil
+		}
+		if lastErr == nil {
+			lastErr = context.DeadlineExceeded
+		}
+		return 0, lastErr
+	}
+}
+
+var pingTransportDialer = defaultPingTransportDialer
+
+func defaultPingTransportDialer(proxyURL *url.URL, token, transport string, timeout time.Duration) (proxySession, error) {
+	switch strings.ToLower(strings.TrimSpace(transport)) {
+	case "h3":
+		session, err := newH3ProxySession(proxyURL, token, timeout)
+		if err == nil {
+			return session, nil
+		}
+		logx.Debug("location ping HTTP/3 did not connect, trying HTTP/2 proxy=%s err=%s", proxyURL.Host, logx.Err(err))
+		return pingSessionDialer(proxyURL, token, timeout)
+	case "h1":
+		return newH1ProxySession(proxyURL, token, timeout)
+	default:
+		return pingSessionDialer(proxyURL, token, timeout)
+	}
+}
+
+var connectionTestRunner = func(opener tunnelOpener, target string, timeout time.Duration) ConnectionTestResult {
+	return RunConnectionTest(opener, target, 0, timeout)
+}
+
+type errorTrackingOpener struct {
+	inner   tunnelOpener
+	mu      sync.Mutex
+	lastErr error
+}
+
+func (o *errorTrackingOpener) OpenTunnel(authority string) (net.Conn, error) {
+	conn, err := o.inner.OpenTunnel(authority)
+	if err != nil {
+		o.mu.Lock()
+		o.lastErr = err
+		o.mu.Unlock()
+	}
+	return conn, err
+}
+
+func (o *errorTrackingOpener) LastErr() error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.lastErr
+}
+
+// ConnectionTestMeter measures a candidate by performing Narcissus's full end-to-end
+// HTTPS connection test (RunConnectionTest to Google's generate_204) over the
+// configured transport, ensuring CONNECT + TLS + HTTP all work end-to-end.
+func ConnectionTestMeter(token, transport string) pingMeter {
+	return func(ctx context.Context, target Candidate) (time.Duration, error) {
+		proxyURL, err := NormalizeURL(target.Addr)
+		if err != nil {
+			return 0, err
+		}
+		session, err := pingTransportDialer(proxyURL, token, transport, pingSessionTimeout)
+		if err != nil {
+			return 0, err
+		}
+		defer session.Close()
+
+		tracker := &errorTrackingOpener{inner: session}
+		res := connectionTestRunner(tracker, ConnectionTestURL, pingTestTimeout)
+		if !res.OK {
+			if rawErr := tracker.LastErr(); rawErr != nil {
+				return 0, rawErr
+			}
+			if res.Error != "" {
+				return 0, errors.New(res.Error)
+			}
+			return 0, context.DeadlineExceeded
+		}
+		ms := res.FirstByteMS
+		if ms <= 0 {
+			ms = res.ResponseMS
+		}
+		if ms <= 0 {
+			ms = res.TotalMS
+		}
+		return time.Duration(max(1, ms)) * time.Millisecond, nil
+	}
+}
+
+func locationCandidatesForPing(countries []serverlist.Country, target Candidate, limit int) []Candidate {
+	out := []Candidate{target}
+	seen := map[string]bool{strings.ToLower(target.Addr): true}
+	if len(countries) > 0 && strings.TrimSpace(target.CountryCode) != "" {
+		for _, c := range LocationCandidates(countries, target.CountryCode) {
+			key := strings.ToLower(c.Addr)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, c)
+			if limit > 0 && len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out
+}
+
+func isAuthRejection(err error) bool {
+	var connectErr *proxyConnectHTTPError
+	return errors.As(err, &connectErr) && (connectErr.statusCode == 401 || connectErr.statusCode == 403 || connectErr.statusCode == 407)
+}
+
+// GroupConnectionTestMeter verifies end-to-end HTTPS connectivity for a location using
+// up to pingMaxCandidatesPerLocation servers of that location before declaring it unreachable.
+func GroupConnectionTestMeter(countries []serverlist.Country, token, transport string) pingMeter {
+	single := ConnectionTestMeter(token, transport)
+	return func(ctx context.Context, target Candidate) (time.Duration, error) {
+		candidates := locationCandidatesForPing(countries, target, pingMaxCandidatesPerLocation)
+		var lastErr error
+		maxAttempts := len(candidates)
+		for idx, cand := range candidates {
+			if idx >= maxAttempts || ctx.Err() != nil {
+				break
+			}
+			d, err := single(ctx, cand)
+			if err == nil {
+				return d, nil
+			}
+			lastErr = err
+			if isAuthRejection(err) {
+				return 0, err
+			}
+			// Bound slow countries whose first candidate timed out to at most two attempts.
+			if idx == 0 && (errors.Is(err, context.DeadlineExceeded) || isTimeout(err)) && maxAttempts > 2 {
+				maxAttempts = 2
+			}
 		}
 		if lastErr == nil {
 			lastErr = context.DeadlineExceeded

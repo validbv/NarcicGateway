@@ -1,11 +1,14 @@
 package dev.valid7996.narcicgeteway.domain.narcissus
 
 import dev.valid7996.narcicgeteway.domain.config.NarcissusProfile
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 /**
@@ -92,6 +95,53 @@ object NarcissusHostedConfig {
                     }
                 } else if (oldNetwork == null) {
                     put("shared_relay_enabled", true)
+                }
+            }
+        }
+    }
+
+    /**
+     * Builds an initially-expired `server-list.json` cache compatible with `serverlist.LoadCache`.
+     * Keeping `saved_at` in the past makes `narcissus-core` refresh live locations from Mozilla
+     * whenever reachable while providing immediate offline/fallback servers when Remote Settings is filtered.
+     */
+    fun buildFallbackServerListCacheJson(
+        locations: List<NarcissusBuiltInServers.BuiltInLocation> = NarcissusBuiltInServers.CURATED,
+    ): JsonObject = buildJsonObject {
+        put("saved_at", "2000-01-01T00:00:00Z")
+        putJsonArray("countries") {
+            val seenCodes = LinkedHashSet<String>()
+            for (loc in locations) {
+                val code = loc.code.trim().uppercase()
+                if (code.isEmpty() || code.equals(NarcissusProfile.CODE_FASTEST, ignoreCase = true)) continue
+                if (!seenCodes.add(code)) continue
+                val host = loc.serverHost.trim()
+                if (host.isEmpty()) continue
+                val port = loc.serverPort.takeIf { it in 1..65535 } ?: NarcissusProfile.DEFAULT_SERVER_PORT
+                addJsonObject {
+                    put("name", loc.countryName.ifBlank { code })
+                    put("code", code)
+                    putJsonArray("cities") {
+                        addJsonObject {
+                            put("name", loc.cityName.ifBlank { loc.countryName.ifBlank { code } })
+                            put("code", code.lowercase())
+                            putJsonArray("servers") {
+                                addJsonObject {
+                                    put("hostname", host)
+                                    put("port", port)
+                                    put("quarantined", false)
+                                    putJsonArray("protocols") {
+                                        addJsonObject {
+                                            put("name", "connect")
+                                            put("host", host)
+                                            put("port", port)
+                                            put("scheme", "https")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

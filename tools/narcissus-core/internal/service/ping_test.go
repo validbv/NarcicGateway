@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -40,5 +42,54 @@ func TestSetLocationEndpoint(t *testing.T) {
 	d.mu.Unlock()
 	if got := d.config().Proxy.Country; got != "" || failure != "" {
 		t.Fatalf("country = %q, connect_failure = %q", got, failure)
+	}
+}
+
+func TestPingAllReportsErrorWhenServerListUnavailable(t *testing.T) {
+	oldLocations := pingLocations
+	t.Cleanup(func() { pingLocations = oldLocations })
+	d, f := runLazyDaemon(t)
+	prevHandle := f.controlPlane.handle
+	f.controlPlane.handle = func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "vpn-serverlist") {
+			return nil, errors.New("offline server list")
+		}
+		return prevHandle(r)
+	}
+	d.mu.Lock()
+	d.countries = nil
+	d.mu.Unlock()
+
+	_, _, err := d.PingAll(t.Context(), nil, true)
+	if err == nil || !strings.Contains(err.Error(), "no VPN server locations") {
+		t.Fatalf("expected clear error when server list is empty, got %v", err)
+	}
+}
+
+func TestPingAllFallsBackToOffPassWhenActiveCountryWakeFails(t *testing.T) {
+	oldLocations := pingLocations
+	t.Cleanup(func() { pingLocations = oldLocations })
+	d, _ := runLazyDaemon(t)
+	d.mu.Lock()
+	d.cfg.Proxy.Country = "JP"
+	d.mu.Unlock()
+
+	pingLocations = func(_ context.Context, targets []proxy.Candidate, token string) []proxy.LocationPing {
+		if token == "" {
+			t.Fatal("expected non-empty offPass token after wake fallback")
+		}
+		var out []proxy.LocationPing
+		for _, cand := range targets {
+			out = append(out, proxy.LocationPing{Code: cand.CountryCode, Name: cand.CountryName, PingMS: 77})
+		}
+		return out
+	}
+
+	results, _, err := d.PingAll(t.Context(), nil, true)
+	if err != nil {
+		t.Fatalf("expected PingAll to recover via offPass when selected country wake fails, got %v", err)
+	}
+	if len(results) != 1 || results[0].Code != "NL" || results[0].PingMS != 77 {
+		t.Fatalf("unexpected ping results after wake fallback: %+v", results)
 	}
 }

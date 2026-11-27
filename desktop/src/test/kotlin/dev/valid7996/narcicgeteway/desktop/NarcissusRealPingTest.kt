@@ -1,10 +1,16 @@
 package dev.valid7996.narcicgeteway.desktop
 
 import com.sun.net.httpserver.HttpServer
+import dev.valid7996.narcicgeteway.core.VpnManager
 import dev.valid7996.narcicgeteway.data.net.PingService
 import dev.valid7996.narcicgeteway.domain.config.NarcissusProfile
 import dev.valid7996.narcicgeteway.domain.config.VpnProfile
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusApiClient
+import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusConnectionTestResult
+import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusEngineState
+import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusHostedConfig
+import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusProxyView
+import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusStatusView
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
@@ -183,5 +189,120 @@ class NarcissusRealPingTest {
         } finally {
             PingService.narcissusTunnelPing = prevHook
         }
+    }
+
+    @Test
+    fun `api client runConnectionTest parses full HTTPS test stages and exit info`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        try {
+            server.createContext("/api/test") { ex ->
+                val resp = """
+                    {
+                      "ok": true,
+                      "target": "https://www.google.com/generate_204",
+                      "http_status": 204,
+                      "tunnel_ms": 48,
+                      "tls_ms": 72,
+                      "response_ms": 65,
+                      "first_byte_ms": 185,
+                      "total_ms": 187,
+                      "exit_ipv4": "198.51.100.42",
+                      "exit_country": "DE",
+                      "exit_city": "Frankfurt",
+                      "exit_network": "Fastly"
+                    }
+                """.trimIndent().toByteArray()
+                ex.sendResponseHeaders(200, resp.size.toLong())
+                ex.responseBody.use { it.write(resp) }
+            }
+            server.start()
+
+            val client = NarcissusApiClient({ "http://127.0.0.1:${server.address.port}" }, { "tok" })
+            val res = client.runConnectionTest().getOrThrow()
+            assertTrue(res.ok)
+            assertEquals(204, res.httpStatus)
+            assertEquals(48L, res.tunnelMs)
+            assertEquals(72L, res.tlsMs)
+            assertEquals(65L, res.responseMs)
+            assertEquals(185L, res.firstByteMs)
+            assertEquals(185L, res.effectiveDelayMs)
+            assertEquals("DE", res.exitCountry)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `PingService uses Narcissus active connection test and rejects failed tunnels`() {
+        val prevTest = PingService.narcissusConnectionTest
+        val prevKind = VpnManager.activeKind.value
+        try {
+            VpnManager.setActiveKind(VpnManager.KIND_NARCISSUS)
+            PingService.narcissusConnectionTest = {
+                NarcissusConnectionTestResult(
+                    ok = true,
+                    httpStatus = 204,
+                    tunnelMs = 40,
+                    tlsMs = 50,
+                    responseMs = 60,
+                    firstByteMs = 150,
+                    totalMs = 155,
+                )
+            }
+            val okDelay = runBlocking { PingService.realDelayOfActiveConnection() }
+            assertEquals(150L, okDelay)
+
+            PingService.narcissusConnectionTest = {
+                NarcissusConnectionTestResult(
+                    ok = false,
+                    error = "TLS handshake timeout",
+                    tunnelMs = 45,
+                )
+            }
+            val failedOutcome = runBlocking { PingService.activeConnectionHealth() }
+            assertEquals(-1L, failedOutcome.ms)
+            assertEquals("TLS handshake timeout", failedOutcome.error)
+        } finally {
+            PingService.narcissusConnectionTest = prevTest
+            VpnManager.setActiveKind(prevKind)
+        }
+    }
+
+    @Test
+    fun `NarcissusStatusView evaluateStartup waits for upstream instead of sleeping listener`() {
+        val sleeping = NarcissusStatusView(
+            state = NarcissusEngineState(phase = NarcissusEngineState.PHASE_RUNNING),
+            proxy = NarcissusProxyView(sleepingSince = "2026-11-27T01:00:00Z"),
+            connectPending = true,
+        )
+        assertEquals(NarcissusStatusView.StartupReadiness.Pending, sleeping.evaluateStartup(true))
+
+        val ready = NarcissusStatusView(
+            state = NarcissusEngineState(phase = NarcissusEngineState.PHASE_RUNNING),
+            proxy = NarcissusProxyView(upstream = "muc139.m1.fastly-masque.net:2499", sleepingSince = null),
+            connectPending = false,
+        )
+        assertEquals(NarcissusStatusView.StartupReadiness.Ready, ready.evaluateStartup(true))
+
+        val failed = NarcissusStatusView(
+            state = NarcissusEngineState(phase = NarcissusEngineState.PHASE_OFF),
+            proxy = NarcissusProxyView(wakeError = "Guardian returned HTTP 451"),
+            connectFailure = "blocked",
+        )
+        val res = failed.evaluateStartup(false)
+        assertTrue(res is NarcissusStatusView.StartupReadiness.Failed)
+        assertEquals("Guardian returned HTTP 451", (res as NarcissusStatusView.StartupReadiness.Failed).message)
+    }
+
+    @Test
+    fun `HostedConfig builds valid initial server-list fallback cache excluding fastest`() {
+        val cache = NarcissusHostedConfig.buildFallbackServerListCacheJson()
+        assertEquals("2000-01-01T00:00:00Z", cache["saved_at"]?.jsonPrimitive?.content)
+        val countries = cache["countries"]!!.jsonArray
+        assertTrue(countries.size >= 20)
+        val codes = countries.map { it.jsonObject["code"]!!.jsonPrimitive.content }
+        assertTrue("REC" in codes)
+        assertTrue("DE" in codes)
+        assertTrue("FASTEST" !in codes)
     }
 }

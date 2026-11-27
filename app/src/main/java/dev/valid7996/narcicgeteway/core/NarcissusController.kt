@@ -5,8 +5,8 @@ import dev.valid7996.narcicgeteway.NrgSecureApp
 import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.NarcissusProfile
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusApiClient
-import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusEngineState
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
+import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusStatusView
 import kotlinx.serialization.json.Json
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -96,101 +96,122 @@ class NarcissusController(
 
             val dataDir = NarcissusSupport.dataDir(context)
             val tokenFile = java.io.File(dataDir, "local-api.token")
-            runCatching { tokenFile.delete() }
-
-            val proc = ProcessBuilder(
-                bin.absolutePath,
-                "-app",
-                "-data-dir",
-                dataDir.absolutePath,
-            ).apply {
-                directory(dataDir)
-                redirectErrorStream(true)
-            }.start()
-            process = proc
-            stdinStream = proc.outputStream
-
-            val reader = Thread({
-                runCatching {
-                    BufferedReader(InputStreamReader(proc.inputStream)).useLines { lines ->
-                        lines.forEach { line ->
-                            if (line.contains("error", ignoreCase = true) || line.contains("failed", ignoreCase = true)) {
-                                lastErrorLine = line
-                            }
-                            LogBus.append("I/Narcissus $line")
-                        }
-                    }
-                }
-            }, "narcissus-vpn-log").apply { isDaemon = true }
-            reader.start()
-
+            var proc: Process? = null
+            var apiReady = false
             val apiBase = "http://127.0.0.1:$apiPort"
             val client = NarcissusApiClient({ apiBase }, {
                 NarcissusSupport.readApiBaseAndToken(context).second
             })
             apiClient = client
 
-            var apiReady = false
-            val apiDeadline = System.currentTimeMillis() + 8_000L
-            while (!stopped.get() && System.currentTimeMillis() < apiDeadline) {
-                if (!proc.isAlive) {
-                    val msg = lastErrorLine ?: "Narcissus core exited (code ${proc.exitValue()})"
-                    if (!stopped.get()) onStopped(msg)
-                    return
+            for (spawnAttempt in 1..3) {
+                if (stopped.get()) return
+                lastErrorLine = null
+                runCatching { tokenFile.delete() }
+                val spawned = ProcessBuilder(
+                    bin.absolutePath,
+                    "-app",
+                    "-data-dir",
+                    dataDir.absolutePath,
+                ).apply {
+                    directory(dataDir)
+                    redirectErrorStream(true)
+                }.start()
+                proc = spawned
+                process = spawned
+                stdinStream = spawned.outputStream
+
+                Thread({
+                    runCatching {
+                        BufferedReader(InputStreamReader(spawned.inputStream)).useLines { lines ->
+                            lines.forEach { line ->
+                                if (line.contains("error", ignoreCase = true) || line.contains("failed", ignoreCase = true)) {
+                                    lastErrorLine = line
+                                }
+                                LogBus.append("I/Narcissus $line")
+                            }
+                        }
+                    }
+                }, "narcissus-vpn-log").apply { isDaemon = true }.start()
+
+                var retryLockHandoff = false
+                val apiDeadline = System.currentTimeMillis() + 8_000L
+                while (!stopped.get() && System.currentTimeMillis() < apiDeadline) {
+                    if (!spawned.isAlive) {
+                        val exitCode = spawned.exitValue()
+                        if (exitCode == 3 && spawnAttempt < 3) {
+                            // Previous `:ui` host child is still releasing its data-dir lock.
+                            Thread.sleep(450)
+                            retryLockHandoff = true
+                            break
+                        }
+                        val msg = lastErrorLine ?: "Narcissus core exited (code $exitCode)"
+                        if (!stopped.get()) onStopped(msg)
+                        return
+                    }
+                    val (_, tok) = NarcissusSupport.readApiBaseAndToken(context)
+                    if (tok.isNotEmpty() && client.getStatus().isSuccess) {
+                        apiReady = true
+                        break
+                    }
+                    Thread.sleep(100)
                 }
-                val (_, tok) = NarcissusSupport.readApiBaseAndToken(context)
-                if (tok.isNotEmpty() && client.getStatus().isSuccess) {
-                    apiReady = true
-                    break
-                }
-                Thread.sleep(100)
+                if (apiReady) break
+                if (!retryLockHandoff) break
             }
-            if (!apiReady || stopped.get()) {
+            if (!apiReady || stopped.get() || proc == null) {
                 if (!stopped.get()) onStopped(lastErrorLine ?: "Narcissus API did not respond")
                 return
             }
 
-            client.applyLocationAndTransport(profile)
+            client.applyLocationAndTransport(profile).getOrThrow()
             client.setPower(on = true).getOrThrow()
 
             var socksUp = false
-            val startDeadline = System.currentTimeMillis() + 30_000L
+            var lastWakeError = ""
+            val startDeadline = System.currentTimeMillis() + 45_000L
             while (!stopped.get() && System.currentTimeMillis() < startDeadline) {
                 if (!proc.isAlive) break
                 val status = client.getStatus().getOrNull()
                 NarcissusRuntime.updateStatus(status)
                 if (status != null) {
-                    when (status.state.code) {
-                        NarcissusEngineState.CODE_NO_ACCOUNTS,
-                        NarcissusEngineState.CODE_NO_USABLE_ACCOUNT -> {
+                    status.proxy?.wakeError?.trim()?.takeIf { it.isNotEmpty() }?.let { lastWakeError = it }
+                    when (val readiness = status.evaluateStartup(canConnectTcp("127.0.0.1", socksPort))) {
+                        is NarcissusStatusView.StartupReadiness.NeedsAuth -> {
                             val msg = "ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید"
                             NarcissusRuntime.requestAuth(
                                 profileId = "",
                                 serverName = profile.countryName.ifBlank { "Firefox VPN" },
                                 autoConnectAfterAuth = true,
-                                reason = status.state.message.ifBlank { msg },
+                                reason = readiness.reason.ifBlank { msg },
                             )
                             stop()
                             onStopped(msg)
                             return
                         }
-                    }
-                    if (status.state.phase == NarcissusEngineState.PHASE_ERROR) {
-                        val msg = status.state.message.ifBlank { "Narcissus proxy error" }
-                        stop()
-                        onStopped(msg)
-                        return
-                    }
-                    if (status.state.phase == NarcissusEngineState.PHASE_RUNNING && canConnectTcp("127.0.0.1", socksPort)) {
-                        socksUp = true
-                        break
+                        is NarcissusStatusView.StartupReadiness.Failed -> {
+                            stop()
+                            onStopped(readiness.message)
+                            return
+                        }
+                        NarcissusStatusView.StartupReadiness.Ready -> {
+                            socksUp = true
+                            break
+                        }
+                        NarcissusStatusView.StartupReadiness.Pending -> Unit
                     }
                 }
                 Thread.sleep(200)
             }
 
             if (!socksUp || stopped.get()) {
-                if (!stopped.get()) onStopped(lastErrorLine ?: "Firefox VPN proxy listener timed out")
+                if (!stopped.get()) {
+                    onStopped(
+                        lastWakeError.ifBlank {
+                            lastErrorLine ?: "اتصال Firefox VPN به سرور برقرار نشد"
+                        },
+                    )
+                }
                 return
             }
 

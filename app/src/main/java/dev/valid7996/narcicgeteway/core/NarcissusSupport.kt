@@ -64,6 +64,15 @@ object NarcissusSupport {
         return "http://$listen" to token
     }
 
+    fun ensureFallbackServerListCache(context: Context) {
+        val listFile = File(dataDir(context), "server-list.json")
+        if (listFile.isFile && listFile.length() > 0L) return
+        runCatching {
+            val payload = NarcissusHostedConfig.buildFallbackServerListCacheJson()
+            listFile.writeText(json.encodeToString(JsonObject.serializer(), payload))
+        }
+    }
+
     fun writeHostedConfig(
         context: Context,
         socksPort: Int,
@@ -71,6 +80,7 @@ object NarcissusSupport {
         profile: NarcissusProfile? = null,
     ) {
         val dir = dataDir(context)
+        ensureFallbackServerListCache(context)
         val cfgFile = File(dir, "config.json")
         val existing: JsonObject? = if (cfgFile.isFile) {
             runCatching { json.parseToJsonElement(cfgFile.readText()).jsonObject }.getOrNull()
@@ -88,7 +98,7 @@ object NarcissusSupport {
      * Asks any existing Narcissus child holding `dataDir` (such as UI account manager) to exit
      * cleanly before `:vpn` spawns the long-lived tunnel child on the same directory lock.
      */
-    fun stopAnyRunningDaemon(context: Context, waitMs: Long = 2_500L) {
+    fun stopAnyRunningDaemon(context: Context, waitMs: Long = 5_000L) {
         val (base, token) = readApiBaseAndToken(context)
         if (token.isEmpty()) return
         val client = NarcissusApiClient({ base }, { token })
@@ -97,7 +107,7 @@ object NarcissusSupport {
         val deadline = System.currentTimeMillis() + waitMs
         while (System.currentTimeMillis() < deadline) {
             if (client.getStatus().isFailure) {
-                Thread.sleep(150)
+                Thread.sleep(250)
                 return
             }
             Thread.sleep(100)

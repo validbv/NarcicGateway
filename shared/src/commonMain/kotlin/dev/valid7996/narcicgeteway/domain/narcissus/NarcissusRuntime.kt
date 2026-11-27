@@ -149,7 +149,13 @@ interface NarcissusActions {
     suspend fun applyLocationAndTransport(profile: NarcissusProfile): Result<Unit>
 
     /**
-     * Measures real HTTP/2 CONNECT latencies through Firefox VPN (`POST /api/locations/ping`).
+     * Runs Narcissus's own end-to-end HTTPS connection test (`POST /api/test`) through the active proxy.
+     */
+    suspend fun testConnection(): Result<NarcissusConnectionTestResult> =
+        Result.failure(UnsupportedOperationException("Firefox VPN connection test is not supported here"))
+
+    /**
+     * Measures real end-to-end HTTPS CONNECT latencies through Firefox VPN (`POST /api/locations/ping`).
      * Empty [codes] measures all reachable locations; keys are uppercase country codes (or `"REC"` for recommended)
      * with positive ms for reachable servers and `-1L` for unreachable/errored servers.
      */

@@ -109,12 +109,19 @@ class NarcissusControlHost(context: Context) {
             NarcissusSupport.readApiBaseAndToken(appContext).second
         })
         repeat(60) {
-            val (_, tok) = NarcissusSupport.readApiBaseAndToken(appContext)
+            val (liveBase, tok) = NarcissusSupport.readApiBaseAndToken(appContext)
             if (tok.isNotEmpty() && client.getStatus().isSuccess) {
                 return client
             }
-            if (uiProcess?.isAlive == false) {
-                error("Narcissus host exited with code ${uiProcess?.exitValue()}")
+            val proc = uiProcess
+            if (proc != null && !proc.isAlive) {
+                val exit = proc.exitValue()
+                // If `:vpn` won the lock race, re-attach to the `:vpn` daemon instead of failing.
+                if (exit == 3 && tok.isNotEmpty()) {
+                    val liveClient = NarcissusApiClient({ liveBase }, { tok })
+                    if (liveClient.getStatus().isSuccess) return liveClient
+                }
+                error("Narcissus host exited with code $exit")
             }
             delay(100)
         }

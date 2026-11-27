@@ -6,8 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/armanlife/arman-vpn-client/core/internal/accounts"
 	"github.com/armanlife/arman-vpn-client/core/internal/logx"
 	"github.com/armanlife/arman-vpn-client/core/internal/proxy"
+	"github.com/armanlife/arman-vpn-client/core/internal/serverlist"
 )
 
 const (
@@ -22,32 +24,40 @@ var errPingNeedsProxy = errors.New("start the proxy first: latency is measured t
 // PingAll measures the current server list through the running proxy's
 // pass and keeps the result for the dashboard and the terminal screen.
 // codes limits the measurement to those country codes; empty measures
-// every location. Without a running proxy (the phone app turned it off)
-// it measures with a pass of its own (offPass).
+// every location. Without a running proxy (the phone app turned it off), or
+// if waking the configured country fails transiently, it measures with a pass
+// of its own (offPass).
 //
 // fresh measures every location, as a person asking for it expects; without
 // it a location that was slow lately keeps its last figure (slowPingSkip).
 func (d *Daemon) PingAll(ctx context.Context, codes []string, fresh bool) ([]proxy.LocationPing, time.Time, error) {
-	engine := d.currentEngine()
-	if engine == nil {
-		token, err := d.offPass(ctx)
+	var token string
+	if engine := d.currentEngine(); engine != nil {
+		if controller, release, err := d.useController(engine, wakeForPing); err == nil {
+			defer release()
+			token = controller.CurrentToken()
+		} else if errors.Is(err, errNoAccounts) || errors.Is(err, accounts.ErrNoUsableAccount) {
+			return nil, time.Time{}, err
+		} else {
+			logx.Debug("using off-engine pass for location ping after engine wake failed err=%s", logx.Err(err))
+		}
+	}
+	if token == "" {
+		offToken, err := d.offPass(ctx)
 		if err != nil {
 			return nil, time.Time{}, err
 		}
-		results, at := d.measureLocations(ctx, token, codes, fresh)
-		return results, at, nil
-	}
-	// A real-delay test wakes a sleeping proxy and keeps it awake.
-	controller, release, err := d.useController(engine, wakeForPing)
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	defer release()
-	token := controller.CurrentToken()
-	if token == "" {
-		return nil, time.Time{}, errPingNeedsProxy
+		token = offToken
 	}
 	results, at := d.measureLocations(ctx, token, codes, fresh)
+	if len(results) == 0 && len(codes) == 0 {
+		d.mu.Lock()
+		noCountries := len(d.countries) == 0
+		d.mu.Unlock()
+		if noCountries {
+			return nil, time.Time{}, errors.New("no VPN server locations available (could not load Mozilla server list)")
+		}
+	}
 	return results, at, nil
 }
 
@@ -75,10 +85,20 @@ func (d *Daemon) offPass(ctx context.Context) (string, error) {
 	return pass.RawToken, nil
 }
 
+type pingRunContextKey struct{}
+
+type pingRunOptions struct {
+	countries []serverlist.Country
+	transport string
+}
+
 // pingLocations measures targets through the tunnel with token; a test
 // measures without one.
 var pingLocations = func(ctx context.Context, targets []proxy.Candidate, token string) []proxy.LocationPing {
-	return proxy.PingLocations(ctx, targets, proxy.TunnelMeter(token))
+	if opts, ok := ctx.Value(pingRunContextKey{}).(pingRunOptions); ok {
+		return proxy.PingLocations(ctx, targets, proxy.GroupConnectionTestMeter(opts.countries, token, opts.transport))
+	}
+	return proxy.PingLocations(ctx, targets, proxy.ConnectionTestMeter(token, ""))
 }
 
 const (
@@ -97,11 +117,12 @@ const (
 func (d *Daemon) measureLocations(ctx context.Context, token string, codes []string, fresh bool) ([]proxy.LocationPing, time.Time) {
 	d.pingMu.Lock()
 	defer d.pingMu.Unlock()
+	cfg := d.config()
 	d.mu.Lock()
 	countries := d.countries
 	d.mu.Unlock()
 	if len(countries) == 0 {
-		countries = d.refreshLocations(d.config())
+		countries = d.refreshLocations(cfg)
 	}
 	targets := proxy.FilterTargets(proxy.PingTargets(countries), codes)
 	now := time.Now()
@@ -115,8 +136,10 @@ func (d *Daemon) measureLocations(ctx context.Context, token string, codes []str
 		}
 		measure = append(measure, target)
 	}
-	logx.Info("testing the real delay through the tunnel locations=%d skipped_slow=%d target=%s", len(measure), len(targets)-len(measure), proxy.PingTarget)
-	results := pingLocations(ctx, measure, token)
+	transport := engineTransport(cfg)
+	logx.Info("testing end-to-end tunnel delay locations=%d skipped_slow=%d transport=%s target=%s", len(measure), len(targets)-len(measure), transport, proxy.ConnectionTestURL)
+	runCtx := context.WithValue(ctx, pingRunContextKey{}, pingRunOptions{countries: countries, transport: transport})
+	results := pingLocations(runCtx, measure, token)
 	now = time.Now()
 	for _, r := range results {
 		code := strings.ToUpper(r.Code)

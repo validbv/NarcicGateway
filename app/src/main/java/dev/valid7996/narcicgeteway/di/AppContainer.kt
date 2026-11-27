@@ -75,7 +75,14 @@ class AppContainer(context: Context) {
             runCatching { Libv2ray.measureOutboundDelay(cfg, url) }.getOrDefault(-1L)
         }
         dev.valid7996.narcicgeteway.data.net.PingService.narcissusTunnelPing = { codes ->
-            narcissusControlHost.actions.pingLocations(codes).getOrDefault(emptyMap())
+            narcissusControlHost.actions.pingLocations(codes)
+                .onFailure { dev.valid7996.narcicgeteway.core.LogBus.append("W/Narcissus tunnel ping failed: ${it.message}") }
+                .getOrDefault(emptyMap())
+        }
+        dev.valid7996.narcicgeteway.data.net.PingService.narcissusConnectionTest = {
+            narcissusControlHost.actions.testConnection()
+                .onFailure { dev.valid7996.narcicgeteway.core.LogBus.append("W/Narcissus connection test failed: ${it.message}") }
+                .getOrNull()
         }
 
         dev.valid7996.narcicgeteway.core.AutoSelect.readStatus = {

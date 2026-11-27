@@ -1,5 +1,6 @@
 package dev.valid7996.narcicgeteway.domain.narcissus
 
+import dev.valid7996.narcicgeteway.core.LogBus
 import dev.valid7996.narcicgeteway.domain.config.NarcissusProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -149,13 +150,33 @@ class JvmNarcissusActions(
             withClient().applyLocationAndTransport(profile)
         }
 
+    override suspend fun testConnection(): Result<NarcissusConnectionTestResult> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (!isAvailableFn()) {
+                    error("Firefox VPN core is unavailable")
+                }
+                if (!hasUsableAccountFn()) {
+                    error("No ready Firefox VPN account is signed in")
+                }
+                withClient().runConnectionTest().getOrThrow()
+            }.onFailure { err ->
+                LogBus.append("W/Narcissus connection test failed: ${err.message}")
+            }
+        }
+
     override suspend fun pingLocations(codes: List<String>): Result<Map<String, Long>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                if (!isAvailableFn() || !hasUsableAccountFn()) {
-                    return@runCatching emptyMap()
+                if (!isAvailableFn()) {
+                    error("Firefox VPN core binary is unavailable")
+                }
+                if (!hasUsableAccountFn()) {
+                    error("No ready Firefox VPN account is signed in")
                 }
                 withClient().pingLocations(codes, fresh = true).getOrThrow()
+            }.onFailure { err ->
+                LogBus.append("W/Narcissus location ping failed: ${err.message}")
             }
         }
 }

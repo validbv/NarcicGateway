@@ -68,12 +68,19 @@ object PingService {
     private const val DNS_ENGINE_PROBE_TIMEOUT_MS = 200_000L
 
     /**
-     * Runs real HTTP/2 `CONNECT` latency probes via Firefox VPN (`narcissus -app`) for the given
-     * uppercase country codes (empty list measures all reachable locations, used for `fastest` and batch Ping All).
-     * Keys are uppercase location codes (or `"REC"` for recommended) mapped to positive ms or `-1L` when unreachable.
+     * Runs real end-to-end HTTPS (`POST /api/locations/ping`) latency probes via Firefox VPN (`narcissus -app`)
+     * for the given uppercase country codes (empty list measures all reachable locations, used for `fastest`
+     * and batch Ping All). Keys are uppercase location codes (or `"REC"` for recommended) mapped to positive ms
+     * or `-1L` when unreachable.
      */
     @kotlin.concurrent.Volatile
     var narcissusTunnelPing: (suspend (List<String>) -> Map<String, Long>)? = null
+
+    /**
+     * Runs Narcissus's own active-connection HTTPS test (`POST /api/test`) through the live tunnel.
+     */
+    @kotlin.concurrent.Volatile
+    var narcissusConnectionTest: (suspend () -> dev.valid7996.narcicgeteway.domain.narcissus.NarcissusConnectionTestResult?)? = null
 
     private val narcissusLock = Mutex()
 
@@ -130,6 +137,21 @@ object PingService {
     }
 
     private suspend fun probeActiveConnection(url: String): CoreProbe.DelayOutcome {
+        if (VpnManager.activeKind.value == VpnManager.KIND_NARCISSUS) {
+            val testHook = narcissusConnectionTest
+            if (testHook != null) {
+                val res = runCatching { testHook() }
+                    .onFailure { LogBus.append("W/PingService Firefox VPN test failed: ${it.message}") }
+                    .getOrNull()
+                if (res != null) {
+                    return if (res.ok) {
+                        CoreProbe.DelayOutcome(res.effectiveDelayMs, null)
+                    } else {
+                        CoreProbe.DelayOutcome(-1L, res.error.ifBlank { "Firefox VPN connection test failed" })
+                    }
+                }
+            }
+        }
         if (runsXrayCore(VpnManager.activeKind.value)) {
             return runCatching { CoreProbe.measureDelayDetailed(url) }
                 .getOrElse { CoreProbe.DelayOutcome(-1L, it.message) }
@@ -639,7 +661,9 @@ object PingService {
         }
         val results = narcissusLock.withLock {
             withTimeoutOrNull(NARCISSUS_PROBE_TIMEOUT_MS) {
-                runCatching { pingFn(queryCodes) }.getOrElse { emptyMap() }
+                runCatching { pingFn(queryCodes) }
+                    .onFailure { LogBus.append("W/PingService Firefox VPN ping failed: ${it.message}") }
+                    .getOrElse { emptyMap() }
             }
         }.orEmpty()
         return profiles.associate { profile ->

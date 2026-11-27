@@ -128,7 +128,14 @@ class DesktopContainer {
             SniSpoofDriver.lease(settingsRepository.settings.value)
         }
         PingService.narcissusTunnelPing = { codes ->
-            narcissusActions.pingLocations(codes).getOrDefault(emptyMap())
+            narcissusActions.pingLocations(codes)
+                .onFailure { LogBus.append("W/Narcissus tunnel ping failed: ${it.message}") }
+                .getOrDefault(emptyMap())
+        }
+        PingService.narcissusConnectionTest = {
+            narcissusActions.testConnection()
+                .onFailure { LogBus.append("W/Narcissus connection test failed: ${it.message}") }
+                .getOrNull()
         }
 
         AutoSelect.supportsPinning = false

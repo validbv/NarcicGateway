@@ -105,6 +105,7 @@ jobs:
       - name: Narcissus Firefox VPN core (tools/narcissus-core) for every ABI
         run: |
           set -e
+          ( cd tools/narcissus-core && go test -mod=readonly ./internal/proxy ./internal/service )
           OUT="$PWD/out" bash tools/build-narcissus.sh
           for abi in arm64-v8a armeabi-v7a x86_64; do
             so="out/$abi/libnarcissus.so"

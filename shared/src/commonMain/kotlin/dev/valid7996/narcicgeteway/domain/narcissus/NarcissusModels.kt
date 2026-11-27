@@ -110,10 +110,27 @@ data class NarcissusConnectionTestResult(
     val ok: Boolean = false,
     val error: String = "",
     @SerialName("error_code") val errorCode: String = "",
+    val target: String = "",
+    @SerialName("http_status") val httpStatus: Int = 0,
     @SerialName("tunnel_ms") val tunnelMs: Long = 0,
     @SerialName("tls_ms") val tlsMs: Long = 0,
+    @SerialName("response_ms") val responseMs: Long = 0,
+    @SerialName("first_byte_ms") val firstByteMs: Long = 0,
     @SerialName("total_ms") val totalMs: Long = 0,
-)
+    @SerialName("exit_ipv4") val exitIpv4: String = "",
+    @SerialName("exit_ipv6") val exitIpv6: String = "",
+    @SerialName("exit_country") val exitCountry: String = "",
+    @SerialName("exit_city") val exitCity: String = "",
+    @SerialName("exit_network") val exitNetwork: String = "",
+    @SerialName("exit_error") val exitError: String = "",
+) {
+    val effectiveDelayMs: Long
+        get() = if (!ok) {
+            -1L
+        } else {
+            (firstByteMs.takeIf { it > 0L } ?: responseMs.takeIf { it > 0L } ?: totalMs).coerceAtLeast(1L)
+        }
+}
 
 @Serializable
 data class NarcissusStatusView(
@@ -129,7 +146,57 @@ data class NarcissusStatusView(
     @SerialName("connect_pending") val connectPending: Boolean = false,
     @SerialName("connect_failure") val connectFailure: String = "",
     val traffic: NarcissusTrafficView? = null,
-)
+) {
+    sealed interface StartupReadiness {
+        data object Ready : StartupReadiness
+        data object Pending : StartupReadiness
+        data class NeedsAuth(val reason: String) : StartupReadiness
+        data class Failed(val message: String) : StartupReadiness
+    }
+
+    /**
+     * Evaluates whether a `POST /api/power {on:true}` connect transition has actually established
+     * an upstream Mozilla session (not merely opened an asleep local SOCKS listener).
+     */
+    fun evaluateStartup(socksPortReachable: Boolean): StartupReadiness {
+        if (state.code == NarcissusEngineState.CODE_NO_ACCOUNTS ||
+            state.code == NarcissusEngineState.CODE_NO_USABLE_ACCOUNT
+        ) {
+            return StartupReadiness.NeedsAuth(state.message)
+        }
+        if (state.phase == NarcissusEngineState.PHASE_ERROR) {
+            return StartupReadiness.Failed(state.message.ifBlank { "Firefox VPN core error" })
+        }
+        val wakeErr = proxy?.wakeError?.trim().orEmpty()
+        if (connectFailure.isNotBlank()) {
+            val detail = wakeErr.ifBlank { describeConnectFailure(connectFailure) }
+            return StartupReadiness.Failed(detail)
+        }
+        if (!connectPending && wakeErr.isNotBlank()) {
+            return StartupReadiness.Failed(wakeErr)
+        }
+        val awake = proxy != null && proxy.sleepingSince.isNullOrBlank()
+        if (state.phase == NarcissusEngineState.PHASE_RUNNING &&
+            socksPortReachable &&
+            !connectPending &&
+            awake &&
+            wakeErr.isEmpty()
+        ) {
+            return StartupReadiness.Ready
+        }
+        return StartupReadiness.Pending
+    }
+
+    companion object {
+        fun describeConnectFailure(code: String): String = when (code.trim().lowercase()) {
+            "no_network" -> "اتصال اینترنت در دسترس نیست"
+            "no_account" -> "حساب فعال Firefox VPN یافت نشد"
+            "location_refused" -> "لوکیشن انتخاب‌شده توسط سرور رد شد"
+            "blocked" -> "دسترسی به سرورهای Firefox VPN مسدود یا محدود شده است"
+            else -> "اتصال به Firefox VPN برقرار نشد ($code)"
+        }
+    }
+}
 
 @Serializable
 data class NarcissusSignInState(

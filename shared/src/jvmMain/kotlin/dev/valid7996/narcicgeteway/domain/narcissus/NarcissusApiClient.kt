@@ -38,6 +38,16 @@ class NarcissusApiClient(
         json.decodeFromString(NarcissusStatusView.serializer(), body)
     }
 
+    /**
+     * Runs Narcissus's end-to-end tunnel connection test (`POST /api/test`), sending
+     * `GET https://www.google.com/generate_204` through the running engine and returning
+     * per-stage timings and exit details.
+     */
+    fun runConnectionTest(): Result<NarcissusConnectionTestResult> = runCatching {
+        val body = request("POST", "/api/test", "{}", readTimeoutMs = TEST_READ_TIMEOUT_MS)
+        json.decodeFromString(NarcissusConnectionTestResult.serializer(), body)
+    }
+
     fun getAccounts(): Result<NarcissusAccountsResponse> = runCatching {
         val body = request("GET", "/api/accounts")
         json.decodeFromString(NarcissusAccountsResponse.serializer(), body)
@@ -302,6 +312,7 @@ class NarcissusApiClient(
 
     companion object {
         private const val DEFAULT_READ_TIMEOUT_MS = 20_000
+        private const val TEST_READ_TIMEOUT_MS = 35_000
         private const val PING_READ_TIMEOUT_MS = 150_000
 
         fun parseRemoteSettingsCount(rawJson: String): Int = runCatching {
