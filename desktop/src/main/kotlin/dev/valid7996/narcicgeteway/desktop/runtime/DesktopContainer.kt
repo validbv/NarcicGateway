@@ -44,6 +44,7 @@ class DesktopContainer {
             supportsEmbeddedBrowserSignIn = false,
             isAvailableFn = { narcissusDriver.isAvailable() },
             ensureDaemonStartedFn = { narcissusDriver.ensureDaemonStarted().getOrThrow() },
+            hasUsableAccountFn = { narcissusDriver.hasUsableAccount() },
         )
     val planner = DesktopPlanner(
         configRepository = configRepository,
@@ -125,6 +126,9 @@ class DesktopContainer {
         }
         PingService.rstaSpoofLease = {
             SniSpoofDriver.lease(settingsRepository.settings.value)
+        }
+        PingService.narcissusTunnelPing = { codes ->
+            narcissusActions.pingLocations(codes).getOrDefault(emptyMap())
         }
 
         AutoSelect.supportsPinning = false

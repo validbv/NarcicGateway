@@ -28,6 +28,7 @@ class NarcissusControlHost(context: Context) {
         supportsEmbeddedBrowserSignIn = true,
         isAvailableFn = { NarcissusSupport.isBinaryAvailable(appContext) },
         ensureDaemonStartedFn = { ensureDaemonClient() },
+        hasUsableAccountFn = { NarcissusSupport.hasUsableAccount(appContext) },
     )
 
     suspend fun syncAccountsQuietly() {

@@ -26,6 +26,13 @@ data class NarcissusProfile(
         else -> countryCode.trim().uppercase()
     }
 
+    /** Code passed to `narcissus -app` `POST /api/locations/ping` (`null` for `fastest` so core picks min). */
+    fun pingQueryCode(): String? = when {
+        isFastest -> null
+        isRecommended -> CODE_RECOMMENDED_CODE
+        else -> countryCode.trim().uppercase().takeIf { it.isNotEmpty() }
+    }
+
     companion object {
         const val DEFAULT_SERVER_PORT = 2499
         const val TRANSPORT_H2 = "h2"

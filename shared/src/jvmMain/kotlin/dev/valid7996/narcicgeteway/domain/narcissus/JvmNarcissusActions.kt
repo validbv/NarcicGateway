@@ -12,6 +12,7 @@ class JvmNarcissusActions(
     override val supportsEmbeddedBrowserSignIn: Boolean,
     private val isAvailableFn: () -> Boolean,
     private val ensureDaemonStartedFn: suspend () -> NarcissusApiClient,
+    private val hasUsableAccountFn: () -> Boolean = { true },
 ) : NarcissusActions {
 
     override fun isCoreAvailable(): Boolean = isAvailableFn()
@@ -119,6 +120,11 @@ class JvmNarcissusActions(
             withClient().getSettings().map { it.network }
         }
 
+    override suspend fun loadCoreSettings(): Result<NarcissusCoreConfig> =
+        withContext(Dispatchers.IO) {
+            withClient().getSettings()
+        }
+
     override suspend fun saveNetworkSettings(
         apiRelay: String,
         apiRelayEnabled: Boolean,
@@ -133,8 +139,23 @@ class JvmNarcissusActions(
         )
     }
 
+    override suspend fun saveCoreSettings(update: NarcissusCoreSettingsUpdate): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            ensureDaemonStartedFn().saveCoreSettings(update)
+        }
+
     override suspend fun applyLocationAndTransport(profile: NarcissusProfile): Result<Unit> =
         withContext(Dispatchers.IO) {
             withClient().applyLocationAndTransport(profile)
+        }
+
+    override suspend fun pingLocations(codes: List<String>): Result<Map<String, Long>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (!isAvailableFn() || !hasUsableAccountFn()) {
+                    return@runCatching emptyMap()
+                }
+                withClient().pingLocations(codes, fresh = true).getOrThrow()
+            }
         }
 }

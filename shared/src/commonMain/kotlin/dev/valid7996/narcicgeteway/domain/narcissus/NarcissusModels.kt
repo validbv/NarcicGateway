@@ -223,7 +223,44 @@ data class NarcissusCoreConfig(
     val routing: NarcissusRoutingConfig = NarcissusRoutingConfig(),
 )
 
+data class NarcissusCoreSettingsUpdate(
+    val transport: String = "h2",
+    val ipVersion: String = "auto",
+    val sharedRelayEnabled: Boolean = true,
+    val apiRelay: String = "",
+    val apiRelayEnabled: Boolean = false,
+    val apiRelayEch: String = "on",
+    val helloSplit: String = "auto",
+    val upstreamProxyEnabled: Boolean = false,
+    val upstreamProxy: String = "",
+    val switchThresholdPercent: Double = 95.0,
+)
+
 @Serializable
 data class NarcissusSettingsEnvelope(
     val config: NarcissusCoreConfig = NarcissusCoreConfig(),
+)
+
+@Serializable
+data class NarcissusLocationPingItem(
+    val code: String = "",
+    val name: String = "",
+    val city: String = "",
+    val server: String = "",
+    val recommended: Boolean = false,
+    @kotlinx.serialization.SerialName("ping_ms")
+    val pingMs: Long = 0L,
+    val error: String = "",
+    val cached: Boolean = false,
+) {
+    val isReachable: Boolean
+        get() = error.isBlank() && pingMs > 0L
+}
+
+@Serializable
+data class NarcissusLocationsPingResponse(
+    val locations: List<NarcissusLocationPingItem> = emptyList(),
+    @kotlinx.serialization.SerialName("pinged_at")
+    val pingedAt: Long = 0L,
+    val target: String = "",
 )

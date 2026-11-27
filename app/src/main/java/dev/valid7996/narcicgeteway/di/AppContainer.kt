@@ -74,6 +74,9 @@ class AppContainer(context: Context) {
         CoreProbe.measureOutboundDelay = { cfg, url ->
             runCatching { Libv2ray.measureOutboundDelay(cfg, url) }.getOrDefault(-1L)
         }
+        dev.valid7996.narcicgeteway.data.net.PingService.narcissusTunnelPing = { codes ->
+            narcissusControlHost.actions.pingLocations(codes).getOrDefault(emptyMap())
+        }
 
         dev.valid7996.narcicgeteway.core.AutoSelect.readStatus = {
             runCatching { Libv2ray.autoSelectStatus() }.getOrNull()

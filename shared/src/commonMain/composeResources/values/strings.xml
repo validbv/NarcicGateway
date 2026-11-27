@@ -3027,4 +3027,7 @@
     <string name="white_dns_soar_invalid">Soar needs one lowercase domain (max 45 characters) and a base64 32-byte public key</string>
     <string name="white_dns_soar_resolvers_hint">Optional single IPs (no ranges). Empty = public resolvers plus the built-in list</string>
     <string name="master_dns_resolvers_default_hint">Optional. Empty = the built-in resolver list</string>
+    <string name="tile_firefox_vpn_title">Firefox VPN (Narcissus)</string>
+    <string name="tile_firefox_vpn_sub">Account profiles, quota rotation, relay &amp; HTTP/3 settings</string>
+    <string name="firefox_vpn_settings_subtitle">Firefox account profiles, quota &amp; Narcissus core transport/relay settings</string>
 </resources>

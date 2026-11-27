@@ -128,6 +128,9 @@ interface NarcissusActions {
 
     suspend fun loadNetworkSettings(): Result<NarcissusNetworkConfig>
 
+    suspend fun loadCoreSettings(): Result<NarcissusCoreConfig> =
+        loadNetworkSettings().map { NarcissusCoreConfig(network = it) }
+
     suspend fun saveNetworkSettings(
         apiRelay: String,
         apiRelayEnabled: Boolean,
@@ -135,5 +138,21 @@ interface NarcissusActions {
         transport: String = NarcissusProfile.TRANSPORT_H2,
     ): Result<Unit>
 
+    suspend fun saveCoreSettings(update: NarcissusCoreSettingsUpdate): Result<Unit> =
+        saveNetworkSettings(
+            apiRelay = update.apiRelay,
+            apiRelayEnabled = update.apiRelayEnabled,
+            sharedRelayEnabled = update.sharedRelayEnabled,
+            transport = update.transport,
+        )
+
     suspend fun applyLocationAndTransport(profile: NarcissusProfile): Result<Unit>
+
+    /**
+     * Measures real HTTP/2 CONNECT latencies through Firefox VPN (`POST /api/locations/ping`).
+     * Empty [codes] measures all reachable locations; keys are uppercase country codes (or `"REC"` for recommended)
+     * with positive ms for reachable servers and `-1L` for unreachable/errored servers.
+     */
+    suspend fun pingLocations(codes: List<String> = emptyList()): Result<Map<String, Long>> =
+        Result.success(emptyMap())
 }

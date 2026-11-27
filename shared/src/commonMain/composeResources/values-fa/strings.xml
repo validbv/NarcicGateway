@@ -3021,4 +3021,7 @@
     <string name="white_dns_soar_invalid">Soar یک دامنه با حروف کوچک (حداکثر ۴۵ نویسه) و کلید عمومی base64 به طول ۳۲ بایت می‌خواهد</string>
     <string name="white_dns_soar_resolvers_hint">آی‌پی‌های تکی، اختیاری (بدون بازه). خالی = ریزالورهای عمومی به‌علاوه فهرست داخلی</string>
     <string name="master_dns_resolvers_default_hint">اختیاری. خالی = فهرست داخلی ریزالورها</string>
+    <string name="tile_firefox_vpn_title">Firefox VPN (نرسیسوس)</string>
+    <string name="tile_firefox_vpn_sub">مدیریت پروفایل حساب فایرفاکس، سهمیه و تنظیمات Relay / HTTP3</string>
+    <string name="firefox_vpn_settings_subtitle">مدیریت پروفایل‌های حساب Firefox، سهمیه و تنظیمات اتصال Narcissus</string>
 </resources>

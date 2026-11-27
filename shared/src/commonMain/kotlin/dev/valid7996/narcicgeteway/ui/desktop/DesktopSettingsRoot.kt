@@ -86,6 +86,8 @@ import dev.valid7996.narcicgeteway.shared.resources.tile_backup_sub
 import dev.valid7996.narcicgeteway.shared.resources.tile_backup_title
 import dev.valid7996.narcicgeteway.shared.resources.tile_dns_sub
 import dev.valid7996.narcicgeteway.shared.resources.tile_dns_title
+import dev.valid7996.narcicgeteway.shared.resources.tile_firefox_vpn_sub
+import dev.valid7996.narcicgeteway.shared.resources.tile_firefox_vpn_title
 import dev.valid7996.narcicgeteway.shared.resources.tile_fragment_sub
 import dev.valid7996.narcicgeteway.shared.resources.tile_fragment_title
 import dev.valid7996.narcicgeteway.shared.resources.tile_logs_sub
@@ -205,6 +207,13 @@ fun DesktopSettingsRoot(
             icon = Res.drawable.ic_dns,
             accent = Color(0xFF6366F1),
             onClick = { onOpen(SettingsPage.WhiteDns) },
+        ),
+        DesktopSettingTileItem(
+            title = stringResource(Res.string.tile_firefox_vpn_title),
+            subtitle = stringResource(Res.string.tile_firefox_vpn_sub),
+            icon = Res.drawable.ic_key,
+            accent = Color(0xFFFF7139),
+            onClick = { onOpen(SettingsPage.FirefoxVpn) },
         ),
         if (platform.supportsPerAppProxy) {
             DesktopSettingTileItem(

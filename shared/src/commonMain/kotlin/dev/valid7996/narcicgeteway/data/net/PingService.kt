@@ -5,6 +5,7 @@ import dev.valid7996.narcicgeteway.core.LogBus
 import dev.valid7996.narcicgeteway.core.VpnManager
 import dev.valid7996.narcicgeteway.domain.config.AetherProfile
 import dev.valid7996.narcicgeteway.domain.config.CustomConfig
+import dev.valid7996.narcicgeteway.domain.config.NarcissusProfile
 import dev.valid7996.narcicgeteway.domain.config.SniSpoofConfig
 import dev.valid7996.narcicgeteway.domain.config.VpnProfile
 import dev.valid7996.narcicgeteway.platform.httpTimedTransfer
@@ -65,6 +66,18 @@ object PingService {
     private val dnsEngineLock = Mutex()
 
     private const val DNS_ENGINE_PROBE_TIMEOUT_MS = 200_000L
+
+    /**
+     * Runs real HTTP/2 `CONNECT` latency probes via Firefox VPN (`narcissus -app`) for the given
+     * uppercase country codes (empty list measures all reachable locations, used for `fastest` and batch Ping All).
+     * Keys are uppercase location codes (or `"REC"` for recommended) mapped to positive ms or `-1L` when unreachable.
+     */
+    @kotlin.concurrent.Volatile
+    var narcissusTunnelPing: (suspend (List<String>) -> Map<String, Long>)? = null
+
+    private val narcissusLock = Mutex()
+
+    private const val NARCISSUS_PROBE_TIMEOUT_MS = 155_000L
 
     private val DNS_TUNNEL_KINDS = setOf(VpnManager.KIND_DNS_TUNNEL, VpnManager.KIND_MASTERDNS, VpnManager.KIND_WHITEDNS)
 
@@ -180,11 +193,12 @@ object PingService {
         val targets = profiles.filterNot {
             ((it.isManagedTunnel && !it.isSingBoxConfig && !it.isSniSpoof && !it.isNoRootSniSpoof &&
                 !it.isMhrvRelay && !it.isSstp && !it.isDnsBasedTunnel && !it.isIkev2 &&
-                !it.isOpenConnect && !it.isOpenVpn && !it.isNarcissus)) || it.isAether
+                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus
         }
         val aetherTargets = profiles.filter { it.isAether }
+        val narcissusTargets = profiles.filter { it.isNarcissus }
         val aetherPermits = Semaphore(1)
-        val total = targets.size + aetherTargets.size
+        val total = targets.size + aetherTargets.size + narcissusTargets.size
         var done = 0
         val doneLock = Semaphore(1)
         onProgress(0, total)
@@ -196,10 +210,24 @@ object PingService {
                 doneLock.withPermit { onProgress(++done, total) }
             }
         }
+        val narcissusJobs = if (narcissusTargets.isEmpty()) {
+            emptyList()
+        } else {
+            listOf(
+                launch(Dispatchers.IO) {
+                    val delays = narcissusBatchDelay(narcissusTargets)
+                    for (profile in narcissusTargets) {
+                        val ms = delays[profile.id] ?: -1L
+                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
+                    }
+                },
+            )
+        }
         // The engine stays up for the whole batch when some profile points at it, instead of starting and stopping around each probe.
         val batchLease = if (targets.any { it.isSniSpoof || it.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(it.address, it.port) }) rstaSpoofLease?.invoke() else null
         try {
-        (aetherJobs + targets.map { profile ->
+        (aetherJobs + narcissusJobs + targets.map { profile ->
             launch(Dispatchers.IO) {
                 val isSpoof = profile.isSniSpoof || profile.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(profile.address, profile.port)
                 val isSealed = profile.isLocked || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.Sealed
@@ -473,10 +501,7 @@ object PingService {
             return if (probe != null && probe > 0) probe else -1L
         }
         if (effective.isNarcissus) {
-            val host = effective.address.trim()
-            if (host.isBlank() || host == "-") return -1L
-            val port = if (effective.port in 1..65535) effective.port else 2499
-            return tlsConnectMillis(host, port, 2_500)
+            return narcissusDelay(effective)
         }
         if (effective.isMhrvRelay) {
             val mhrv = effective.mhrvRelaySettings()
@@ -586,4 +611,40 @@ object PingService {
                 -1L
             }
         }
+
+    internal fun resolveNarcissusDelay(profile: NarcissusProfile, results: Map<String, Long>): Long {
+        if (results.isEmpty()) return -1L
+        val ms = when {
+            profile.isFastest -> results.values.filter { it > 0L }.minOrNull() ?: -1L
+            profile.isRecommended -> results[NarcissusProfile.CODE_RECOMMENDED_CODE] ?: -1L
+            else -> results[profile.countryCode.trim().uppercase()] ?: -1L
+        }
+        return if (ms > 0L) ms else -1L
+    }
+
+    private suspend fun narcissusDelay(profile: VpnProfile): Long =
+        narcissusBatchDelay(listOf(profile))[profile.id] ?: -1L
+
+    private suspend fun narcissusBatchDelay(profiles: List<VpnProfile>): Map<String, Long> {
+        if (profiles.isEmpty()) return emptyMap()
+        val pingFn = narcissusTunnelPing ?: return profiles.associate { it.id to -1L }
+        val parsed = profiles.mapNotNull { profile ->
+            profile.narcissusSettings()?.let { profile to it }
+        }
+        if (parsed.isEmpty()) return profiles.associate { it.id to -1L }
+        val queryCodes = if (parsed.any { (_, np) -> np.isFastest }) {
+            emptyList()
+        } else {
+            parsed.mapNotNull { (_, np) -> np.pingQueryCode() }.distinct()
+        }
+        val results = narcissusLock.withLock {
+            withTimeoutOrNull(NARCISSUS_PROBE_TIMEOUT_MS) {
+                runCatching { pingFn(queryCodes) }.getOrElse { emptyMap() }
+            }
+        }.orEmpty()
+        return profiles.associate { profile ->
+            val np = profile.narcissusSettings()
+            profile.id to if (np != null) resolveNarcissusDelay(np, results) else -1L
+        }
+    }
 }

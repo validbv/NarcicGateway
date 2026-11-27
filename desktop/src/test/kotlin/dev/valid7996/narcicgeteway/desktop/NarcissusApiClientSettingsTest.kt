@@ -3,6 +3,7 @@ package dev.valid7996.narcicgeteway.desktop
 import com.sun.net.httpserver.HttpServer
 import dev.valid7996.narcicgeteway.domain.config.NarcissusProfile
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusApiClient
+import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusCoreSettingsUpdate
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusHostedConfig
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -146,6 +147,98 @@ class NarcissusApiClientSettingsTest {
         val merged = NarcissusHostedConfig.buildConfigJson(existing, socksPort = 10920, apiPort = 10921)
         assertEquals("false", merged["routing"]!!.jsonObject["enabled"]!!.jsonPrimitive.content)
         assertEquals("https://example.com/geosite.dat", merged["routing"]!!.jsonObject["geosite_url"]!!.jsonPrimitive.content)
-        assertEquals("true", merged["dns"]!!.jsonObject["fallback_to_system"]!!.jsonPrimitive.content)
+            assertEquals("true", merged["dns"]!!.jsonObject["fallback_to_system"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `saveCoreSettings persists all fields and default built-in profile preserves user global settings`() {
+        var currentConfig = buildJsonObject {
+            put("version", 2)
+            putJsonObject("proxy") {
+                put("listen", "127.0.0.1:10920")
+                put("country", "")
+                put("server", "")
+                put("transport", "h2")
+                put("ip_version", "auto")
+            }
+            putJsonObject("accounts") {
+                put("switch_threshold_percent", 95.0)
+            }
+            putJsonObject("network") {
+                put("api_relay", "")
+                put("api_relay_enabled", false)
+                put("shared_relay_enabled", true)
+                put("api_relay_ech", "on")
+                put("hello_split", "auto")
+                put("upstream_proxy_enabled", false)
+                put("upstream_proxy", "")
+            }
+        }
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        try {
+            server.createContext("/api/settings") { ex ->
+                when (ex.requestMethod) {
+                    "GET" -> {
+                        val resp = """{"config":$currentConfig}""".toByteArray()
+                        ex.sendResponseHeaders(200, resp.size.toLong())
+                        ex.responseBody.use { it.write(resp) }
+                    }
+                    "PUT" -> {
+                        val body = ex.requestBody.bufferedReader().readText()
+                        currentConfig = json.parseToJsonElement(body).jsonObject["config"]!!.jsonObject
+                        val ok = """{"saved":true}""".toByteArray()
+                        ex.sendResponseHeaders(200, ok.size.toLong())
+                        ex.responseBody.use { it.write(ok) }
+                    }
+                }
+            }
+            server.createContext("/api/location") { ex ->
+                val ok = """{"ok":true}""".toByteArray()
+                ex.sendResponseHeaders(200, ok.size.toLong())
+                ex.responseBody.use { it.write(ok) }
+            }
+            server.start()
+
+            val client = NarcissusApiClient({ "http://127.0.0.1:${server.address.port}" }, { "tok" })
+            val saved = client.saveCoreSettings(
+                NarcissusCoreSettingsUpdate(
+                    transport = NarcissusProfile.TRANSPORT_H3,
+                    ipVersion = "ipv4",
+                    sharedRelayEnabled = false,
+                    apiRelay = "https://worker.example/fx",
+                    apiRelayEnabled = true,
+                    apiRelayEch = "require",
+                    helloSplit = "sni",
+                    upstreamProxyEnabled = true,
+                    upstreamProxy = "socks5://127.0.0.1:1080",
+                    switchThresholdPercent = 80.0,
+                ),
+            )
+            assertTrue("Expected success but got ${saved.exceptionOrNull()}", saved.isSuccess)
+            assertEquals("h3", currentConfig["proxy"]!!.jsonObject["transport"]!!.jsonPrimitive.content)
+            assertEquals("ipv4", currentConfig["proxy"]!!.jsonObject["ip_version"]!!.jsonPrimitive.content)
+            assertEquals("false", currentConfig["network"]!!.jsonObject["shared_relay_enabled"]!!.jsonPrimitive.content)
+            assertEquals("require", currentConfig["network"]!!.jsonObject["api_relay_ech"]!!.jsonPrimitive.content)
+            assertEquals("sni", currentConfig["network"]!!.jsonObject["hello_split"]!!.jsonPrimitive.content)
+            assertEquals("socks5://127.0.0.1:1080", currentConfig["network"]!!.jsonObject["upstream_proxy"]!!.jsonPrimitive.content)
+
+            // Connecting a built-in server with default values must keep user's global Firefox Settings.
+            val builtInDefault = NarcissusProfile(countryCode = "DE", countryName = "Germany")
+            assertTrue(client.applyLocationAndTransport(builtInDefault).isSuccess)
+            assertEquals("DE", currentConfig["proxy"]!!.jsonObject["country"]!!.jsonPrimitive.content)
+            assertEquals("h3", currentConfig["proxy"]!!.jsonObject["transport"]!!.jsonPrimitive.content)
+            assertEquals("false", currentConfig["network"]!!.jsonObject["shared_relay_enabled"]!!.jsonPrimitive.content)
+
+            val hosted = NarcissusHostedConfig.buildConfigJson(
+                existing = currentConfig,
+                socksPort = 10920,
+                apiPort = 10921,
+                profile = builtInDefault,
+            )
+            assertEquals("h3", hosted["proxy"]!!.jsonObject["transport"]!!.jsonPrimitive.content)
+            assertEquals("false", hosted["network"]!!.jsonObject["shared_relay_enabled"]!!.jsonPrimitive.content)
+        } finally {
+            server.stop(0)
+        }
     }
 }

@@ -28,8 +28,16 @@ object NarcissusHostedConfig {
         return buildJsonObject {
             put("version", 2)
             putJsonObject("proxy") {
+                val hasExplicitTransport = profile != null &&
+                    profile.transport.isNotBlank() &&
+                    profile.transport != NarcissusProfile.TRANSPORT_H2
                 oldProxy?.forEach { (k, v) ->
-                    if (k != "listen" && (profile == null || (k != "country" && k != "server" && k != "transport"))) {
+                    val overriddenByProfile = profile != null && (
+                        k == "country" ||
+                            k == "server" ||
+                            (k == "transport" && hasExplicitTransport)
+                        )
+                    if (k != "listen" && !overriddenByProfile) {
                         put(k, v)
                     }
                 }
@@ -37,7 +45,9 @@ object NarcissusHostedConfig {
                 if (profile != null) {
                     put("country", profile.effectiveLocationParam())
                     put("server", "")
-                    put("transport", profile.transport.ifBlank { NarcissusProfile.TRANSPORT_H2 })
+                    if (hasExplicitTransport || oldProxy?.containsKey("transport") != true) {
+                        put("transport", profile.transport.ifBlank { NarcissusProfile.TRANSPORT_H2 })
+                    }
                 } else {
                     if (oldProxy?.containsKey("country") != true) put("country", JsonPrimitive(""))
                     if (oldProxy?.containsKey("server") != true) put("server", JsonPrimitive(""))
@@ -66,7 +76,7 @@ object NarcissusHostedConfig {
                 if (oldNetwork != null) {
                     oldNetwork.forEach { (k, v) ->
                         val overriddenByProfile = profile != null && (
-                            k == "shared_relay_enabled" ||
+                            (!profile.sharedRelayEnabled && k == "shared_relay_enabled") ||
                                 (profile.apiRelay.isNotBlank() && (k == "api_relay" || k == "api_relay_enabled"))
                             )
                         if (!overriddenByProfile) put(k, v)
@@ -77,7 +87,9 @@ object NarcissusHostedConfig {
                         put("api_relay", profile.apiRelay.trim())
                         put("api_relay_enabled", true)
                     }
-                    put("shared_relay_enabled", profile.sharedRelayEnabled)
+                    if (!profile.sharedRelayEnabled || oldNetwork?.containsKey("shared_relay_enabled") != true) {
+                        put("shared_relay_enabled", profile.sharedRelayEnabled)
+                    }
                 } else if (oldNetwork == null) {
                     put("shared_relay_enabled", true)
                 }
