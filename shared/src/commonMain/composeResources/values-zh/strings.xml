@@ -1041,7 +1041,7 @@
 
     <string name="privacy_title">条款与隐私政策</string>
     <string name="privacy_settings_sub">哪些留在设备上，哪些会发送出去</string>
-    <string name="privacy_subtitle">简明准确的摘要 — 完整文本请见网页</string>
+    <string name="privacy_subtitle">关于应用如何运行及保护您数据的简明准确摘要</string>
     <string name="privacy_headline">无账号。无我方服务器。无分析统计。</string>
     <string name="privacy_client_title">客户端，而非 VPN 服务</string>
     <string name="privacy_client_body">Narcic Getway 连接的是你自己添加的服务器、订阅和网络。它们均非我们运营，你的流量也绝不会到达我们这里。</string>

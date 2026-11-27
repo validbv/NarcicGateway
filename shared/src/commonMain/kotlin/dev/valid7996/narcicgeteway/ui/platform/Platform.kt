@@ -3,7 +3,6 @@ package dev.valid7996.narcicgeteway.ui.platform
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.valid7996.narcicgeteway.data.assets.GeoAssets
 import dev.valid7996.narcicgeteway.data.update.Distribution
-import dev.valid7996.narcicgeteway.data.update.GitHubReleases
 
 data class LiveStats(
 
@@ -107,7 +106,7 @@ interface Platform {
     fun openStorePage() {
         openUri(
             if (distribution == Distribution.PlayStore) dev.valid7996.narcicgeteway.data.update.PlayStore.WEB_URL
-            else GitHubReleases.PROJECT_URL,
+            else "https://t.me/Narcic_team",
         )
     }
 }

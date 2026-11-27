@@ -1058,7 +1058,7 @@
 
     <string name="privacy_title">Terms &amp; Privacy Policy</string>
     <string name="privacy_settings_sub">What stays on your device, and what leaves it</string>
-    <string name="privacy_subtitle">A short, accurate summary — the full document is online</string>
+    <string name="privacy_subtitle">A short, accurate summary of how the app works and handles your data</string>
     <string name="privacy_headline">No account. No backend of ours. No analytics.</string>
     <string name="privacy_client_title">A client, not a VPN service</string>
     <string name="privacy_client_body">Narcic Getway connects to servers, subscriptions and networks that you add. We operate none of them, and your traffic never reaches us.</string>

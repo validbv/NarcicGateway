@@ -1031,7 +1031,7 @@
     <string name="map_settings_sub">Mira dónde empieza tu conexión y por dónde sale</string>
     <string name="privacy_title">Términos y política de privacidad</string>
     <string name="privacy_settings_sub">Qué se queda en tu dispositivo y qué sale de él</string>
-    <string name="privacy_subtitle">Un resumen breve y preciso — el documento completo está en línea</string>
+    <string name="privacy_subtitle">Un resumen breve y preciso de cómo funciona la aplicación y protege tus datos</string>
     <string name="privacy_headline">Sin cuenta. Sin backend propio. Sin analíticas.</string>
     <string name="privacy_client_title">Un cliente, no un servicio de VPN</string>
     <string name="privacy_client_body">ZedSecure se conecta a los servidores, suscripciones y redes que tú añades. No operamos ninguno de ellos y tu tráfico nunca nos llega.</string>

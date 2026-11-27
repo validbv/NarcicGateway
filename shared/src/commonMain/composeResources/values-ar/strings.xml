@@ -1003,7 +1003,7 @@
     <string name="map_settings_sub">تعرف على أين يبدأ اتصالك وأين ينتهي</string>
     <string name="privacy_title">الشروط وسياسة الخصوصية</string>
     <string name="privacy_settings_sub">ما يبقى على جهازك، وما يتركه</string>
-    <string name="privacy_subtitle">ملخص قصير ودقيق – الوثيقة الكاملة متاحة على الإنترنت</string>
+    <string name="privacy_subtitle">ملخص قصير ودقيق لكيفية عمل التطبيق وحماية البيانات</string>
     <string name="privacy_headline">لا يوجد حساب. لا الخلفية لنا. لا تحليلات.</string>
     <string name="privacy_client_title">عميل، وليس خدمة VPN</string>
     <string name="privacy_client_body">يتصل Narcic Getway بالخوادم والاشتراكات والشبكات التي تضيفها. نحن لا نقوم بتشغيل أي منها، ولا تصل إلينا حركة المرور الخاصة بك أبدًا.</string>

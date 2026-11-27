@@ -1041,7 +1041,7 @@
 
     <string name="privacy_title">Условия и политика конфиденциальности</string>
     <string name="privacy_settings_sub">Что остаётся на устройстве, а что уходит наружу</string>
-    <string name="privacy_subtitle">Краткая и точная сводка — полный текст доступен онлайн</string>
+    <string name="privacy_subtitle">Краткая и точная сводка о том, как приложение работает и обращается с данными</string>
     <string name="privacy_headline">Без аккаунта. Без нашего сервера. Без аналитики.</string>
     <string name="privacy_client_title">Клиент, а не VPN-сервис</string>
     <string name="privacy_client_body">Narcic Getway подключается к серверам, подпискам и сетям, которые добавляете вы. Мы не управляем ни одним из них, и ваш трафик к нам не попадает.</string>

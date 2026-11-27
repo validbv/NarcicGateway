@@ -1051,7 +1051,7 @@
 
     <string name="privacy_title">شرایط و سیاست حریم خصوصی</string>
     <string name="privacy_settings_sub">چه چیزی روی دستگاه می‌ماند و چه چیزی بیرون می‌رود</string>
-    <string name="privacy_subtitle">خلاصه‌ای کوتاه و دقیق — متن کامل آنلاین است</string>
+    <string name="privacy_subtitle">خلاصه‌ای کوتاه و دقیق از نحوهٔ عملکرد و حریم خصوصی برنامه</string>
     <string name="privacy_headline">بدون حساب کاربری. بدون سرور ما. بدون آنالیتیکس.</string>
     <string name="privacy_client_title">یک کلاینت، نه سرویس VPN</string>
     <string name="privacy_client_body">Narcic Getway به سرورها، سابسکریپشن‌ها و شبکه‌هایی وصل می‌شود که خودت اضافه می‌کنی. هیچ‌کدام را ما اداره نمی‌کنیم و ترافیک تو هرگز به ما نمی‌رسد.</string>

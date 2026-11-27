@@ -181,7 +181,11 @@ fun UpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
             Button(
                 onClick = {
                     val url = info.downloadUrl
-                    if (url != null) platform.openUri(url) else platform.openStorePage()
+                    if (platform.distribution == Distribution.PlayStore && url != null) {
+                        platform.openUri(url)
+                    } else {
+                        platform.openStorePage()
+                    }
                     onDismiss()
                 },
                 shape = RoundedCornerShape(14.dp),

@@ -15,7 +15,6 @@ import android.graphics.Bitmap
 import dev.valid7996.narcicgeteway.core.platform.ZsxSharing
 import dev.valid7996.narcicgeteway.data.assets.GeoAssets
 import dev.valid7996.narcicgeteway.data.update.Distribution
-import dev.valid7996.narcicgeteway.data.update.GitHubReleases
 import dev.valid7996.narcicgeteway.data.update.PlayStore
 import dev.valid7996.narcicgeteway.data.assets.GeoAssetsRepository
 import dev.valid7996.narcicgeteway.ui.platform.FilePick
@@ -347,7 +346,7 @@ class AndroidPlatform(
 
     override fun openStorePage() {
         if (distribution != Distribution.PlayStore) {
-            openUri(GitHubReleases.PROJECT_URL)
+            openUri("https://t.me/Narcic_team")
             return
         }
         val opened = runCatching {
