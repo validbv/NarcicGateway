@@ -6,7 +6,7 @@ on:
       tag_name:
         description: "Release tag"
         required: false
-        default: "4.3.2-desk"
+        default: "4.3.0-desk"
   workflow_call:
   push:
     tags:
