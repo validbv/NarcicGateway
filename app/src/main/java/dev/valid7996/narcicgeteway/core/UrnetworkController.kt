@@ -397,9 +397,10 @@ class UrnetworkController(
                 if (exceeded) {
                     limitRetryAt = if (retry > 0L) retry else System.currentTimeMillis() + 60_000L
                     lastErrorLine = "سقف دستگاه‌های هم‌زمان حساب پر شده است؛ چند دقیقهٔ دیگر امتحان کنید"
-                    UrnetworkRuntime.updateLive { it.copy(limitUntil = limitRetryAt) }
+                    UrnetworkRuntime.updateLive { it.copy(limitUntilMs = limitRetryAt) }
                 } else {
                     limitRetryAt = 0L
+                    UrnetworkRuntime.updateLive { it.copy(limitUntilMs = 0L) }
                 }
             }
             "refused" -> {
