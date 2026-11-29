@@ -147,7 +147,7 @@ class UrnetworkController(
             process = spawned
             stdinStream = spawned.outputStream
 
-            @Volatile var listening = false
+            val listening = AtomicBoolean(false)
             Thread({
                 runCatching {
                     BufferedReader(InputStreamReader(spawned.inputStream, Charsets.UTF_8)).useLines { lines ->
@@ -156,7 +156,7 @@ class UrnetworkController(
                             if (!line.startsWith("[ur] ")) return@forEach
                             val ev = line.removePrefix("[ur] ")
                             when {
-                                ev.startsWith("listening") -> listening = true
+                                ev.startsWith("listening") -> listening.set(true)
                                 ev.startsWith("error ") -> {
                                     lastErrorLine = ev.removePrefix("error ")
                                     LogBus.append("E/urnetwork $ev")
@@ -183,7 +183,7 @@ class UrnetworkController(
             var ready = false
             while (!stopped.get() && System.currentTimeMillis() < deadline) {
                 if (!spawned.isAlive) break
-                if (listening && canConnectTcp("127.0.0.1", socksPort)) {
+                if (listening.get() && canConnectTcp("127.0.0.1", socksPort)) {
                     ready = true
                     break
                 }
