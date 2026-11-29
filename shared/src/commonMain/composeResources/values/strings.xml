@@ -3030,4 +3030,7 @@
     <string name="tile_firefox_vpn_title">Firefox VPN (Narcissus)</string>
     <string name="tile_firefox_vpn_sub">Account profiles, quota rotation, relay &amp; HTTP/3 settings</string>
     <string name="firefox_vpn_settings_subtitle">Firefox account profiles, quota &amp; Narcissus core transport/relay settings</string>
+    <string name="tile_urnetwork_title">URnetwork</string>
+    <string name="tile_urnetwork_sub">Free account, 30 GB a day, locations &amp; usage</string>
+    <string name="urnetwork_settings_subtitle">URnetwork account, daily data &amp; exit location</string>
 </resources>
