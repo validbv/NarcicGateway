@@ -86,6 +86,14 @@ object PingService {
 
     private const val NARCISSUS_PROBE_TIMEOUT_MS = 155_000L
 
+    /** Fetches live URnetwork provider countries (platform uses `liburnetwork.so -api locations` when available). */
+    @kotlin.concurrent.Volatile
+    var urnetworkLocations: (suspend () -> List<dev.valid7996.narcicgeteway.domain.config.UrnetworkLocation>)? = null
+
+    /** Measures URnetwork reachability + active countries for a batch of URnetwork profiles. */
+    @kotlin.concurrent.Volatile
+    var urnetworkProbe: (suspend (List<VpnProfile>) -> Map<String, Long>)? = null
+
     private val DNS_TUNNEL_KINDS = setOf(VpnManager.KIND_DNS_TUNNEL, VpnManager.KIND_MASTERDNS, VpnManager.KIND_WHITEDNS)
 
     private const val REAL_PING_CONCURRENCY = 16
@@ -215,12 +223,13 @@ object PingService {
         val targets = profiles.filterNot {
             ((it.isManagedTunnel && !it.isSingBoxConfig && !it.isSniSpoof && !it.isNoRootSniSpoof &&
                 !it.isMhrvRelay && !it.isSstp && !it.isDnsBasedTunnel && !it.isIkev2 &&
-                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus
+                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork
         }
         val aetherTargets = profiles.filter { it.isAether }
         val narcissusTargets = profiles.filter { it.isNarcissus }
+        val urnetworkTargets = profiles.filter { it.isUrnetwork }
         val aetherPermits = Semaphore(1)
-        val total = targets.size + aetherTargets.size + narcissusTargets.size
+        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size
         var done = 0
         val doneLock = Semaphore(1)
         onProgress(0, total)
@@ -246,15 +255,29 @@ object PingService {
                 },
             )
         }
+        val urnetworkJobs = if (urnetworkTargets.isEmpty()) {
+            emptyList()
+        } else {
+            listOf(
+                launch(Dispatchers.IO) {
+                    val delays = urnetworkBatchDelay(urnetworkTargets)
+                    for (profile in urnetworkTargets) {
+                        val ms = delays[profile.id] ?: -1L
+                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
+                    }
+                },
+            )
+        }
         // The engine stays up for the whole batch when some profile points at it, instead of starting and stopping around each probe.
         val batchLease = if (targets.any { it.isSniSpoof || it.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(it.address, it.port) }) rstaSpoofLease?.invoke() else null
         try {
-        (aetherJobs + narcissusJobs + targets.map { profile ->
+        (aetherJobs + narcissusJobs + urnetworkJobs + targets.map { profile ->
             launch(Dispatchers.IO) {
                 val isSpoof = profile.isSniSpoof || profile.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(profile.address, profile.port)
                 val isSealed = profile.isLocked || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.Sealed
                 val isMhrv = profile.isMhrvRelay || (isSealed && profile.resolveUnsealed()?.isMhrvRelay == true)
-                val isSpecial = profile.isIkev2 || profile.isOpenConnect || profile.isOpenVpn || profile.isSstp || profile.isNarcissus
+                val isSpecial = profile.isIkev2 || profile.isOpenConnect || profile.isOpenVpn || profile.isSstp || profile.isNarcissus || profile.isUrnetwork
                 val heavy = useRealDelay || profile.isProxyChain || isSpoof || isSealed || isMhrv || profile.isDnsBasedTunnel || isSpecial
                 val pool = if (heavy && (profile.isCustom || isSealed || isMhrv)) customPermits else permits
                 val ms = pool.withPermit {
@@ -525,6 +548,13 @@ object PingService {
         if (effective.isNarcissus) {
             return narcissusDelay(effective)
         }
+        if (effective.isUrnetwork) {
+            if (VpnManager.activeKind.value == VpnManager.KIND_URNW && VpnManager.deviceVpnActive()) {
+                val activeMs = realDelayOfActiveConnection(url)
+                if (activeMs > 0) return activeMs
+            }
+            return urnetworkBatchDelay(listOf(effective))[effective.id] ?: -1L
+        }
         if (effective.isMhrvRelay) {
             val mhrv = effective.mhrvRelaySettings()
             if (mhrv != null) {
@@ -557,6 +587,7 @@ object PingService {
         if (effective.isOpenVpn) return false
         if (effective.isSstp) return false
         if (effective.isNarcissus) return false
+        if (effective.isUrnetwork) return false
         if (effective.isProxyChain) return false
         if (effective.isSniSpoof || effective.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(effective.address, effective.port)) return false
         if (effective.address.isBlank() || effective.address == "-") return false
@@ -670,5 +701,18 @@ object PingService {
             val np = profile.narcissusSettings()
             profile.id to if (np != null) resolveNarcissusDelay(np, results) else -1L
         }
+    }
+
+    private suspend fun urnetworkBatchDelay(profiles: List<VpnProfile>): Map<String, Long> {
+        if (profiles.isEmpty()) return emptyMap()
+        val hook = urnetworkProbe
+        if (hook != null) {
+            val probed = withTimeoutOrNull(45_000L) {
+                runCatching { hook(profiles) }.getOrNull()
+            }
+            if (probed != null) return probed
+        }
+        val tls = tlsConnectMillis("api.bringyour.com", 443, 2_500)
+        return profiles.associate { it.id to tls }
     }
 }

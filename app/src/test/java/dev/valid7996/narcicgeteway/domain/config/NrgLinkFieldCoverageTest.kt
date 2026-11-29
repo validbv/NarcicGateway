@@ -81,6 +81,10 @@ class NrgLinkFieldCoverageTest {
         assertAllFieldsPresent("NarcissusProfile.kt", "NarcissusProfile", ProfileSource.Narcissus(NarcissusProfile()))
 
     @Test
+    fun `urnetwork carries every field`() =
+        assertAllFieldsPresent("UrnetworkProfile.kt", "UrnetworkProfile", ProfileSource.Urnetwork(UrnetworkProfile()))
+
+    @Test
     fun `a fully populated openconnect profile is byte-for-byte identical after a round trip`() {
         val p = OpenConnectProfile(
             server = "https://vpn.example.com:8443/grp", protocol = OpenConnectProfile.PROTO_PULSE,
@@ -93,5 +97,21 @@ class NrgLinkFieldCoverageTest {
         )
         val back = NrgLink.parse(NrgLink.build("n", ProfileSource.OpenConnect(p))!!)!!
         assertTrue("every field must survive", (back.source as ProfileSource.OpenConnect).settings == p)
+    }
+
+    @Test
+    fun `a fully populated urnetwork profile is identical after a round trip`() {
+        val p = UrnetworkProfile(
+            countryCode = "de",
+            countryName = "Germany",
+            locationJson = UrnetworkProfile.locationJsonFor(
+                id = "018bab1d-5b38-1698-e335-d5ad3a486f25",
+                code = "de",
+                name = "Germany",
+            ),
+            blockerEnabled = true,
+        )
+        val back = NrgLink.parse(NrgLink.build("Germany · URnetwork", ProfileSource.Urnetwork(p))!!)!!
+        assertTrue("every urnetwork field must survive", (back.source as ProfileSource.Urnetwork).settings == p)
     }
 }

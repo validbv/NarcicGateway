@@ -187,6 +187,10 @@ class DesktopPlanner(
             return Plan.Narcissus(displayName, narcissus, socksPort)
         }
 
+        profile.urNetworkSettings()?.let {
+            return Plan.Failure("هسته URnetwork در حال حاضر فقط روی نسخه اندروید پشتیبانی می‌شود")
+        }
+
         (profile.source as? ProfileSource.SingBoxConfig)?.let { src ->
             return Plan.SingBox(displayName, src.json, socksPort, httpPort, VpnManager.KIND_SINGBOX)
         }

@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.telephony.TelephonyManager
 import android.util.Base64
+import dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
@@ -103,6 +104,7 @@ object UrnetworkSupport {
                     }
                 }
             }
+        UrnetworkRuntime.setHasAccount(true)
         LogBus.append("I/urnetwork account made")
         return null
     }
@@ -114,10 +116,9 @@ object UrnetworkSupport {
     fun restoreAccount(context: Context, phrase: String): String? {
         val words = phrase.trim().split(Regex("\\s+")).joinToString(" ")
         if (words.isBlank()) return "عبارت بازیابی خالی است."
-        val before = runCatching { accountFile(context).readText() }.getOrNull()
         val out = runOnce(context, listOf("-restore"), stdin = words, timeoutS = 100)
         val token = runCatching { accountFile(context).readText().trim() }.getOrDefault("")
-        if (out.code != 0 || token.isEmpty() || token == before?.trim()) {
+        if (out.code != 0 || token.isEmpty() || out.error != null) {
             return out.error?.let { readable(it) } ?: "این عبارت بازیابی پذیرفته نشد."
         }
         runCatching {
@@ -126,6 +127,7 @@ object UrnetworkSupport {
                 writeText(words)
             }
         }
+        UrnetworkRuntime.setHasAccount(true)
         LogBus.append("I/urnetwork signed in with the recovery phrase")
         return null
     }
@@ -133,19 +135,22 @@ object UrnetworkSupport {
     /** Signs in again with the stored recovery phrase; false when there is none or it fails. */
     fun reauth(context: Context): Boolean {
         val words = seedPhrase(context) ?: return false
-        val before = runCatching { accountFile(context).readText().trim() }.getOrNull()
         val out = runOnce(context, listOf("-restore"), stdin = words, timeoutS = 100)
         val token = runCatching { accountFile(context).readText().trim() }.getOrDefault("")
-        if (out.code != 0 || token.isEmpty() || token == before) {
+        if (out.code != 0 || token.isEmpty() || out.error != null) {
             LogBus.append("E/urnetwork signing in again failed: exit ${out.code}, ${out.error}")
             return false
         }
+        UrnetworkRuntime.setHasAccount(true)
         LogBus.append("I/urnetwork signed in again with the recovery phrase")
         return true
     }
 
     /** One read-only call with the account's token: "balance" or "locations". Blocking. */
-    fun api(context: Context, what: String): ApiResult = api(context, what, retried = false)
+    fun api(context: Context, what: String): ApiResult {
+        if (!hasAccount(context)) return ApiResult.SignedOut
+        return api(context, what, retried = false)
+    }
 
     private fun api(context: Context, what: String, retried: Boolean): ApiResult {
         val out = File(context.cacheDir, "urnetwork-$what-${android.os.SystemClock.elapsedRealtimeNanos()}.json")
@@ -224,12 +229,18 @@ object UrnetworkSupport {
 
     /** The mobile network's country, as the official apps report it to the SDK: only on mobile data. */
     fun networkCountry(context: Context): String = runCatching {
-        val cm = context.getSystemService(ConnectivityManager::class.java)
-        val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
-        val cellular = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
-        if (!cellular) return ""
+        val cm = context.applicationContext.getSystemService(ConnectivityManager::class.java)
+            ?: return ""
+        val physical = (listOfNotNull(cm.activeNetwork) + cm.allNetworks.toList()).distinct().firstOrNull { network ->
+            val caps = cm.getNetworkCapabilities(network) ?: return@firstOrNull false
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } ?: return ""
+        val caps = cm.getNetworkCapabilities(physical) ?: return ""
+        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return ""
         @Suppress("DEPRECATION")
-        context.getSystemService(TelephonyManager::class.java)?.networkCountryIso.orEmpty()
+        context.applicationContext.getSystemService(TelephonyManager::class.java)
+            ?.networkCountryIso.orEmpty().lowercase()
     }.getOrDefault("")
 
     /**
@@ -273,8 +284,10 @@ object UrnetworkSupport {
             e.contains("no account") -> "حساب URnetwork روی این گوشی نیست."
             e.startsWith("auth") || e.contains("401") || e.contains("403") ->
                 "URnetwork ورود این حساب را دیگر نمی‌پذیرد؛ با عبارت بازیابی دوباره وارد شوید."
-            e.contains("client_limit") -> "حساب به سقف تعداد دستگاه‌هایش رسیده است."
+            e.contains("client_limit") -> "حساب به سقف تعداد دستگاه‌های هم‌زمان رسیده است."
             e.contains("upgrade_required") -> "طرح رایگان این حساب اجازهٔ دستگاه دیگری نمی‌دهد."
+            e.contains("insufficient") || e.contains("no_permission") ->
+                "موجودی دادهٔ حساب URnetwork تمام شده است؛ با شروع دورهٔ بعد دوباره پر می‌شود."
             e.contains("no answer") || e.contains("timeout") || e.contains("deadline") ->
                 "سرور URnetwork از اینترنت شما جواب نداد."
             else -> error
@@ -289,8 +302,10 @@ object UrnetworkSupport {
     /** URnetwork's own ad and tracker blocker. Off by default. */
     fun blocker(context: Context): Boolean = prefs(context).getBoolean("blocker", false)
 
-    fun setBlocker(context: Context, on: Boolean) =
+    fun setBlocker(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean("blocker", on).apply()
+        UrnetworkController.sendControl("blocker ${if (on) 1 else 0}")
+    }
 
     /** The chosen location as the core reads it (an sdk.ConnectLocation in JSON); "" = the best available. */
     fun locationJson(context: Context): String = prefs(context).getString("location", "").orEmpty()

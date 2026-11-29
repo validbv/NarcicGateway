@@ -5,6 +5,8 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 
 object TunnelReadiness {
     private const val TAG = "TunnelReadiness"
@@ -27,6 +29,36 @@ object TunnelReadiness {
             if (i < attempts - 1) Thread.sleep(700)
         }
         return false
+    }
+
+    /** Verifies real end-to-end encrypted traffic via SOCKS5 TLS handshake (then HTTP fallback). */
+    fun verifyAny(socksPort: Int, timeoutMs: Int = 5_000): Boolean =
+        attemptTls(socksPort, timeoutMs, "www.gstatic.com", 443) ||
+            attemptTls(socksPort, timeoutMs, PROBE_HOST, 443) ||
+            attempt(socksPort, timeoutMs, PROBE_HOST, PROBE_PORT)
+
+    private fun attemptTls(
+        socksPort: Int,
+        timeoutMs: Int,
+        host: String,
+        port: Int,
+    ): Boolean = runCatching {
+        Socket().use { raw ->
+            raw.tcpNoDelay = true
+            raw.connect(InetSocketAddress("127.0.0.1", socksPort), minOf(timeoutMs, 4_000))
+            raw.soTimeout = timeoutMs
+            val out = raw.getOutputStream()
+            val input = raw.getInputStream()
+            if (!socks5Connect(out, input, host, port)) return@runCatching false
+            val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                .createSocket(raw, host, port, true) as SSLSocket
+            ssl.soTimeout = timeoutMs
+            ssl.use { it.startHandshake() }
+            true
+        }
+    }.getOrElse {
+        Log.w(TAG, "TLS readiness probe via 127.0.0.1:$socksPort ($host) failed: ${it.message}")
+        false
     }
 
     private fun attempt(

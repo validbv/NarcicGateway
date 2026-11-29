@@ -28,6 +28,7 @@ class AppContainer(context: Context) {
     val settingsRepository: SettingsRepository = SettingsRepository(context)
     val configRepository: ConfigRepository = ConfigRepository(AndroidKeyValueStore(context, "nrg_configs")).apply {
         ensureBuiltInNarcissusServers()
+        ensureBuiltInUrnetworkServers()
         // The shipped subscriptions land on the first start and fetch their servers once.
         if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             ensureDefaultSubscriptions(autoFetch = true)
@@ -39,12 +40,23 @@ class AppContainer(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     init {
+        val appContext = context.applicationContext
         AppInfo.versionName = BuildConfig.VERSION_NAME
         dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.setCoreAvailable(
-            dev.valid7996.narcicgeteway.core.NarcissusSupport.isBinaryAvailable(context),
+            dev.valid7996.narcicgeteway.core.NarcissusSupport.isBinaryAvailable(appContext),
+        )
+        dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.setCoreAvailable(
+            dev.valid7996.narcicgeteway.core.UrnetworkSupport.isBinaryAvailable(appContext),
+        )
+        dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.setHasAccount(
+            dev.valid7996.narcicgeteway.core.UrnetworkSupport.hasAccount(appContext),
         )
         scope.launch(Dispatchers.IO) {
             narcissusControlHost.syncAccountsQuietly()
+            runCatching {
+                val list = dev.valid7996.narcicgeteway.ui.UrnetworkActionsAndroid.fetchLocations(appContext)
+                if (list.isNotEmpty()) configRepository.syncUrnetworkServers(list)
+            }
         }
 
         DeviceIdentity.id = runCatching {
@@ -83,6 +95,12 @@ class AppContainer(context: Context) {
             narcissusControlHost.actions.testConnection()
                 .onFailure { dev.valid7996.narcicgeteway.core.LogBus.append("W/Narcissus connection test failed: ${it.message}") }
                 .getOrNull()
+        }
+        dev.valid7996.narcicgeteway.data.net.PingService.urnetworkLocations = {
+            dev.valid7996.narcicgeteway.ui.UrnetworkActionsAndroid.fetchLocations(context.applicationContext)
+        }
+        dev.valid7996.narcicgeteway.data.net.PingService.urnetworkProbe = { profiles ->
+            dev.valid7996.narcicgeteway.ui.UrnetworkActionsAndroid.probeProfiles(context.applicationContext, profiles)
         }
 
         dev.valid7996.narcicgeteway.core.AutoSelect.readStatus = {

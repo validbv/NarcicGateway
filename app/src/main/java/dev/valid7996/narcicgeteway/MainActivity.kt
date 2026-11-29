@@ -441,6 +441,14 @@ class MainActivity : ComponentActivity() {
                         reason = plan.reason,
                     )
                 }
+                is StartPlanner.Plan.NeedsUrnetworkAuth -> {
+                    dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                }
                 is StartPlanner.Plan.Failure -> toast(plan.message)
                 is StartPlanner.Plan.Start -> {
                     if (plan.proxyOnly) {

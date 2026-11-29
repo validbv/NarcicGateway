@@ -367,6 +367,9 @@ fun MainScaffold(
         dev.valid7996.narcicgeteway.ui.narcissus.NarcissusAuthDialogHost(
             onAuthCompleteAndConnect = onToggleConnection,
         )
+        dev.valid7996.narcicgeteway.ui.urnetwork.UrnetworkAuthDialogHost(
+            onAuthCompleteAndConnect = onToggleConnection,
+        )
         }
     }
 }

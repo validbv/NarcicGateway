@@ -1,9 +1,15 @@
 package dev.valid7996.narcicgeteway.core
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.UrnetworkProfile
+import dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime
 import kotlinx.serialization.json.Json
+import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStream
@@ -11,22 +17,14 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.Volatile
-import org.json.JSONObject
 
 /**
- * Owns the `liburnetwork.so` child process inside `:vpn` (`NrgVpnService`).
+ * Owns the `liburnetwork.so` child process inside `:vpn` ([NrgVpnService]).
  *
- * SOCKS mode, exactly like the Firefox VPN core: the core serves SOCKS5 on 127.0.0.1
- * and the service bridges the TUN into it with `bridgeEngine`. Because `NrgVpnService`
- * places this app package in `addDisallowedApplication`, the core's own control
- * traffic (sign-in, balance, locations) bypasses the TUN directly while phone traffic
- * flows into the bridge.
- *
- * The core's contract: only lines starting `[ur] ` are read — `listening` when the
- * SOCKS server is up, `error <text>` on failure, `ev {json}` for window/contract/
- * refused/logout events. Stop by closing stdin; the core exits on its own. A refused
- * sign-in (`logout` with a `register` cause) is retried once after signing in again
- * with the stored recovery phrase.
+ * Runs the core in SOCKS5 mode (`127.0.0.1:$socksPort`) with `-control`, monitors
+ * URnetwork SDK window/provider/contract/limit/logout events, waits until at least
+ * one provider joins and real traffic passes through SOCKS5 before reporting
+ * [onEstablished], and forwards network/DNS/blocker control updates while connected.
  */
 class UrnetworkController(
     private val context: Context,
@@ -35,13 +33,25 @@ class UrnetworkController(
     private val onStopped: (String?) -> Unit,
 ) {
     private val stopped = AtomicBoolean(false)
+    private val stdinLock = Any()
+
     @Volatile private var process: Process? = null
     @Volatile private var stdinStream: OutputStream? = null
     @Volatile private var worker: Thread? = null
+    @Volatile private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
     @Volatile private var lastErrorLine: String? = null
+    @Volatile private var refusedReason: String? = null
     @Volatile private var loggedOut = false
     @Volatile private var accountRefused = false
+    @Volatile private var endedWithError = false
+
     @Volatile private var addedProviders = 0
+    @Volatile private var connectedProviders = 0
+    @Volatile private var evalFailedProviders = 0
+    @Volatile private var windowStall = ""
+    @Volatile private var contractBlocked = false
+    @Volatile private var limitRetryAt = 0L
 
     val isRunning: Boolean
         get() = !stopped.get() && process?.isAlive == true
@@ -50,17 +60,23 @@ class UrnetworkController(
         val bin = UrnetworkSupport.binary(context)
         if (!bin.canExecute()) {
             LogBus.append("E/urnetwork liburnetwork.so is missing for this device ABI")
-            onStopped("هسته URnetwork (liburnetwork.so) در این نسخه موجود نیست")
+            val msg = "هسته URnetwork (liburnetwork.so) در این نسخه موجود نیست"
+            UrnetworkRuntime.endSession(msg)
+            onStopped(msg)
             return false
         }
         if (!UrnetworkSupport.hasAccount(context)) {
-            onStopped("اول حساب URnetwork را بسازید")
+            val msg = "اول حساب URnetwork را بسازید"
+            UrnetworkRuntime.endSession(msg)
+            onStopped(msg)
             return false
         }
+        UrnetworkRuntime.setHasAccount(true)
+        UrnetworkRuntime.beginSession()
+        endedWithError = false
         stopped.set(false)
-        val t = Thread({
-            runSession()
-        }, "urnetwork-vpn-worker").apply { isDaemon = true }
+        activeController = this
+        val t = Thread({ runSession() }, "urnetwork-vpn-worker").apply { isDaemon = true }
         worker = t
         t.start()
         return true
@@ -68,18 +84,36 @@ class UrnetworkController(
 
     fun stop() {
         if (!stopped.compareAndSet(false, true)) return
-        runCatching { stdinStream?.close() }
-        stdinStream = null
+        if (activeController === this) activeController = null
+        detachNetworkCallback()
+        synchronized(stdinLock) {
+            runCatching { stdinStream?.write("quit\n".toByteArray()); stdinStream?.flush() }
+            runCatching { stdinStream?.close() }
+            stdinStream = null
+        }
         runCatching { process?.destroy() }
         process = null
         runCatching { worker?.interrupt() }
+        if (!endedWithError) UrnetworkRuntime.endSession()
+    }
+
+    fun send(line: String) {
+        val stream = stdinStream ?: return
+        runCatching {
+            synchronized(stdinLock) {
+                stream.write((line + "\n").toByteArray())
+                stream.flush()
+            }
+        }
     }
 
     private fun runSession() {
         val profile = runCatching {
-            Json { ignoreUnknownKeys = true }.decodeFromString(UrnetworkProfile.serializer(), profileJson)
+            jsonParser.decodeFromString(UrnetworkProfile.serializer(), profileJson)
         }.getOrElse {
-            onStopped("پروفایل URnetwork نامعتبر است")
+            val msg = "پروفایل URnetwork نامعتبر است"
+            UrnetworkRuntime.endSession(msg)
+            onStopped(msg)
             return
         }
         val socksPort = if (LocalPortPicker.isFree(LocalPorts.URNWORK_SOCKS)) {
@@ -90,33 +124,47 @@ class UrnetworkController(
         val roleDir = UrnetworkSupport.roleDir(context, "vpn")
         val accountFile = UrnetworkSupport.accountFile(context)
 
-        // A refused sign-in is retried once after signing in again with the recovery phrase.
+        // A refused sign-in is retried once after signing in again with the stored recovery phrase.
         for (attempt in 1..2) {
             if (stopped.get()) return
-            loggedOut = false
-            accountRefused = false
-            addedProviders = 0
-            lastErrorLine = null
-            val result = runAttempt(profile, roleDir, accountFile, socksPort)
-            when (result) {
+            resetAttemptState()
+            when (runAttempt(profile, roleDir, accountFile, socksPort)) {
                 AttemptResult.Established -> return
                 AttemptResult.Stopped -> return
                 AttemptResult.Failed -> {
-                    if (!stopped.get()) onStopped(lastErrorLine ?: "اتصال URnetwork برقرار نشد")
+                    val err = failureSummary()
+                    endedWithError = true
+                    UrnetworkRuntime.endSession(err)
+                    if (!stopped.get()) onStopped(err)
                     return
                 }
                 AttemptResult.LoggedOut -> {
                     if (attempt == 1 && UrnetworkSupport.reauth(context)) {
                         LogBus.append("I/urnetwork signed in again, retrying the session")
+                        UrnetworkRuntime.appendLog("تمدید خودکار نشست و تلاش مجدد...")
                         continue
                     }
-                    if (!stopped.get()) {
-                        onStopped("URnetwork ورود این حساب را دیگر نمی‌پذیرد؛ با عبارت بازیابی دوباره وارد شوید")
-                    }
+                    val err = "URnetwork ورود این حساب را دیگر نمی‌پذیرد؛ با عبارت بازیابی دوباره وارد شوید"
+                    endedWithError = true
+                    UrnetworkRuntime.endSession(err)
+                    if (!stopped.get()) onStopped(err)
                     return
                 }
             }
         }
+    }
+
+    private fun resetAttemptState() {
+        loggedOut = false
+        accountRefused = false
+        addedProviders = 0
+        connectedProviders = 0
+        evalFailedProviders = 0
+        windowStall = ""
+        contractBlocked = false
+        limitRetryAt = 0L
+        lastErrorLine = null
+        refusedReason = null
     }
 
     private enum class AttemptResult { Established, Stopped, Failed, LoggedOut }
@@ -128,6 +176,9 @@ class UrnetworkController(
         socksPort: Int,
     ): AttemptResult {
         try {
+            val blocker = profile.blockerEnabled || UrnetworkSupport.blocker(context)
+            val dnsList = UrnetworkSupport.systemDns(context).joinToString(",")
+            val country = UrnetworkSupport.networkCountry(context)
             val args = arrayListOf(
                 UrnetworkSupport.binary(context).absolutePath,
                 "-state", roleDir.absolutePath,
@@ -135,12 +186,12 @@ class UrnetworkController(
                 "-socks", "127.0.0.1:$socksPort",
                 "-memory", "48",
                 "-desc", "NarcicGetway · ${android.os.Build.MODEL}".take(60),
-                "-dns", UrnetworkSupport.systemDns(context).joinToString(","),
-                "-country", UrnetworkSupport.networkCountry(context),
+                "-dns", dnsList,
+                "-country", country,
                 "-control",
             )
             profile.effectiveLocationJson().takeIf { it.isNotBlank() }?.let { args += listOf("-location", it) }
-            if (profile.blockerEnabled) args += "-blocker"
+            if (blocker) args += "-blocker"
 
             val spawned = ProcessBuilder(args).directory(roleDir).redirectErrorStream(true)
                 .also { UrnetworkSupport.runEnv(it, context, roleDir) }.start()
@@ -148,73 +199,277 @@ class UrnetworkController(
             stdinStream = spawned.outputStream
 
             val listening = AtomicBoolean(false)
-            Thread({
-                runCatching {
-                    BufferedReader(InputStreamReader(spawned.inputStream, Charsets.UTF_8)).useLines { lines ->
-                        lines.forEach { raw ->
-                            val line = raw.trim()
-                            if (!line.startsWith("[ur] ")) return@forEach
-                            val ev = line.removePrefix("[ur] ")
-                            when {
-                                ev.startsWith("listening") -> listening.set(true)
-                                ev.startsWith("error ") -> {
-                                    lastErrorLine = ev.removePrefix("error ")
-                                    LogBus.append("E/urnetwork $ev")
-                                }
-                                ev.startsWith("ev ") -> {
-                                    val json = runCatching { JSONObject(ev.removePrefix("ev ")) }.getOrNull()
-                                        ?: return@forEach
-                                    when (json.optString("t")) {
-                                        "window" -> addedProviders = json.optInt("added")
-                                        "refused" -> lastErrorLine = json.optString("why")
-                                        "logout" -> {
-                                            loggedOut = true
-                                            accountRefused = json.optString("cause").startsWith("register")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }, "urnetwork-vpn-log").apply { isDaemon = true }.start()
+            startReaderThread(spawned, listening)
 
-            val deadline = System.currentTimeMillis() + 45_000L
-            var ready = false
-            while (!stopped.get() && System.currentTimeMillis() < deadline) {
-                if (!spawned.isAlive) break
+            // 1. Wait for the local SOCKS5 listener.
+            val sockDeadline = System.currentTimeMillis() + SOCKS_WAIT_MS
+            var listeningReady = false
+            while (!stopped.get() && System.currentTimeMillis() < sockDeadline) {
+                if (!spawned.isAlive || loggedOut || refusedReason != null) break
                 if (listening.get() && canConnectTcp("127.0.0.1", socksPort)) {
-                    ready = true
+                    listeningReady = true
                     break
                 }
-                if (loggedOut) break
                 Thread.sleep(150)
             }
             if (stopped.get()) return AttemptResult.Stopped
             if (loggedOut) return AttemptResult.LoggedOut
-            if (!ready || !spawned.isAlive) {
+            if (!listeningReady || !spawned.isAlive || refusedReason != null) {
                 return AttemptResult.Failed
             }
 
+            // 2. Wait for at least one provider to join the window before touching TUN.
+            UrnetworkRuntime.updateLive { it.copy(phase = UrnetworkRuntime.Phase.FINDING) }
+            val provDeadline = System.currentTimeMillis() + PROVIDER_WAIT_MS
+            var sentProbeAt = 0L
+            while (!stopped.get() && System.currentTimeMillis() < provDeadline) {
+                if (!spawned.isAlive || loggedOut || contractBlocked || limitRetryAt > 0L || refusedReason != null) break
+                if (addedProviders > 0 || connectedProviders > 0) break
+                val elapsed = System.currentTimeMillis() - (provDeadline - PROVIDER_WAIT_MS)
+                if (elapsed > 15_000L && sentProbeAt == 0L) {
+                    sentProbeAt = elapsed
+                    send("probe")
+                }
+                Thread.sleep(200)
+            }
+            if (stopped.get()) return AttemptResult.Stopped
+            if (loggedOut) return AttemptResult.LoggedOut
+            if (!spawned.isAlive || contractBlocked || limitRetryAt > 0L || refusedReason != null ||
+                (addedProviders <= 0 && connectedProviders <= 0)
+            ) {
+                return AttemptResult.Failed
+            }
+
+            // 3. Prove end-to-end encrypted traffic flows through the SOCKS5 proxy.
+            UrnetworkRuntime.updateLive { it.copy(phase = UrnetworkRuntime.Phase.TESTING) }
+            UrnetworkRuntime.appendLog("آزمایش مسیر انتقال داده...")
+            val dataDeadline = System.currentTimeMillis() + DATA_VERIFY_MS
+            var verified = false
+            var probedDuringVerify = false
+            while (!stopped.get() && System.currentTimeMillis() < dataDeadline) {
+                if (!spawned.isAlive || loggedOut || contractBlocked || refusedReason != null) break
+                if (TunnelReadiness.verifyAny(socksPort, timeoutMs = 4_500)) {
+                    verified = true
+                    break
+                }
+                if (!probedDuringVerify && System.currentTimeMillis() > dataDeadline - DATA_VERIFY_MS / 2) {
+                    probedDuringVerify = true
+                    send("probe")
+                }
+                Thread.sleep(450)
+            }
+            if (stopped.get()) return AttemptResult.Stopped
+            if (loggedOut) return AttemptResult.LoggedOut
+            if (!verified) {
+                lastErrorLine = lastErrorLine ?: "ارائه‌دهنده‌ها متصل شدند اما مسیر داده باز نشد؛ سرور یا کشور دیگری را امتحان کنید"
+                return AttemptResult.Failed
+            }
+
+            UrnetworkRuntime.updateLive { it.copy(phase = UrnetworkRuntime.Phase.CONNECTED) }
+            UrnetworkRuntime.appendLog("مسیر داده برقرار شد")
+            attachNetworkCallback()
             onEstablished(socksPort)
 
             val exitCode = spawned.waitFor()
             if (stopped.get()) return AttemptResult.Stopped
             if (loggedOut) return AttemptResult.LoggedOut
-            lastErrorLine = lastErrorLine ?: "URnetwork core stopped unexpectedly (code $exitCode)"
+            lastErrorLine = lastErrorLine ?: "هسته URnetwork متوقف شد (کد $exitCode)"
             return AttemptResult.Failed
         } catch (t: Throwable) {
             if (!stopped.get()) {
                 LogBus.append("E/urnetwork ${t.message}")
-                lastErrorLine = t.message ?: "URnetwork startup failed"
+                lastErrorLine = t.message ?: "خطا در راه‌اندازی URnetwork"
             }
             return if (stopped.get()) AttemptResult.Stopped else AttemptResult.Failed
         } finally {
-            runCatching { stdinStream?.close() }
-            stdinStream = null
+            if (activeController === this) activeController = null
+            detachNetworkCallback()
+            synchronized(stdinLock) {
+                runCatching { stdinStream?.close() }
+                stdinStream = null
+            }
             runCatching { process?.destroy() }
             process = null
         }
+    }
+
+    private fun startReaderThread(spawned: Process, listening: AtomicBoolean) {
+        Thread({
+            runCatching {
+                BufferedReader(InputStreamReader(spawned.inputStream, Charsets.UTF_8)).useLines { lines ->
+                    lines.forEach { raw ->
+                        val line = raw.trim()
+                        if (!line.startsWith("[ur] ")) return@forEach
+                        val ev = line.removePrefix("[ur] ")
+                        when {
+                            ev.startsWith("listening") -> listening.set(true)
+                            ev.startsWith("error ") -> {
+                                val err = ev.removePrefix("error ")
+                                lastErrorLine = UrnetworkSupport.readable(err)
+                                LogBus.append("E/urnetwork $ev")
+                                UrnetworkRuntime.appendLog(lastErrorLine!!)
+                            }
+                            ev.startsWith("ev ") -> handleEvent(ev.removePrefix("ev "))
+                        }
+                    }
+                }
+            }
+        }, "urnetwork-vpn-log").apply { isDaemon = true }.start()
+    }
+
+    private fun handleEvent(payload: String) {
+        val json = runCatching { JSONObject(payload) }.getOrNull() ?: return
+        when (json.optString("t")) {
+            "stage" -> when (json.optString("s")) {
+                "register" -> {
+                    UrnetworkRuntime.updateLive { it.copy(phase = UrnetworkRuntime.Phase.REGISTERING) }
+                    UrnetworkRuntime.appendLog("ثبت دستگاه در حساب URnetwork...")
+                }
+                "registered" -> UrnetworkRuntime.appendLog("دستگاه در حساب ثبت شد")
+                "account-switch" -> UrnetworkRuntime.appendLog("تغییر حساب — ثبت مجدد دستگاه")
+                "connect" -> {
+                    val loc = json.optJSONObject("location")
+                    val name = if (loc == null || loc.optBoolean("best")) "بهترین مسیر خودکار"
+                    else loc.optString("name").ifBlank { loc.optString("cc").uppercase() }
+                    UrnetworkRuntime.updateLive { cur ->
+                        cur.copy(
+                            phase = if (cur.phase == UrnetworkRuntime.Phase.CONNECTED) {
+                                UrnetworkRuntime.Phase.RECOVERING
+                            } else {
+                                UrnetworkRuntime.Phase.FINDING
+                            },
+                        )
+                    }
+                    UrnetworkRuntime.appendLog("جستجوی ارائه‌دهنده در $name")
+                }
+            }
+            "window" -> {
+                val added = json.optInt("added")
+                val target = json.optInt("target")
+                val eval = json.optInt("eval")
+                val evalFailed = json.optInt("evalFailed")
+                val stall = json.optString("stall")
+                val beforeAdded = addedProviders
+                val beforeStall = windowStall
+                addedProviders = added
+                evalFailedProviders = evalFailed
+                windowStall = stall
+                UrnetworkRuntime.updateLive { cur ->
+                    cur.copy(
+                        target = target,
+                        added = added,
+                        evaluating = eval,
+                        evalFailed = evalFailed,
+                        stall = stall,
+                    )
+                }
+                if (added > 0 && beforeAdded == 0) {
+                    UrnetworkRuntime.appendLog("اولین ارائه‌دهنده متصل شد")
+                }
+                if (added == 0 && stall.isNotBlank() && stall != beforeStall && stall != "evaluating") {
+                    stallText(stall)?.let { UrnetworkRuntime.appendLog(it) }
+                }
+            }
+            "providers" -> {
+                val total = json.optInt("n")
+                val arr = json.optJSONArray("countries")
+                val codes = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+                    val o = arr?.optJSONObject(i) ?: return@mapNotNull null
+                    val cc = o.optString("cc")
+                    val n = o.optInt("n")
+                    if (cc.isBlank() || cc == "?") null else "${cc.uppercase()}×$n"
+                }
+                connectedProviders = total
+                UrnetworkRuntime.updateLive { it.copy(providers = total, countries = codes) }
+            }
+            "contract" -> {
+                val insufficient = json.optBoolean("insufficient")
+                val noPerm = json.optBoolean("noPermission")
+                if (insufficient || noPerm) {
+                    contractBlocked = true
+                    lastErrorLine = "موجودی دادهٔ حساب URnetwork تمام شده است؛ با شروع دورهٔ بعد دوباره پر می‌شود"
+                    UrnetworkRuntime.updateLive { it.copy(insufficient = true) }
+                }
+            }
+            "limit" -> {
+                val exceeded = json.optBoolean("exceeded")
+                val retry = if (exceeded) json.optLong("retry") else 0L
+                if (exceeded) {
+                    limitRetryAt = if (retry > 0L) retry else System.currentTimeMillis() + 60_000L
+                    lastErrorLine = "سقف دستگاه‌های هم‌زمان حساب پر شده است؛ چند دقیقهٔ دیگر امتحان کنید"
+                    UrnetworkRuntime.updateLive { it.copy(limitUntil = limitRetryAt) }
+                } else {
+                    limitRetryAt = 0L
+                }
+            }
+            "refused" -> {
+                val why = UrnetworkSupport.readable(json.optString("why"))
+                refusedReason = why
+                lastErrorLine = why
+                UrnetworkRuntime.appendLog(why)
+            }
+            "logout" -> {
+                loggedOut = true
+                accountRefused = json.optString("cause").startsWith("register")
+            }
+        }
+    }
+
+    private fun stallText(stall: String): String? = when (stall) {
+        "platform-unreachable" -> "سرور URnetwork از اینترنت شما در دسترس نیست"
+        "providers-unresponsive" -> "ارائه‌دهنده‌ها پاسخ نمی‌دهند"
+        "rate-limited" -> "سرور URnetwork موقتاً درخواست‌ها را محدود کرده است"
+        "auth-failing" -> "احراز هویت حساب پذیرفته نشد"
+        else -> null
+    }
+
+    private fun failureSummary(): String = when {
+        refusedReason != null -> refusedReason!!
+        contractBlocked -> "موجودی دادهٔ حساب URnetwork تمام شده است؛ با شروع دورهٔ بعد دوباره پر می‌شود"
+        limitRetryAt > System.currentTimeMillis() -> "سرور URnetwork این دستگاه را موقتاً محدود کرده (سقف دستگاه‌های حساب)"
+        windowStall.isNotBlank() && windowStall != "evaluating" ->
+            stallText(windowStall) ?: lastErrorLine ?: "اتصال URnetwork برقرار نشد"
+        lastErrorLine != null -> lastErrorLine!!
+        evalFailedProviders > 0 ->
+            "$evalFailedProviders ارائه‌دهنده بررسی شد ولی هیچ‌کدام از اینترنت شما وصل نشد"
+        else -> "هیچ ارائه‌دهنده‌ای از اینترنت شما وصل نشد"
+    }
+
+    private fun attachNetworkCallback() {
+        val cm = context.applicationContext.getSystemService(ConnectivityManager::class.java) ?: return
+        val req = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            private var lastNetId: String? = null
+
+            override fun onAvailable(network: Network) {
+                val caps = cm.getNetworkCapabilities(network) ?: return
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
+                val id = network.toString()
+                if (lastNetId == null) {
+                    lastNetId = id
+                    return
+                }
+                if (lastNetId != id) {
+                    lastNetId = id
+                    send("dns ${UrnetworkSupport.systemDns(context).joinToString(",")}")
+                    send("country ${UrnetworkSupport.networkCountry(context)}")
+                    send("network")
+                }
+            }
+        }
+        runCatching {
+            cm.registerNetworkCallback(req, cb)
+            networkCallback = cb
+        }
+    }
+
+    private fun detachNetworkCallback() {
+        val cb = networkCallback ?: return
+        networkCallback = null
+        val cm = context.applicationContext.getSystemService(ConnectivityManager::class.java) ?: return
+        runCatching { cm.unregisterNetworkCallback(cb) }
     }
 
     private fun canConnectTcp(host: String, port: Int): Boolean = runCatching {
@@ -223,4 +478,18 @@ class UrnetworkController(
             true
         }
     }.getOrDefault(false)
+
+    companion object {
+        private const val SOCKS_WAIT_MS = 25_000L
+        private const val PROVIDER_WAIT_MS = 45_000L
+        private const val DATA_VERIFY_MS = 20_000L
+        private val jsonParser = Json { ignoreUnknownKeys = true }
+
+        @Volatile
+        private var activeController: UrnetworkController? = null
+
+        fun sendControl(command: String) {
+            activeController?.send(command)
+        }
+    }
 }

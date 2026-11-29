@@ -176,7 +176,7 @@ private var bentoCard: Boolean = false
                 startInForeground(connectingNotification())
                 scope.launch {
                     startLock.withLock {
-                        if (tun != null) stopEngines()
+                        if (tun != null || urnetwork != null) stopEngines()
                         startTunnel(config, socksPort, kind)
                     }
                 }
@@ -232,6 +232,16 @@ private var bentoCard: Boolean = false
                     VpnManager.onError("ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید")
                     stopEverything()
                 }
+                is StartPlanner.Plan.NeedsUrnetworkAuth -> {
+                    dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                    VpnManager.onError("ابتدا حساب URnetwork را بسازید و وارد شوید")
+                    stopEverything()
+                }
                 is StartPlanner.Plan.Failure -> {
                     VpnManager.onError(plan.message)
                     stopEverything()
@@ -269,6 +279,8 @@ private var bentoCard: Boolean = false
 
         if (kind == VpnManager.KIND_SINGBOX) { startSingBox(configJson, settings); return }
 
+        if (kind == VpnManager.KIND_URNW) { startUrnetworkBeforeTun(configJson, settings); return }
+
         val dnsInChain = kind == VpnManager.KIND_DNS_TUNNEL || kind == VpnManager.KIND_MASTERDNS ||
             kind == VpnManager.KIND_WHITEDNS ||
             (kind == VpnManager.KIND_CROSS_CHAIN && crossChainHasDnsTunnel(configJson))
@@ -291,37 +303,7 @@ private var bentoCard: Boolean = false
         }
 
         sniSpoofEdge = spoofBypassIp
-        val descriptor = try {
-            Builder().apply {
-                setSession(remark.ifBlank { "Narcic Getway" })
-                setMtu(tunMtu)
-
-                addAddress(iface.ipv4Router, 30)
-                if (settings.enableIpv6) addAddress(iface.ipv6Router, 126)
-                addLanAwareRoutes(bypassLan, settings.enableIpv6, excludeIp = spoofBypassIp)
-                applyAppRules(settings)
-
-                if (kind == VpnManager.KIND_XRAY) {
-                    val vpnDns = if (settings.localDnsEnabled) emptyList()
-                    else vpnDnsServers(settings.vpnDns, settings.enableIpv6)
-                    if (vpnDns.isNotEmpty()) vpnDns.forEach { runCatching { addDnsServer(it) } }
-                    else addDnsServersFrom(configJson)
-                } else {
-                    val primary = if (settings.remoteDnsMode == "custom") {
-                        settings.remoteDnsPrimary.ifBlank { "8.8.8.8" }
-                    } else "8.8.8.8"
-                    val fallback = if (settings.remoteDnsMode == "custom") {
-                        settings.remoteDnsFallback.ifBlank { "1.1.1.1" }
-                    } else "1.1.1.1"
-                    runCatching { addDnsServer(primary) }
-                    runCatching { addDnsServer(fallback) }
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setMetered(false)
-            }.establish()
-        } catch (e: Exception) {
-            Log.e(TAG, "establish failed", e)
-            null
-        }
+        val descriptor = buildTunDescriptor(configJson, settings, kind, tunMtu, bypassLan, spoofBypassIp)
         if (descriptor == null) {
             VpnManager.onError(getString(R.string.engine_no_interface))
             stopEverything()
@@ -336,7 +318,6 @@ private var bentoCard: Boolean = false
             VpnManager.KIND_PSIPHON -> startPsiphon(configJson, descriptor, tunMtu)
             VpnManager.KIND_AETHER -> startAether(configJson, descriptor, tunMtu)
             VpnManager.KIND_NARCISSUS -> startNarcissus(configJson, descriptor, tunMtu)
-            VpnManager.KIND_URNW -> startUrnetwork(configJson, descriptor, tunMtu)
             VpnManager.KIND_DNS_TUNNEL -> startDnsTunnel(configJson, descriptor, tunMtu, settings)
             VpnManager.KIND_MASTERDNS -> startMasterDns(configJson, descriptor, tunMtu, settings)
             VpnManager.KIND_WHITEDNS -> startWhiteDns(configJson, descriptor, tunMtu, settings)
@@ -958,7 +939,7 @@ private var bentoCard: Boolean = false
             VpnManager.KIND_TOR -> startTor(settings, null, mtu)
             VpnManager.KIND_SSH -> startSsh(configJson, null, mtu, settings)
             VpnManager.KIND_NARCISSUS -> startNarcissus(configJson, null, mtu)
-            VpnManager.KIND_URNW -> startUrnetwork(configJson, null, mtu)
+            VpnManager.KIND_URNW -> startUrnetworkCore(configJson, mtu, openTun = null)
         }
     }
 
@@ -1211,15 +1192,85 @@ private var bentoCard: Boolean = false
         if (!controller.start()) stopEverything()
     }
 
-    private fun startUrnetwork(configJson: String, descriptor: ParcelFileDescriptor?, tunMtu: Int) {
+    private fun buildTunDescriptor(
+        configJson: String,
+        settings: AppSettings,
+        kind: String,
+        tunMtu: Int,
+        bypassLan: Boolean,
+        spoofBypassIp: String? = null,
+    ): ParcelFileDescriptor? {
+        val iface = settings.vpnInterfaceAddress
+        return try {
+            Builder().apply {
+                setSession(remark.ifBlank { "Narcic Getway" })
+                setMtu(tunMtu)
+
+                addAddress(iface.ipv4Router, 30)
+                if (settings.enableIpv6) addAddress(iface.ipv6Router, 126)
+                addLanAwareRoutes(bypassLan, settings.enableIpv6, excludeIp = spoofBypassIp)
+                applyAppRules(settings)
+
+                if (kind == VpnManager.KIND_XRAY) {
+                    val vpnDns = if (settings.localDnsEnabled) emptyList()
+                    else vpnDnsServers(settings.vpnDns, settings.enableIpv6)
+                    if (vpnDns.isNotEmpty()) vpnDns.forEach { runCatching { addDnsServer(it) } }
+                    else addDnsServersFrom(configJson)
+                } else {
+                    val primary = if (settings.remoteDnsMode == "custom") {
+                        settings.remoteDnsPrimary.ifBlank { "8.8.8.8" }
+                    } else "8.8.8.8"
+                    val fallback = if (settings.remoteDnsMode == "custom") {
+                        settings.remoteDnsFallback.ifBlank { "1.1.1.1" }
+                    } else "1.1.1.1"
+                    runCatching { addDnsServer(primary) }
+                    runCatching { addDnsServer(fallback) }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setMetered(false)
+            }.establish()
+        } catch (e: Exception) {
+            Log.e(TAG, "establish failed", e)
+            null
+        }
+    }
+
+    private fun startUrnetworkBeforeTun(configJson: String, settings: AppSettings) {
+        val tunMtu = settings.vpnMtu.coerceIn(1000, 9000)
+        val bypassLan = shouldBypassLan(settings, configJson, VpnManager.KIND_URNW)
+        VpnManager.setActiveKind(VpnManager.KIND_URNW)
+        advance(VpnNotifications.Stage.Engine)
+        startUrnetworkCore(configJson, tunMtu) {
+            if (userStop) null
+            else buildTunDescriptor(configJson, settings, VpnManager.KIND_URNW, tunMtu, bypassLan)
+        }
+    }
+
+    private fun startUrnetworkCore(
+        configJson: String,
+        tunMtu: Int,
+        openTun: (() -> ParcelFileDescriptor?)?,
+    ) {
         val bridged = java.util.concurrent.atomic.AtomicBoolean(false)
         val controller = UrnetworkController(
             context = this,
             profileJson = configJson,
             onEstablished = { port ->
-                if (bridged.compareAndSet(false, true)) {
-                    bridgeEngine(descriptor, port, tunMtu)
+                if (!bridged.compareAndSet(false, true)) return@UrnetworkController
+                if (userStop) return@UrnetworkController
+                val descriptor = if (openTun == null) {
+                    null
+                } else {
+                    openTun().also {
+                        if (it == null) {
+                            if (!userStop) VpnManager.onError(getString(R.string.engine_no_interface))
+                            stopEverything()
+                            return@UrnetworkController
+                        }
+                        tun = it
+                        advance(VpnNotifications.Stage.Interface)
+                    }
                 }
+                bridgeEngine(descriptor, port, tunMtu)
             },
             onStopped = { reason ->
                 onTunnelFailed(reason)

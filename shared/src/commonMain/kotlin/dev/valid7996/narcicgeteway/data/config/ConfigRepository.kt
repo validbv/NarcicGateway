@@ -1676,6 +1676,23 @@ class ConfigRepository(private val store: KeyValueStore) {
             val sub = _subscriptions.value.firstOrNull { it.id == id }
                 ?: throw IllegalArgumentException("unknown subscription")
 
+            if (id == DEFAULT_SUB_URNW) {
+                val fetcher = dev.valid7996.narcicgeteway.data.net.PingService.urnetworkLocations
+                val live = runCatching { fetcher?.invoke().orEmpty() }.getOrDefault(emptyList())
+                val locations = if (live.isNotEmpty()) {
+                    live
+                } else {
+                    val targetUrl = sub.url.ifBlank {
+                        dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.REMOTE_LOCATIONS_URL
+                    }
+                    val response = runCatching { fetch(targetUrl, DEFAULT_UA) }
+                        .getOrElse { throw SubscriptionUnreachableException(it) }
+                    dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.parseLocationsJson(response.body)
+                }
+                if (locations.isEmpty()) throw IllegalArgumentException("no URnetwork locations in response")
+                val countryCount = syncUrnetworkServers(locations)
+                return@runCatching countryCount + 1
+            }
             if (sub.url.isBlank()) return@runCatching 0
             if (id == DEFAULT_SUB_FIREFOX_VPN) {
                 val response = runCatching { fetch(sub.url, DEFAULT_UA) }
@@ -2101,6 +2118,59 @@ class ConfigRepository(private val store: KeyValueStore) {
     }
 
     /**
+     * Seeds the curated ready-to-use URnetwork server list locally (Best + top countries) so users
+     * always see the full URnetwork country list out of the box like Firefox VPN, before opening
+     * Settings or fetching live `/network/provider-locations`.
+     */
+    fun ensureBuiltInUrnetworkServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_URNW }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_URNW }
+        if (existingServers.isNotEmpty() && hasSub) {
+            val currentSub = existingSubs.first { it.id == DEFAULT_SUB_URNW }
+            if (currentSub.url.isNotBlank()) return 0
+        }
+
+        val seeded = if (existingServers.isEmpty()) {
+            dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.defaultProfiles(
+                addedAt = currentTimeMillis(),
+                subscriptionId = DEFAULT_SUB_URNW,
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            val kept = _profiles.value.filterNot { it.source is ProfileSource.Urnetwork && it.subscriptionId.isBlank() }
+            _profiles.value = kept + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_URNW }
+        val sub = Subscription(
+            id = DEFAULT_SUB_URNW,
+            name = dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.REMOTE_LOCATIONS_URL,
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_URNW) {
+                    it.copy(
+                        url = it.url.ifBlank { dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.REMOTE_LOCATIONS_URL },
+                        serverCount = count,
+                    )
+                } else {
+                    it
+                }
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
+    /**
      * Syncs the ready-made URnetwork server list from the live `/network/provider-locations`
      * answer: one profile per country plus a "Best (Automatic)" profile on top, under the
      * URnetwork subscription, so the servers page shows every country like the Firefox VPN
@@ -2141,22 +2211,26 @@ class ConfigRepository(private val store: KeyValueStore) {
         }
         val subs = loadSubscriptions().toMutableList()
         val hasSub = subs.any { it.id == DEFAULT_SUB_URNW }
-        if (unchanged && hasSub) return merged.size - 1
+        val subUrl = dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.REMOTE_LOCATIONS_URL
+        if (unchanged && hasSub && subs.first { it.id == DEFAULT_SUB_URNW }.url == subUrl) {
+            return merged.size - 1
+        }
         _profiles.value = kept.filterNot { it.id in mergedIds } + merged
         persistProfiles()
         val count = merged.size
         val sub = Subscription(
             id = DEFAULT_SUB_URNW,
             name = dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.SUBSCRIPTION_NAME,
-            url = "",
+            url = subUrl,
             enabled = true,
+            lastUpdated = now,
             serverCount = count,
         )
         if (!hasSub) {
             _subscriptions.value = listOf(sub) + subs
         } else {
             _subscriptions.value = subs.map {
-                if (it.id == DEFAULT_SUB_URNW) it.copy(serverCount = count) else it
+                if (it.id == DEFAULT_SUB_URNW) it.copy(url = subUrl, lastUpdated = now, serverCount = count) else it
             }
         }
         persistSubscriptions()

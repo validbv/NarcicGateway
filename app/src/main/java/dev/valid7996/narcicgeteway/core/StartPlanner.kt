@@ -54,6 +54,12 @@ class StartPlanner(context: Context) {
             val reason: String? = null,
         ) : Plan
 
+        data class NeedsUrnetworkAuth(
+            val profileId: String,
+            val remark: String,
+            val reason: String? = null,
+        ) : Plan
+
         data class Failure(val message: String) : Plan
     }
 
@@ -81,7 +87,7 @@ class StartPlanner(context: Context) {
                 return Plan.Failure("هسته URnetwork (liburnetwork.so) در این نسخه موجود نیست")
             }
             if (!UrnetworkSupport.hasAccount(appContext)) {
-                return Plan.Failure("اول حساب URnetwork را بسازید: صفحهٔ URnetwork را باز کنید، قوانین را بپذیرید و «ساخت حساب کاربری» را بزنید")
+                return Plan.NeedsUrnetworkAuth(profile.id, profile.name)
             }
         }
         effective.mhrvRelaySettings()?.let {
@@ -263,8 +269,9 @@ class StartPlanner(context: Context) {
             )
         }
         profile.urNetworkSettings()?.let {
+            val effectiveUrn = it.copy(blockerEnabled = it.blockerEnabled || UrnetworkSupport.blocker(appContext))
             return kotlinx.serialization.json.Json.encodeToString(
-                dev.valid7996.narcicgeteway.domain.config.UrnetworkProfile.serializer(), it,
+                dev.valid7996.narcicgeteway.domain.config.UrnetworkProfile.serializer(), effectiveUrn,
             )
         }
         profile.dnsTunnelSettings()?.let { dnsTunnel ->

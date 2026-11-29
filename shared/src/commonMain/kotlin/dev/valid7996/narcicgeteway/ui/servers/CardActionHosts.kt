@@ -263,6 +263,15 @@ internal fun CardActionHosts(
                 )
                 onDismissEdit()
             }
+            target.isUrnetwork -> {
+                dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.requestAuth(
+                    profileId = target.id,
+                    serverName = target.name,
+                    autoConnectAfterAuth = false,
+                    reason = null,
+                )
+                onDismissEdit()
+            }
             target.isIkev2 -> {
                 Ikev2Sheet(
                     initial = target.ikev2Settings(),
