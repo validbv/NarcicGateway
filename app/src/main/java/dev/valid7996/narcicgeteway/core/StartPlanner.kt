@@ -76,6 +76,14 @@ class StartPlanner(context: Context) {
                 return Plan.NeedsNarcissusAuth(profile.id, profile.name)
             }
         }
+        effective.urNetworkSettings()?.let {
+            if (!UrnetworkSupport.isBinaryAvailable(appContext)) {
+                return Plan.Failure("هسته URnetwork (liburnetwork.so) در این نسخه موجود نیست")
+            }
+            if (!UrnetworkSupport.hasAccount(appContext)) {
+                return Plan.Failure("اول حساب URnetwork را بسازید: صفحهٔ URnetwork را باز کنید، قوانین را بپذیرید و «ساخت حساب کاربری» را بزنید")
+            }
+        }
         effective.mhrvRelaySettings()?.let {
             if (!it.isValid) return Plan.Failure(appContext.getString(R.string.mhrv_missing_creds))
         }
@@ -153,6 +161,7 @@ class StartPlanner(context: Context) {
         profile.ikev2Settings() != null -> VpnManager.KIND_IKEV2
         profile.sstpSettings() != null -> VpnManager.KIND_SSTP
         profile.narcissusSettings() != null -> VpnManager.KIND_NARCISSUS
+        profile.urNetworkSettings() != null -> VpnManager.KIND_URNW
         profile.isTor -> VpnManager.KIND_TOR
         profile.sshSettings() != null -> VpnManager.KIND_SSH
         profile.sniSpoofSettings() != null -> VpnManager.KIND_SNISPOOF
@@ -251,6 +260,11 @@ class StartPlanner(context: Context) {
         profile.narcissusSettings()?.let {
             return kotlinx.serialization.json.Json.encodeToString(
                 dev.valid7996.narcicgeteway.domain.config.NarcissusProfile.serializer(), it,
+            )
+        }
+        profile.urNetworkSettings()?.let {
+            return kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.config.UrnetworkProfile.serializer(), it,
             )
         }
         profile.dnsTunnelSettings()?.let { dnsTunnel ->
@@ -418,6 +432,7 @@ class StartPlanner(context: Context) {
             VpnManager.KIND_TOR,
             VpnManager.KIND_SSH,
             VpnManager.KIND_NARCISSUS,
+            VpnManager.KIND_URNW,
         )
     }
 }
