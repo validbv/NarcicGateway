@@ -84,6 +84,8 @@ object VpnManager {
 
     const val KIND_NARCISSUS = "narcissus"
 
+    const val KIND_URNW = "urnetwork"
+
     fun onStarting(remark: String) {
         activeSocksPort = null
         _status.value = Status(
