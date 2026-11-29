@@ -4,8 +4,8 @@ import androidx.compose.runtime.compositionLocalOf
 
 /**
  * Interface between Compose UI and the native Android URnetwork implementation:
- * the instant account, the daily data, the exit locations and the profile the
- * settings page adds for connecting.
+ * the instant account, the daily data, the exit locations and the ready-made
+ * servers the settings page syncs into the servers list.
  */
 interface UrnetworkActions {
 
@@ -36,10 +36,19 @@ interface UrnetworkActions {
 
     fun selectedLocation(): UrnetworkLocationUi?
 
+    /**
+     * Sets the chosen exit location — and makes that country's server the active one
+     * (Best when null), so the settings picker and the servers page stay on the same
+     * server.
+     */
     fun setLocation(location: UrnetworkLocationUi?)
 
-    /** Adds (or updates) the URnetwork profile for the chosen location and makes it active. */
-    suspend fun addProfile(): Boolean
+    /**
+     * Fetches the countries fresh and syncs the ready-made server list (Best + one
+     * server per country) into the servers page. Returns how many country servers
+     * are listed now, or 0 when the list could not be fetched and nothing is listed.
+     */
+    suspend fun syncServers(): Int
 }
 
 data class UrnetworkUsageUi(
