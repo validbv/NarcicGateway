@@ -721,6 +721,32 @@ class ConfigRepository(private val store: KeyValueStore) {
         return profile
     }
 
+    fun addUrnetwork(
+        settings: dev.valid7996.narcicgeteway.domain.config.UrnetworkProfile,
+        name: String,
+        id: String? = null,
+        subscriptionId: String = "",
+        countryCode: String? = null,
+    ): VpnProfile {
+        val existing = id?.let { profile(it) }
+        val profile = VpnProfile.fromUrnetwork(
+            settings = settings,
+            id = existing?.id ?: newId(),
+            addedAt = existing?.addedAt ?: currentTimeMillis(),
+            name = name,
+            subscriptionId = subscriptionId.ifBlank { existing?.subscriptionId ?: "" },
+            countryCode = countryCode ?: existing?.countryCode,
+        ).let { carryOver(existing, it) }
+        _profiles.value = if (existing != null) {
+            _profiles.value.map { if (it.id == profile.id) profile else it }
+        } else {
+            listOf(profile) + _profiles.value
+        }
+        persistProfiles()
+        if (_activeId.value == null && subscriptionId.isBlank()) setActive(profile.id)
+        return profile
+    }
+
     fun addSstp(
         settings: dev.valid7996.narcicgeteway.domain.config.SstpProfile,
         name: String,
@@ -1020,6 +1046,7 @@ class ConfigRepository(private val store: KeyValueStore) {
             is ProfileSource.Aether -> { addAether(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.Sstp -> { addSstp(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.Narcissus -> { addNarcissus(src.settings, name, subscriptionId = subscriptionId); 1 }
+            is ProfileSource.Urnetwork -> { addUrnetwork(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.ProxyChain, is ProfileSource.CrossChain -> {
                 val ids = payload.members.map { link ->
                     val before = _profiles.value.map { it.id }.toSet()
