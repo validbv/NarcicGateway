@@ -240,6 +240,10 @@ fun UrnetworkSettingsPage(
                         )
                     }
                 }
+                Text(
+                    text = "همهٔ کشورها در صفحهٔ سرورها هم هستند — با انتخاب هر کشور، سرور همان کشور فعال می‌شود.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
 
@@ -270,13 +274,15 @@ fun UrnetworkSettingsPage(
                         if (busy) return@Button
                         busy = true
                         scope.launch {
-                            message = if (actions.addProfile()) "پروفایل URnetwork ساخته و فعال شد."
-                            else "ساخت پروفایل ناموفق بود."
+                            val count = actions.syncServers()
+                            message = if (count > 0) "$count کشور در لیست سرورها آماده است."
+                            else "لیست کشورها گرفته نشد؛ دوباره تلاش کنید."
                             busy = false
+                            refresh()
                         }
                     },
                     enabled = !busy && hasAccount,
-                ) { Text("افزودن پروفایل URnetwork") }
+                ) { Text("افزودن همهٔ کشورها به لیست سرورها") }
             }
         }
     }
