@@ -323,10 +323,12 @@ class MainActivity : ComponentActivity() {
                 fontScale = settings.uiFontScale.scale,
             ) {
                 val aetherActions = androidx.compose.runtime.remember { dev.valid7996.narcicgeteway.ui.AetherActionsAndroid(applicationContext) }
+                val urnetworkActions = androidx.compose.runtime.remember { dev.valid7996.narcicgeteway.ui.UrnetworkActionsAndroid(applicationContext) }
                 CompositionLocalProvider(
                     LocalPlatform provides androidPlatform,
                     dev.valid7996.narcicgeteway.ui.servers.LocalAetherActions provides aetherActions,
                     dev.valid7996.narcicgeteway.ui.servers.LocalNarcissusActions provides (application as NrgSecureApp).container.narcissusControlHost.actions,
+                    dev.valid7996.narcicgeteway.ui.servers.LocalUrnetworkActions provides urnetworkActions,
                 ) {
                     val aiBridge = androidx.compose.runtime.remember {
                         dev.valid7996.narcicgeteway.ai.AndroidAiBridge.create(
