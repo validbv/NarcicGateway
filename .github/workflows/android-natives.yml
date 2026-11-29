@@ -116,6 +116,64 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: native-narcissus, path: "out/*", retention-days: 5 }
 
+  urnetwork:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.27.4" }
+      - name: URnetwork core (urnetwork SDK) for every ABI
+        run: |
+          set -e
+          # The thin Go wrapper is MLM VPN's third_party/urnetwork-core (GPLv3): it is
+          # fetched at build time at a pinned commit and never committed to this repo.
+          # The SDK underneath it (github.com/urnetwork/sdk and siblings) is MPL-2.0.
+          # Go's internal linker cannot link android/arm or android/amd64 at all, so the
+          # NDK clang links with -z max-page-size=16384, which the 0x4000 check below
+          # enforces (the same check the other Go cores pass).
+          MLM_COMMIT="fa64b25dd61237a3f6738f1494deb20cf756eee7"
+          WORK="$RUNNER_TEMP/urnetwork-build"
+          mkdir -p "$WORK"
+          clone_pinned() {
+            git init -q "$3" && ( cd "$3" && git remote add origin "$1" &&
+              git fetch -q --depth 1 origin "$2" && git checkout -q "$2" )
+          }
+          clone_pinned https://github.com/mlmvpn/mlmvpn_android.git "$MLM_COMMIT" "$WORK/mlm"
+          CORE="$WORK/core"
+          cp -r "$WORK/mlm/third_party/urnetwork-core" "$CORE"
+          clone_pinned https://github.com/urnetwork/sdk.git a3048a4e77717748b332e9be2196970ffa82debe "$WORK/sdk"
+          clone_pinned https://github.com/urnetwork/connect.git f4bd8db532b9fd9a48dbba401d65a867b41b6fc0 "$WORK/connect"
+          clone_pinned https://github.com/urnetwork/glog.git e4773a4579a56a710f4a90b68580d2e82263b114 "$WORK/glog"
+          clone_pinned https://github.com/urnetwork/goidenticons.git 31288024c2457a39d37cad58d3749fd8f6df1aa6 "$WORK/goidenticons"
+          clone_pinned https://github.com/urnetwork/gvisor.git 9666f1a857f1042853a0a50da2e5e338832b7136 "$WORK/gvisor"
+          clone_pinned https://github.com/urnetwork/quic-go.git dea870c3e5e6f20e98f0ff2ba38c06d877d1e521 "$WORK/quic-go"
+          clone_pinned https://github.com/urnetwork/proxy.git 44b5d06a1b53fb333a7eb85a09b3302f6e57ac6c "$WORK/proxy"
+          clone_pinned https://github.com/urnetwork/userwireguard.git 342f0aa665469b97e4e3373ff80b167920c015ce "$WORK/userwireguard"
+          # The wrapper's go.mod is missing replaces for these three: only the main
+          # module's replaces apply in Go, the ones in sdk/go.mod are ignored.
+          printf '%s\n' 'replace github.com/urnetwork/quic-go => ../quic-go' \
+            'replace github.com/urnetwork/proxy => ../proxy' \
+            'replace github.com/urnetwork/userwireguard => ../userwireguard' >> "$CORE/go.mod"
+          NDK="$ANDROID_HOME/ndk/$(ls -1 "$ANDROID_HOME/ndk" | sort -V | tail -1)"
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export GOFLAGS='-mod=mod'
+          for triple in "arm64:arm64-v8a:aarch64-linux-android24-clang" \
+                        "arm:armeabi-v7a:armv7a-linux-androideabi24-clang" \
+                        "amd64:x86_64:x86_64-linux-android24-clang"; do
+            arch=${triple%%:*}; rest=${triple#*:}; abi=${rest%%:*}; cc=${rest#*:}
+            mkdir -p "out/$abi"
+            export CGO_ENABLED=1 CC="$BIN/$cc" GOOS=android GOARCH=$arch GOARM=7
+            ( cd "$CORE" && go build -trimpath -ldflags "-s -w -checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384" -o "$GITHUB_WORKSPACE/out/$abi/liburnetwork.so" . )
+          done
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            so="out/$abi/liburnetwork.so"
+            [ -x "$so" ] || { echo "::error::$abi urnetwork was not built"; exit 1; }
+            readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | grep -qv 0x4000 && { echo "::error::$abi urnetwork is not 16 KB aligned"; exit 1; } || true
+          done
+          ls -lR out
+      - uses: actions/upload-artifact@v4
+        with: { name: native-urnetwork, path: "out/*", retention-days: 5 }
+
   hev:
     runs-on: ubuntu-latest
     steps:
