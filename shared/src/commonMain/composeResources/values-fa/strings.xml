@@ -3024,4 +3024,7 @@
     <string name="tile_firefox_vpn_title">Firefox VPN (نرسیسوس)</string>
     <string name="tile_firefox_vpn_sub">مدیریت پروفایل حساب فایرفاکس، سهمیه و تنظیمات Relay / HTTP3</string>
     <string name="firefox_vpn_settings_subtitle">مدیریت پروفایل‌های حساب Firefox، سهمیه و تنظیمات اتصال Narcissus</string>
+    <string name="tile_urnetwork_title">URnetwork</string>
+    <string name="tile_urnetwork_sub">حساب رایگان، ۳۰ گیگ در روز، مکان و مصرف</string>
+    <string name="urnetwork_settings_subtitle">حساب URnetwork، سهمیه روزانه و مکان خروج</string>
 </resources>
