@@ -4,6 +4,8 @@ import android.content.Context
 import dev.valid7996.narcicgeteway.NrgSecureApp
 import dev.valid7996.narcicgeteway.core.UrnetworkSupport
 import dev.valid7996.narcicgeteway.core.UrnetworkUsage
+import dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers
+import dev.valid7996.narcicgeteway.domain.config.UrnetworkLocation
 import dev.valid7996.narcicgeteway.domain.config.UrnetworkProfile
 import dev.valid7996.narcicgeteway.ui.servers.UrnetworkActions
 import dev.valid7996.narcicgeteway.ui.servers.UrnetworkLocationUi
@@ -54,17 +56,46 @@ class UrnetworkActionsAndroid(private val context: Context) : UrnetworkActions {
                 prefs().edit()
                     .putString("locations", r.json.toString())
                     .putLong("locations_at", System.currentTimeMillis()).apply()
-                parseLocations(r.json)
+                val list = parseLocations(r.json)
+                // Keep the ready-made servers on the servers page in step with the live
+                // answer: Best on top, one server per country.
+                if (list.isNotEmpty()) {
+                    runCatching { repo().syncUrnetworkServers(list.map { it.toShared() }) }
+                }
+                list
             }
             else -> cachedLocations()
         }
     }
+
+    override suspend fun syncServers(): Int = locations().size
 
     override fun blockerEnabled(): Boolean = UrnetworkSupport.blocker(context)
 
     override fun setBlocker(on: Boolean) = UrnetworkSupport.setBlocker(context, on)
 
     override fun selectedLocation(): UrnetworkLocationUi? {
+        // The active URnetwork server is the truth: the settings picker and the
+        // servers page stay on the same country even when the server was picked
+        // on the servers page itself.
+        runCatching {
+            val settings = repo().activeProfile()?.urNetworkSettings()
+            if (settings != null) {
+                if (settings.isBest) return null
+                val id = runCatching {
+                    JSONObject(settings.locationJson).optJSONObject("connect_location_id")
+                        ?.optString("location_id")
+                }.getOrNull().orEmpty()
+                if (id.isNotBlank() && settings.countryCode.isNotBlank()) {
+                    return UrnetworkLocationUi(
+                        id = id,
+                        code = settings.countryCode.lowercase(),
+                        name = settings.countryName.ifBlank { settings.countryCode.uppercase() },
+                        providers = 0,
+                    )
+                }
+            }
+        }
         val json = UrnetworkSupport.locationJson(context).ifBlank { return null }
         val name = UrnetworkSupport.locationName(context)
         val code = UrnetworkSupport.locationCode(context)
@@ -78,32 +109,25 @@ class UrnetworkActionsAndroid(private val context: Context) : UrnetworkActions {
     override fun setLocation(location: UrnetworkLocationUi?) {
         if (location == null) {
             UrnetworkSupport.setBestLocation(context)
-            return
+        } else {
+            val json = UrnetworkProfile.locationJsonFor(location.id, location.code, location.name)
+            UrnetworkSupport.setLocation(context, json, location.name, location.code)
         }
-        val json = JSONObject()
-            .put("connect_location_id", JSONObject().put("location_id", location.id))
-            .put("name", location.name)
-            .toString()
-        UrnetworkSupport.setLocation(context, json, location.name, location.code)
-    }
-
-    override suspend fun addProfile(): Boolean = withContext(Dispatchers.IO) {
+        // ... and make that country's server the active one, when it is listed.
+        val id = if (location == null) UrnetworkBuiltInServers.BEST_PROFILE_ID
+        else UrnetworkBuiltInServers.profileIdFor(location.id)
         runCatching {
-            val selected = selectedLocation()
-            val profile = UrnetworkProfile(
-                countryCode = selected?.code.orEmpty(),
-                countryName = selected?.name.orEmpty(),
-                locationJson = UrnetworkSupport.locationJson(context),
-                blockerEnabled = UrnetworkSupport.blocker(context),
-            )
-            val name = selected?.name?.let { "URnetwork · $it" } ?: "URnetwork"
-            val repo = (context.applicationContext as NrgSecureApp).container.configRepository
-            repo.addUrnetwork(profile, name)
-            true
-        }.getOrDefault(false)
+            val repository = repo()
+            if (repository.profile(id) != null) repository.setActive(id)
+        }
     }
 
     private fun prefs() = context.applicationContext.getSharedPreferences("urnetwork", Context.MODE_PRIVATE)
+
+    private fun repo() = (context.applicationContext as NrgSecureApp).container.configRepository
+
+    private fun UrnetworkLocationUi.toShared() =
+        UrnetworkLocation(id = id, code = code, name = name, providers = providers)
 
     private fun cachedLocations(): List<UrnetworkLocationUi> =
         prefs().getString("locations", null)
