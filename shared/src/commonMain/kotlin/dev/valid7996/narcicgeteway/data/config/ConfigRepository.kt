@@ -2101,6 +2101,75 @@ class ConfigRepository(private val store: KeyValueStore) {
     }
 
     /**
+     * Syncs the ready-made URnetwork server list from the live `/network/provider-locations`
+     * answer: one profile per country plus a "Best (Automatic)" profile on top, under the
+     * URnetwork subscription, so the servers page shows every country like the Firefox VPN
+     * list does. Profile ids are stable, so a refresh updates the same profiles, keeps
+     * their usage and ping, and the active server survives it. Countries that lost all
+     * providers drop out; the old single ungrouped URnetwork profile is replaced by the
+     * list. An empty list never wipes anything — it means the locations answer did not
+     * come. Returns the number of country servers (best not counted).
+     */
+    fun syncUrnetworkServers(locations: List<dev.valid7996.narcicgeteway.domain.config.UrnetworkLocation>): Int {
+        if (locations.isEmpty()) return 0
+        val now = currentTimeMillis()
+        val built = dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.buildProfiles(
+            locations = locations,
+            addedAt = now,
+        )
+        val existing = _profiles.value
+        val existingById = existing.associateBy { it.id }
+        val merged = built.map { fresh ->
+            val old = existingById[fresh.id]
+            if (old == null) fresh else fresh.copy(
+                addedAt = old.addedAt,
+                lastPingMs = old.lastPingMs,
+                bytesDown = old.bytesDown,
+                bytesUp = old.bytesUp,
+            )
+        }
+        val mergedIds = merged.map { it.id }.toSet()
+        val kept = existing.filterNot { p ->
+            (p.subscriptionId == DEFAULT_SUB_URNW && p.id !in mergedIds) ||
+                (p.source is ProfileSource.Urnetwork && p.subscriptionId.isBlank())
+        }
+        val previousActive = _activeId.value
+        val unchanged = kept.size == existing.size && merged.all { fresh ->
+            val old = existingById[fresh.id]
+            old != null && old.name == fresh.name && old.source == fresh.source &&
+                old.subscriptionId == fresh.subscriptionId && old.countryCode == fresh.countryCode
+        }
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_URNW }
+        if (unchanged && hasSub) return merged.size - 1
+        _profiles.value = kept.filterNot { it.id in mergedIds } + merged
+        persistProfiles()
+        val count = merged.size
+        val sub = Subscription(
+            id = DEFAULT_SUB_URNW,
+            name = dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.SUBSCRIPTION_NAME,
+            url = "",
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + subs
+        } else {
+            _subscriptions.value = subs.map {
+                if (it.id == DEFAULT_SUB_URNW) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        if (previousActive != null && profile(previousActive) == null) {
+            // The active URnetwork server vanished with the refresh; fall back to Best.
+            setActive(dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.BEST_PROFILE_ID)
+        } else if (_activeId.value == null) {
+            setActive(dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.BEST_PROFILE_ID)
+        }
+        return merged.size - 1
+    }
+
+    /**
      * Writes the shipped subscriptions when the store has none, and with [autoFetch] fetches their
      * servers once, quietly. Also syncs updated default subscription names/URLs and prunes retired
      * built-in subscriptions on app updates.
@@ -2187,8 +2256,10 @@ class ConfigRepository(private val store: KeyValueStore) {
 
         const val DEFAULT_SUB_FIREFOX_VPN = dev.valid7996.narcicgeteway.domain.narcissus.NarcissusBuiltInServers.SUBSCRIPTION_ID
 
+        const val DEFAULT_SUB_URNW = dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.SUBSCRIPTION_ID
+
         val DEFAULT_SUB_IDS: Set<String> by lazy {
-            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN
+            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW
         }
 
         fun isDefaultSubscription(id: String?): Boolean {
