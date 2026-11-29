@@ -96,6 +96,10 @@ sealed interface ProfileSource {
     @Serializable
     @SerialName("narcissus")
     data class Narcissus(val settings: NarcissusProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("urnetwork")
+    data class Urnetwork(val settings: UrnetworkProfile) : ProfileSource
 }
 
 @Serializable
@@ -168,6 +172,8 @@ data class VpnProfile(
 
     val isNarcissus: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Narcissus)
 
+    val isUrnetwork: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Urnetwork)
+
     val isProxyChain: Boolean get() = source is ProfileSource.ProxyChain
 
     val isAutoSelect: Boolean get() = source is ProfileSource.AutoSelect
@@ -220,7 +226,7 @@ data class VpnProfile(
 
     val isManagedTunnel: Boolean
         get() = isPsiphon || isDnsTunnel || isMasterDns || isWhiteDns || isMhrvRelay || isTor || isSsh || isSniSpoof ||
-            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus
+            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork
 
     val isDnsBasedTunnel: Boolean get() = isDnsTunnel || isMasterDns || isWhiteDns
 
@@ -243,6 +249,8 @@ data class VpnProfile(
     fun sstpSettings(): SstpProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Sstp)?.settings
 
     fun narcissusSettings(): NarcissusProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Narcissus)?.settings
+
+    fun urNetworkSettings(): UrnetworkProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Urnetwork)?.settings
 
     fun proxyChainSettings(): List<String>? = (source as? ProfileSource.ProxyChain)?.memberIds
 
@@ -491,6 +499,7 @@ data class VpnProfile(
         is ProfileSource.Aether -> AetherLink.build(src.settings, name)
         is ProfileSource.Sstp -> src.settings.toLink(name)
         is ProfileSource.Narcissus -> NrgLink.build(name, src)
+        is ProfileSource.Urnetwork -> NrgLink.build(name, src)
 
         is ProfileSource.ProxyChain -> null
         is ProfileSource.CrossChain -> null
@@ -600,6 +609,7 @@ data class VpnProfile(
         is ProfileSource.Ikev2 -> throw IllegalStateException("IKEv2 profiles do not build Xray config")
         is ProfileSource.Sstp -> throw IllegalStateException("SSTP profiles do not build Xray config")
         is ProfileSource.Narcissus -> throw IllegalStateException("Firefox VPN profiles do not build Xray config")
+        is ProfileSource.Urnetwork -> throw IllegalStateException("URnetwork profiles do not build Xray config")
         is ProfileSource.Tor -> throw IllegalStateException("Tor profiles do not build Xray config")
         is ProfileSource.Ssh -> throw IllegalStateException("SSH profiles do not build Xray config")
 
@@ -681,6 +691,7 @@ data class VpnProfile(
             is ProfileSource.Aether -> "Aether"
             is ProfileSource.Sstp -> "SSTP"
             is ProfileSource.Narcissus -> "Firefox VPN"
+            is ProfileSource.Urnetwork -> "URnetwork"
             is ProfileSource.MhrvRelay -> "MHRV"
             is ProfileSource.CrossChain -> ENGINE_CHAIN
             is ProfileSource.AutoSelect -> ENGINE_AUTO
@@ -951,6 +962,30 @@ data class VpnProfile(
                 port = settings.serverPort.takeIf { it in 1..65535 } ?: NarcissusProfile.DEFAULT_SERVER_PORT,
                 transportLabel = transportName,
                 source = ProfileSource.Narcissus(settings),
+                addedAt = addedAt,
+                subscriptionId = subscriptionId,
+                countryCode = iso?.lowercase(),
+            )
+        }
+
+        fun fromUrnetwork(
+            settings: UrnetworkProfile,
+            id: String,
+            addedAt: Long,
+            name: String,
+            subscriptionId: String = "",
+            countryCode: String? = null,
+        ): VpnProfile {
+            val iso = (countryCode ?: settings.countryCode).trim().uppercase()
+                .takeIf { it.length == 2 }
+            return VpnProfile(
+                id = id,
+                name = name.ifBlank { settings.countryName.ifBlank { "URnetwork" } },
+                protocol = "URNW",
+                address = "urnetwork",
+                port = 0,
+                transportLabel = "URnetwork · 30 GB/day",
+                source = ProfileSource.Urnetwork(settings),
                 addedAt = addedAt,
                 subscriptionId = subscriptionId,
                 countryCode = iso?.lowercase(),
