@@ -8,79 +8,107 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.ui.graphics.Color
 
-// Night-Ice palette: deep blue-slate surfaces with an electric ice accent.
-private val IcePrimary = Color(0xFF2E6BE6)
+// Natural Emerald palette (daylight sky & midnight charcoal surfaces)
+private val EmeraldLightPrimary = Color(0xFF16A34A)
+private val EmeraldDarkPrimary = Color(0xFF22C55E)
+
+val NrgLime = Color(0xFF22C55E)
+val NrgOnLime = Color(0xFF052E16)
+val NrgHotPink = Color(0xFFEF4444)
+
+val NrgGreen = EmeraldLightPrimary
+val NrgViolet = Color(0xFF2563EB)
+val NrgDeepViolet = Color(0xFF0B0C0E)
+val NrgCyan = Color(0xFF0891B2)
 
 val LightColors: ColorScheme = expressiveLightColorScheme().copy(
-    primary = IcePrimary,
+    primary = EmeraldLightPrimary,
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD8E2FF),
-    onPrimaryContainer = Color(0xFF001945),
-    inversePrimary = Color(0xFFAAC7FF),
+    primaryContainer = Color(0xFFDCFCE7),
+    onPrimaryContainer = Color(0xFF14532D),
+    inversePrimary = Color(0xFF4ADE80),
 
-    secondary = Color(0xFF00696E),
+    secondary = Color(0xFF15803D),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFB4EBEF),
-    onSecondaryContainer = Color(0xFF002022),
+    secondaryContainer = Color(0xFFE7F4F0),
+    onSecondaryContainer = Color(0xFF064E3B),
 
-    tertiary = Color(0xFFB4551B),
+    tertiary = Color(0xFF0284C7),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFFDBCB),
-    onTertiaryContainer = Color(0xFF361000),
-)
+    tertiaryContainer = Color(0xFFE0F2FE),
+    onTertiaryContainer = Color(0xFF0C4A6E),
 
-val NrgLime = Color(0xFF7DD8FF)
-val NrgOnLime = Color(0xFF00213A)
-val NrgHotPink = Color(0xFFFF8A5C)
+    error = Color(0xFFDC2626),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFEE2E2),
+    onErrorContainer = Color(0xFF7F1D1D),
 
-/** The connected green of the brand — the dashboard wash, the active server, the name. */
-val NrgGreen = Color(0xFF27A468)
-val NrgViolet = Color(0xFF3D7BFF)
-val NrgDeepViolet = Color(0xFF0A1830)
-val NrgCyan = Color(0xFF4ED9E0)
+    background = Color(0xFFF2F2F7),
+    onBackground = Color(0xFF111827),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF111827),
+    surfaceVariant = Color(0xFFE5E5EA),
+    onSurfaceVariant = Color(0xFF6B7280),
+    surfaceTint = EmeraldLightPrimary,
 
-val DarkColors: ColorScheme = darkColorScheme(
-    primary = Color(0xFFAAC7FF),
-    onPrimary = Color(0xFF002E69),
-    primaryContainer = Color(0xFF1E4A9E),
-    onPrimaryContainer = Color(0xFFD8E2FF),
-    inversePrimary = IcePrimary,
+    inverseSurface = Color(0xFF1C1C1E),
+    inverseOnSurface = Color(0xFFF2F2F7),
 
-    secondary = Color(0xFF87D5DB),
-    onSecondary = Color(0xFF003739),
-    secondaryContainer = Color(0xFF004F53),
-    onSecondaryContainer = Color(0xFFB4EBEF),
-
-    tertiary = Color(0xFFFFB68F),
-    onTertiary = Color(0xFF5A2000),
-    tertiaryContainer = Color(0xFF7E3A0C),
-    onTertiaryContainer = Color(0xFFFFDBCB),
-
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
-
-    background = Color(0xFF0B111E),
-    onBackground = Color(0xFFE1E6F0),
-    surface = Color(0xFF0B111E),
-    onSurface = Color(0xFFE1E6F0),
-    surfaceVariant = Color(0xFF43474E),
-    onSurfaceVariant = Color(0xFFC3C7CF),
-    surfaceTint = Color(0xFFAAC7FF),
-
-    inverseSurface = Color(0xFFE1E6F0),
-    inverseOnSurface = Color(0xFF2C303A),
-
-    outline = Color(0xFF8D9199),
-    outlineVariant = Color(0xFF43474E),
+    outline = Color(0xFFD1D5DB),
+    outlineVariant = Color(0xFFE5E7EB),
     scrim = Color(0xFF000000),
 
-    surfaceBright = Color(0xFF383D48),
-    surfaceDim = Color(0xFF0B111E),
-    surfaceContainerLowest = Color(0xFF060B14),
-    surfaceContainerLow = Color(0xFF131926),
-    surfaceContainer = Color(0xFF171D2B),
-    surfaceContainerHigh = Color(0xFF222836),
-    surfaceContainerHighest = Color(0xFF2D3342),
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceDim = Color(0xFFE5E5EA),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF8F9FB),
+    surfaceContainer = Color(0xFFF2F2F7),
+    surfaceContainerHigh = Color(0xFFE5E5EA),
+    surfaceContainerHighest = Color(0xFFDCDCE2),
+)
+
+val DarkColors: ColorScheme = darkColorScheme(
+    primary = EmeraldDarkPrimary,
+    onPrimary = Color(0xFF052E16),
+    primaryContainer = Color(0xFF14532D),
+    onPrimaryContainer = Color(0xFFBBF7D0),
+    inversePrimary = EmeraldLightPrimary,
+
+    secondary = Color(0xFF4ADE80),
+    onSecondary = Color(0xFF052E16),
+    secondaryContainer = Color(0xFF0F291E),
+    onSecondaryContainer = Color(0xFFDCFCE7),
+
+    tertiary = Color(0xFF38BDF8),
+    onTertiary = Color(0xFF082F49),
+    tertiaryContainer = Color(0xFF0F1A22),
+    onTertiaryContainer = Color(0xFFE0F2FE),
+
+    error = Color(0xFFEF4444),
+    onError = Color(0xFF450A0A),
+    errorContainer = Color(0xFF7F1D1D),
+    onErrorContainer = Color(0xFFFEE2E2),
+
+    background = Color(0xFF0B0C0E),
+    onBackground = Color(0xFFF8FAFC),
+    surface = Color(0xFF16181D),
+    onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFF22252D),
+    onSurfaceVariant = Color(0xFF94A3B8),
+    surfaceTint = EmeraldDarkPrimary,
+
+    inverseSurface = Color(0xFFF8FAFC),
+    inverseOnSurface = Color(0xFF111827),
+
+    outline = Color(0xFF374151),
+    outlineVariant = Color(0xFF272B34),
+    scrim = Color(0xFF000000),
+
+    surfaceBright = Color(0xFF2A2E38),
+    surfaceDim = Color(0xFF0B0C0E),
+    surfaceContainerLowest = Color(0xFF07080A),
+    surfaceContainerLow = Color(0xFF111317),
+    surfaceContainer = Color(0xFF16181D),
+    surfaceContainerHigh = Color(0xFF1E2128),
+    surfaceContainerHighest = Color(0xFF262A33),
 )

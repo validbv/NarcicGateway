@@ -4,7 +4,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import org.jetbrains.skia.Image
 
+actual fun decodeImageBitmap(bytes: ByteArray): ImageBitmap? = runCatching {
+    Image.makeFromEncoded(bytes).toComposeImageBitmap()
+}.getOrNull()
+
 actual fun decodeDataUrlImageBitmap(dataUrl: String): ImageBitmap? = runCatching {
     val bytes = decodeImageDataUrlBytes(dataUrl) ?: return null
-    Image.makeFromEncoded(bytes).toComposeImageBitmap()
+    decodeImageBitmap(bytes)
 }.getOrNull()

@@ -54,7 +54,7 @@ import dev.valid7996.narcicgeteway.shared.resources.personalize_font_smallest
 import dev.valid7996.narcicgeteway.shared.resources.personalize_reset_all
 import dev.valid7996.narcicgeteway.shared.resources.settings_anim_normal
 import dev.valid7996.narcicgeteway.shared.resources.settings_anim_off
-import dev.valid7996.narcicgeteway.shared.resources.settings_anim_slow
+import dev.valid7996.narcicgeteway.shared.resources.settings_anim_medium
 import dev.valid7996.narcicgeteway.shared.resources.settings_animation_mode
 import dev.valid7996.narcicgeteway.shared.resources.settings_import_mode_ask
 import dev.valid7996.narcicgeteway.shared.resources.settings_import_mode_manual
@@ -326,12 +326,18 @@ fun DesktopAppearancePage(
                 title = stringResource(Res.string.settings_animation_mode),
                 options = listOf(
                     AnimationMode.Normal to stringResource(Res.string.settings_anim_normal),
-                    AnimationMode.Slow to stringResource(Res.string.settings_anim_slow),
+                    AnimationMode.Medium to stringResource(Res.string.settings_anim_medium),
                     AnimationMode.Off to stringResource(Res.string.settings_anim_off),
                 ),
                 selected = s.animationMode,
                 onSelected = { v ->
-                    onUpdate { it.copy(animationMode = v, reduceMotion = (v == AnimationMode.Off)) }
+                    onUpdate {
+                        it.copy(
+                            animationMode = v,
+                            animationModeExplicit = true,
+                            reduceMotion = (v == AnimationMode.Off),
+                        )
+                    }
                 },
             )
             SettingsDivider(hasIcon = false)

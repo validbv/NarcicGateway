@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -125,7 +126,8 @@ private fun androidx.compose.runtime.snapshots.SnapshotStateList<Float>.push(v: 
 @Composable
 private fun UsageCard(stats: LiveStats, history: List<Float>, computer: Boolean, modifier: Modifier) {
     val percent = deviceShare(stats)
-    val shown by animateFloatAsState(percent ?: 0f, tween(800), label = "cpu-value")
+    val motion = LocalMotionPolicy.current
+    val shown by animateFloatAsState(percent ?: 0f, motion.easeSpec(260, 140), label = "cpu-value")
     val tone = MaterialTheme.colorScheme.secondary
 
     MonitorCard(modifier) {
@@ -181,8 +183,9 @@ private fun HeatCard(stats: LiveStats, history: List<Float>, computer: Boolean, 
         temp < 43f -> MaterialTheme.colorScheme.tertiary
         else -> MaterialTheme.colorScheme.error
     }
-    val headroomShown by animateFloatAsState((headroom ?: 0f) * 100f, tween(800), label = "headroom")
-    val tempShown by animateFloatAsState(temp ?: 0f, tween(800), label = "temp-value")
+    val motion = LocalMotionPolicy.current
+    val headroomShown by animateFloatAsState((headroom ?: 0f) * 100f, motion.easeSpec(260, 140), label = "headroom")
+    val tempShown by animateFloatAsState(temp ?: 0f, motion.easeSpec(260, 140), label = "temp-value")
 
     MonitorCard(modifier) {
         Text(
@@ -261,7 +264,8 @@ private fun heatWord(headroom: Float): String = when {
 @Composable
 private fun BatteryCard(stats: LiveStats, computer: Boolean, modifier: Modifier) {
     val percent = stats.batteryPercent
-    val fraction by animateFloatAsState((percent ?: 0) / 100f, tween(800), label = "battery-ring")
+    val motion = LocalMotionPolicy.current
+    val fraction by animateFloatAsState((percent ?: 0) / 100f, motion.easeSpec(260, 140), label = "battery-ring")
     val tone = when {
         stats.charging -> MaterialTheme.colorScheme.primary
         (percent ?: 100) <= 20 -> MaterialTheme.colorScheme.error
@@ -335,7 +339,8 @@ private fun BatteryCard(stats: LiveStats, computer: Boolean, modifier: Modifier)
 @Composable
 private fun MemoryCard(stats: LiveStats, history: List<Float>, modifier: Modifier) {
     val mb = (stats.memoryBytes ?: 0L) / 1_048_576f
-    val shown by animateFloatAsState(mb, tween(800), label = "mem-value")
+    val motion = LocalMotionPolicy.current
+    val shown by animateFloatAsState(mb, motion.easeSpec(260, 140), label = "mem-value")
     val tone = MaterialTheme.colorScheme.secondary
     MonitorCard(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -562,9 +567,10 @@ private fun Sparkline(
 @Composable
 private fun ScaleBar(value: Float?, from: Float, to: Float, colour: Color) {
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    val motion = LocalMotionPolicy.current
     val position by animateFloatAsState(
         ((value ?: from) - from) / (to - from),
-        tween(800),
+        motion.easeSpec(260, 140),
         label = "scale",
     )
     Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(track)) {

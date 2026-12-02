@@ -7,110 +7,96 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-
-
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.ui.unit.sp
-import org.jetbrains.compose.resources.painterResource
-import dev.valid7996.narcicgeteway.ui.theme.NeonTheme
-import dev.valid7996.narcicgeteway.ui.theme.NeonWaveAccent
-
-import dev.valid7996.narcicgeteway.ui.theme.applyMasterTheme
-import dev.valid7996.narcicgeteway.domain.model.ScreenTransition
-import dev.valid7996.narcicgeteway.domain.model.TrafficCardStyle
-import dev.valid7996.narcicgeteway.ui.settings.MasterThemesRow
-import dev.valid7996.narcicgeteway.ui.settings.Color32PickerSection
-
-import dev.valid7996.narcicgeteway.ui.theme.NeonAmbientBackground
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.border
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.Alignment
-
-import dev.valid7996.narcicgeteway.ui.platform.BackHandler
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.getString
-import dev.valid7996.narcicgeteway.ui.servers.CertImport
-import dev.valid7996.narcicgeteway.ui.servers.CertImportHelper
-import dev.valid7996.narcicgeteway.ui.motion.transitionDecoration
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import org.jetbrains.compose.resources.stringResource
-import androidx.compose.ui.text.intl.Locale
-import dev.valid7996.narcicgeteway.shared.resources.Res
-import dev.valid7996.narcicgeteway.shared.resources.*
-import dev.valid7996.narcicgeteway.platform.AppInfo
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
+import dev.valid7996.narcicgeteway.domain.model.AnimationMode
 import dev.valid7996.narcicgeteway.domain.model.AppLanguage
-import dev.valid7996.narcicgeteway.data.update.Distribution
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.domain.model.FragmentPackets
 import dev.valid7996.narcicgeteway.domain.model.HevLogLevel
+import dev.valid7996.narcicgeteway.domain.model.ImportTargetMode
 import dev.valid7996.narcicgeteway.domain.model.LogLevel
 import dev.valid7996.narcicgeteway.domain.model.OutboundDomainResolve
 import dev.valid7996.narcicgeteway.domain.model.RunMode
+import dev.valid7996.narcicgeteway.domain.model.ScreenTransition
+import dev.valid7996.narcicgeteway.domain.model.SingBoxMuxProtocol
+import dev.valid7996.narcicgeteway.domain.model.SingBoxStack
 import dev.valid7996.narcicgeteway.domain.model.ThemeMode
 import dev.valid7996.narcicgeteway.domain.model.UiFontScale
 import dev.valid7996.narcicgeteway.domain.model.VpnBypassLan
 import dev.valid7996.narcicgeteway.domain.model.VpnInterfaceAddress
-import dev.valid7996.narcicgeteway.domain.model.SingBoxMuxProtocol
-import dev.valid7996.narcicgeteway.domain.model.SingBoxStack
 import dev.valid7996.narcicgeteway.domain.model.XudpQuic
-import dev.valid7996.narcicgeteway.ui.update.ManualUpdateCheckHost
 import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.SingBoxTuning
 import dev.valid7996.narcicgeteway.domain.config.effectiveLanSocksPort
 import dev.valid7996.narcicgeteway.platform.secureRandomToken
-import dev.valid7996.narcicgeteway.domain.model.ConnectButtonStyle
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import dev.valid7996.narcicgeteway.domain.model.SettingsTileLayout
-import dev.valid7996.narcicgeteway.ui.theme.toPersonalization
-import dev.valid7996.narcicgeteway.ui.theme.applyThemeProfile
-import dev.valid7996.narcicgeteway.ui.theme.resetPersonalization
+import dev.valid7996.narcicgeteway.shared.resources.Res
+import dev.valid7996.narcicgeteway.shared.resources.*
+import dev.valid7996.narcicgeteway.ui.motion.transitionDecoration
+import dev.valid7996.narcicgeteway.ui.platform.BackHandler
+import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
+import dev.valid7996.narcicgeteway.ui.platform.decodeImageBitmap
+import dev.valid7996.narcicgeteway.ui.servers.CertImport
+import dev.valid7996.narcicgeteway.ui.servers.CertImportHelper
+import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 
 enum class SettingsPage {
     Root, Ui, Vpn, Core, Routing, PerApp, Mux, Fragment, Observatory, Advanced, Mode, Assets, SingBox,
@@ -152,6 +138,73 @@ fun SettingsScreen(
 
     val stateHolder = rememberSaveableStateHolder()
 
+    val motion = LocalMotionPolicy.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val density = LocalDensity.current
+    val swipeScope = rememberCoroutineScope()
+    val dragOffset = remember { Animatable(0f) }
+
+    LaunchedEffect(page) {
+        dragOffset.snapTo(0f)
+    }
+
+    val swipeBackModifier = if (page != SettingsPage.Root && motion.allowGestures) {
+        val edgePx = with(density) { 56.dp.toPx() }
+        val thresholdPx = with(density) { 88.dp.toPx() }
+        var startedInEdge by remember { mutableStateOf(false) }
+        Modifier
+            .pointerInput(page, isRtl) {
+                detectHorizontalDragGestures(
+                    onDragStart = { startOffset ->
+                        startedInEdge = if (isRtl) {
+                            startOffset.x >= (size.width - edgePx)
+                        } else {
+                            startOffset.x <= edgePx
+                        }
+                    },
+                    onDragEnd = {
+                        if (!startedInEdge) return@detectHorizontalDragGestures
+                        startedInEdge = false
+                        val popThreshold = if (isRtl) dragOffset.value <= -thresholdPx else dragOffset.value >= thresholdPx
+                        swipeScope.launch {
+                            if (popThreshold) {
+                                dragOffset.snapTo(0f)
+                                goUp()
+                            } else {
+                                dragOffset.animateTo(
+                                    0f,
+                                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                                )
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        startedInEdge = false
+                        swipeScope.launch {
+                            dragOffset.animateTo(
+                                0f,
+                                spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                            )
+                        }
+                    },
+                ) { change, delta ->
+                    if (!startedInEdge) return@detectHorizontalDragGestures
+                    val towardPop = if (isRtl) delta < 0f || dragOffset.value < 0f else delta > 0f || dragOffset.value > 0f
+                    if (towardPop) {
+                        change.consume()
+                        val raw = dragOffset.value + delta
+                        val clamped = if (isRtl) raw.coerceIn(-480f, 0f) else raw.coerceIn(0f, 480f)
+                        swipeScope.launch { dragOffset.snapTo(clamped) }
+                    }
+                }
+            }
+            .graphicsLayer {
+                translationX = dragOffset.value
+            }
+    } else {
+        Modifier
+    }
+
     val goBack: (() -> Unit)? = if (page == SettingsPage.Root) null else goUp
     dev.valid7996.narcicgeteway.ui.components.ProvidePageBack(goBack) {
     val sign = dev.valid7996.narcicgeteway.ui.motion.layoutSign()
@@ -159,24 +212,18 @@ fun SettingsScreen(
         targetState = page,
         transitionSpec = {
             dev.valid7996.narcicgeteway.ui.motion.screenTransition(
-                style = settings.screenTransition,
+                style = ScreenTransition.Push,
                 forward = pageDepth(targetState) >= pageDepth(initialState),
                 direction = sign,
-                reduceMotion = settings.reduceMotion,
+                policy = motion,
             ).using(androidx.compose.animation.SizeTransform(clip = false))
         },
         label = "settings-page",
     ) { shown ->
-    val decoration = transitionDecoration(
-        style = settings.screenTransition,
-        forward = pageDepth(shown) >= pageDepth(page),
-        direction = sign,
-        reduceMotion = settings.reduceMotion,
-    )
-    androidx.compose.foundation.layout.Box(decoration) {
+    Box(swipeBackModifier) {
     stateHolder.SaveableStateProvider(shown) {
         when (shown) {
-            SettingsPage.Root -> RootPage(
+            SettingsPage.Root -> NaturalSettingsRoot(
                 settings = settings,
                 contentPadding = contentPadding,
                 modifier = modifier,
@@ -276,884 +323,6 @@ private fun pageDepth(page: SettingsPage): Int = when (page) {
     else -> 1
 }
 
-@Composable
-private fun RootPage(
-    settings: AppSettings,
-    contentPadding: PaddingValues,
-    modifier: Modifier,
-    onOpen: (SettingsPage) -> Unit,
-    onAbout: () -> Unit,
-    onUpdate: ((AppSettings) -> AppSettings) -> Unit,
-    hasAi: Boolean,
-    onDeviceCode: (() -> Unit)? = null,
-) {
-    val platform = LocalPlatform.current
-
-    var checkTrigger by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    var checking by remember { mutableStateOf(false) }
-    var showLogs by remember { mutableStateOf(false) }
-    var showRstaSpoof by remember { mutableStateOf(false) }
-
-    if (platform.isComputer) {
-        dev.valid7996.narcicgeteway.ui.desktop.DesktopSettingsRoot(
-            settings = settings,
-            hasAi = hasAi,
-            checkingUpdate = checking,
-            onOpen = onOpen,
-            onAbout = onAbout,
-            onUpdate = onUpdate,
-            onDeviceCode = onDeviceCode,
-            onShowLogs = { showLogs = true },
-            onShowRstaSpoof = { showRstaSpoof = true },
-            onCheckUpdate = { if (!checking) { checking = true; checkTrigger++ } },
-            modifier = modifier.padding(contentPadding),
-        )
-        ManualUpdateCheckHost(
-            settings = settings,
-            trigger = checkTrigger,
-            onFinished = { checking = false },
-        )
-        if (showLogs) LogSheet(onDismiss = { showLogs = false })
-        if (showRstaSpoof) RstaSpoofSheet(settings = settings, onUpdate = { updated -> onUpdate { updated } }, onDismiss = { showRstaSpoof = false })
-        return
-    }
-
-    val screenDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val personalization = settings.toPersonalization(dark = screenDark)
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(if (screenDark) NeonTheme.Base else Color(0xFFF4F7FC)),
-    ) {
-        NeonAmbientBackground(personalization = personalization)
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(contentPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 22.dp),
-                horizontalAlignment = Alignment.Start,
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_title),
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 28.sp,
-                    ),
-                    color = Color.White,
-                )
-                Spacer(Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .size(width = 46.dp, height = 3.5.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(NeonTheme.SecondaryPink, NeonTheme.PrimaryPink)
-                            )
-                        ),
-                )
-            }
-
-            // Organic Asymmetrical Fluid Shapes matching screenshot (media_1793682992986_054fa9fe.jpg)
-            val shapeRightTop = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 8.dp, bottomEnd = 32.dp)
-            val shapeRightMid = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 32.dp, bottomEnd = 8.dp)
-            val shapeLeftTop = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 32.dp, bottomEnd = 8.dp)
-            val shapeLeftMid = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 8.dp, bottomEnd = 32.dp)
-
-            val revealedTiles = listOfNotNull(
-                ExtraSettingTileSpec(
-                    title = stringResource(Res.string.assets_title),
-                    subtitle = stringResource(Res.string.assets_subtitle),
-                    icon = Res.drawable.ic_download,
-                    accentColor = Color(0xFF00C7BE),
-                    gradientColors = listOf(Color(0xFF072B2E), Color(0xFF031719)),
-                    borderColor = Color(0x6000C7BE),
-                    onClick = { onOpen(SettingsPage.Assets) },
-                ),
-                ExtraSettingTileSpec(
-                    title = stringResource(Res.string.title_ssh_settings),
-                    subtitle = stringResource(Res.string.summary_ssh_settings),
-                    icon = Res.drawable.ic_encrypted,
-                    accentColor = Color(0xFF6366F1),
-                    gradientColors = listOf(Color(0xFF1A1B4B), Color(0xFF0E0F2B)),
-                    borderColor = Color(0x606366F1),
-                    onClick = { onOpen(SettingsPage.Ssh) },
-                ),
-                ExtraSettingTileSpec(
-                    title = stringResource(Res.string.rsta_title),
-                    subtitle = stringResource(Res.string.rsta_sub),
-                    icon = Res.drawable.ic_bolt,
-                    accentColor = Color(0xFFFF9500),
-                    gradientColors = listOf(Color(0xFF331D06), Color(0xFF1E1003)),
-                    borderColor = Color(0x60FF9500),
-                    onClick = { showRstaSpoof = true },
-                ),
-                if (hasAi) {
-                    ExtraSettingTileSpec(
-                        title = stringResource(Res.string.ai_title),
-                        subtitle = stringResource(Res.string.ai_subtitle),
-                        icon = Res.drawable.ic_star,
-                        accentColor = Color(0xFFAF52DE),
-                        gradientColors = listOf(Color(0xFF2B1040), Color(0xFF170824)),
-                        borderColor = Color(0x60AF52DE),
-                        onClick = { onOpen(SettingsPage.Ai) },
-                    )
-                } else {
-                    null
-                },
-            )
-
-            when (settings.settingsTileLayout) {
-                SettingsTileLayout.HorizontalCards -> {
-                    // Horizontal Scrollable Cards (Categorized & Complete)
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        Text(stringResource(Res.string.group_tools_monitoring), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
-                        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            MasonrySettingTile(title = stringResource(Res.string.tile_monitor_title), subtitle = stringResource(Res.string.tile_monitor_sub), icon = Res.drawable.ic_speedometer, accentColor = Color(0xFF10B981), gradientColors = listOf(Color(0xFF0D2D20), Color(0xFF061811)), borderColor = Color(0x6010B981), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.Monitor) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_scanner_title), subtitle = stringResource(Res.string.tile_scanner_sub), icon = Res.drawable.ic_speed, accentColor = Color(0xFF0284C7), gradientColors = listOf(Color(0xFF0B2945), Color(0xFF051626)), borderColor = Color(0x600EA5E9), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightMid, onClick = { onOpen(SettingsPage.IpScanner) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_patt_title), subtitle = stringResource(Res.string.tile_patt_sub), icon = Res.drawable.ic_tune, accentColor = Color(0xFFF59E0B), gradientColors = listOf(Color(0xFF331C08), Color(0xFF1E1004)), borderColor = Color(0x60F59E0B), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeLeftTop, onClick = { onOpen(SettingsPage.Patt) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_telegram_title), subtitle = stringResource(Res.string.tile_telegram_sub), icon = Res.drawable.ic_public, accentColor = Color(0xFF0F766E), gradientColors = listOf(Color(0xFF0A2E26), Color(0xFF051B16)), borderColor = Color(0x6014B8A6), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeLeftMid, onClick = { onOpen(SettingsPage.TelegramProxy) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_observatory_title), subtitle = stringResource(Res.string.tile_observatory_sub), icon = Res.drawable.ic_schedule, accentColor = Color(0xFF10B981), gradientColors = listOf(Color(0xFF0D2E20), Color(0xFF061811)), borderColor = Color(0x6010B981), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.Observatory) })
-                        }
-
-                        Text(stringResource(Res.string.group_customization_network), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
-                        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            MasonrySettingTile(title = stringResource(Res.string.tile_ui_title), subtitle = stringResource(Res.string.tile_ui_sub), icon = Res.drawable.ic_palette, accentColor = Color(0xFF7C3AED), gradientColors = listOf(Color(0xFF261144), Color(0xFF140824)), borderColor = Color(0x608B5CF6), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.Ui) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_mode_title), subtitle = stringResource(Res.string.tile_mode_sub), icon = Res.drawable.ic_tune, accentColor = Color(0xFF2563EB), gradientColors = listOf(Color(0xFF0E2254), Color(0xFF071434)), borderColor = Color(0x603B82F6), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightMid, onClick = { onOpen(SettingsPage.Mode) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_vpn_title), subtitle = stringResource(Res.string.tile_vpn_sub), icon = Res.drawable.ic_key, accentColor = Color(0xFFEF4444), gradientColors = listOf(Color(0xFF381010), Color(0xFF1E0808)), borderColor = Color(0x60EF4444), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeLeftTop, onClick = { onOpen(SettingsPage.Vpn) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_dns_title), subtitle = stringResource(Res.string.tile_dns_sub), icon = Res.drawable.ic_public, accentColor = Color(0xFF06B6D4), gradientColors = listOf(Color(0xFF082F3B), Color(0xFF041920)), borderColor = Color(0x6006B6D4), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeLeftMid, onClick = { onOpen(SettingsPage.DnsProtocols) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_whitedns_title), subtitle = stringResource(Res.string.tile_whitedns_sub), icon = Res.drawable.ic_dns, accentColor = Color(0xFF6C8CFF), gradientColors = listOf(Color(0xFF111A3A), Color(0xFF0A1024)), borderColor = Color(0x606C8CFF), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeLeftMid, onClick = { onOpen(SettingsPage.WhiteDns) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_firefox_vpn_title), subtitle = stringResource(Res.string.tile_firefox_vpn_sub), icon = Res.drawable.ic_key, accentColor = Color(0xFFFF7139), gradientColors = listOf(Color(0xFF3A1B0C), Color(0xFF1F0D05)), borderColor = Color(0x60FF7139), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.FirefoxVpn) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_urnetwork_title), subtitle = stringResource(Res.string.tile_urnetwork_sub), icon = Res.drawable.ic_public, accentColor = Color(0xFF0EA5E9), gradientColors = listOf(Color(0xFF0B2536), Color(0xFF061420)), borderColor = Color(0x600EA5E9), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.Urnetwork) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_tunnelbear_title), subtitle = stringResource(Res.string.tile_tunnelbear_sub), icon = Res.drawable.ic_key, accentColor = Color(0xFFEA7E20), gradientColors = listOf(Color(0xFF361D09), Color(0xFF1D1004)), borderColor = Color(0x60EA7E20), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.TunnelBear) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_per_app_title), subtitle = stringResource(Res.string.tile_per_app_sub), icon = Res.drawable.ic_menu, accentColor = Color(0xFF8B5CF6), gradientColors = listOf(Color(0xFF28114E), Color(0xFF16082C)), borderColor = Color(0x608B5CF6), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.PerApp) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_ports_title), subtitle = stringResource(Res.string.tile_ports_sub), icon = Res.drawable.ic_tune, accentColor = Color(0xFF10B981), gradientColors = listOf(Color(0xFF0D2D20), Color(0xFF061811)), borderColor = Color(0x6010B981), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightMid, onClick = { onOpen(SettingsPage.Core) })
-                        }
-
-                        Text(stringResource(Res.string.group_routing_advanced), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
-                        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            MasonrySettingTile(title = stringResource(Res.string.tile_routing_title), subtitle = stringResource(Res.string.tile_routing_sub), icon = Res.drawable.ic_map, accentColor = Color(0xFFEC4899), gradientColors = listOf(Color(0xFF380E23), Color(0xFF1F0713)), borderColor = Color(0x60EC4899), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeLeftMid, onClick = { onOpen(SettingsPage.Routing) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_fragment_title), subtitle = stringResource(Res.string.tile_fragment_sub), icon = Res.drawable.ic_bolt, accentColor = Color(0xFF06B6D4), gradientColors = listOf(Color(0xFF072930), Color(0xFF03161A)), borderColor = Color(0x6006B6D4), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightMid, onClick = { onOpen(SettingsPage.Fragment) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_singbox_title), subtitle = stringResource(Res.string.tile_singbox_sub), icon = Res.drawable.ic_bolt, accentColor = Color(0xFFD946EF), gradientColors = listOf(Color(0xFF340B3B), Color(0xFF1C0520)), borderColor = Color(0x60D946EF), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeLeftMid, onClick = { onOpen(SettingsPage.SingBox) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_tor_title), subtitle = stringResource(Res.string.tile_tor_sub), icon = Res.drawable.ic_encrypted, accentColor = Color(0xFFA855F7), gradientColors = listOf(Color(0xFF2B1044), Color(0xFF170825)), borderColor = Color(0x60A855F7), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.Tor) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_mux_title), subtitle = stringResource(Res.string.tile_mux_sub), icon = Res.drawable.ic_sync, accentColor = Color(0xFFEAB308), gradientColors = listOf(Color(0xFF332607), Color(0xFF1A1303)), borderColor = Color(0x60EAB308), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightMid, onClick = { onOpen(SettingsPage.Mux) })
-                            MasonrySettingTile(title = stringResource(Res.string.tile_advanced_title), subtitle = stringResource(Res.string.tile_advanced_sub), icon = Res.drawable.ic_settings, accentColor = Color(0xFF64748B), gradientColors = listOf(Color(0xFF1E293B), Color(0xFF0F172A)), borderColor = Color(0x6064748B), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.Advanced) })
-                            revealedTiles.forEachIndexed { idx, tile ->
-                                MasonrySettingTile(
-                                    title = tile.title,
-                                    subtitle = tile.subtitle,
-                                    icon = tile.icon,
-                                    accentColor = tile.accentColor,
-                                    gradientColors = tile.gradientColors,
-                                    borderColor = tile.borderColor,
-                                    minHeight = 150.dp,
-                                    modifier = Modifier.width(160.dp),
-                                    shape = if (idx % 2 == 0) shapeLeftMid else shapeRightTop,
-                                    onClick = tile.onClick,
-                                )
-                            }
-                        }
-                    }
-                }
-                SettingsTileLayout.SingleColumn -> {
-                    // Single Column Wide Cards (All 17 options complete)
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        MasonryWideTile(title = stringResource(Res.string.tile_ui_title), subtitle = stringResource(Res.string.tile_ui_sub), icon = Res.drawable.ic_palette, accentColor = Color(0xFF7C3AED), gradientColors = listOf(Color(0xFF261144), Color(0xFF140824)), borderColor = Color(0x608B5CF6), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Ui) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_monitor_title), subtitle = stringResource(Res.string.tile_monitor_sub), icon = Res.drawable.ic_speedometer, accentColor = Color(0xFF10B981), gradientColors = listOf(Color(0xFF0D2D20), Color(0xFF061811)), borderColor = Color(0x6010B981), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Monitor) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_mode_title), subtitle = stringResource(Res.string.tile_mode_sub), icon = Res.drawable.ic_tune, accentColor = Color(0xFF2563EB), gradientColors = listOf(Color(0xFF0E2254), Color(0xFF071434)), borderColor = Color(0x603B82F6), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Mode) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_scanner_title), subtitle = stringResource(Res.string.tile_scanner_sub), icon = Res.drawable.ic_speed, accentColor = Color(0xFF0284C7), gradientColors = listOf(Color(0xFF0B2945), Color(0xFF051626)), borderColor = Color(0x600EA5E9), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.IpScanner) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_telegram_title), subtitle = stringResource(Res.string.tile_telegram_sub), icon = Res.drawable.ic_public, accentColor = Color(0xFF0F766E), gradientColors = listOf(Color(0xFF0A2E26), Color(0xFF051B16)), borderColor = Color(0x6014B8A6), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.TelegramProxy) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_patt_title), subtitle = stringResource(Res.string.tile_patt_sub), icon = Res.drawable.ic_tune, accentColor = Color(0xFFF59E0B), gradientColors = listOf(Color(0xFF331C08), Color(0xFF1E1004)), borderColor = Color(0x60F59E0B), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Patt) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_routing_title), subtitle = stringResource(Res.string.tile_routing_sub), icon = Res.drawable.ic_map, accentColor = Color(0xFFEC4899), gradientColors = listOf(Color(0xFF380E23), Color(0xFF1F0713)), borderColor = Color(0x60EC4899), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Routing) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_vpn_title), subtitle = stringResource(Res.string.tile_vpn_sub), icon = Res.drawable.ic_key, accentColor = Color(0xFFEF4444), gradientColors = listOf(Color(0xFF381010), Color(0xFF1E0808)), borderColor = Color(0x60EF4444), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Vpn) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_dns_title), subtitle = stringResource(Res.string.tile_dns_sub), icon = Res.drawable.ic_public, accentColor = Color(0xFF06B6D4), gradientColors = listOf(Color(0xFF082F3B), Color(0xFF041920)), borderColor = Color(0x6006B6D4), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.DnsProtocols) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_whitedns_title), subtitle = stringResource(Res.string.tile_whitedns_sub), icon = Res.drawable.ic_dns, accentColor = Color(0xFF6C8CFF), gradientColors = listOf(Color(0xFF111A3A), Color(0xFF0A1024)), borderColor = Color(0x606C8CFF), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.WhiteDns) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_firefox_vpn_title), subtitle = stringResource(Res.string.tile_firefox_vpn_sub), icon = Res.drawable.ic_key, accentColor = Color(0xFFFF7139), gradientColors = listOf(Color(0xFF3A1B0C), Color(0xFF1F0D05)), borderColor = Color(0x60FF7139), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.FirefoxVpn) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_urnetwork_title), subtitle = stringResource(Res.string.tile_urnetwork_sub), icon = Res.drawable.ic_public, accentColor = Color(0xFF0EA5E9), gradientColors = listOf(Color(0xFF0B2536), Color(0xFF061420)), borderColor = Color(0x600EA5E9), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Urnetwork) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_tunnelbear_title), subtitle = stringResource(Res.string.tile_tunnelbear_sub), icon = Res.drawable.ic_key, accentColor = Color(0xFFEA7E20), gradientColors = listOf(Color(0xFF361D09), Color(0xFF1D1004)), borderColor = Color(0x60EA7E20), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.TunnelBear) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_per_app_title), subtitle = stringResource(Res.string.tile_per_app_sub), icon = Res.drawable.ic_menu, accentColor = Color(0xFF8B5CF6), gradientColors = listOf(Color(0xFF28114E), Color(0xFF16082C)), borderColor = Color(0x608B5CF6), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.PerApp) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_fragment_title), subtitle = stringResource(Res.string.tile_fragment_sub), icon = Res.drawable.ic_bolt, accentColor = Color(0xFF06B6D4), gradientColors = listOf(Color(0xFF072930), Color(0xFF03161A)), borderColor = Color(0x6006B6D4), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Fragment) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_singbox_title), subtitle = stringResource(Res.string.tile_singbox_sub), icon = Res.drawable.ic_bolt, accentColor = Color(0xFFD946EF), gradientColors = listOf(Color(0xFF340B3B), Color(0xFF1C0520)), borderColor = Color(0x60D946EF), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.SingBox) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_tor_title), subtitle = stringResource(Res.string.tile_tor_sub), icon = Res.drawable.ic_encrypted, accentColor = Color(0xFFA855F7), gradientColors = listOf(Color(0xFF2B1044), Color(0xFF170825)), borderColor = Color(0x60A855F7), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Tor) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_ports_title), subtitle = stringResource(Res.string.tile_ports_sub), icon = Res.drawable.ic_tune, accentColor = Color(0xFF10B981), gradientColors = listOf(Color(0xFF0D2D20), Color(0xFF061811)), borderColor = Color(0x6010B981), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Core) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_mux_title), subtitle = stringResource(Res.string.tile_mux_sub), icon = Res.drawable.ic_sync, accentColor = Color(0xFFEAB308), gradientColors = listOf(Color(0xFF332607), Color(0xFF1A1303)), borderColor = Color(0x60EAB308), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Mux) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_observatory_title), subtitle = stringResource(Res.string.tile_observatory_sub), icon = Res.drawable.ic_schedule, accentColor = Color(0xFF10B981), gradientColors = listOf(Color(0xFF0D2E20), Color(0xFF061811)), borderColor = Color(0x6010B981), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Observatory) })
-                        MasonryWideTile(title = stringResource(Res.string.tile_advanced_title), subtitle = stringResource(Res.string.tile_advanced_sub), icon = Res.drawable.ic_settings, accentColor = Color(0xFF64748B), gradientColors = listOf(Color(0xFF1E293B), Color(0xFF0F172A)), borderColor = Color(0x6064748B), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Advanced) })
-                        revealedTiles.forEach { tile ->
-                            MasonryWideTile(
-                                title = tile.title,
-                                subtitle = tile.subtitle,
-                                icon = tile.icon,
-                                accentColor = tile.accentColor,
-                                gradientColors = tile.gradientColors,
-                                borderColor = tile.borderColor,
-                                shape = RoundedCornerShape(20.dp),
-                                onClick = tile.onClick,
-                            )
-                        }
-                    }
-                }
-                SettingsTileLayout.MasonryGrid -> {
-                    // Staggered / Masonry 2-Column Grid matching media_1793682992986_054fa9fe.jpg
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        // Right Column (in RTL):
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            // 1. مانیتور زنده
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_monitor_title),
-                                subtitle = stringResource(Res.string.tile_monitor_sub),
-                                icon = Res.drawable.ic_speedometer,
-                                accentColor = Color(0xFF10B981),
-                                gradientColors = listOf(Color(0xFF0D2D20), Color(0xFF061811)),
-                                borderColor = Color(0x6010B981),
-                                minHeight = 165.dp,
-                                shape = shapeRightTop,
-                                onClick = { onOpen(SettingsPage.Monitor) },
-                            )
-
-                            // 2. اسکنر آی‌پی تمیز
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_scanner_title),
-                                subtitle = stringResource(Res.string.tile_scanner_sub),
-                                icon = Res.drawable.ic_speed,
-                                accentColor = Color(0xFF0284C7),
-                                gradientColors = listOf(Color(0xFF0B2945), Color(0xFF051626)),
-                                borderColor = Color(0x600EA5E9),
-                                minHeight = 175.dp,
-                                shape = shapeRightMid,
-                                onClick = { onOpen(SettingsPage.IpScanner) },
-                            )
-
-                            // 3. ابزارهای Patt
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_patt_title),
-                                subtitle = stringResource(Res.string.tile_patt_sub),
-                                icon = Res.drawable.ic_tune,
-                                accentColor = Color(0xFFF59E0B),
-                                gradientColors = listOf(Color(0xFF331C08), Color(0xFF1E1004)),
-                                borderColor = Color(0x60F59E0B),
-                                minHeight = 170.dp,
-                                shape = shapeRightTop,
-                                onClick = { onOpen(SettingsPage.Patt) },
-                            )
-
-                            // 4. مسیریابی هوشمند
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_routing_title),
-                                subtitle = stringResource(Res.string.tile_routing_sub),
-                                icon = Res.drawable.ic_map,
-                                accentColor = Color(0xFFEC4899),
-                                gradientColors = listOf(Color(0xFF380E23), Color(0xFF1F0713)),
-                                borderColor = Color(0x60EC4899),
-                                minHeight = 175.dp,
-                                shape = shapeRightMid,
-                                onClick = { onOpen(SettingsPage.Routing) },
-                            )
-
-                            // 5. تفکیک برنامه‌ها
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_per_app_title),
-                                subtitle = stringResource(Res.string.tile_per_app_sub),
-                                icon = Res.drawable.ic_menu,
-                                accentColor = Color(0xFF8B5CF6),
-                                gradientColors = listOf(Color(0xFF28114E), Color(0xFF16082C)),
-                                borderColor = Color(0x608B5CF6),
-                                minHeight = 160.dp,
-                                shape = shapeRightTop,
-                                onClick = { onOpen(SettingsPage.PerApp) },
-                            )
-
-                            // 6. تکه تکه‌سازی پکت‌ها
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_fragment_title),
-                                subtitle = stringResource(Res.string.tile_fragment_sub),
-                                icon = Res.drawable.ic_bolt,
-                                accentColor = Color(0xFF06B6D4),
-                                gradientColors = listOf(Color(0xFF072930), Color(0xFF03161A)),
-                                borderColor = Color(0x6006B6D4),
-                                minHeight = 175.dp,
-                                shape = shapeRightMid,
-                                onClick = { onOpen(SettingsPage.Fragment) },
-                            )
-
-                            // 7. شبکه Tor
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_tor_title),
-                                subtitle = stringResource(Res.string.tile_tor_sub),
-                                icon = Res.drawable.ic_encrypted,
-                                accentColor = Color(0xFFA855F7),
-                                gradientColors = listOf(Color(0xFF2B1044), Color(0xFF170825)),
-                                borderColor = Color(0x60A855F7),
-                                minHeight = 165.dp,
-                                shape = shapeRightTop,
-                                onClick = { onOpen(SettingsPage.Tor) },
-                            )
-
-                            // 8. مالتی‌پلکسینگ Mux
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_mux_title),
-                                subtitle = stringResource(Res.string.tile_mux_sub),
-                                icon = Res.drawable.ic_sync,
-                                accentColor = Color(0xFFEAB308),
-                                gradientColors = listOf(Color(0xFF332607), Color(0xFF1A1303)),
-                                borderColor = Color(0x60EAB308),
-                                minHeight = 160.dp,
-                                shape = shapeRightMid,
-                                onClick = { onOpen(SettingsPage.Mux) },
-                            )
-
-                            // 9. تنظیمات پیشرفته
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_advanced_title),
-                                subtitle = stringResource(Res.string.tile_advanced_sub),
-                                icon = Res.drawable.ic_settings,
-                                accentColor = Color(0xFF64748B),
-                                gradientColors = listOf(Color(0xFF1E293B), Color(0xFF0F172A)),
-                                borderColor = Color(0x6064748B),
-                                minHeight = 170.dp,
-                                shape = shapeRightTop,
-                                onClick = { onOpen(SettingsPage.Advanced) },
-                            )
-                            revealedTiles.filterIndexed { idx, _ -> idx % 2 == 1 }.forEach { tile ->
-                                MasonrySettingTile(
-                                    title = tile.title,
-                                    subtitle = tile.subtitle,
-                                    icon = tile.icon,
-                                    accentColor = tile.accentColor,
-                                    gradientColors = tile.gradientColors,
-                                    borderColor = tile.borderColor,
-                                    minHeight = 165.dp,
-                                    shape = shapeRightMid,
-                                    onClick = tile.onClick,
-                                )
-                            }
-                        }
-
-                        // Left Column (in RTL):
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            // 1. ظاهر و زبان برنامه
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_ui_title),
-                                subtitle = stringResource(Res.string.tile_ui_sub),
-                                icon = Res.drawable.ic_palette,
-                                accentColor = Color(0xFF7C3AED),
-                                gradientColors = listOf(Color(0xFF261144), Color(0xFF140824)),
-                                borderColor = Color(0x608B5CF6),
-                                minHeight = 170.dp,
-                                shape = shapeLeftTop,
-                                onClick = { onOpen(SettingsPage.Ui) },
-                            )
-
-                            // 2. حالت اتصال
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_mode_title),
-                                subtitle = stringResource(Res.string.tile_mode_sub),
-                                icon = Res.drawable.ic_tune,
-                                accentColor = Color(0xFF2563EB),
-                                gradientColors = listOf(Color(0xFF0E2254), Color(0xFF071434)),
-                                borderColor = Color(0x603B82F6),
-                                minHeight = 145.dp,
-                                shape = shapeLeftMid,
-                                onClick = { onOpen(SettingsPage.Mode) },
-                            )
-
-                            // 3. پروکسی‌های تلگرام
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_telegram_title),
-                                subtitle = stringResource(Res.string.tile_telegram_sub),
-                                icon = Res.drawable.ic_public,
-                                accentColor = Color(0xFF0F766E),
-                                gradientColors = listOf(Color(0xFF0A2E26), Color(0xFF051B16)),
-                                borderColor = Color(0x6014B8A6),
-                                minHeight = 180.dp,
-                                shape = shapeLeftTop,
-                                onClick = { onOpen(SettingsPage.TelegramProxy) },
-                            )
-
-                            // 4. تنظیمات پروتکل DNS
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_dns_title),
-                                subtitle = stringResource(Res.string.tile_dns_sub),
-                                icon = Res.drawable.ic_dns,
-                                accentColor = Color(0xFF14B8A6),
-                                gradientColors = listOf(Color(0xFF0B2E28), Color(0xFF051714)),
-                                borderColor = Color(0x6014B8A6),
-                                minHeight = 165.dp,
-                                shape = shapeLeftMid,
-                                onClick = { onOpen(SettingsPage.DnsProtocols) },
-                            )
-
-                            // 5. تنظیمات VPN
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_vpn_title),
-                                subtitle = stringResource(Res.string.tile_vpn_sub),
-                                icon = Res.drawable.ic_key,
-                                accentColor = Color(0xFFEF4444),
-                                gradientColors = listOf(Color(0xFF381010), Color(0xFF1E0808)),
-                                borderColor = Color(0x60EF4444),
-                                minHeight = 170.dp,
-                                shape = shapeLeftTop,
-                                onClick = { onOpen(SettingsPage.Vpn) },
-                            )
-
-                            // 6. هسته Sing-Box
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_singbox_title),
-                                subtitle = stringResource(Res.string.tile_singbox_sub),
-                                icon = Res.drawable.ic_bolt,
-                                accentColor = Color(0xFFD946EF),
-                                gradientColors = listOf(Color(0xFF340B3B), Color(0xFF1C0520)),
-                                borderColor = Color(0x60D946EF),
-                                minHeight = 160.dp,
-                                shape = shapeLeftMid,
-                                onClick = { onOpen(SettingsPage.SingBox) },
-                            )
-
-                            // 7. مسیریابی پورت‌های محلی
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_ports_title),
-                                subtitle = stringResource(Res.string.tile_ports_sub),
-                                icon = Res.drawable.ic_tune,
-                                accentColor = Color(0xFF10B981),
-                                gradientColors = listOf(Color(0xFF0D2D20), Color(0xFF061811)),
-                                borderColor = Color(0x6010B981),
-                                minHeight = 150.dp,
-                                shape = shapeLeftTop,
-                                onClick = { onOpen(SettingsPage.Core) },
-                            )
-
-
-
-                            // 9. رصدخانه کیفیت
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_observatory_title),
-                                subtitle = stringResource(Res.string.tile_observatory_sub),
-                                icon = Res.drawable.ic_schedule,
-                                accentColor = Color(0xFF10B981),
-                                gradientColors = listOf(Color(0xFF0D2E20), Color(0xFF061811)),
-                                borderColor = Color(0x6010B981),
-                                minHeight = 160.dp,
-                                shape = shapeLeftTop,
-                                onClick = { onOpen(SettingsPage.Observatory) },
-                            )
-
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_whitedns_title),
-                                subtitle = stringResource(Res.string.tile_whitedns_sub),
-                                icon = Res.drawable.ic_dns,
-                                accentColor = Color(0xFF6C8CFF),
-                                gradientColors = listOf(Color(0xFF111A3A), Color(0xFF0A1024)),
-                                borderColor = Color(0x606C8CFF),
-                                minHeight = 160.dp,
-                                shape = shapeLeftTop,
-                                onClick = { onOpen(SettingsPage.WhiteDns) },
-                            )
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_firefox_vpn_title),
-                                subtitle = stringResource(Res.string.tile_firefox_vpn_sub),
-                                icon = Res.drawable.ic_key,
-                                accentColor = Color(0xFFFF7139),
-                                gradientColors = listOf(Color(0xFF3A1B0C), Color(0xFF1F0D05)),
-                                borderColor = Color(0x60FF7139),
-                                minHeight = 165.dp,
-                                shape = shapeLeftMid,
-                                onClick = { onOpen(SettingsPage.FirefoxVpn) },
-                            )
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_urnetwork_title),
-                                subtitle = stringResource(Res.string.tile_urnetwork_sub),
-                                icon = Res.drawable.ic_public,
-                                accentColor = Color(0xFF0EA5E9),
-                                gradientColors = listOf(Color(0xFF0B2536), Color(0xFF061420)),
-                                borderColor = Color(0x600EA5E9),
-                                minHeight = 165.dp,
-                                shape = shapeLeftMid,
-                                onClick = { onOpen(SettingsPage.Urnetwork) },
-                            )
-                            MasonrySettingTile(
-                                title = stringResource(Res.string.tile_tunnelbear_title),
-                                subtitle = stringResource(Res.string.tile_tunnelbear_sub),
-                                icon = Res.drawable.ic_key,
-                                accentColor = Color(0xFFEA7E20),
-                                gradientColors = listOf(Color(0xFF361D09), Color(0xFF1D1004)),
-                                borderColor = Color(0x60EA7E20),
-                                minHeight = 165.dp,
-                                shape = shapeLeftMid,
-                                onClick = { onOpen(SettingsPage.TunnelBear) },
-                            )
-                            revealedTiles.filterIndexed { idx, _ -> idx % 2 == 0 }.forEachIndexed { colIdx, tile ->
-                                MasonrySettingTile(
-                                    title = tile.title,
-                                    subtitle = tile.subtitle,
-                                    icon = tile.icon,
-                                    accentColor = tile.accentColor,
-                                    gradientColors = tile.gradientColors,
-                                    borderColor = tile.borderColor,
-                                    minHeight = 165.dp,
-                                    shape = if (colIdx % 2 == 0) shapeLeftMid else shapeLeftTop,
-                                    onClick = tile.onClick,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            // پشتیبان‌گیری و بازیابی (Full width tile with green badge matching screenshot)
-            MasonryWideTile(
-                title = stringResource(Res.string.tile_backup_title),
-                subtitle = stringResource(Res.string.tile_backup_sub),
-                icon = Res.drawable.ic_sync,
-                accentColor = Color(0xFF22C55E),
-                gradientColors = listOf(Color(0xFF0D3825), Color(0xFF061E13)),
-                borderColor = Color(0x6022C55E),
-                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 24.dp, bottomEnd = 8.dp),
-                onClick = { onOpen(SettingsPage.Backup) },
-            )
-
-            if (onDeviceCode != null) {
-                Spacer(Modifier.height(12.dp))
-                MasonryWideTile(
-                    title = stringResource(Res.string.device_code_title),
-                    subtitle = stringResource(Res.string.device_code_desc),
-                    icon = Res.drawable.ic_key,
-                    accentColor = Color(0xFFEC4899),
-                    gradientColors = listOf(Color(0xFF380E23), Color(0xFF1F0713)),
-                    borderColor = Color(0x60EC4899),
-                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 8.dp),
-                    onClick = onDeviceCode,
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            val fromPlay = platform.distribution == Distribution.PlayStore
-            MasonryWideTile(
-                title = stringResource(Res.string.update_check_title),
-                subtitle = when {
-                    checking -> stringResource(Res.string.update_checking)
-                    fromPlay -> stringResource(Res.string.update_check_summary)
-                    else -> stringResource(Res.string.update_check_summary_direct)
-                },
-                icon = Res.drawable.ic_sync,
-                accentColor = Color(0xFF34C759),
-                gradientColors = listOf(Color(0xFF0D2D20), Color(0xFF061811)),
-                borderColor = Color(0x6034C759),
-                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 8.dp, bottomEnd = 22.dp),
-                onClick = { if (!checking) { checking = true; checkTrigger++ } },
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            MasonryWideTile(
-                title = stringResource(Res.string.privacy_title),
-                subtitle = stringResource(Res.string.privacy_settings_sub),
-                icon = Res.drawable.ic_policy,
-                accentColor = Color(0xFFFF3B30),
-                gradientColors = listOf(Color(0xFF381010), Color(0xFF1E0808)),
-                borderColor = Color(0x60FF3B30),
-                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 8.dp),
-                onClick = { onOpen(SettingsPage.Privacy) },
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            // Logs
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                MasonryWideTile(
-                    title = stringResource(Res.string.tile_logs_title),
-                    subtitle = stringResource(Res.string.tile_logs_sub),
-                    icon = Res.drawable.ic_description,
-                    accentColor = Color(0xFF6B7280),
-                    gradientColors = listOf(Color(0xFF20232B), Color(0xFF13151A)),
-                    borderColor = Color(0x506B7280),
-                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 8.dp, bottomEnd = 22.dp),
-                    modifier = Modifier.fillMaxWidth(0.62f),
-                    onClick = { showLogs = true },
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // Support & Donate
-            MasonryWideTile(
-                title = stringResource(Res.string.support_title),
-                subtitle = "حمایت مالی از پروژه نرسیس برای بقای سرورها و توسعه برنامه",
-                icon = Res.drawable.ic_favorite,
-                accentColor = Color(0xFFFF2D55),
-                gradientColors = listOf(Color(0xFF380E1C), Color(0xFF1F0710)),
-                borderColor = Color(0x60FF2D55),
-                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 8.dp, bottomEnd = 22.dp),
-                onClick = { onOpen(SettingsPage.Support) },
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            // About
-            MasonryWideTile(
-                title = stringResource(Res.string.tile_about_title),
-                subtitle = stringResource(Res.string.tile_about_sub, dev.valid7996.narcicgeteway.platform.AppInfo.versionName),
-                icon = Res.drawable.ic_info,
-                accentColor = NeonTheme.PrimaryPink,
-                gradientColors = listOf(Color(0xFF2C0B1E), Color(0xFF180510)),
-                borderColor = Color(0x60F72585),
-                onClick = { onAbout() },
-            )
-            Spacer(Modifier.height(100.dp))
-        }
-
-        ManualUpdateCheckHost(
-            settings = settings,
-            trigger = checkTrigger,
-            onFinished = { checking = false },
-        )
-
-        if (showLogs) LogSheet(onDismiss = { showLogs = false })
-        if (showRstaSpoof) RstaSpoofSheet(settings = settings, onUpdate = { updated -> onUpdate { updated } }, onDismiss = { showRstaSpoof = false })
-    }
-}
-
-private data class ExtraSettingTileSpec(
-    val title: String,
-    val subtitle: String,
-    val icon: org.jetbrains.compose.resources.DrawableResource,
-    val accentColor: Color,
-    val gradientColors: List<Color>,
-    val borderColor: Color,
-    val onClick: () -> Unit,
-)
-
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-private fun MasonrySettingTile(
-    title: String,
-    subtitle: String,
-    icon: org.jetbrains.compose.resources.DrawableResource,
-    accentColor: Color,
-    gradientColors: List<Color>,
-    borderColor: Color,
-    minHeight: androidx.compose.ui.unit.Dp,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 10.dp, bottomEnd = 30.dp),
-    onLongClick: (() -> Unit)? = null,
-) {
-    val haptics = LocalHapticFeedback.current
-    val interaction = remember { MutableInteractionSource() }
-    val isPressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1.0f,
-        animationSpec = tween(120),
-        label = "masonry-tile-scale",
-    )
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = minHeight)
-            .scale(scale)
-            .clip(shape)
-            .background(Brush.verticalGradient(gradientColors))
-            .border(1.2.dp, borderColor, shape)
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick?.invoke() ?: onClick()
-                },
-            ),
-    ) {
-        // Subtle static vector wave accent (0% CPU cost)
-        NeonWaveAccent(
-            color = accentColor,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(46.dp)
-                .align(Alignment.BottomCenter),
-            alpha = 0.22f,
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            // Icon placed at top-left
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(accentColor),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(icon),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.Start,
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp,
-                    ),
-                    color = Color.White,
-                    textAlign = TextAlign.Start,
-                    maxLines = 2,
-                    lineHeight = 18.sp,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 10.5.sp,
-                    ),
-                    color = Color(0xFF9CA3AF),
-                    textAlign = TextAlign.Start,
-                    maxLines = 3,
-                    lineHeight = 14.5.sp,
-                )
-            }
-        }
-    }
-}
-
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-private fun MasonryWideTile(
-    title: String,
-    subtitle: String,
-    icon: org.jetbrains.compose.resources.DrawableResource,
-    accentColor: Color,
-    gradientColors: List<Color>,
-    borderColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 24.dp, bottomEnd = 8.dp),
-    onLongClick: (() -> Unit)? = null,
-) {
-    val haptics = LocalHapticFeedback.current
-    val interaction = remember { MutableInteractionSource() }
-    val isPressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1.0f,
-        animationSpec = tween(120),
-        label = "wide-tile-scale",
-    )
-
-    Box(
-        modifier = modifier
-            .scale(scale)
-            .clip(shape)
-            .background(Brush.horizontalGradient(gradientColors))
-            .border(1.2.dp, borderColor, shape)
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick?.invoke() ?: onClick()
-                },
-            ),
-    ) {
-        NeonWaveAccent(
-            color = accentColor,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(38.dp)
-                .align(Alignment.BottomCenter),
-            alpha = 0.18f,
-        )
-        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Start,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(accentColor),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(icon),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-
-            Spacer(Modifier.width(14.dp))
-
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.Start,
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.5.sp,
-                    ),
-                    color = Color.White,
-                    textAlign = TextAlign.Start,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                    color = Color(0xFF9CA3AF),
-                    textAlign = TextAlign.Start,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-    }
-}
 @Composable
 private fun DnsProtocolsPage(
     s: AppSettings,
@@ -1530,7 +699,8 @@ private fun UiPage(
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onLanguage: (AppLanguage) -> Unit,
 ) {
-    if (LocalPlatform.current.isComputer) {
+    val platform = LocalPlatform.current
+    if (platform.isComputer) {
         dev.valid7996.narcicgeteway.ui.desktop.DesktopAppearancePage(
             s = s,
             contentPadding = contentPadding,
@@ -1540,7 +710,16 @@ private fun UiPage(
         )
         return
     }
-    var colorsExpanded by remember { mutableStateOf(false) }
+    val palette = rememberNaturalPalette(s.amoledBlack)
+    val scope = rememberCoroutineScope()
+    var heroPreview by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(s.heroCustomBackgroundPath) {
+        val path = s.heroCustomBackgroundPath
+        heroPreview = null
+        if (!path.isNullOrBlank()) {
+            heroPreview = platform.loadInternalFileBytes(path)?.let { decodeImageBitmap(it) }
+        }
+    }
 
     SettingsPageScaffold(
         title = stringResource(Res.string.title_ui_settings),
@@ -1548,16 +727,6 @@ private fun UiPage(
         contentPadding = contentPadding,
         modifier = modifier,
     ) {
-        // ========================================================
-        // بخش ۱: تم‌های آماده یکپارچه و هماهنگ (Master Themes)
-        // ========================================================
-        MasterThemesRow(
-            selectedId = s.themeProfileId,
-            onSelect = { spec ->
-                onUpdate { it.applyMasterTheme(spec) }
-            },
-        )
-
         SettingsGroup {
             SettingsListRow(
                 title = stringResource(Res.string.title_pref_ui_mode_night),
@@ -1576,277 +745,16 @@ private fun UiPage(
                 checked = s.amoledBlack,
                 onCheckedChange = { v -> onUpdate { it.copy(amoledBlack = v) } },
             )
-            SettingsDivider(hasIcon = false)
-            SettingsSwitchRow(
-                title = stringResource(Res.string.title_pref_dynamic_color),
-                summary = stringResource(Res.string.summary_pref_dynamic_color),
-                checked = s.dynamicColor,
-                enabled = LocalPlatform.current.supportsDynamicColor,
-                onCheckedChange = { v -> onUpdate { it.copy(dynamicColor = v) } },
-            )
-        }
-
-        // ========================================================
-        // بخش ۲: چیدمان، نوار ناوبری و سبک‌های کارت‌ها (Layout & Styles)
-        // ========================================================
-        NavBarStyleRow(
-            selected = s.navBarStyle,
-            onSelect = { st -> onUpdate { it.copy(navBarStyle = st) } },
-        )
-
-        SettingsTileLayoutRow(
-            selected = s.settingsTileLayout,
-            onSelect = { lay -> onUpdate { it.copy(settingsTileLayout = lay) } },
-        )
-
-        TrafficStyleRow(
-            selected = s.trafficCardStyle,
-            onSelect = { style -> onUpdate { it.copy(trafficCardStyle = style) } },
-        )
-
-        ConnectStyleRow(
-            label = stringResource(Res.string.connect_style_title),
-            subtitle = stringResource(Res.string.connect_style_sub),
-            selected = s.connectButtonStyle,
-            nameOf = { style -> stringResource(style.labelRes()) },
-            onSelect = { style -> onUpdate { it.copy(connectButtonStyle = style) } },
-        )
-
-        SettingsGroup {
-            SettingsSwitchRow(
-                title = stringResource(Res.string.pref_always_show_dashboard),
-                summary = stringResource(Res.string.pref_always_show_dashboard_sub),
-                checked = s.alwaysShowDashboard,
-                onCheckedChange = { v -> onUpdate { it.copy(alwaysShowDashboard = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            SettingsSwitchRow(
-                title = stringResource(Res.string.pref_traffic_above_hero),
-                summary = stringResource(Res.string.pref_traffic_above_hero_sub),
-                checked = s.trafficTilesAboveHero,
-                onCheckedChange = { v -> onUpdate { it.copy(trafficTilesAboveHero = v) } },
-            )
-        }
-
-        // ========================================================
-        // بخش ۳: شخصی‌سازی پیشرفته رنگ‌ها (کارت آکاردئونی تاشو و فوق مرتب)
-        // ========================================================
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color(0x18FFFFFF))
-                .border(1.dp, if (colorsExpanded) NeonTheme.PrimaryPink.copy(alpha = 0.5f) else Color(0x22FFFFFF), RoundedCornerShape(22.dp)),
-        ) {
-            // هدر تاشوی کارت انتخاب رنگ‌ها
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { colorsExpanded = !colorsExpanded }
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(Res.string.pref_advanced_color_customization),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White,
-                        )
-                        val hasCustomColor = s.customTextColor != null || s.customConnectColor != null ||
-                            s.customNavActiveColor != null || s.customNavBgColor != null || s.customNavBorderColor != null ||
-                            s.customServerBorderColor != null || s.customCardWaterColor != null || s.customCardBgColor != null ||
-                            s.customDashboardBorderColor != null || s.customDashboardBgColor != null || s.customDashboardTextColor != null
-                        if (hasCustomColor) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(NeonTheme.PrimaryPink.copy(alpha = 0.25f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.pref_custom_tag),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = NeonTheme.PrimaryPink,
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = if (colorsExpanded) stringResource(Res.string.pref_collapse_palette) else stringResource(Res.string.pref_color_fine_tune),
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                        color = Color(0xFF9CA3AF),
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x20FFFFFF)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (colorsExpanded) "▲" else "▼",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                    )
-                }
+            if (platform.supportsDynamicColor) {
+                SettingsDivider(hasIcon = false)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.title_pref_dynamic_color),
+                    summary = stringResource(Res.string.summary_pref_dynamic_color),
+                    checked = s.dynamicColor,
+                    onCheckedChange = { v -> onUpdate { it.copy(dynamicColor = v) } },
+                )
             }
-
-            AnimatedVisibility(
-                visible = colorsExpanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp),
-                ) {
-                    // دکمه بازنشانی همه رنگ‌ها به رنگ‌های هماهنگ قالب
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0x22EF4444))
-                            .clickable {
-                                onUpdate {
-                                    it.copy(
-                                        customTextColor = null,
-                                        customConnectColor = null,
-                                        customNavActiveColor = null,
-                                        customNavBgColor = null,
-                                        customNavBorderColor = null,
-                                        customServerBorderColor = null,
-                                        customCardWaterColor = null,
-                                        customCardBgColor = null,
-                                        customDashboardBorderColor = null,
-                                        customDashboardBgColor = null,
-                                        customDashboardTextColor = null,
-                                    )
-                                }
-                            }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = stringResource(Res.string.color_reset_harmonious),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Color(0xFFFCA5A5),
-                        )
-                    }
-
-                    Spacer(Modifier.height(6.dp))
-
-                    CompactColorPickerRow(
-                        title = stringResource(Res.string.pref_color_text_title),
-                        subtitle = stringResource(Res.string.pref_color_text_sub),
-                        currentColorArgb = s.customTextColor,
-                        defaultColor = Color.White,
-                        onColorSelected = { c -> onUpdate { it.copy(customTextColor = c) } },
-                    )
-
-                    CompactColorPickerRow(
-                        title = stringResource(Res.string.pref_color_connect_title),
-                        subtitle = stringResource(Res.string.pref_color_connect_sub),
-                        currentColorArgb = s.customConnectColor,
-                        defaultColor = NeonTheme.PrimaryPink,
-                        onColorSelected = { c -> onUpdate { it.copy(customConnectColor = c) } },
-                    )
-
-                    CompactColorPickerRow(
-                        title = stringResource(Res.string.pref_color_nav_active_title),
-                        subtitle = stringResource(Res.string.pref_color_nav_active_sub),
-                        currentColorArgb = s.customNavActiveColor,
-                        defaultColor = NeonTheme.PrimaryPink,
-                        onColorSelected = { c -> onUpdate { it.copy(customNavActiveColor = c) } },
-                    )
-
-                    CompactColorPickerRow(
-                        title = stringResource(Res.string.pref_color_nav_bg_title),
-                        subtitle = stringResource(Res.string.pref_color_nav_bg_sub),
-                        currentColorArgb = s.customNavBgColor,
-                        defaultColor = Color(0xF20A0713),
-                        onColorSelected = { c -> onUpdate { it.copy(customNavBgColor = c) } },
-                    )
-
-                    CompactColorPickerRow(
-                        title = stringResource(Res.string.pref_color_nav_border_title),
-                        subtitle = stringResource(Res.string.pref_color_nav_border_sub),
-                        currentColorArgb = s.customNavBorderColor,
-                        defaultColor = NeonTheme.PrimaryPink.copy(alpha = 0.4f),
-                        onColorSelected = { c -> onUpdate { it.copy(customNavBorderColor = c) } },
-                    )
-
-                    CompactColorPickerRow(
-                        title = stringResource(Res.string.pref_color_server_border_title),
-                        subtitle = stringResource(Res.string.pref_color_server_border_sub),
-                        currentColorArgb = s.customServerBorderColor,
-                        defaultColor = NeonTheme.PrimaryPink.copy(alpha = 0.5f),
-                        onColorSelected = { c -> onUpdate { it.copy(customServerBorderColor = c) } },
-                    )
-
-                    CompactColorPickerRow(
-                        title = stringResource(Res.string.pref_color_server_water_title),
-                        subtitle = stringResource(Res.string.pref_color_server_water_sub),
-                        currentColorArgb = s.customCardWaterColor,
-                        defaultColor = NeonTheme.PrimaryPink,
-                        onColorSelected = { c -> onUpdate { it.copy(customCardWaterColor = c) } },
-                    )
-
-                    CompactColorPickerRow(
-                        title = stringResource(Res.string.pref_color_server_bg_title),
-                        subtitle = stringResource(Res.string.pref_color_server_bg_sub),
-                        currentColorArgb = s.customCardBgColor,
-                        defaultColor = Color(0xE6140A1C),
-                        onColorSelected = { c -> onUpdate { it.copy(customCardBgColor = c) } },
-                    )
-
-                    CompactColorPickerRow(
-                        title = stringResource(Res.string.pref_color_dash_border_title),
-                        subtitle = stringResource(Res.string.pref_color_dash_border_sub),
-                        currentColorArgb = s.customDashboardBorderColor,
-                        defaultColor = NeonTheme.PrimaryPink,
-                        onColorSelected = { c -> onUpdate { it.copy(customDashboardBorderColor = c) } },
-                    )
-
-                    CompactColorPickerRow(
-                        title = stringResource(Res.string.pref_color_dash_bg_title),
-                        subtitle = stringResource(Res.string.pref_color_dash_bg_sub),
-                        currentColorArgb = s.customDashboardBgColor,
-                        defaultColor = Color(0xE612081C),
-                        onColorSelected = { c -> onUpdate { it.copy(customDashboardBgColor = c) } },
-                    )
-
-                    CompactColorPickerRow(
-                        title = stringResource(Res.string.pref_color_dash_text_title),
-                        subtitle = stringResource(Res.string.pref_color_dash_text_sub),
-                        currentColorArgb = s.customDashboardTextColor,
-                        defaultColor = Color.White,
-                        onColorSelected = { c -> onUpdate { it.copy(customDashboardTextColor = c) } },
-                    )
-                }
-            }
-        }
-
-        // ========================================================
-        // بخش ۴: زبان، اندازه قلم، پویانمایی و سیستم (Language & System)
-        // ========================================================
-        TransitionPicker(
-            selected = s.screenTransition,
-            reduceMotion = s.reduceMotion,
-            onSelect = { tr -> onUpdate { it.copy(screenTransition = tr) } },
-        )
-
-        SettingsGroup {
+            SettingsDivider(hasIcon = false)
             SettingsListRow(
                 title = stringResource(Res.string.settings_language),
                 options = listOf(
@@ -1856,6 +764,7 @@ private fun UiPage(
                     AppLanguage.Arabic to "العربية",
                     AppLanguage.Chinese to "中文",
                     AppLanguage.Russian to "Русский",
+                    AppLanguage.Spanish to "Español",
                 ),
                 selected = s.language,
                 onSelected = onLanguage,
@@ -1873,23 +782,130 @@ private fun UiPage(
                 selected = s.uiFontScale,
                 onSelected = { v -> onUpdate { it.copy(uiFontScale = v) } },
             )
-            SettingsDivider(hasIcon = false)
+        }
+
+        SettingsGroup {
             SettingsListRow(
                 title = stringResource(Res.string.settings_animation_mode),
                 options = listOf(
-                    dev.valid7996.narcicgeteway.domain.model.AnimationMode.Normal to stringResource(Res.string.settings_anim_normal),
-                    dev.valid7996.narcicgeteway.domain.model.AnimationMode.Slow to stringResource(Res.string.settings_anim_slow),
-                    dev.valid7996.narcicgeteway.domain.model.AnimationMode.Off to stringResource(Res.string.settings_anim_off),
+                    AnimationMode.Normal to stringResource(Res.string.settings_anim_normal),
+                    AnimationMode.Medium to stringResource(Res.string.settings_anim_medium),
+                    AnimationMode.Off to stringResource(Res.string.settings_anim_off),
                 ),
                 selected = s.animationMode,
-                onSelected = { v -> onUpdate { it.copy(animationMode = v, reduceMotion = (v == dev.valid7996.narcicgeteway.domain.model.AnimationMode.Off)) } },
+                onSelected = { v ->
+                    onUpdate {
+                        it.copy(
+                            animationMode = v,
+                            animationModeExplicit = true,
+                            reduceMotion = (v == AnimationMode.Off),
+                        )
+                    }
+                },
             )
+        }
+
+        SettingsGroup {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        scope.launch {
+                            val bytes = platform.pickVisualMediaBytes() ?: return@launch
+                            val savedPath = platform.saveHeroBackground(bytes) ?: return@launch
+                            val oldPath = s.heroCustomBackgroundPath
+                            if (!oldPath.isNullOrBlank() && oldPath != savedPath) {
+                                platform.deleteInternalFile(oldPath)
+                            }
+                            onUpdate { it.copy(heroCustomBackgroundPath = savedPath) }
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.accentSoft)
+                        .border(1.dp, palette.hairline, RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val previewBmp = heroPreview
+                    if (previewBmp != null) {
+                        Image(
+                            bitmap = previewBmp,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_palette),
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(Res.string.settings_hero_custom_bg_title),
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (s.heroCustomBackgroundPath != null) {
+                            stringResource(Res.string.settings_hero_custom_bg_active)
+                        } else {
+                            stringResource(Res.string.settings_hero_custom_bg_default)
+                        },
+                        fontSize = 12.sp,
+                        color = palette.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = stringResource(Res.string.settings_hero_custom_bg_pick),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.accent,
+                )
+            }
+
+            if (s.heroCustomBackgroundPath != null) {
+                SettingsDivider(hasIcon = false)
+                SettingsActionRow(
+                    title = stringResource(Res.string.settings_hero_custom_bg_reset),
+                    summary = stringResource(Res.string.settings_hero_custom_bg_default),
+                    onClick = {
+                        val oldPath = s.heroCustomBackgroundPath
+                        platform.deleteInternalFile(oldPath)
+                        onUpdate { it.copy(heroCustomBackgroundPath = null) }
+                    },
+                )
+            }
+
             SettingsDivider(hasIcon = false)
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_connection_lines_title),
+                summary = stringResource(Res.string.settings_connection_lines_sub),
+                checked = s.showConnectionLines,
+                onCheckedChange = { v -> onUpdate { it.copy(showConnectionLines = v) } },
+            )
+        }
+
+        SettingsGroup {
             SettingsListRow(
                 title = stringResource(Res.string.settings_import_target_mode),
                 options = listOf(
-                    dev.valid7996.narcicgeteway.domain.model.ImportTargetMode.Ask to stringResource(Res.string.settings_import_mode_ask),
-                    dev.valid7996.narcicgeteway.domain.model.ImportTargetMode.Manual to stringResource(Res.string.settings_import_mode_manual),
+                    ImportTargetMode.Ask to stringResource(Res.string.settings_import_mode_ask),
+                    ImportTargetMode.Manual to stringResource(Res.string.settings_import_mode_manual),
                 ),
                 selected = s.importTargetMode,
                 onSelected = { v -> onUpdate { it.copy(importTargetMode = v) } },

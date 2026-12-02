@@ -44,8 +44,8 @@ object HevTunCore {
             TProxyService.TProxyStartService(file.absolutePath, tun.fd)
             running = true
             true
-        } catch (e: Exception) {
-            Log.e(TAG, "start failed", e)
+        } catch (t: Throwable) {
+            Log.e(TAG, "start failed", t)
             false
         }
     }

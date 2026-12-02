@@ -160,10 +160,34 @@ enum class SettingsTileLayout {
     SingleColumn,
 }
 
+@Serializable(with = AnimationModeSerializer::class)
 enum class AnimationMode {
     Normal,
-    Slow,
-    Off,
+    Medium,
+    Off;
+
+    companion object {
+        fun fromStorage(name: String?): AnimationMode = when (name) {
+            "Normal" -> Normal
+            "Medium", "Slow" -> Medium
+            "Off" -> Off
+            else -> Normal
+        }
+    }
+}
+
+object AnimationModeSerializer : kotlinx.serialization.KSerializer<AnimationMode> {
+    override val descriptor: kotlinx.serialization.descriptors.SerialDescriptor =
+        kotlinx.serialization.descriptors.PrimitiveSerialDescriptor("AnimationMode", kotlinx.serialization.descriptors.PrimitiveKind.STRING)
+
+    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: AnimationMode) {
+        encoder.encodeString(value.name)
+    }
+
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): AnimationMode {
+        val raw = runCatching { decoder.decodeString() }.getOrNull()
+        return AnimationMode.fromStorage(raw)
+    }
 }
 
 enum class ImportTargetMode {
@@ -319,6 +343,9 @@ data class AppSettings(
     val doubleColumnDisplay: Boolean = true,
     val serverGridColumns: Int = 1,
     val animationMode: AnimationMode = AnimationMode.Normal,
+    val animationModeExplicit: Boolean = false,
+    val heroCustomBackgroundPath: String? = null,
+    val showConnectionLines: Boolean = true,
     val importTargetMode: ImportTargetMode = ImportTargetMode.Ask,
     val groupAllDisplay: Boolean = true,
     val reduceMotion: Boolean = false,
@@ -523,7 +550,6 @@ data class AppSettings(
     val detectServerLocation: Boolean = false,
     val regionCode: String = "",
     val notifStyle: NotifStyle = NotifStyle.System,
-    val bento: BentoPrefs = BentoPrefs(),
     val uiFont: UiFont = UiFont.Auto,
     val uiScale: Float = UiScale.DEFAULT,
 

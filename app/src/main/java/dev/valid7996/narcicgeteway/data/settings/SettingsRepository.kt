@@ -2,6 +2,8 @@ package dev.valid7996.narcicgeteway.data.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.provider.Settings as AndroidSettings
+import dev.valid7996.narcicgeteway.domain.model.AnimationMode
 import dev.valid7996.narcicgeteway.domain.model.AppLanguage
 import dev.valid7996.narcicgeteway.domain.ai.AiSettings
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
@@ -25,7 +27,8 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 class SettingsRepository(context: Context) {
-    private val prefs: SharedPreferences = context.applicationContext
+    private val appContext = context.applicationContext
+    private val prefs: SharedPreferences = appContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val _settings = MutableStateFlow(read())
@@ -33,6 +36,22 @@ class SettingsRepository(context: Context) {
 
     private fun read(): AppSettings {
         val d = AppSettings(useZepTun = false, useHevTun = true, enableIpv6 = true)
+        val systemScaleZero = runCatching {
+            AndroidSettings.Global.getFloat(
+                appContext.contentResolver,
+                AndroidSettings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+        }.getOrDefault(false)
+        val storedExplicit = prefs.getBoolean("animation_mode_explicit", false)
+        val storedAnimRaw = prefs.getString("animation_mode", null)
+        val resolvedAnimMode = when {
+            storedExplicit && storedAnimRaw != null -> AnimationMode.fromStorage(storedAnimRaw)
+            prefs.getBoolean("reduce_motion", false) -> AnimationMode.Off
+            storedAnimRaw != null && AnimationMode.fromStorage(storedAnimRaw) != AnimationMode.Normal -> AnimationMode.fromStorage(storedAnimRaw)
+            systemScaleZero -> AnimationMode.Off
+            else -> d.animationMode
+        }
         return AppSettings(
 
             themeMode = prefs.enum("theme_mode", d.themeMode),
@@ -80,10 +99,13 @@ class SettingsRepository(context: Context) {
             trafficCardStyle = prefs.enum("traffic_card_style", d.trafficCardStyle),
             doubleColumnDisplay = prefs.getBoolean("double_column", d.doubleColumnDisplay),
             serverGridColumns = prefs.getInt("server_grid_columns", d.serverGridColumns),
-            animationMode = prefs.enum("animation_mode", d.animationMode),
+            animationMode = resolvedAnimMode,
+            animationModeExplicit = storedExplicit,
+            heroCustomBackgroundPath = prefs.getString("hero_custom_bg_path", null)?.takeIf { it.isNotBlank() && java.io.File(it).exists() },
+            showConnectionLines = prefs.getBoolean("show_connection_lines", d.showConnectionLines),
             importTargetMode = prefs.enum("import_target_mode", d.importTargetMode),
             groupAllDisplay = prefs.getBoolean("group_all", d.groupAllDisplay),
-            reduceMotion = prefs.getBoolean("reduce_motion", d.reduceMotion),
+            reduceMotion = resolvedAnimMode == AnimationMode.Off || prefs.getBoolean("reduce_motion", d.reduceMotion),
             runMode = prefs.enum("run_mode", d.runMode),
 
             enableIpv6 = prefs.getBoolean("ipv6", d.enableIpv6),
@@ -305,6 +327,9 @@ class SettingsRepository(context: Context) {
             putBoolean("double_column", s.doubleColumnDisplay)
             putInt("server_grid_columns", s.serverGridColumns)
             putString("animation_mode", s.animationMode.name)
+            putBoolean("animation_mode_explicit", s.animationModeExplicit)
+            if (s.heroCustomBackgroundPath.isNullOrBlank()) remove("hero_custom_bg_path") else putString("hero_custom_bg_path", s.heroCustomBackgroundPath)
+            putBoolean("show_connection_lines", s.showConnectionLines)
             putString("import_target_mode", s.importTargetMode.name)
             putBoolean("group_all", s.groupAllDisplay)
             putBoolean("reduce_motion", s.reduceMotion)

@@ -1,24 +1,18 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 
 package dev.valid7996.narcicgeteway.ui.servers
-import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
-import dev.valid7996.narcicgeteway.ui.theme.NeonTheme
-import dev.valid7996.narcicgeteway.ui.theme.NeonWaveAccent
-import dev.valid7996.narcicgeteway.domain.config.ProfileSource
-import dev.valid7996.narcicgeteway.ui.format.formatBytes
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -35,36 +29,67 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableLongStateOf
-import kotlinx.coroutines.delay
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.valid7996.narcicgeteway.data.config.ConfigRepository
+import dev.valid7996.narcicgeteway.domain.config.ProfileSource
+import dev.valid7996.narcicgeteway.domain.config.VpnProfile
 import dev.valid7996.narcicgeteway.platform.currentTimeMillis
 import dev.valid7996.narcicgeteway.shared.resources.Res
-import dev.valid7996.narcicgeteway.shared.resources.*
-import dev.valid7996.narcicgeteway.data.config.ConfigRepository
-import dev.valid7996.narcicgeteway.domain.config.VpnProfile
+import dev.valid7996.narcicgeteway.shared.resources.action_delete
+import dev.valid7996.narcicgeteway.shared.resources.action_edit
+import dev.valid7996.narcicgeteway.shared.resources.action_share
+import dev.valid7996.narcicgeteway.shared.resources.action_share_qr
+import dev.valid7996.narcicgeteway.shared.resources.address_copied
+import dev.valid7996.narcicgeteway.shared.resources.card_countdown_days_hours_mins
+import dev.valid7996.narcicgeteway.shared.resources.card_countdown_days_mins
+import dev.valid7996.narcicgeteway.shared.resources.card_countdown_hours_mins_secs
+import dev.valid7996.narcicgeteway.shared.resources.card_countdown_mins_secs
+import dev.valid7996.narcicgeteway.shared.resources.card_countdown_secs
+import dev.valid7996.narcicgeteway.shared.resources.groups_move
+import dev.valid7996.narcicgeteway.shared.resources.ic_add_link
+import dev.valid7996.narcicgeteway.shared.resources.ic_bolt
+import dev.valid7996.narcicgeteway.shared.resources.ic_check
+import dev.valid7996.narcicgeteway.shared.resources.ic_delete
+import dev.valid7996.narcicgeteway.shared.resources.ic_edit
+import dev.valid7996.narcicgeteway.shared.resources.ic_ios_share
+import dev.valid7996.narcicgeteway.shared.resources.ic_key
+import dev.valid7996.narcicgeteway.shared.resources.ic_lock
+import dev.valid7996.narcicgeteway.shared.resources.ic_more_vert
+import dev.valid7996.narcicgeteway.shared.resources.ic_qr_code_2
+import dev.valid7996.narcicgeteway.shared.resources.lock_expired
+import dev.valid7996.narcicgeteway.shared.resources.ping_real
+import dev.valid7996.narcicgeteway.shared.resources.server_card_lock_and_share
+import dev.valid7996.narcicgeteway.shared.resources.server_locked_sub_label
+import dev.valid7996.narcicgeteway.shared.resources.servers_rename
 import dev.valid7996.narcicgeteway.ui.components.FlagBadge
 import dev.valid7996.narcicgeteway.ui.format.formatBytes
+import dev.valid7996.narcicgeteway.ui.format.formatProfileProtocol
+import dev.valid7996.narcicgeteway.ui.format.ltrIsolate
+import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
+import dev.valid7996.narcicgeteway.ui.theme.LocalMotionBudget
+import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
+import dev.valid7996.narcicgeteway.ui.theme.MotionBudget
 import dev.valid7996.narcicgeteway.ui.theme.Personalization
-import dev.valid7996.narcicgeteway.ui.theme.NrgGreen
-import dev.valid7996.narcicgeteway.ui.theme.pingColor
-import dev.valid7996.narcicgeteway.ui.theme.readableOn
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -72,7 +97,8 @@ internal fun extractCountryCode(text: String): String? {
     var i = 0
     while (i <= text.length - 4) {
         if (text[i] == '\uD83C' && text[i + 1] in '\uDDE6'..'\uDDFF' &&
-            text[i + 2] == '\uD83C' && text[i + 3] in '\uDDE6'..'\uDDFF') {
+            text[i + 2] == '\uD83C' && text[i + 3] in '\uDDE6'..'\uDDFF'
+        ) {
             val c1 = ('A'.code + (text[i + 1].code - 0xDDE6)).toChar()
             val c2 = ('A'.code + (text[i + 3].code - 0xDDE6)).toChar()
             return "$c1$c2"
@@ -88,7 +114,8 @@ internal fun cleanProfileName(name: String): String {
     while (i < name.length) {
         if (i <= name.length - 4 &&
             name[i] == '\uD83C' && name[i + 1] in '\uDDE6'..'\uDDFF' &&
-            name[i + 2] == '\uD83C' && name[i + 3] in '\uDDE6'..'\uDDFF') {
+            name[i + 2] == '\uD83C' && name[i + 3] in '\uDDE6'..'\uDDFF'
+        ) {
             i += 4
         } else {
             sb.append(name[i])
@@ -99,15 +126,16 @@ internal fun cleanProfileName(name: String): String {
 }
 
 /**
- * The server card of the servers list and the home list alike: the side rail, the active dot, the
- * ping chip and the actions menu. The share actions stay behind [ServersUiConfig.SHOW_SHARE_ACTIONS]
- * so they can come back untouched.
+ * Clean, breathable native server row matching the approved Light & Dark mockups:
+ * - Top row: country flag + bold server name + amber lock (when locked/sealed) + active badge + `⋮` menu
+ * - Middle row: formatted protocol (`VLESS · Reality`, `Hysteria2`, `TunnelBear · OpenVPN`) & protected label or copyable endpoint
+ * - Bottom row: signal bars + live ping ms (+ optional MTU) on right; download & upload traffic on left
  */
 @Composable
 internal fun ServerCard(
     profile: VpnProfile,
     active: Boolean,
-    subscriptionName: String?,
+    @Suppress("UNUSED_PARAMETER") subscriptionName: String?,
     onClick: () -> Unit,
     onShare: () -> Unit = {},
     onShareLocked: (() -> Unit)? = null,
@@ -118,7 +146,7 @@ internal fun ServerCard(
     onMoveGroup: (() -> Unit)? = null,
     selecting: Boolean = false,
     isSelected: Boolean = false,
-    onPingTcp: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onPingTcp: () -> Unit = {},
     onPingReal: () -> Unit = {},
     onDelete: () -> Unit,
     personalization: Personalization = Personalization.Default,
@@ -126,160 +154,159 @@ internal fun ServerCard(
     modifier: Modifier = Modifier,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val isSelectedCard = selecting && isSelected
-    val platform = dev.valid7996.narcicgeteway.ui.platform.LocalPlatform.current
+    val palette = rememberNaturalPalette(amoled = personalization.amoledBlack)
+    val motion = LocalMotionPolicy.current
+    val platform = LocalPlatform.current
     val scope = rememberCoroutineScope()
     val copiedToastText = stringResource(Res.string.address_copied)
 
-    val shape = RoundedCornerShape(26.dp)
-    val isNoir = personalization.themeProfileId == "noir"
-    val cardBg = personalization.cardBgColor ?: if (active) (if (isNoir) Color(0xE616161A) else Color(0xE6140A1E)) else (if (isNoir) Color(0xE6111115) else Color(0xE612081C))
-    val activeDotColor = personalization.serverBorderColor ?: personalization.serverActiveColor ?: personalization.connectColor ?: (if (isNoir) Color(0xFFE2E8F0) else Color(0xFFF72585))
-    val cardBorder = if (isSelectedCard) {
-        Color(0xFF38BDF8)
-    } else if (active) {
-        activeDotColor
-    } else {
-        personalization.serverBorderColor?.copy(alpha = 0.4f) ?: (if (isNoir) Color(0x3094A3B8) else Color(0x357C3AED))
-    }
-    val textColor = personalization.textColor ?: Color.White
-    val isDefaultConfig = ConfigRepository.isDefaultSubscription(profile.subscriptionId) || profile.isLocked
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && !motion.isOff) 0.985f else 1f,
+        animationSpec = motion.easeSpec(motion.pressDurationMs, 95),
+        label = "srv-card-press",
+    )
 
+    val compact = columns > 1
+    val isSelectedCard = selecting && isSelected
+    val shape = RoundedCornerShape(16.dp)
+    val activeBg = if (palette.isDark) Color(0xFF112119) else Color(0xFFF3FBF6)
+    val selectBorder = Color(0xFF0284C7)
+
+    val cardBg = when {
+        isSelectedCard -> if (palette.isDark) Color(0xFF0C2131) else Color(0xFFE0F2FE)
+        active -> activeBg
+        else -> palette.cardSurface
+    }
+    val cardBorder = when {
+        isSelectedCard -> selectBorder
+        active -> palette.accent
+        else -> palette.hairline
+    }
+
+    val isManagedAuth = !profile.isLocked && (profile.isNarcissus || profile.isUrnetwork || profile.isTunnelBear)
+    val isLockedDisplay = profile.isLocked ||
+        profile.source is ProfileSource.Sealed ||
+        (!isManagedAuth && ConfigRepository.isDefaultSubscription(profile.subscriptionId)) ||
+        (!isManagedAuth && profile.subscriptionId.isNotBlank() && shareLink == null)
+
+    val isDefaultConfig = ConfigRepository.isDefaultSubscription(profile.subscriptionId) || profile.isLocked
     val pingMs = profile.lastPingMs ?: -1
     val (signalLevel, pingColor) = when {
-        pingMs in 1..150 -> Pair(3, Color(0xFF22C55E))
-        pingMs in 151..350 -> Pair(2, Color(0xFF06B6D4))
-        pingMs in 351..600 -> Pair(2, Color(0xFFF59E0B))
-        pingMs > 600 -> Pair(1, Color(0xFFEF4444))
-        else -> Pair(0, Color(0xFF6B7280))
+        pingMs in 1..140 -> 3 to palette.onAccentSoft
+        pingMs in 141..300 -> 2 to palette.warning
+        pingMs > 300 -> 1 to palette.danger
+        else -> 0 to palette.textTertiary
     }
 
-    Box(
+    val configMtu: Int? = remember(profile) {
+        when (val src = profile.source) {
+            is ProfileSource.Link -> Regex("""[?&#]mtu=(\d+)""", RegexOption.IGNORE_CASE)
+                .find(src.link)?.groupValues?.get(1)?.toIntOrNull()
+            is ProfileSource.RawJson -> Regex(""""mtu"\s*:\s*(\d+)""")
+                .find(src.json)?.groupValues?.get(1)?.toIntOrNull()
+            else -> null
+        }
+    }
+
+    Surface(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .border(if (active || isSelectedCard) 1.5.dp else 1.dp, cardBorder, shape)
             .clip(shape)
-            .background(cardBg)
-            .border(if (active) 1.5.dp else 1.dp, cardBorder, shape)
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        shape = shape,
+        color = cardBg,
     ) {
-        // Subtle vector wave accent inside card (zero CPU/thermal cost)
-        val waveColor = personalization.cardWaterColor ?: if (active) (personalization.serverActiveColor ?: NeonTheme.PrimaryPink) else NeonTheme.Purple
-        NeonWaveAccent(
-            color = waveColor,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .align(Alignment.BottomCenter),
-            alpha = if (active) 0.28f else 0.14f,
-        )
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .padding(horizontal = if (compact) 11.dp else 14.dp, vertical = 11.dp),
         ) {
-            // Top Row: Name + Flag on right; Checkmark / Ping + More menu on left
+            // Top Row: (Checkbox) + Flag + Bold Name + Amber Lock on right; Active Check / Expiry + 3-dot menu on left
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Right in RTL: Flag + Server Name
                 Row(
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    val flagCountry = extractCountryCode(profile.name) ?: profile.countryCode
-                    if (!flagCountry.isNullOrBlank()) {
-                        FlagBadge(countryCode = flagCountry, size = 22.dp)
-                    }
-                    Text(
-                        text = cleanProfileName(profile.name),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                        ),
-                        color = textColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (isDefaultConfig || profile.isLocked) {
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_lock),
-                            contentDescription = "Locked",
-                            tint = Color(0xFFFFB800),
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
-                }
-
-                Spacer(Modifier.width(8.dp))
-
-                // Left in RTL: Checkmark or Ping + Expiry Badge + More Menu
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    profile.expiresAt?.let { exp ->
+                    if (selecting) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0x22F59E0B))
-                                .border(0.8.dp, Color(0x60F59E0B), RoundedCornerShape(10.dp))
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) selectBorder else Color.Transparent)
+                                .border(1.5.dp, if (isSelected) selectBorder else palette.textTertiary, CircleShape),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
+                            if (isSelected) {
                                 Icon(
-                                    painter = painterResource(Res.drawable.ic_schedule),
+                                    painter = painterResource(Res.drawable.ic_check),
                                     contentDescription = null,
-                                    tint = Color(0xFFF59E0B),
+                                    tint = Color.White,
                                     modifier = Modifier.size(11.dp),
-                                )
-                                ExpiryCountdownBadge(
-                                    expiresAt = exp,
-                                    isDark = isDark,
-                                    fontSize = 10.sp,
                                 )
                             }
                         }
                     }
+
+                    val flagCountry = extractCountryCode(profile.name) ?: profile.countryCode
+                    if (!flagCountry.isNullOrBlank()) {
+                        FlagBadge(
+                            countryCode = flagCountry,
+                            size = 18.dp,
+                            modifier = Modifier.border(0.5.dp, palette.hairline, RoundedCornerShape(4.dp)),
+                        )
+                    }
+
+                    Text(
+                        text = cleanProfileName(profile.name),
+                        fontSize = if (compact) 13.sp else 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+
+                    if (isLockedDisplay) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_lock),
+                            contentDescription = null,
+                            tint = palette.warning,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.width(6.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
                     if (active) {
-                        val checkTint = if (activeDotColor.luminance() > 0.6f) Color.Black else Color.White
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(20.dp)
                                 .clip(CircleShape)
-                                .background(activeDotColor),
+                                .background(palette.accent),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 painter = painterResource(Res.drawable.ic_check),
                                 contentDescription = "Active",
-                                tint = checkTint,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    } else if (pingMs > 0) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0x25F59E0B))
-                                .border(0.8.dp, Color(0x60F59E0B), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        ) {
-                            Text(
-                                text = "ms $pingMs",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                ),
-                                color = Color(0xFFF59E0B),
+                                tint = Color.White,
+                                modifier = Modifier.size(12.dp),
                             )
                         }
                     }
@@ -287,17 +314,16 @@ internal fun ServerCard(
                     Box {
                         IconButton(
                             onClick = { menuOpen = true },
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(26.dp),
                         ) {
                             Icon(
                                 painter = painterResource(Res.drawable.ic_more_vert),
                                 contentDescription = "More",
-                                tint = Color(0xFF9CA3AF),
+                                tint = palette.textTertiary,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
 
-                        val isManagedAuth = !profile.isLocked && (profile.isNarcissus || profile.isUrnetwork || profile.isTunnelBear)
                         DropdownMenu(
                             expanded = menuOpen,
                             onDismissRequest = { menuOpen = false },
@@ -312,7 +338,7 @@ internal fun ServerCard(
                                     )
                                 }
                             }
-                            if (!isDefaultConfig) {
+                            if (!isDefaultConfig && !isLockedDisplay) {
                                 if (!isManagedAuth) {
                                     onEdit?.let {
                                         DropdownMenuItem(
@@ -345,8 +371,7 @@ internal fun ServerCard(
                                     onShareLocked?.let { shareLocked ->
                                         DropdownMenuItem(
                                             text = { Text(stringResource(Res.string.server_card_lock_and_share)) },
-                                            leadingIcon = { Icon(painterResource(Res.drawable.ic_lock), null, tint = Color(0xFFFF9500), modifier = Modifier.size(18.dp)) },
-                                            enabled = true,
+                                            leadingIcon = { Icon(painterResource(Res.drawable.ic_lock), null, tint = palette.warning, modifier = Modifier.size(18.dp)) },
                                             onClick = { menuOpen = false; shareLocked() },
                                         )
                                     }
@@ -374,133 +399,121 @@ internal fun ServerCard(
                 }
             }
 
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(5.dp))
 
-            // Middle Row: Address + Protocol + Copy Icon (Locked configs do NOT reveal IP or allow copying)
-            if (isDefaultConfig) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    Text(
-                        text = stringResource(Res.string.server_protected_sub),
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = Color(0xFF9CA3AF),
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Icon(
-                        painter = painterResource(Res.drawable.ic_lock),
-                        contentDescription = null,
-                        tint = Color(0xFFF59E0B),
-                        modifier = Modifier.size(13.dp),
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            platform.copyToClipboard("${profile.address}:${profile.port}")
-                            scope.launch { platform.toast(copiedToastText) }
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    Text(
-                        text = "${profile.protocol} • ${profile.address}:${profile.port}",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 11.5.sp,
-                        ),
-                        color = Color(0xFF9CA3AF),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Icon(
-                        painter = painterResource(Res.drawable.ic_content_paste),
-                        contentDescription = "Copy",
-                        tint = Color(0xFF9CA3AF),
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider(thickness = 0.5.dp, color = Color(0x20FFFFFF))
-            Spacer(Modifier.height(8.dp))
-
-            // Bottom Row: Signal & Ping + MTU on right; Download & Upload on left
+            // Middle Row: Clean protocol on right; protected label (locked) or clean monospace host:port (unlocked) on left
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Right in RTL: Signal bars + Ping + MTU
+                Text(
+                    text = formatProfileProtocol(profile),
+                    fontSize = 11.5.sp,
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+
+                if (!compact) {
+                    Spacer(Modifier.width(10.dp))
+                    if (isLockedDisplay) {
+                        Text(
+                            text = stringResource(Res.string.server_locked_sub_label),
+                            fontSize = 11.5.sp,
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else if (profile.address.isNotBlank() && profile.address != "-") {
+                        val endpoint = if (profile.port > 0) "${profile.address}:${profile.port}" else profile.address
+                        Text(
+                            text = ltrIsolate(endpoint),
+                            fontSize = 11.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    platform.copyToClipboard(endpoint)
+                                    scope.launch { platform.toast(copiedToastText) }
+                                }
+                                .padding(horizontal = 2.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
+            Spacer(Modifier.height(7.dp))
+
+            // Bottom Row: Signal & Ping + MTU on right; Download/Upload or Expiry on left
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onPingReal),
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(palette.cardSecondary)
+                        .clickable(onClick = onPingReal)
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     ServerSignalBars(level = signalLevel, color = pingColor)
                     Text(
-                        text = if (pingMs > 0) "$pingMs ms" else "---",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.5.sp,
-                        ),
+                        text = if (pingMs > 0) ltrIsolate("$pingMs ms") else "---",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
                         color = pingColor,
+                        maxLines = 1,
                     )
-                    val configMtu: Int? = remember(profile) {
-                        when (val src = profile.source) {
-                            is ProfileSource.Link -> {
-                                val mtuMatch = Regex("""[?&#]mtu=(\d+)""", RegexOption.IGNORE_CASE).find(src.link)
-                                mtuMatch?.groupValues?.get(1)?.toIntOrNull()
-                            }
-                            is ProfileSource.RawJson -> {
-                                val mtuMatch = Regex(""""mtu"\s*:\s*(\d+)""").find(src.json)
-                                mtuMatch?.groupValues?.get(1)?.toIntOrNull()
-                            }
-                            else -> null
-                        }
-                    }
-                    if (configMtu != null) {
-                        Spacer(Modifier.width(4.dp))
+                    if (!compact && configMtu != null) {
                         Text(
-                            text = "MTU: $configMtu",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            color = Color(0xFF9CA3AF),
+                            text = ltrIsolate("· MTU $configMtu"),
+                            fontSize = 11.sp,
+                            color = palette.textSecondary,
+                            maxLines = 1,
                         )
                     }
                 }
 
-                // Left in RTL: Download & Upload traffic
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = "↓ ${formatBytes(profile.bytesDown)}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
+                if (!compact) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "↓ ${ltrIsolate(formatBytes(profile.bytesDown))}",
                             fontSize = 11.sp,
-                        ),
-                        color = Color(0xFF06B6D4),
-                    )
-                    Text(
-                        text = "↑ ${formatBytes(profile.bytesUp)}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Monospace,
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "↑ ${ltrIsolate(formatBytes(profile.bytesUp))}",
                             fontSize = 11.sp,
-                        ),
-                        color = personalization.connectColor ?: (if (isNoir) Color(0xFFE2E8F0) else Color(0xFFF72585)),
-                    )
+                            fontFamily = FontFamily.Monospace,
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                } else {
+                    profile.expiresAt?.let { exp ->
+                        ExpiryCountdownBadge(
+                            expiresAt = exp,
+                            isDark = palette.isDark,
+                            fontSize = 10.sp,
+                        )
+                    }
                 }
             }
         }
@@ -514,15 +527,15 @@ private fun ServerSignalBars(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.height(13.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = modifier.height(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(1.8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        listOf(3.5.dp, 6.5.dp, 9.5.dp, 12.5.dp).forEachIndexed { index, h ->
-            val barColor = if (index <= level) color else color.copy(alpha = 0.25f)
+        listOf(4.dp, 7.5.dp, 11.dp).forEachIndexed { index, h ->
+            val barColor = if (index < level) color else color.copy(alpha = 0.25f)
             Box(
                 modifier = Modifier
-                    .width(3.dp)
+                    .width(2.8.dp)
                     .height(h)
                     .clip(RoundedCornerShape(1.dp))
                     .background(barColor),
@@ -540,8 +553,7 @@ fun ExpiryCountdownBadge(
     fontWeight: FontWeight = FontWeight.Bold,
 ) {
     var now by remember(expiresAt) { mutableLongStateOf(currentTimeMillis()) }
-    val motionPaused = dev.valid7996.narcicgeteway.ui.theme.LocalMotionBudget.current ==
-        dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Paused
+    val motionPaused = LocalMotionBudget.current == MotionBudget.Paused
 
     dev.valid7996.narcicgeteway.ui.components.WhileStarted(expiresAt, motionPaused) {
         if (motionPaused) return@WhileStarted
@@ -549,7 +561,6 @@ fun ExpiryCountdownBadge(
             now = currentTimeMillis()
             val remainingMs = expiresAt - now
             if (remainingMs <= 0) break
-            // When >= 24h remain, only days/hours/minutes are shown, so minute-aligned ticks preserve display cleanly at 1/60th wakeups.
             val waitMs = if (remainingMs >= 24L * 3_600_000L) {
                 (remainingMs % 60_000L).let { if (it == 0L) 60_000L else it }.coerceAtLeast(1_000L)
             } else {
@@ -571,17 +582,12 @@ fun ExpiryCountdownBadge(
 
         val formatted = when {
             days > 0 -> {
-                if (hours > 0) stringResource(Res.string.card_countdown_days_hours_mins, days, hours, minutes) else stringResource(Res.string.card_countdown_days_mins, days, minutes)
+                if (hours > 0) stringResource(Res.string.card_countdown_days_hours_mins, days, hours, minutes)
+                else stringResource(Res.string.card_countdown_days_mins, days, minutes)
             }
-            hours > 0 -> {
-                stringResource(Res.string.card_countdown_hours_mins_secs, hours, minutes, seconds)
-            }
-            minutes > 0 -> {
-                stringResource(Res.string.card_countdown_mins_secs, minutes, seconds)
-            }
-            else -> {
-                stringResource(Res.string.card_countdown_secs, seconds)
-            }
+            hours > 0 -> stringResource(Res.string.card_countdown_hours_mins_secs, hours, minutes, seconds)
+            minutes > 0 -> stringResource(Res.string.card_countdown_mins_secs, minutes, seconds)
+            else -> stringResource(Res.string.card_countdown_secs, seconds)
         }
         val color = when {
             remainingMs < 10 * 60_000L -> Color(0xFFFF3B30)
@@ -600,5 +606,3 @@ fun ExpiryCountdownBadge(
         modifier = modifier,
     )
 }
-
-
