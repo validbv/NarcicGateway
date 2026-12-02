@@ -109,6 +109,15 @@ open class NrgWidgetProvider : AppWidgetProvider() {
                     )
                     ctx.startActivity(connectIntent(ctx))
                 }
+                is StartPlanner.Plan.NeedsTunnelBearAuth -> {
+                    dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                    ctx.startActivity(connectIntent(ctx))
+                }
                 else -> {
                     ctx.startActivity(connectIntent(ctx))
                 }

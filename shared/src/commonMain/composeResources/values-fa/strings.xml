@@ -14,7 +14,7 @@
     <string name="servers_add_manual">افزودن دستی (Xray)</string>
     <string name="servers_add_custom">کانفیگ سفارشی (JSON)</string>
     <string name="servers_imported">%1$d سرور اضافه شد</string>
-    <string name="servers_add_file">از فایل (.ovpn، .conf، .json)</string>
+    <string name="servers_add_file">از فایل (.ovpn، .ovpn.txt، .conf، .json)</string>
     <string name="ovpn_credentials_title">ورود OpenVPN</string>
     <string name="ovpn_credentials_body">%1$s نام کاربری و رمز عبور می‌خواهد.</string>
     <string name="ovpn_username">نام کاربری</string>
@@ -3027,4 +3027,9 @@
     <string name="tile_urnetwork_title">URnetwork</string>
     <string name="tile_urnetwork_sub">حساب رایگان، ۳۰ گیگ در روز، مکان و مصرف</string>
     <string name="urnetwork_settings_subtitle">حساب URnetwork، سهمیه روزانه و مکان خروج</string>
+    <string name="tile_tunnelbear_title">TunnelBear (OpenVPN)</string>
+    <string name="tile_tunnelbear_sub">افزودن پروفایل حساب، ساخت حساب و تنظیمات اتصال TCP 7011</string>
+    <string name="tunnelbear_settings_subtitle">افزودن پروفایل حساب TunnelBear، احراز هویت و حالت ضدفیلتر TCP 7011</string>
+    <string name="tunnelbear_profile_add_title">پروفایل حساب TunnelBear</string>
+    <string name="tunnelbear_add_sub">افزودن یا ساخت حساب کاربری برای فعال‌سازی ۴۷ کانفیگ TunnelBear</string>
 </resources>

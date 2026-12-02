@@ -69,3 +69,7 @@
 }
 
 -keep class com.therealaleph.mhrv.Native { *; }
+
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

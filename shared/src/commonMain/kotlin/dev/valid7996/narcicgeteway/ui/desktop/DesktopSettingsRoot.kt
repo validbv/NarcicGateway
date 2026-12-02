@@ -116,6 +116,8 @@ import dev.valid7996.narcicgeteway.shared.resources.tile_telegram_sub
 import dev.valid7996.narcicgeteway.shared.resources.tile_telegram_title
 import dev.valid7996.narcicgeteway.shared.resources.tile_tor_sub
 import dev.valid7996.narcicgeteway.shared.resources.tile_tor_title
+import dev.valid7996.narcicgeteway.shared.resources.tile_tunnelbear_sub
+import dev.valid7996.narcicgeteway.shared.resources.tile_tunnelbear_title
 import dev.valid7996.narcicgeteway.shared.resources.tile_ui_sub
 import dev.valid7996.narcicgeteway.shared.resources.tile_ui_title
 import dev.valid7996.narcicgeteway.shared.resources.tile_vpn_sub
@@ -214,6 +216,13 @@ fun DesktopSettingsRoot(
             icon = Res.drawable.ic_key,
             accent = Color(0xFFFF7139),
             onClick = { onOpen(SettingsPage.FirefoxVpn) },
+        ),
+        DesktopSettingTileItem(
+            title = stringResource(Res.string.tile_tunnelbear_title),
+            subtitle = stringResource(Res.string.tile_tunnelbear_sub),
+            icon = Res.drawable.ic_key,
+            accent = Color(0xFFEA7E20),
+            onClick = { onOpen(SettingsPage.TunnelBear) },
         ),
         if (platform.supportsPerAppProxy) {
             DesktopSettingTileItem(

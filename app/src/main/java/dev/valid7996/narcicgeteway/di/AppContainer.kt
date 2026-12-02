@@ -26,9 +26,13 @@ import libv2ray.Libv2ray
 
 class AppContainer(context: Context) {
     val settingsRepository: SettingsRepository = SettingsRepository(context)
+    val tunnelBearStore = AndroidKeyValueStore(context, "nrg_tunnelbear").also {
+        dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.install(it)
+    }
     val configRepository: ConfigRepository = ConfigRepository(AndroidKeyValueStore(context, "nrg_configs")).apply {
         ensureBuiltInNarcissusServers()
         ensureBuiltInUrnetworkServers()
+        ensureBuiltInTunnelBearServers()
         // The shipped subscriptions land on the first start and fetch their servers once.
         if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             ensureDefaultSubscriptions(autoFetch = true)
@@ -101,6 +105,12 @@ class AppContainer(context: Context) {
         }
         dev.valid7996.narcicgeteway.data.net.PingService.urnetworkProbe = { profiles ->
             dev.valid7996.narcicgeteway.ui.UrnetworkActionsAndroid.probeProfiles(context.applicationContext, profiles)
+        }
+        dev.valid7996.narcicgeteway.data.net.PingService.tunnelBearProbe = { profile ->
+            dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearLatencyProbe.measure(
+                host = profile.address,
+                splitTcp = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.useSplitTcp.value,
+            )
         }
 
         dev.valid7996.narcicgeteway.core.AutoSelect.readStatus = {

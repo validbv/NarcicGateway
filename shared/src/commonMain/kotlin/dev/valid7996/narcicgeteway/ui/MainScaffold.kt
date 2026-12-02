@@ -370,6 +370,10 @@ fun MainScaffold(
         dev.valid7996.narcicgeteway.ui.urnetwork.UrnetworkAuthDialogHost(
             onAuthCompleteAndConnect = onToggleConnection,
         )
+        dev.valid7996.narcicgeteway.ui.tunnelbear.TunnelBearAuthDialogHost(
+            repository = configRepository,
+            onAuthCompleteAndConnect = onToggleConnection,
+        )
         }
     }
 }

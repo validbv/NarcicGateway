@@ -181,4 +181,41 @@ class OvpnConfigTest {
         )
         assertEquals(OvpnConfig.Reason.NoRemote, reason("client\nproto udp\n<ca>\nx\n</ca>\n"))
     }
+
+    @Test
+    fun `tunnelbear ovpn and ovpn txt files resolve built-in CA without inline ca block`() {
+        assertTrue(OvpnConfig.isOvpnFileName("Germany.ovpn"))
+        assertTrue(OvpnConfig.isOvpnFileName("de.ovpn.txt"))
+        assertFalse(OvpnConfig.isOvpnFileName("config.json"))
+        assertEquals("de", OvpnConfig.stripOvpnExtension("de.ovpn.txt"))
+        assertEquals("Germany", OvpnConfig.stripOvpnExtension("Germany.OVPN"))
+
+        val tbOvpn = """
+            client
+            dev tun0
+            proto udp
+            remote de.lazerpenguin.com 443
+            resolv-retry infinite
+            nobind
+            persist-key
+            persist-tun
+            ca openvpn-server-ca.crt
+            auth-user-pass
+            cipher AES-256-CBC
+            auth SHA256
+            reneg-sec 0
+        """.trimIndent()
+        val info = OvpnConfig.inspect(tbOvpn)
+        assertEquals("de.lazerpenguin.com", info.host)
+        assertEquals(443, info.port)
+        assertTrue(info.needsCredentials)
+        assertFalse(info.hasInlineCredentials)
+
+        val e = endpoint(OvpnConfig.toSingBoxFragment(tbOvpn, name = "Germany"))
+        val certs = e["tls"]!!.jsonObject["certificate"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(
+            dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.CA_CERT_LINES,
+            certs,
+        )
+    }
 }

@@ -64,6 +64,7 @@ class DesktopConnectionManager(
     private val outerXrayDriver = XrayDriver()
     private val outerSingBoxDriver = SingBoxDriver()
     private var sshController: SshController? = null
+    @Volatile private var tunnelBearRelay: dev.valid7996.narcicgeteway.domain.tunnelbear.OpenVpnSplitRelay? = null
 
     private val tunController = TunController()
     private var monitorJob: Job? = null
@@ -100,6 +101,16 @@ class DesktopConnectionManager(
                 if (plan is DesktopPlanner.Plan.NeedsNarcissusAuth) {
                     VpnManager.onDisconnected()
                     dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                    return@launch
+                }
+                if (plan is DesktopPlanner.Plan.NeedsTunnelBearAuth) {
+                    VpnManager.onDisconnected()
+                    dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.requestAuth(
                         profileId = plan.profileId,
                         serverName = plan.remark,
                         autoConnectAfterAuth = true,
@@ -242,10 +253,19 @@ class DesktopConnectionManager(
                 IllegalStateException("ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید"),
             )
 
+            is DesktopPlanner.Plan.NeedsTunnelBearAuth -> Result.failure(
+                IllegalStateException("ابتدا نام کاربری و رمز TunnelBear را وارد کنید"),
+            )
+
             is DesktopPlanner.Plan.Xray -> {
                 VpnManager.setActiveKind(plan.kind)
+                val tbPrepared = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearSessionHelper.prepareSession(plan.configJson)
+                if (tbPrepared.relay != null) {
+                    runCatching { tunnelBearRelay?.close() }
+                    tunnelBearRelay = tbPrepared.relay
+                }
                 val prepared = xrayDriver.prepareConfig(
-                    rawConfigJson = plan.configJson,
+                    rawConfigJson = tbPrepared.configJson,
                     preferredSocksPort = plan.socksPort,
                     preferredHttpPort = plan.httpPort,
                     allowLan = settings.proxySharing,
@@ -255,7 +275,7 @@ class DesktopConnectionManager(
                         remark = plan.remark,
                         socksPort = prepared.socksPort,
                         httpPort = prepared.httpPort,
-                        bypassHosts = ServerEndpointExtractor.extractHosts(plan.configJson),
+                        bypassHosts = ServerEndpointExtractor.extractHosts(plan.configJson) + tbPrepared.upstreamHosts,
                     )
                 }
             }
@@ -616,6 +636,8 @@ class DesktopConnectionManager(
         runCatching { sniSpoofDriver.stop() }
         runCatching { sshController?.stop() }
         sshController = null
+        runCatching { tunnelBearRelay?.close() }
+        tunnelBearRelay = null
         runCatching { outerTorDriver.stop() }
         runCatching { outerXrayDriver.stop() }
         runCatching { outerSingBoxDriver.stop() }

@@ -412,13 +412,23 @@ class ConfigRepository(private val store: KeyValueStore) {
         val fragment = OvpnConfig.toSingBoxFragment(text, name = name, username = username, password = password)
         val server = SingBoxJson.servers(fragment).firstOrNull()
             ?: throw IllegalArgumentException("no OpenVPN server in the profile")
-        val profile = VpnProfile.fromSingBox(
+        val parsedProfile = VpnProfile.fromSingBox(
             server = server,
             id = newId(),
             addedAt = currentTimeMillis(),
             subscriptionId = subscriptionId,
             name = name,
         )
+        val profile = if (dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.isTunnelBearHost(parsedProfile.address)) {
+            parsedProfile.copy(
+                countryCode = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers
+                    .countryCodeForHost(parsedProfile.address)?.lowercase()
+                    ?: parsedProfile.countryCode,
+                transportLabel = "TunnelBear · OpenVPN",
+            )
+        } else {
+            parsedProfile
+        }
         profile.toXrayConfigJson()
         _profiles.value =
             if (subscriptionId.isBlank()) listOf(profile) + _profiles.value else _profiles.value + profile
@@ -1693,6 +1703,10 @@ class ConfigRepository(private val store: KeyValueStore) {
                 val countryCount = syncUrnetworkServers(locations)
                 return@runCatching countryCount + 1
             }
+            if (id == DEFAULT_SUB_TUNNELBEAR) {
+                val synced = syncTunnelBearServers()
+                return@runCatching synced
+            }
             if (sub.url.isBlank()) return@runCatching 0
             if (id == DEFAULT_SUB_FIREFOX_VPN) {
                 val response = runCatching { fetch(sub.url, DEFAULT_UA) }
@@ -2244,6 +2258,94 @@ class ConfigRepository(private val store: KeyValueStore) {
     }
 
     /**
+     * Seeds the curated ready-to-use TunnelBear OpenVPN server list (47 countries in Narcic
+     * sing-box `openvpn-client` format) locally so users see them out of the box and are
+     * prompted for their TunnelBear credentials when connecting.
+     */
+    fun ensureBuiltInTunnelBearServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_TUNNELBEAR }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_TUNNELBEAR }
+        if (existingServers.isNotEmpty() && hasSub) return 0
+
+        val seeded = if (existingServers.isEmpty()) {
+            dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.buildProfiles(
+                addedAt = currentTimeMillis(),
+                subscriptionId = DEFAULT_SUB_TUNNELBEAR,
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            _profiles.value = _profiles.value + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_TUNNELBEAR }
+        val sub = Subscription(
+            id = DEFAULT_SUB_TUNNELBEAR,
+            name = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.ACCOUNT_URL,
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_TUNNELBEAR) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
+    fun syncBuiltInTunnelBearServers(): Int = syncTunnelBearServers()
+
+    private fun syncTunnelBearServers(): Int {
+        val now = currentTimeMillis()
+        val built = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.buildProfiles(
+            addedAt = now,
+            subscriptionId = DEFAULT_SUB_TUNNELBEAR,
+            splitTcp = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.useSplitTcp.value,
+        )
+        val existing = _profiles.value
+        val existingById = existing.associateBy { it.id }
+        val merged = built.map { fresh ->
+            val old = existingById[fresh.id]
+            if (old == null) fresh else fresh.copy(
+                addedAt = old.addedAt,
+                lastPingMs = old.lastPingMs,
+                bytesDown = old.bytesDown,
+                bytesUp = old.bytesUp,
+            )
+        }
+        val mergedIds = merged.map { it.id }.toSet()
+        val kept = existing.filterNot { it.subscriptionId == DEFAULT_SUB_TUNNELBEAR && it.id !in mergedIds }
+        _profiles.value = kept.filterNot { it.id in mergedIds } + merged
+        persistProfiles()
+        val count = merged.size
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_TUNNELBEAR }
+        val sub = Subscription(
+            id = DEFAULT_SUB_TUNNELBEAR,
+            name = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.ACCOUNT_URL,
+            enabled = true,
+            lastUpdated = now,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + subs
+        } else {
+            _subscriptions.value = subs.map {
+                if (it.id == DEFAULT_SUB_TUNNELBEAR) it.copy(url = sub.url, lastUpdated = now, serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return count
+    }
+
+    /**
      * Writes the shipped subscriptions when the store has none, and with [autoFetch] fetches their
      * servers once, quietly. Also syncs updated default subscription names/URLs and prunes retired
      * built-in subscriptions on app updates.
@@ -2332,8 +2434,10 @@ class ConfigRepository(private val store: KeyValueStore) {
 
         const val DEFAULT_SUB_URNW = dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.SUBSCRIPTION_ID
 
+        const val DEFAULT_SUB_TUNNELBEAR = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.SUBSCRIPTION_ID
+
         val DEFAULT_SUB_IDS: Set<String> by lazy {
-            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW
+            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR
         }
 
         fun isDefaultSubscription(id: String?): Boolean {

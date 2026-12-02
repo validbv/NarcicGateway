@@ -60,6 +60,12 @@ class StartPlanner(context: Context) {
             val reason: String? = null,
         ) : Plan
 
+        data class NeedsTunnelBearAuth(
+            val profileId: String,
+            val remark: String,
+            val reason: String? = null,
+        ) : Plan
+
         data class Failure(val message: String) : Plan
     }
 
@@ -89,6 +95,12 @@ class StartPlanner(context: Context) {
             if (!UrnetworkSupport.hasAccount(appContext)) {
                 return Plan.NeedsUrnetworkAuth(profile.id, profile.name)
             }
+        }
+        if (effective.isTunnelBear &&
+            !dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearConfig.hasInlineCredentials(effective) &&
+            !dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.hasUsableAccount()
+        ) {
+            return Plan.NeedsTunnelBearAuth(profile.id, profile.name)
         }
         effective.mhrvRelaySettings()?.let {
             if (!it.isValid) return Plan.Failure(appContext.getString(R.string.mhrv_missing_creds))

@@ -80,6 +80,7 @@ private var bentoCard: Boolean = false
     private var sstp: dev.valid7996.narcicgeteway.core.sstp.SstpController? = null
     private var narcissus: NarcissusController? = null
     private var urnetwork: UrnetworkController? = null
+    @Volatile private var tunnelBearRelay: dev.valid7996.narcicgeteway.domain.tunnelbear.OpenVpnSplitRelay? = null
     private var singBox: SingBoxEngine? = null
 
     private var singBoxLastUp = 0L
@@ -240,6 +241,16 @@ private var bentoCard: Boolean = false
                         reason = plan.reason,
                     )
                     VpnManager.onError("ابتدا حساب URnetwork را بسازید و وارد شوید")
+                    stopEverything()
+                }
+                is StartPlanner.Plan.NeedsTunnelBearAuth -> {
+                    dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                    VpnManager.onError("ابتدا نام کاربری و رمز TunnelBear را وارد کنید")
                     stopEverything()
                 }
                 is StartPlanner.Plan.Failure -> {
@@ -992,11 +1003,24 @@ private var bentoCard: Boolean = false
         finishConnected()
     }
 
+    private fun prepareTunnelBearRuntimeConfig(configJson: String): String {
+        val prepared = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearSessionHelper.prepareSession(
+            xrayConfigJson = configJson,
+            protectSocket = { sock -> protect(sock) },
+        )
+        if (prepared.relay != null) {
+            runCatching { tunnelBearRelay?.close() }
+            tunnelBearRelay = prepared.relay
+        }
+        return prepared.configJson
+    }
+
     private fun startProxyOnly(configJson: String, socksPort: Int) {
         killSwitchEnabled = false
         VpnManager.setActiveKind(kind)
         advance(VpnNotifications.Stage.Engine)
-        if (!XrayController.start(ported(configJson, socksPort))) {
+        val effectiveConfig = prepareTunnelBearRuntimeConfig(ported(configJson, socksPort))
+        if (!XrayController.start(effectiveConfig)) {
             VpnManager.onError(coreStartError())
             stopEverything()
             return
@@ -1032,6 +1056,7 @@ private var bentoCard: Boolean = false
                 xrayObj.toString()
             }.getOrDefault(configJson)
         }
+        effectiveConfig = prepareTunnelBearRuntimeConfig(effectiveConfig)
         val tunFd = if (useHevTun) 0 else descriptor.fd
         if (!XrayController.start(effectiveConfig, tunFd)) {
             VpnManager.onError(coreStartError())
@@ -1877,6 +1902,7 @@ private var bentoCard: Boolean = false
         sstp?.stop(); sstp = null
         narcissus?.stop(); narcissus = null
         urnetwork?.stop(); urnetwork = null
+        runCatching { tunnelBearRelay?.close() }; tunnelBearRelay = null
         singBox?.stop(); singBox = null
         socksShim?.stop(); socksShim = null
         outerPsiphon?.stop(); outerPsiphon = null

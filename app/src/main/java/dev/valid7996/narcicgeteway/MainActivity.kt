@@ -381,6 +381,7 @@ class MainActivity : ComponentActivity() {
                     )
                     dev.valid7996.narcicgeteway.ui.OpenConnectSsoDialog()
                     dev.valid7996.narcicgeteway.ui.NarcissusWebSignInDialog()
+                    dev.valid7996.narcicgeteway.ui.TunnelBearWebSignUpDialog()
                 }
             }
         }
@@ -443,6 +444,14 @@ class MainActivity : ComponentActivity() {
                 }
                 is StartPlanner.Plan.NeedsUrnetworkAuth -> {
                     dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                }
+                is StartPlanner.Plan.NeedsTunnelBearAuth -> {
+                    dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.requestAuth(
                         profileId = plan.profileId,
                         serverName = plan.remark,
                         autoConnectAfterAuth = true,

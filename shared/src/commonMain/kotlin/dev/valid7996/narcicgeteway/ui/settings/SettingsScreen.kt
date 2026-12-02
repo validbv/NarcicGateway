@@ -114,7 +114,7 @@ import dev.valid7996.narcicgeteway.ui.theme.resetPersonalization
 
 enum class SettingsPage {
     Root, Ui, Vpn, Core, Routing, PerApp, Mux, Fragment, Observatory, Advanced, Mode, Assets, SingBox,
-    DnsProtocols, WhiteDns, FirefoxVpn, Urnetwork, Tor, TorBridges, Ssh, Support, Privacy, Monitor, Ai, AiChat, IpScanner, TelegramProxy, Patt, Backup,
+    DnsProtocols, WhiteDns, FirefoxVpn, Urnetwork, TunnelBear, Tor, TorBridges, Ssh, Support, Privacy, Monitor, Ai, AiChat, IpScanner, TelegramProxy, Patt, Backup,
 }
 
 @Composable
@@ -202,6 +202,7 @@ fun SettingsScreen(
             SettingsPage.WhiteDns -> WhiteDnsSettingsPage(settings, contentPadding, modifier, onUpdate)
             SettingsPage.FirefoxVpn -> FirefoxVpnSettingsPage(contentPadding, modifier)
             SettingsPage.Urnetwork -> UrnetworkSettingsPage(contentPadding, modifier)
+            SettingsPage.TunnelBear -> TunnelBearSettingsPage(contentPadding, modifier, repository = configRepository)
             SettingsPage.Tor -> TorPage(settings, contentPadding, modifier, onUpdate) { page = it }
             SettingsPage.TorBridges -> TorBridgesScreen(settings, contentPadding, modifier, onUpdate)
             SettingsPage.Ssh -> SshPage(settings, contentPadding, modifier, onUpdate)
@@ -435,6 +436,7 @@ private fun RootPage(
                             MasonrySettingTile(title = stringResource(Res.string.tile_whitedns_title), subtitle = stringResource(Res.string.tile_whitedns_sub), icon = Res.drawable.ic_dns, accentColor = Color(0xFF6C8CFF), gradientColors = listOf(Color(0xFF111A3A), Color(0xFF0A1024)), borderColor = Color(0x606C8CFF), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeLeftMid, onClick = { onOpen(SettingsPage.WhiteDns) })
                             MasonrySettingTile(title = stringResource(Res.string.tile_firefox_vpn_title), subtitle = stringResource(Res.string.tile_firefox_vpn_sub), icon = Res.drawable.ic_key, accentColor = Color(0xFFFF7139), gradientColors = listOf(Color(0xFF3A1B0C), Color(0xFF1F0D05)), borderColor = Color(0x60FF7139), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.FirefoxVpn) })
                             MasonrySettingTile(title = stringResource(Res.string.tile_urnetwork_title), subtitle = stringResource(Res.string.tile_urnetwork_sub), icon = Res.drawable.ic_public, accentColor = Color(0xFF0EA5E9), gradientColors = listOf(Color(0xFF0B2536), Color(0xFF061420)), borderColor = Color(0x600EA5E9), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.Urnetwork) })
+                            MasonrySettingTile(title = stringResource(Res.string.tile_tunnelbear_title), subtitle = stringResource(Res.string.tile_tunnelbear_sub), icon = Res.drawable.ic_key, accentColor = Color(0xFFEA7E20), gradientColors = listOf(Color(0xFF361D09), Color(0xFF1D1004)), borderColor = Color(0x60EA7E20), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.TunnelBear) })
                             MasonrySettingTile(title = stringResource(Res.string.tile_per_app_title), subtitle = stringResource(Res.string.tile_per_app_sub), icon = Res.drawable.ic_menu, accentColor = Color(0xFF8B5CF6), gradientColors = listOf(Color(0xFF28114E), Color(0xFF16082C)), borderColor = Color(0x608B5CF6), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightTop, onClick = { onOpen(SettingsPage.PerApp) })
                             MasonrySettingTile(title = stringResource(Res.string.tile_ports_title), subtitle = stringResource(Res.string.tile_ports_sub), icon = Res.drawable.ic_tune, accentColor = Color(0xFF10B981), gradientColors = listOf(Color(0xFF0D2D20), Color(0xFF061811)), borderColor = Color(0x6010B981), minHeight = 150.dp, modifier = Modifier.width(160.dp), shape = shapeRightMid, onClick = { onOpen(SettingsPage.Core) })
                         }
@@ -482,6 +484,7 @@ private fun RootPage(
                         MasonryWideTile(title = stringResource(Res.string.tile_whitedns_title), subtitle = stringResource(Res.string.tile_whitedns_sub), icon = Res.drawable.ic_dns, accentColor = Color(0xFF6C8CFF), gradientColors = listOf(Color(0xFF111A3A), Color(0xFF0A1024)), borderColor = Color(0x606C8CFF), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.WhiteDns) })
                         MasonryWideTile(title = stringResource(Res.string.tile_firefox_vpn_title), subtitle = stringResource(Res.string.tile_firefox_vpn_sub), icon = Res.drawable.ic_key, accentColor = Color(0xFFFF7139), gradientColors = listOf(Color(0xFF3A1B0C), Color(0xFF1F0D05)), borderColor = Color(0x60FF7139), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.FirefoxVpn) })
                         MasonryWideTile(title = stringResource(Res.string.tile_urnetwork_title), subtitle = stringResource(Res.string.tile_urnetwork_sub), icon = Res.drawable.ic_public, accentColor = Color(0xFF0EA5E9), gradientColors = listOf(Color(0xFF0B2536), Color(0xFF061420)), borderColor = Color(0x600EA5E9), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Urnetwork) })
+                        MasonryWideTile(title = stringResource(Res.string.tile_tunnelbear_title), subtitle = stringResource(Res.string.tile_tunnelbear_sub), icon = Res.drawable.ic_key, accentColor = Color(0xFFEA7E20), gradientColors = listOf(Color(0xFF361D09), Color(0xFF1D1004)), borderColor = Color(0x60EA7E20), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.TunnelBear) })
                         MasonryWideTile(title = stringResource(Res.string.tile_per_app_title), subtitle = stringResource(Res.string.tile_per_app_sub), icon = Res.drawable.ic_menu, accentColor = Color(0xFF8B5CF6), gradientColors = listOf(Color(0xFF28114E), Color(0xFF16082C)), borderColor = Color(0x608B5CF6), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.PerApp) })
                         MasonryWideTile(title = stringResource(Res.string.tile_fragment_title), subtitle = stringResource(Res.string.tile_fragment_sub), icon = Res.drawable.ic_bolt, accentColor = Color(0xFF06B6D4), gradientColors = listOf(Color(0xFF072930), Color(0xFF03161A)), borderColor = Color(0x6006B6D4), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.Fragment) })
                         MasonryWideTile(title = stringResource(Res.string.tile_singbox_title), subtitle = stringResource(Res.string.tile_singbox_sub), icon = Res.drawable.ic_bolt, accentColor = Color(0xFFD946EF), gradientColors = listOf(Color(0xFF340B3B), Color(0xFF1C0520)), borderColor = Color(0x60D946EF), shape = RoundedCornerShape(20.dp), onClick = { onOpen(SettingsPage.SingBox) })
@@ -789,6 +792,17 @@ private fun RootPage(
                                 minHeight = 165.dp,
                                 shape = shapeLeftMid,
                                 onClick = { onOpen(SettingsPage.Urnetwork) },
+                            )
+                            MasonrySettingTile(
+                                title = stringResource(Res.string.tile_tunnelbear_title),
+                                subtitle = stringResource(Res.string.tile_tunnelbear_sub),
+                                icon = Res.drawable.ic_key,
+                                accentColor = Color(0xFFEA7E20),
+                                gradientColors = listOf(Color(0xFF361D09), Color(0xFF1D1004)),
+                                borderColor = Color(0x60EA7E20),
+                                minHeight = 165.dp,
+                                shape = shapeLeftMid,
+                                onClick = { onOpen(SettingsPage.TunnelBear) },
                             )
                             revealedTiles.filterIndexed { idx, _ -> idx % 2 == 0 }.forEachIndexed { colIdx, tile ->
                                 MasonrySettingTile(

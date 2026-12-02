@@ -98,8 +98,10 @@ class DesktopContainer {
         }
         DeviceIdentity.id = id
 
-        // Shipped subscriptions (when enabled for this build) and ready-to-use Firefox VPN servers load cleanly on startup
+        // Shipped subscriptions (when enabled for this build) and ready-to-use Firefox VPN + TunnelBear servers load cleanly on startup
+        dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.install(store)
         configRepository.ensureBuiltInNarcissusServers()
+        configRepository.ensureBuiltInTunnelBearServers()
         if (DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             configRepository.ensureDefaultSubscriptions(autoFetch = true)
         }
@@ -138,6 +140,12 @@ class DesktopContainer {
             narcissusActions.testConnection()
                 .onFailure { LogBus.append("W/Narcissus connection test failed: ${it.message}") }
                 .getOrNull()
+        }
+        PingService.tunnelBearProbe = { profile ->
+            dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearLatencyProbe.measure(
+                host = profile.address,
+                splitTcp = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.useSplitTcp.value,
+            )
         }
 
         AutoSelect.supportsPinning = false

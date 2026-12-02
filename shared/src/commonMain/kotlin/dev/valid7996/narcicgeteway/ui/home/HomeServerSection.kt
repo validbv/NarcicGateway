@@ -275,22 +275,26 @@ internal fun HomeServerSection(
                 platform.toast(importFailed)
                 return@launch
             }
-            val fileName = picked.name.substringBeforeLast('.').takeIf { it.isNotBlank() }
-            val namedOvpn = picked.name.endsWith(".ovpn", ignoreCase = true)
-            val info = runCatching {
-                dev.valid7996.narcicgeteway.domain.config.OvpnConfig
-                    .takeIf { namedOvpn || it.looksLikeOvpn(text) }?.inspect(text)
-            }
-            val ovpn = info.getOrNull()
-            if (ovpn != null && ovpn.needsCredentials && !ovpn.hasInlineCredentials) {
-                ovpnPrompt = Pair(text, fileName ?: ovpn.name)
-                return@launch
-            }
-            if (ovpn != null) {
-                repository.addOvpn(text, name = fileName ?: ovpn.name)
-                    .onSuccess { platform.toast(importedTemplate.format(1)) }
-                    .onFailure { platform.toast(it.message ?: importFailed) }
-                return@launch
+            when (val ovpnOutcome = dev.valid7996.narcicgeteway.ui.tunnelbear.tryImportOvpnOrTunnelBearFile(repository, picked.name, text)) {
+                is dev.valid7996.narcicgeteway.ui.tunnelbear.OvpnFileImportOutcome.Imported -> {
+                    platform.toast(importedTemplate.format(1))
+                    return@launch
+                }
+                is dev.valid7996.narcicgeteway.ui.tunnelbear.OvpnFileImportOutcome.PromptCredentials -> {
+                    ovpnPrompt = Pair(ovpnOutcome.text, ovpnOutcome.name)
+                    return@launch
+                }
+                is dev.valid7996.narcicgeteway.ui.tunnelbear.OvpnFileImportOutcome.AddFailed -> {
+                    platform.toast(ovpnOutcome.error.message ?: importFailed)
+                    return@launch
+                }
+                is dev.valid7996.narcicgeteway.ui.tunnelbear.OvpnFileImportOutcome.InspectFailed -> {
+                    if (ovpnOutcome.abort) {
+                        platform.toast(ovpnOutcome.error.message ?: importFailed)
+                        return@launch
+                    }
+                }
+                dev.valid7996.narcicgeteway.ui.tunnelbear.OvpnFileImportOutcome.NotOvpn -> Unit
             }
             if (tryHandleLocked(text)) return@launch
             repository.importText(text)
@@ -808,6 +812,14 @@ internal fun HomeServerSection(
             onSstp = {
                 showAdd = false
                 showSstp = true
+            },
+            onTunnelBear = {
+                showAdd = false
+                dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.requestAuth(
+                    profileId = "",
+                    serverName = "افزودن یا ساخت پروفایل حساب TunnelBear",
+                    autoConnectAfterAuth = false,
+                )
             },
             onTor = {
                 showAdd = false
@@ -1366,6 +1378,6 @@ private suspend fun pingOne(
         profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
         else -> profile.address
     }
-    val cc = if (ms > 0 && !isSpoof && !isSealed && !profile.isNarcissus && !profile.isUrnetwork) GeoLookup.countryOf(addressForGeo) else profile.countryCode
+    val cc = if (ms > 0 && !isSpoof && !isSealed && !profile.isNarcissus && !profile.isUrnetwork && !profile.isTunnelBear) GeoLookup.countryOf(addressForGeo) else profile.countryCode
     repository.setPing(profile.id, if (ms > 0) ms.toInt() else PingService.FAILED_PING, cc)
 }

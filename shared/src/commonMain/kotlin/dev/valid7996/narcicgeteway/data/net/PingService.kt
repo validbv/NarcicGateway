@@ -94,6 +94,12 @@ object PingService {
     @kotlin.concurrent.Volatile
     var urnetworkProbe: (suspend (List<VpnProfile>) -> Map<String, Long>)? = null
 
+    /** Measures TunnelBear OpenVPN TLS-over-split reachability and caches healthy backend IPs. */
+    @kotlin.concurrent.Volatile
+    var tunnelBearProbe: (suspend (VpnProfile) -> Long)? = null
+
+    private const val TUNNELBEAR_PROBE_CONCURRENCY = 8
+
     private val DNS_TUNNEL_KINDS = setOf(VpnManager.KIND_DNS_TUNNEL, VpnManager.KIND_MASTERDNS, VpnManager.KIND_WHITEDNS)
 
     private const val REAL_PING_CONCURRENCY = 16
@@ -223,13 +229,15 @@ object PingService {
         val targets = profiles.filterNot {
             ((it.isManagedTunnel && !it.isSingBoxConfig && !it.isSniSpoof && !it.isNoRootSniSpoof &&
                 !it.isMhrvRelay && !it.isSstp && !it.isDnsBasedTunnel && !it.isIkev2 &&
-                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork
+                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork || it.isTunnelBear
         }
         val aetherTargets = profiles.filter { it.isAether }
         val narcissusTargets = profiles.filter { it.isNarcissus }
         val urnetworkTargets = profiles.filter { it.isUrnetwork }
+        val tunnelBearTargets = profiles.filter { it.isTunnelBear }
         val aetherPermits = Semaphore(1)
-        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size
+        val tunnelBearPermits = Semaphore(TUNNELBEAR_PROBE_CONCURRENCY)
+        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size
         var done = 0
         val doneLock = Semaphore(1)
         onProgress(0, total)
@@ -237,6 +245,13 @@ object PingService {
             launch(Dispatchers.IO) {
                 // One core at a time: the cores share the exit proxy and the key files.
                 val ms = aetherPermits.withPermit { aetherDelay(profile, url) }
+                onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                doneLock.withPermit { onProgress(++done, total) }
+            }
+        }
+        val tunnelBearJobs = tunnelBearTargets.map { profile ->
+            launch(Dispatchers.IO) {
+                val ms = tunnelBearPermits.withPermit { tunnelBearDelay(profile, url) }
                 onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
                 doneLock.withPermit { onProgress(++done, total) }
             }
@@ -272,7 +287,7 @@ object PingService {
         // The engine stays up for the whole batch when some profile points at it, instead of starting and stopping around each probe.
         val batchLease = if (targets.any { it.isSniSpoof || it.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(it.address, it.port) }) rstaSpoofLease?.invoke() else null
         try {
-        (aetherJobs + narcissusJobs + urnetworkJobs + targets.map { profile ->
+        (aetherJobs + narcissusJobs + urnetworkJobs + tunnelBearJobs + targets.map { profile ->
             launch(Dispatchers.IO) {
                 val isSpoof = profile.isSniSpoof || profile.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(profile.address, profile.port)
                 val isSealed = profile.isLocked || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.Sealed
@@ -534,6 +549,7 @@ object PingService {
         if (effective.isDnsTunnel || effective.isMasterDns || effective.isWhiteDns) return dnsEngineDelay(effective, url)
         if (effective.isIkev2) return ikev2Delay(effective)
         if (effective.isOpenConnect) return openConnectDelay(effective)
+        if (effective.isTunnelBear) return tunnelBearDelay(effective, url)
         if (effective.isOpenVpn) {
             val config = runCatching { effective.toXrayConfigJson(forSpeedtest = true) }.getOrNull()
             // A request through the real core is the answer; a port that happens to be open is not.
@@ -714,5 +730,23 @@ object PingService {
         }
         val tls = tlsConnectMillis("api.bringyour.com", 443, 2_500)
         return profiles.associate { it.id to tls }
+    }
+
+    private suspend fun tunnelBearDelay(profile: VpnProfile, url: String): Long {
+        if (VpnManager.activeKind.value == VpnManager.KIND_XRAY &&
+            VpnManager.deviceVpnActive() &&
+            VpnManager.status.value.serverName == profile.name
+        ) {
+            val activeMs = realDelayOfActiveConnection(url)
+            if (activeMs > 0) return activeMs
+        }
+        val probe = tunnelBearProbe
+        if (probe != null) {
+            val ms = withTimeoutOrNull(12_000L) {
+                runCatching { probe(profile) }.getOrDefault(-1L)
+            } ?: -1L
+            if (ms > 0) return ms
+        }
+        return -1L
     }
 }

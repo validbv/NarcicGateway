@@ -297,18 +297,30 @@ internal fun ServerCard(
                             )
                         }
 
+                        val isManagedAuth = !profile.isLocked && (profile.isNarcissus || profile.isUrnetwork || profile.isTunnelBear)
                         DropdownMenu(
                             expanded = menuOpen,
                             onDismissRequest = { menuOpen = false },
                             shape = RoundedCornerShape(16.dp),
                         ) {
-                            if (!isDefaultConfig) {
+                            if (isManagedAuth) {
                                 onEdit?.let {
                                     DropdownMenuItem(
-                                        text = { Text(stringResource(Res.string.action_edit)) },
-                                        leadingIcon = { Icon(painterResource(Res.drawable.ic_edit), null, Modifier.size(18.dp)) },
+                                        text = { Text("پروفایل حساب و احراز هویت") },
+                                        leadingIcon = { Icon(painterResource(Res.drawable.ic_key), null, Modifier.size(18.dp)) },
                                         onClick = { menuOpen = false; it() },
                                     )
+                                }
+                            }
+                            if (!isDefaultConfig) {
+                                if (!isManagedAuth) {
+                                    onEdit?.let {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(Res.string.action_edit)) },
+                                            leadingIcon = { Icon(painterResource(Res.drawable.ic_edit), null, Modifier.size(18.dp)) },
+                                            onClick = { menuOpen = false; it() },
+                                        )
+                                    }
                                 }
                                 onRename?.let {
                                     DropdownMenuItem(

@@ -83,6 +83,7 @@ class DesktopPlanner(
         data class Aether(val remark: String, val profile: AetherProfile, val frontConfigJson: String?, val socksPort: Int) : Plan
         data class Narcissus(val remark: String, val profile: NarcissusProfile, val socksPort: Int) : Plan
         data class NeedsNarcissusAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
+        data class NeedsTunnelBearAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
         data class SniSpoof(
             val remark: String,
             val profile: SniSpoofProfile,
@@ -189,6 +190,13 @@ class DesktopPlanner(
 
         profile.urNetworkSettings()?.let {
             return Plan.Failure("هسته URnetwork در حال حاضر فقط روی نسخه اندروید پشتیبانی می‌شود")
+        }
+
+        if (!isCarrier && profile.isTunnelBear &&
+            !dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearConfig.hasInlineCredentials(profile) &&
+            !dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.hasUsableAccount()
+        ) {
+            return Plan.NeedsTunnelBearAuth(profile.id, displayName)
         }
 
         (profile.source as? ProfileSource.SingBoxConfig)?.let { src ->

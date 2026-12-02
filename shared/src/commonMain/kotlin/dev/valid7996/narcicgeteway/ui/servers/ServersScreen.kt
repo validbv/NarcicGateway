@@ -367,28 +367,24 @@ fun ServersScreen(
 
             if (tryHandleLocked(text)) return@launch
 
-            val fileName = picked.name.substringBeforeLast('.').takeIf { it.isNotBlank() }
-
-            val namedOvpn = picked.name.endsWith(".ovpn", ignoreCase = true)
-            val info = runCatching {
-                dev.valid7996.narcicgeteway.domain.config.OvpnConfig
-                    .takeIf { namedOvpn || it.looksLikeOvpn(text) }?.inspect(text)
-            }
-            info.onFailure {
-                toastImportFailure(it)
-
-                if (namedOvpn) return@launch
-            }
-            val ovpn = info.getOrNull()
-            if (ovpn != null && ovpn.needsCredentials && !ovpn.hasInlineCredentials) {
-                ovpnPrompt = OvpnPrompt(text = text, name = fileName ?: ovpn.name)
-                return@launch
-            }
-            if (ovpn != null) {
-                repository.addOvpn(text, name = fileName ?: ovpn.name)
-                    .onSuccess { platform.toast(getString(Res.string.servers_imported, 1)) }
-                    .onFailure { toastImportFailure(it) }
-                return@launch
+            when (val ovpnOutcome = dev.valid7996.narcicgeteway.ui.tunnelbear.tryImportOvpnOrTunnelBearFile(repository, picked.name, text)) {
+                is dev.valid7996.narcicgeteway.ui.tunnelbear.OvpnFileImportOutcome.Imported -> {
+                    platform.toast(getString(Res.string.servers_imported, 1))
+                    return@launch
+                }
+                is dev.valid7996.narcicgeteway.ui.tunnelbear.OvpnFileImportOutcome.PromptCredentials -> {
+                    ovpnPrompt = OvpnPrompt(text = ovpnOutcome.text, name = ovpnOutcome.name)
+                    return@launch
+                }
+                is dev.valid7996.narcicgeteway.ui.tunnelbear.OvpnFileImportOutcome.AddFailed -> {
+                    toastImportFailure(ovpnOutcome.error)
+                    return@launch
+                }
+                is dev.valid7996.narcicgeteway.ui.tunnelbear.OvpnFileImportOutcome.InspectFailed -> {
+                    toastImportFailure(ovpnOutcome.error)
+                    if (ovpnOutcome.abort) return@launch
+                }
+                dev.valid7996.narcicgeteway.ui.tunnelbear.OvpnFileImportOutcome.NotOvpn -> Unit
             }
             withContext(kotlinx.coroutines.Dispatchers.Default) { repository.importPasted(text) }
                 .onSuccess { r ->
@@ -684,7 +680,7 @@ fun ServersScreen(
                     ?.let { profile.name to it }
             },
             onRename = { renameTarget = profile }.takeUnless { profile.isLocked || repository.isDefaultSubscription(profile.subscriptionId) },
-            onEdit = { editTarget = profile }.takeUnless { profile.isLocked || (repository.isDefaultSubscription(profile.subscriptionId) && !profile.isNarcissus && !profile.isUrnetwork) },
+            onEdit = { editTarget = profile }.takeUnless { profile.isLocked || (repository.isDefaultSubscription(profile.subscriptionId) && !profile.isNarcissus && !profile.isUrnetwork && !profile.isTunnelBear) },
             onMoveGroup = { moveTarget = profile },
             onPingTcp = {
                 scope.launch(kotlinx.coroutines.Dispatchers.Default) {
@@ -708,7 +704,7 @@ fun ServersScreen(
                         profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
                         else -> profile.address
                     }
-                    val cc = if (ms > 0 && !isSpoof && !isSealed && !profile.isNarcissus && !profile.isUrnetwork) GeoLookup.countryOf(addressForGeo) else profile.countryCode
+                    val cc = if (ms > 0 && !isSpoof && !isSealed && !profile.isNarcissus && !profile.isUrnetwork && !profile.isTunnelBear) GeoLookup.countryOf(addressForGeo) else profile.countryCode
                     repository.setPing(profile.id, if (ms > 0) ms.toInt() else PingService.FAILED_PING, cc)
                 }
             },
@@ -728,7 +724,7 @@ fun ServersScreen(
                         profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
                         else -> profile.address
                     }
-                    val cc = if (ms > 0 && !isSpoof && !isSealed && !profile.isNarcissus && !profile.isUrnetwork) GeoLookup.countryOf(addressForGeo) else profile.countryCode
+                    val cc = if (ms > 0 && !isSpoof && !isSealed && !profile.isNarcissus && !profile.isUrnetwork && !profile.isTunnelBear) GeoLookup.countryOf(addressForGeo) else profile.countryCode
                     repository.setPing(profile.id, if (ms > 0) ms.toInt() else PingService.FAILED_PING, cc)
                 }
             },
@@ -1578,7 +1574,7 @@ fun ServersScreen(
                                 ?.let { profile.name to it }
                         },
                         onRename = { renameTarget = profile }.takeUnless { profile.isLocked || repository.isDefaultSubscription(profile.subscriptionId) },
-                        onEdit = { editTarget = profile }.takeUnless { profile.isLocked || (repository.isDefaultSubscription(profile.subscriptionId) && !profile.isNarcissus && !profile.isUrnetwork) },
+                        onEdit = { editTarget = profile }.takeUnless { profile.isLocked || (repository.isDefaultSubscription(profile.subscriptionId) && !profile.isNarcissus && !profile.isUrnetwork && !profile.isTunnelBear) },
                         onMoveGroup = { moveTarget = profile },
                         onPingTcp = {
                             scope.launch(kotlinx.coroutines.Dispatchers.Default) {
@@ -1602,7 +1598,7 @@ fun ServersScreen(
                                     profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
                                     else -> profile.address
                                 }
-                                val cc = if (ms > 0 && !isSpoof && !isSealed && !profile.isNarcissus && !profile.isUrnetwork) GeoLookup.countryOf(addressForGeo) else profile.countryCode
+                                val cc = if (ms > 0 && !isSpoof && !isSealed && !profile.isNarcissus && !profile.isUrnetwork && !profile.isTunnelBear) GeoLookup.countryOf(addressForGeo) else profile.countryCode
                                 repository.setPing(profile.id, if (ms > 0) ms.toInt() else PingService.FAILED_PING, cc)
                             }
                         },
@@ -1622,7 +1618,7 @@ fun ServersScreen(
                                     profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
                                     else -> profile.address
                                 }
-                                val cc = if (ms > 0 && !isSpoof && !isSealed && !profile.isNarcissus && !profile.isUrnetwork) GeoLookup.countryOf(addressForGeo) else profile.countryCode
+                                val cc = if (ms > 0 && !isSpoof && !isSealed && !profile.isNarcissus && !profile.isUrnetwork && !profile.isTunnelBear) GeoLookup.countryOf(addressForGeo) else profile.countryCode
                                 repository.setPing(profile.id, if (ms > 0) ms.toInt() else PingService.FAILED_PING, cc)
                             }
                         },
@@ -1941,6 +1937,14 @@ fun ServersScreen(
             onSstp = {
                 showAddSheet = false
                 showSstp = true
+            },
+            onTunnelBear = {
+                showAddSheet = false
+                dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.requestAuth(
+                    profileId = "",
+                    serverName = "افزودن یا ساخت پروفایل حساب TunnelBear",
+                    autoConnectAfterAuth = false,
+                )
             },
             onTor = {
                 showAddSheet = false
@@ -2859,6 +2863,7 @@ internal fun AddServerSheet(
     onOpenConnect: () -> Unit,
     onIkev2: () -> Unit,
     onSstp: (() -> Unit)? = null,
+    onTunnelBear: (() -> Unit)? = null,
     onTor: () -> Unit,
     onSsh: () -> Unit,
     onSniSpoof: () -> Unit,
@@ -3098,6 +3103,9 @@ internal fun AddServerSheet(
                         onClick = onSstp,
                     )
                 }
+                if (onTunnelBear != null) {
+                    TunnelBearAddOptionCard(onClick = onTunnelBear)
+                }
 
                 OptionGroup(Res.string.add_group_chains)
                 GlassOptionCard(
@@ -3160,18 +3168,23 @@ internal fun AddServerSheet(
                         )
                     }
                 }
-                if (ServersUiConfig.SHOW_AETHER) {
+                if (ServersUiConfig.SHOW_AETHER || onTunnelBear != null) {
                     OptionGroup(Res.string.add_group_vpn)
-                    GlassOptionCard(
-                        title = stringResource(Res.string.aether_add_title),
-                        subtitle = stringResource(Res.string.aether_add_title_sub),
-                        icon = Res.drawable.ic_bolt,
-                        accentColor = Color(0xFF2088FF),
-                        iconTint = Color(0xFF38BDF8),
-                        gradientStart = Color(0xFF0C2442).copy(alpha = 0.90f),
-                        gradientEnd = Color(0xFF0A1A30).copy(alpha = 0.75f),
-                        onClick = onAether,
-                    )
+                    if (ServersUiConfig.SHOW_AETHER) {
+                        GlassOptionCard(
+                            title = stringResource(Res.string.aether_add_title),
+                            subtitle = stringResource(Res.string.aether_add_title_sub),
+                            icon = Res.drawable.ic_bolt,
+                            accentColor = Color(0xFF2088FF),
+                            iconTint = Color(0xFF38BDF8),
+                            gradientStart = Color(0xFF0C2442).copy(alpha = 0.90f),
+                            gradientEnd = Color(0xFF0A1A30).copy(alpha = 0.75f),
+                            onClick = onAether,
+                        )
+                    }
+                    if (onTunnelBear != null) {
+                        TunnelBearAddOptionCard(onClick = onTunnelBear)
+                    }
                 }
                 if (ServersUiConfig.SHOW_PROXY_CHAIN || ServersUiConfig.SHOW_CROSS_CHAIN) {
                     OptionGroup(Res.string.add_group_chains)
@@ -3279,6 +3292,20 @@ internal fun AddServerSheet(
             }
         }
     }
+}
+
+@Composable
+private fun TunnelBearAddOptionCard(onClick: () -> Unit) {
+    GlassOptionCard(
+        title = stringResource(Res.string.tunnelbear_profile_add_title),
+        subtitle = stringResource(Res.string.tunnelbear_add_sub),
+        icon = Res.drawable.ic_key,
+        accentColor = Color(0xFFEA7E20),
+        iconTint = Color(0xFFFBBF24),
+        gradientStart = Color(0xFF361D09).copy(alpha = 0.90f),
+        gradientEnd = Color(0xFF1D1004).copy(alpha = 0.75f),
+        onClick = onClick,
+    )
 }
 
 @Composable

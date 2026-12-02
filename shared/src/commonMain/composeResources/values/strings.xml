@@ -15,7 +15,7 @@
     <string name="servers_add_manual">Add manually (Xray)</string>
     <string name="servers_add_custom">Custom config (JSON)</string>
     <string name="servers_imported">Imported %1$d server(s)</string>
-    <string name="servers_add_file">From a file (.ovpn, .conf, .json)</string>
+    <string name="servers_add_file">From a file (.ovpn, .ovpn.txt, .conf, .json)</string>
     <string name="ovpn_credentials_title">OpenVPN sign-in</string>
     <string name="ovpn_credentials_body">%1$s asks for a username and password.</string>
     <string name="ovpn_username">Username</string>
@@ -3033,4 +3033,9 @@
     <string name="tile_urnetwork_title">URnetwork</string>
     <string name="tile_urnetwork_sub">Free account, 30 GB a day, locations &amp; usage</string>
     <string name="urnetwork_settings_subtitle">URnetwork account, daily data &amp; exit location</string>
+    <string name="tile_tunnelbear_title">TunnelBear (OpenVPN)</string>
+    <string name="tile_tunnelbear_sub">Account profiles, signup &amp; TCP 7011 split relay</string>
+    <string name="tunnelbear_settings_subtitle">Manage TunnelBear account profiles, authentication &amp; TCP 7011 mode</string>
+    <string name="tunnelbear_profile_add_title">TunnelBear account profile</string>
+    <string name="tunnelbear_add_sub">Add or create a TunnelBear account so the 47 TunnelBear configs can connect</string>
 </resources>

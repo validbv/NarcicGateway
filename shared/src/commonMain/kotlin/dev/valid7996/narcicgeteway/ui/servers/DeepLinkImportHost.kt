@@ -219,7 +219,11 @@ fun DeepLinkImportHost(repository: ConfigRepository, onImported: () -> Unit) {
 
                 if (req is DeepLinkRequest.ConfigText && dev.valid7996.narcicgeteway.domain.config.OvpnConfig.looksLikeOvpn(req.text)) {
                     val ovpn = runCatching { dev.valid7996.narcicgeteway.domain.config.OvpnConfig.inspect(req.text) }.getOrNull()
-                    if (ovpn != null && ovpn.needsCredentials && !ovpn.hasInlineCredentials) {
+                    if (ovpn != null &&
+                        ovpn.needsCredentials &&
+                        !ovpn.hasInlineCredentials &&
+                        !dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.isTunnelBearHost(ovpn.host)
+                    ) {
                         ovpnPrompt = req.text to ovpn.name
                         return@TextButton
                     }

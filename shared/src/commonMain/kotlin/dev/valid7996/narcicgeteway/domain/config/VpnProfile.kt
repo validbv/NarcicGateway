@@ -174,6 +174,9 @@ data class VpnProfile(
 
     val isUrnetwork: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Urnetwork)
 
+    val isTunnelBear: Boolean
+        get() = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.isTunnelBearProfile(this)
+
     val isProxyChain: Boolean get() = source is ProfileSource.ProxyChain
 
     val isAutoSelect: Boolean get() = source is ProfileSource.AutoSelect
@@ -1011,6 +1014,7 @@ data class VpnProfile(
             subscriptionId: String = "",
             name: String? = null,
             link: String? = null,
+            countryCode: String? = null,
         ): VpnProfile = VpnProfile(
             id = id,
             name = name?.takeIf { it.isNotBlank() } ?: server.tag,
@@ -1022,6 +1026,7 @@ data class VpnProfile(
             source = ProfileSource.SingBox(json = server.fragment, carrier = server.tag, link = link),
             addedAt = addedAt,
             subscriptionId = subscriptionId,
+            countryCode = countryCode,
         )
 
         fun fromSingBoxConfig(
