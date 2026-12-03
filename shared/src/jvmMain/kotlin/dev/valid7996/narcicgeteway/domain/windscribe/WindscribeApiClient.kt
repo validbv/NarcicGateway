@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+
 package dev.valid7996.narcicgeteway.domain.windscribe
 
 import dev.valid7996.narcicgeteway.core.LogBus
@@ -30,7 +32,7 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.Base64
+import kotlin.io.encoding.Base64
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocket
@@ -60,6 +62,12 @@ object WindscribeApiClient {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val secureRandom = SecureRandom()
+    private val lenientBase64 = Base64.Default.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)
+
+    private fun encodeBase64(bytes: ByteArray): String = Base64.Default.encode(bytes)
+
+    private fun decodeBase64(encoded: String): ByteArray =
+        lenientBase64.decode(encoded.filterNot { it.isWhitespace() })
 
     data class AuthTokenResponse(
         val token: String,
@@ -77,17 +85,17 @@ object WindscribeApiClient {
         val pub = ByteArray(X25519.POINT_SIZE)
         X25519.scalarMultBase(priv, 0, pub, 0)
         return WgKeyPair(
-            privateKeyBase64 = Base64.getEncoder().encodeToString(priv),
-            publicKeyBase64 = Base64.getEncoder().encodeToString(pub),
+            privateKeyBase64 = encodeBase64(priv),
+            publicKeyBase64 = encodeBase64(pub),
         )
     }
 
     fun deriveWireGuardPublicKey(privateKeyBase64: String): String {
-        val priv = Base64.getDecoder().decode(privateKeyBase64.trim())
+        val priv = decodeBase64(privateKeyBase64)
         require(priv.size == X25519.SCALAR_SIZE) { "Invalid WireGuard private key size" }
         val pub = ByteArray(X25519.POINT_SIZE)
         X25519.scalarMultBase(priv, 0, pub, 0)
-        return Base64.getEncoder().encodeToString(pub)
+        return encodeBase64(pub)
     }
 
     /**
@@ -102,7 +110,7 @@ object WindscribeApiClient {
         val octets = parts[0].split('.').map { it.toInt().also { b -> require(b in 0..255) } }
         require(octets.size == 4)
         val network = octets.fold(0L) { acc, b -> (acc shl 8) or b.toLong() }
-        val pubBytes = Base64.getDecoder().decode(publicKeyBase64.trim())
+        val pubBytes = decodeBase64(publicKeyBase64)
         require(pubBytes.size == 32)
         val digest = MessageDigest.getInstance("SHA-256").digest(pubBytes)
         val hash32 = (0 until 4).fold(0L) { acc, i -> (acc shl 8) or (digest[i].toLong() and 0xFFL) }
@@ -218,16 +226,15 @@ object WindscribeApiClient {
             params = linkedMapOf("type" to "openvpn"),
             bearerToken = token,
         )
-        val rawUser = Base64.getDecoder().decode(credData.str("username").orEmpty()).decodeToString()
-        val rawPass = Base64.getDecoder().decode(credData.str("password").orEmpty()).decodeToString()
+        val rawUser = decodeBase64(credData.str("username").orEmpty()).decodeToString()
+        val rawPass = decodeBase64(credData.str("password").orEmpty()).decodeToString()
         val rawTemplateB64 = requestRaw(
             method = "GET",
             path = "ServerConfigs",
             params = linkedMapOf("ovpn_version" to "2.6.0"),
             bearerToken = token,
         )
-        val cleanB64 = rawTemplateB64.filterNot { it.isWhitespace() }
-        val template = Base64.getDecoder().decode(cleanB64).decodeToString()
+        val template = decodeBase64(rawTemplateB64).decodeToString()
         if (rawUser.isBlank() || rawPass.isBlank() || !template.contains("<ca>", ignoreCase = true)) {
             throw WindscribeException(WindscribeError.CONFIG, WindscribeErrorMessages.localized(WindscribeError.CONFIG))
         }
@@ -633,8 +640,7 @@ object WindscribeApiClient {
     }
 
     private fun decodeCaptchaArt(raw: String): String {
-        val trimmed = raw.trim()
-        val decoded = runCatching { Base64.getDecoder().decode(trimmed.replace("\n", "").replace("\r", "")).decodeToString() }.getOrNull()
+        val decoded = runCatching { decodeBase64(raw).decodeToString() }.getOrNull()
             ?: return raw
         val printable = decoded.isNotBlank() && decoded.all { it == '\n' || it == '\r' || it == '\t' || it in ' '..'~' }
         return if (printable && decoded.contains('\n')) decoded else raw

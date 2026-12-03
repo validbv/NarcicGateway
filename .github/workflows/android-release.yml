@@ -176,7 +176,7 @@ jobs:
             echo "keyPassword=$KEY_PW"; echo "keyAlias=$ALIAS"; } > keystore.properties
 
       - name: Test and build
-        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=false
+        run: bash tools/gradle-ci.sh :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=false
 
       - name: Name them for people
         run: |
@@ -238,7 +238,7 @@ jobs:
           done
 
       - name: Build with default subscriptions
-        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=true
+        run: bash tools/gradle-ci.sh :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Name the with-config APKs
         run: |
