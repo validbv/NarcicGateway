@@ -333,6 +333,7 @@ class MainActivity : ComponentActivity() {
                     dev.valid7996.narcicgeteway.ui.servers.LocalAetherActions provides aetherActions,
                     dev.valid7996.narcicgeteway.ui.servers.LocalNarcissusActions provides (application as NrgSecureApp).container.narcissusControlHost.actions,
                     dev.valid7996.narcicgeteway.ui.servers.LocalUrnetworkActions provides urnetworkActions,
+                    dev.valid7996.narcicgeteway.domain.windscribe.LocalWindscribeActions provides (application as NrgSecureApp).container.windscribeActions,
                 ) {
                     val aiBridge = androidx.compose.runtime.remember {
                         dev.valid7996.narcicgeteway.ai.AndroidAiBridge.create(
@@ -456,6 +457,14 @@ class MainActivity : ComponentActivity() {
                 }
                 is StartPlanner.Plan.NeedsTunnelBearAuth -> {
                     dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                }
+                is StartPlanner.Plan.NeedsWindscribeAuth -> {
+                    dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.requestAuth(
                         profileId = plan.profileId,
                         serverName = plan.remark,
                         autoConnectAfterAuth = true,

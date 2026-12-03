@@ -38,6 +38,7 @@ class DesktopContainer {
     val geoAssets = DesktopGeoAssets()
     val platform = DesktopPlatform(geoAssets)
     val aetherActions = DesktopAetherActions()
+    val windscribeActions = dev.valid7996.narcicgeteway.domain.windscribe.JvmWindscribeActions(configRepository)
     val narcissusDriver = dev.valid7996.narcicgeteway.desktop.engines.NarcissusDriver()
     val narcissusActions: dev.valid7996.narcicgeteway.domain.narcissus.NarcissusActions =
         dev.valid7996.narcicgeteway.domain.narcissus.JvmNarcissusActions(
@@ -98,10 +99,12 @@ class DesktopContainer {
         }
         DeviceIdentity.id = id
 
-        // Shipped subscriptions (when enabled for this build) and ready-to-use Firefox VPN + TunnelBear servers load cleanly on startup
+        // Shipped subscriptions (when enabled for this build) and ready-to-use Firefox VPN + TunnelBear + Windscribe servers load cleanly on startup
         dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.install(store)
+        dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.install(store)
         configRepository.ensureBuiltInNarcissusServers()
         configRepository.ensureBuiltInTunnelBearServers()
+        configRepository.ensureBuiltInWindscribeServers()
         if (DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             configRepository.ensureDefaultSubscriptions(autoFetch = true)
         }
@@ -146,6 +149,9 @@ class DesktopContainer {
                 host = profile.address,
                 splitTcp = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.useSplitTcp.value,
             )
+        }
+        PingService.windscribeProbe = { profile ->
+            dev.valid7996.narcicgeteway.domain.windscribe.WindscribeSessionManager.probeServer(profile)
         }
 
         AutoSelect.supportsPinning = false

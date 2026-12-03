@@ -65,6 +65,7 @@ class DesktopConnectionManager(
     private val outerSingBoxDriver = SingBoxDriver()
     private var sshController: SshController? = null
     @Volatile private var tunnelBearRelay: dev.valid7996.narcicgeteway.domain.tunnelbear.OpenVpnSplitRelay? = null
+    @Volatile private var windscribeRelay: dev.valid7996.narcicgeteway.domain.tunnelbear.OpenVpnSplitRelay? = null
 
     private val tunController = TunController()
     private var monitorJob: Job? = null
@@ -111,6 +112,16 @@ class DesktopConnectionManager(
                 if (plan is DesktopPlanner.Plan.NeedsTunnelBearAuth) {
                     VpnManager.onDisconnected()
                     dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                    return@launch
+                }
+                if (plan is DesktopPlanner.Plan.NeedsWindscribeAuth) {
+                    VpnManager.onDisconnected()
+                    dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.requestAuth(
                         profileId = plan.profileId,
                         serverName = plan.remark,
                         autoConnectAfterAuth = true,
@@ -257,6 +268,10 @@ class DesktopConnectionManager(
                 IllegalStateException("ابتدا نام کاربری و رمز TunnelBear را وارد کنید"),
             )
 
+            is DesktopPlanner.Plan.NeedsWindscribeAuth -> Result.failure(
+                IllegalStateException("ابتدا وارد حساب Windscribe شوید"),
+            )
+
             is DesktopPlanner.Plan.Xray -> {
                 VpnManager.setActiveKind(plan.kind)
                 val tbPrepared = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearSessionHelper.prepareSession(plan.configJson)
@@ -264,8 +279,13 @@ class DesktopConnectionManager(
                     runCatching { tunnelBearRelay?.close() }
                     tunnelBearRelay = tbPrepared.relay
                 }
+                val wsPrepared = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeSessionHelper.prepareSession(tbPrepared.configJson)
+                if (wsPrepared.relay != null) {
+                    runCatching { windscribeRelay?.close() }
+                    windscribeRelay = wsPrepared.relay
+                }
                 val prepared = xrayDriver.prepareConfig(
-                    rawConfigJson = tbPrepared.configJson,
+                    rawConfigJson = wsPrepared.configJson,
                     preferredSocksPort = plan.socksPort,
                     preferredHttpPort = plan.httpPort,
                     allowLan = settings.proxySharing,
@@ -275,7 +295,7 @@ class DesktopConnectionManager(
                         remark = plan.remark,
                         socksPort = prepared.socksPort,
                         httpPort = prepared.httpPort,
-                        bypassHosts = ServerEndpointExtractor.extractHosts(plan.configJson) + tbPrepared.upstreamHosts,
+                        bypassHosts = ServerEndpointExtractor.extractHosts(plan.configJson) + tbPrepared.upstreamHosts + wsPrepared.upstreamHosts,
                     )
                 }
             }
@@ -638,6 +658,8 @@ class DesktopConnectionManager(
         sshController = null
         runCatching { tunnelBearRelay?.close() }
         tunnelBearRelay = null
+        runCatching { windscribeRelay?.close() }
+        windscribeRelay = null
         runCatching { outerTorDriver.stop() }
         runCatching { outerXrayDriver.stop() }
         runCatching { outerSingBoxDriver.stop() }

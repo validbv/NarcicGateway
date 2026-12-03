@@ -64,6 +64,7 @@ import dev.valid7996.narcicgeteway.shared.resources.ic_dns
 import dev.valid7996.narcicgeteway.shared.resources.ic_home
 import dev.valid7996.narcicgeteway.shared.resources.ic_light_mode
 import dev.valid7996.narcicgeteway.shared.resources.ic_settings
+import dev.valid7996.narcicgeteway.shared.resources.nav_engines
 import dev.valid7996.narcicgeteway.shared.resources.nav_home
 import dev.valid7996.narcicgeteway.shared.resources.nav_servers
 import dev.valid7996.narcicgeteway.shared.resources.nav_settings
@@ -164,6 +165,15 @@ fun DesktopSidebarRail(
                             onClick = { onSelect(TopDestination.Servers) },
                         )
                     }
+                    SidebarNavItem(
+                        icon = Res.drawable.ic_bolt,
+                        label = stringResource(Res.string.nav_engines),
+                        subtitle = "ویندسکرایپ، فایرفاکس، URnetwork، تانل‌بیر",
+                        selected = current == TopDestination.Engines,
+                        palette = palette,
+                        isDark = isDark,
+                        onClick = { onSelect(TopDestination.Engines) },
+                    )
                     SidebarNavItem(
                         icon = Res.drawable.ic_settings,
                         label = stringResource(Res.string.nav_settings),

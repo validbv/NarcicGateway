@@ -4,6 +4,7 @@
     <string name="brand_tagline">Privado. Rápido. Tuyo.</string>
     <string name="nav_home">Inicio</string>
     <string name="nav_servers">Servidores</string>
+    <string name="nav_engines">Motores</string>
     <string name="servers_count">%1$d servidores</string>
     <string name="servers_add">Añadir servidor</string>
     <string name="servers_add_clipboard">Importar del portapapeles</string>

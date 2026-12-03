@@ -100,6 +100,10 @@ object PingService {
     @kotlin.concurrent.Volatile
     var tunnelBearProbe: (suspend (VpnProfile) -> Long)? = null
 
+    /** Measures Windscribe WireGuard/OpenVPN endpoint reachability/RTT across platforms. */
+    @kotlin.concurrent.Volatile
+    var windscribeProbe: (suspend (VpnProfile) -> Long)? = null
+
     private const val TUNNELBEAR_PROBE_CONCURRENCY = 8
 
     private val DNS_TUNNEL_KINDS = setOf(VpnManager.KIND_DNS_TUNNEL, VpnManager.KIND_MASTERDNS, VpnManager.KIND_WHITEDNS)
@@ -246,15 +250,16 @@ object PingService {
         val targets = profiles.filterNot {
             ((it.isManagedTunnel && !it.isSingBoxConfig && !it.isSniSpoof && !it.isNoRootSniSpoof &&
                 !it.isMhrvRelay && !it.isSstp && !it.isDnsBasedTunnel && !it.isIkev2 &&
-                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork || it.isTunnelBear
+                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork || it.isTunnelBear || it.isWindscribe
         }
         val aetherTargets = profiles.filter { it.isAether }
         val narcissusTargets = profiles.filter { it.isNarcissus }
         val urnetworkTargets = profiles.filter { it.isUrnetwork }
         val tunnelBearTargets = profiles.filter { it.isTunnelBear }
+        val windscribeTargets = profiles.filter { it.isWindscribe }
         val aetherPermits = Semaphore(1)
         val tunnelBearPermits = Semaphore(TUNNELBEAR_PROBE_CONCURRENCY)
-        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size
+        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size
         var done = 0
         val doneLock = Semaphore(1)
         onProgress(0, total)
@@ -273,6 +278,13 @@ object PingService {
                 val tunnelBearJobs = tunnelBearTargets.map { profile ->
                     launch(Dispatchers.IO) {
                         val ms = tunnelBearPermits.withPermit { tunnelBearDelay(profile, url) }
+                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
+                    }
+                }
+                val windscribeJobs = windscribeTargets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        val ms = tunnelBearPermits.withPermit { windscribeDelay(profile, url) }
                         onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
                         doneLock.withPermit { onProgress(++done, total) }
                     }
@@ -573,6 +585,7 @@ object PingService {
         if (effective.isIkev2) return ikev2Delay(effective)
         if (effective.isOpenConnect) return openConnectDelay(effective)
         if (effective.isTunnelBear) return tunnelBearDelay(effective, url)
+        if (effective.isWindscribe) return windscribeDelay(effective, url)
         if (effective.isOpenVpn) {
             val config = runCatching { effective.toXrayConfigJson(forSpeedtest = true) }.getOrNull()
             // A request through the real core is the answer; a port that happens to be open is not.
@@ -787,6 +800,31 @@ object PingService {
         val probe = tunnelBearProbe
         if (probe != null) {
             val ms = withTimeoutOrNull(12_000L) {
+                try {
+                    probe(profile)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                    -1L
+                }
+            } ?: -1L
+            if (ms > 0) return ms
+        }
+        return -1L
+    }
+
+    private suspend fun windscribeDelay(profile: VpnProfile, url: String): Long {
+        if (VpnManager.activeKind.value == VpnManager.KIND_XRAY &&
+            VpnManager.deviceVpnActive() &&
+            VpnManager.status.value.serverName == profile.name
+        ) {
+            val activeMs = realDelayOfActiveConnection(url)
+            if (activeMs > 0) return activeMs
+        }
+        val probe = windscribeProbe
+        if (probe != null) {
+            val ms = withTimeoutOrNull(8_000L) {
                 try {
                     probe(profile)
                 } catch (e: CancellationException) {

@@ -66,6 +66,12 @@ class StartPlanner(context: Context) {
             val reason: String? = null,
         ) : Plan
 
+        data class NeedsWindscribeAuth(
+            val profileId: String,
+            val remark: String,
+            val reason: String? = null,
+        ) : Plan
+
         data class Failure(val message: String) : Plan
     }
 
@@ -101,6 +107,11 @@ class StartPlanner(context: Context) {
             !dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.hasUsableAccount()
         ) {
             return Plan.NeedsTunnelBearAuth(profile.id, profile.name)
+        }
+        effective.windscribeSettings()?.let {
+            if (!dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.hasUsableAccount()) {
+                return Plan.NeedsWindscribeAuth(profile.id, profile.name)
+            }
         }
         effective.mhrvRelaySettings()?.let {
             if (!it.isValid) return Plan.Failure(appContext.getString(R.string.mhrv_missing_creds))
@@ -309,6 +320,22 @@ class StartPlanner(context: Context) {
         }
         val geoReady = GeoAssetsRepository(appContext).allPresent()
         val settings = settingsRepository.settings.value
+        profile.windscribeSettings()?.let { ws ->
+            return try {
+                kotlinx.coroutines.runBlocking {
+                    dev.valid7996.narcicgeteway.domain.windscribe.WindscribeSessionManager.prepareXrayConfig(
+                        profile = ws,
+                        options = settings.buildOptions(geoReady, carrier),
+                        availableServers = {
+                            configRepository.profiles.value.mapNotNull { it.windscribeSettings() }
+                        },
+                        syncServers = { nodes -> configRepository.syncWindscribeServers(nodes) },
+                    )
+                }
+            } catch (e: dev.valid7996.narcicgeteway.domain.windscribe.WindscribeException) {
+                throw IllegalStateException(e.message, e)
+            }
+        }
         if (profile.isAutoSelect) {
             val build = configRepository.buildAutoSelectConfig(
                 profile,

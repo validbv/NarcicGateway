@@ -1,0 +1,518 @@
+package dev.valid7996.narcicgeteway.ui.engines
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.valid7996.narcicgeteway.data.config.ConfigRepository
+import dev.valid7996.narcicgeteway.data.net.PingService
+import dev.valid7996.narcicgeteway.domain.config.VpnProfile
+import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
+import dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime
+import dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime
+import dev.valid7996.narcicgeteway.domain.windscribe.LocalWindscribeActions
+import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime
+import dev.valid7996.narcicgeteway.shared.resources.Res
+import dev.valid7996.narcicgeteway.shared.resources.nav_engines
+import dev.valid7996.narcicgeteway.ui.narcissus.NARCISSUS_ACCENT
+import dev.valid7996.narcicgeteway.ui.narcissus.NarcissusAccountsAndSignInSection
+import dev.valid7996.narcicgeteway.ui.narcissus.NarcissusBannerBox
+import dev.valid7996.narcicgeteway.ui.narcissus.NarcissusCoreSettingsSection
+import dev.valid7996.narcicgeteway.ui.narcissus.NarcissusStatusBanners
+import dev.valid7996.narcicgeteway.ui.narcissus.rememberNarcissusManagementState
+import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
+import dev.valid7996.narcicgeteway.ui.servers.LocalNarcissusActions
+import dev.valid7996.narcicgeteway.ui.servers.LocalUrnetworkActions
+import dev.valid7996.narcicgeteway.ui.servers.UrnetworkLocationUi
+import dev.valid7996.narcicgeteway.ui.theme.Personalization
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
+import dev.valid7996.narcicgeteway.ui.tunnelbear.TUNNELBEAR_ACCENT
+import dev.valid7996.narcicgeteway.ui.tunnelbear.TunnelBearManagementContent
+import dev.valid7996.narcicgeteway.ui.urnetwork.URNETWORK_ACCENT
+import dev.valid7996.narcicgeteway.ui.urnetwork.UrnetworkManagementPanel
+import dev.valid7996.narcicgeteway.ui.windscribe.WINDSCRIBE_ACCENT
+import dev.valid7996.narcicgeteway.ui.windscribe.WindscribeManagementPanel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
+
+enum class BuiltInEngineKind(
+    val title: String,
+    val subtitle: String,
+    val accent: Color,
+) {
+    Windscribe("Windscribe", "WireGuard · Amnezia · OpenVPN", WINDSCRIBE_ACCENT),
+    Firefox("Firefox VPN", "HTTP/3 · Fastly MASQUE", NARCISSUS_ACCENT),
+    Urnetwork("URnetwork", "۳۰ گیگ روزانه رایگان", URNETWORK_ACCENT),
+    TunnelBear("TunnelBear", "OpenVPN TCP 7011 Split", TUNNELBEAR_ACCENT),
+}
+
+fun engineKindForProfile(profile: VpnProfile?): BuiltInEngineKind? = when {
+    profile == null -> null
+    profile.isWindscribe || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_WINDSCRIBE -> BuiltInEngineKind.Windscribe
+    profile.isNarcissus || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_FIREFOX_VPN -> BuiltInEngineKind.Firefox
+    profile.isUrnetwork || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_URNW -> BuiltInEngineKind.Urnetwork
+    profile.isTunnelBear || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_TUNNELBEAR -> BuiltInEngineKind.TunnelBear
+    else -> null
+}
+
+/**
+ * Unified Engines hub hosting Windscribe, Firefox VPN (Narcissus), URnetwork, and TunnelBear
+ * between Servers and Settings — each with its own account auth, engine configs, and selectable server list.
+ */
+@Composable
+fun EnginesScreen(
+    repository: ConfigRepository,
+    contentPadding: PaddingValues,
+    personalization: Personalization,
+    onServerActivated: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = rememberNaturalPalette(amoled = personalization.amoledBlack)
+    val platform = LocalPlatform.current
+    val scope = rememberCoroutineScope()
+
+    val profiles by repository.profiles.collectAsStateWithLifecycle()
+    val activeId by repository.activeId.collectAsStateWithLifecycle()
+    val activeProfile = remember(profiles, activeId) { profiles.firstOrNull { it.id == activeId } }
+
+    var selectedEngineName by rememberSaveable {
+        mutableStateOf((engineKindForProfile(activeProfile) ?: BuiltInEngineKind.Windscribe).name)
+    }
+    LaunchedEffect(activeId) {
+        engineKindForProfile(activeProfile)?.let { kind ->
+            selectedEngineName = kind.name
+        }
+    }
+    val selectedEngine = runCatching { BuiltInEngineKind.valueOf(selectedEngineName) }
+        .getOrDefault(BuiltInEngineKind.Windscribe)
+
+    val wsAccounts by WindscribeRuntime.accounts.collectAsStateWithLifecycle()
+    val wsHasUsable = wsAccounts.any { it.sessionValid && it.sessionAuthHash.isNotBlank() }
+    val fxAccounts by NarcissusRuntime.accounts.collectAsStateWithLifecycle()
+    val fxHasUsable = fxAccounts.isNotEmpty()
+    val urnHasAccount by UrnetworkRuntime.hasAccount.collectAsStateWithLifecycle()
+    val tbAccounts by TunnelBearRuntime.accounts.collectAsStateWithLifecycle()
+    val tbHasAccount = tbAccounts.isNotEmpty()
+
+    val wsServers = remember(profiles) {
+        profiles.filter { it.isWindscribe || it.subscriptionId == ConfigRepository.DEFAULT_SUB_WINDSCRIBE }
+    }
+    val fxServers = remember(profiles) {
+        profiles.filter { it.isNarcissus || it.subscriptionId == ConfigRepository.DEFAULT_SUB_FIREFOX_VPN }
+    }
+    val urnServers = remember(profiles) {
+        profiles.filter { it.isUrnetwork || it.subscriptionId == ConfigRepository.DEFAULT_SUB_URNW }
+    }
+    val tbServers = remember(profiles) {
+        profiles.filter { it.isTunnelBear || it.subscriptionId == ConfigRepository.DEFAULT_SUB_TUNNELBEAR }
+    }
+
+    val currentServers = when (selectedEngine) {
+        BuiltInEngineKind.Windscribe -> wsServers
+        BuiltInEngineKind.Firefox -> fxServers
+        BuiltInEngineKind.Urnetwork -> urnServers
+        BuiltInEngineKind.TunnelBear -> tbServers
+    }
+
+    var searchQuery by rememberSaveable(selectedEngineName) { mutableStateOf("") }
+    val filteredServers = remember(currentServers, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) currentServers
+        else currentServers.filter { p ->
+            p.name.lowercase().contains(q) ||
+                p.address.lowercase().contains(q) ||
+                p.protocol.lowercase().contains(q) ||
+                (p.countryCode?.lowercase()?.contains(q) == true)
+        }
+    }
+
+    var pingingAll by remember { mutableStateOf(false) }
+    var pingProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var pingingSingleId by remember { mutableStateOf<String?>(null) }
+    var syncing by remember { mutableStateOf(false) }
+    var fxConfigExpanded by rememberSaveable { mutableStateOf(false) }
+
+    val wsActions = LocalWindscribeActions.current
+    val fxActions = LocalNarcissusActions.current
+    val urnActions = LocalUrnetworkActions.current
+
+    val headerSurface = if (palette.isDark) Color(0xFF121317) else Color(0xFFF9F9FB)
+    val cardColor = if (palette.isDark) Color(0xFF1C202E) else Color(0xFFF3F5FA)
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.bgCanvas),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(headerSurface)
+                .padding(top = contentPadding.calculateTopPadding()),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.nav_engines),
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
+                    )
+                    Surface(shape = CircleShape, color = palette.accentSoft) {
+                        Text(
+                            text = "۴ موتور · ${selectedEngine.title}",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.onAccentSoft,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+            ) {
+                val wideRow = maxWidth >= 560.dp
+                val chunked = BuiltInEngineKind.entries.chunked(if (wideRow) 4 else 2)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    chunked.forEach { rowKinds ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            rowKinds.forEach { kind ->
+                                val count = when (kind) {
+                                    BuiltInEngineKind.Windscribe -> wsServers.size
+                                    BuiltInEngineKind.Firefox -> fxServers.size
+                                    BuiltInEngineKind.Urnetwork -> urnServers.size
+                                    BuiltInEngineKind.TunnelBear -> tbServers.size
+                                }
+                                val ready = when (kind) {
+                                    BuiltInEngineKind.Windscribe -> wsHasUsable
+                                    BuiltInEngineKind.Firefox -> fxHasUsable
+                                    BuiltInEngineKind.Urnetwork -> urnHasAccount
+                                    BuiltInEngineKind.TunnelBear -> tbHasAccount
+                                }
+                                val isSelected = kind == selectedEngine
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isSelected) kind.accent.copy(alpha = if (palette.isDark) 0.22f else 0.14f) else palette.cardSurface,
+                                    border = BorderStroke(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = if (isSelected) kind.accent else palette.hairline,
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { selectedEngineName = kind.name },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.weight(1f),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (ready) Color(0xFF10B981) else kind.accent.copy(alpha = 0.65f)),
+                                            )
+                                            Text(
+                                                text = kind.title,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) kind.accent else palette.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Text(
+                                            text = count.toString(),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = palette.textSecondary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(thickness = 1.dp, color = palette.hairline)
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .weight(1f),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = contentPadding.calculateBottomPadding() + 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "engine-controls-${selectedEngine.name}") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    when (selectedEngine) {
+                        BuiltInEngineKind.Windscribe -> {
+                            WindscribeManagementPanel(
+                                cardColor = cardColor,
+                                repository = repository,
+                                showConnectionOptionsExpanded = false,
+                            )
+                        }
+
+                        BuiltInEngineKind.Firefox -> {
+                            if (fxActions == null) {
+                                NarcissusBannerBox(
+                                    text = "بخش مدیریت Firefox VPN (Narcissus) در این حالت در دسترس نیست.",
+                                    color = NARCISSUS_ACCENT,
+                                )
+                            } else {
+                                val fxState = rememberNarcissusManagementState(actions = fxActions)
+                                NarcissusStatusBanners(state = fxState, showIntroBanner = false)
+                                NarcissusAccountsAndSignInSection(
+                                    state = fxState,
+                                    accounts = fxAccounts,
+                                    cardColor = cardColor,
+                                    showRefreshHeader = true,
+                                )
+                                Surface(
+                                    color = cardColor,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { fxConfigExpanded = !fxConfigExpanded },
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "تنظیمات هسته و رله Firefox VPN",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            Text(
+                                                text = if (fxConfigExpanded) "بستن" else "تنظیم",
+                                                color = NARCISSUS_ACCENT,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                        if (fxConfigExpanded) {
+                                            HorizontalDivider()
+                                            NarcissusCoreSettingsSection(
+                                                state = fxState,
+                                                cardColor = cardColor,
+                                                includeAdvanced = true,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        BuiltInEngineKind.Urnetwork -> {
+                            UrnetworkManagementPanel(
+                                cardColor = cardColor,
+                                showExpandedConfig = false,
+                            )
+                        }
+
+                        BuiltInEngineKind.TunnelBear -> {
+                            TunnelBearManagementContent(
+                                cardColor = cardColor,
+                                repository = repository,
+                                showConnectionOptionsExpanded = false,
+                            )
+                        }
+                    }
+                }
+            }
+
+            val onSync: () -> Unit = {
+                if (!syncing) {
+                    syncing = true
+                    scope.launch(Dispatchers.IO) {
+                        try {
+                            when (selectedEngine) {
+                                BuiltInEngineKind.Windscribe -> {
+                                    if (wsActions != null && WindscribeRuntime.hasUsableAccount()) {
+                                        wsActions.refreshActiveAccountAndServers()
+                                            .onSuccess { c -> platform.toast("$c سرور Windscribe به‌روزرسانی شد") }
+                                            .onFailure { err -> platform.toast(err.message ?: "خطا در دریافت سرورها") }
+                                    } else {
+                                        repository.ensureBuiltInWindscribeServers()
+                                        platform.toast("فهرست پایه Windscribe همگام شد؛ برای سرورهای کامل وارد شوید")
+                                    }
+                                }
+                                BuiltInEngineKind.Firefox -> {
+                                    repository.updateSubscription(ConfigRepository.DEFAULT_SUB_FIREFOX_VPN)
+                                        .onSuccess { c -> platform.toast("$c سرور Firefox VPN همگام‌سازی شد") }
+                                        .onFailure {
+                                            repository.ensureBuiltInNarcissusServers()
+                                            platform.toast("لیست سرورهای Firefox VPN همگام شد")
+                                        }
+                                }
+                                BuiltInEngineKind.Urnetwork -> {
+                                    val c = urnActions?.syncServers() ?: 0
+                                    if (c > 0) platform.toast("$c کشور URnetwork به‌روزرسانی شد")
+                                    else {
+                                        repository.ensureBuiltInUrnetworkServers()
+                                        platform.toast("فهرست پایه URnetwork همگام شد")
+                                    }
+                                }
+                                BuiltInEngineKind.TunnelBear -> {
+                                    val c = repository.syncBuiltInTunnelBearServers()
+                                    platform.toast("$c سرور TunnelBear همگام‌سازی شد")
+                                }
+                            }
+                        } finally {
+                            syncing = false
+                        }
+                    }
+                }
+            }
+
+            engineServerListItems(
+                sectionTitle = "سرورهای ${selectedEngine.title}",
+                accent = selectedEngine.accent,
+                palette = palette,
+                servers = filteredServers,
+                activeId = activeId,
+                searchQuery = searchQuery,
+                onSearchChange = { searchQuery = it },
+                pingingAll = pingingAll,
+                pingProgress = pingProgress,
+                syncing = syncing,
+                pingingServerId = pingingSingleId,
+                onPingAll = {
+                    if (!pingingAll && filteredServers.isNotEmpty()) {
+                        pingingAll = true
+                        pingProgress = 0 to filteredServers.size
+                        scope.launch(Dispatchers.Default) {
+                            try {
+                                PingService.measureAll(
+                                    profiles = filteredServers,
+                                    useRealDelay = true,
+                                    concurrency = 8,
+                                    chainConfig = repository::chainProbeConfig,
+                                    detectCountry = false,
+                                    onProgress = { done, total -> pingProgress = done to total },
+                                ) { id, ms, cc ->
+                                    repository.setPing(id, ms ?: PingService.FAILED_PING, cc, persist = false)
+                                }
+                                repository.flushProfiles()
+                            } finally {
+                                pingingAll = false
+                                pingProgress = null
+                            }
+                        }
+                    }
+                },
+                onSync = onSync,
+                onPingSingle = { profile ->
+                    if (pingingSingleId == null) {
+                        pingingSingleId = profile.id
+                        scope.launch(Dispatchers.Default) {
+                            try {
+                                val ms = PingService.realDelay(profile, chainConfig = repository::chainProbeConfig)
+                                val msInt = if (ms > 0L) ms.toInt() else PingService.FAILED_PING
+                                repository.setPing(profile.id, msInt, profile.countryCode, persist = true)
+                            } finally {
+                                pingingSingleId = null
+                            }
+                        }
+                    }
+                },
+                onSelectServer = { profile ->
+                    // Sync URnetwork selected location into UrnetworkActions when choosing a country server.
+                    profile.urNetworkSettings()?.let { urn ->
+                        if (urn.isBest) {
+                            urnActions?.setLocation(null)
+                        } else {
+                            val cc = urn.countryCode.lowercase()
+                            val locId = runCatching {
+                                urn.locationJson.substringAfter("\"country_location_id\":\"").substringBefore('"')
+                            }.getOrNull().orEmpty()
+                            if (locId.isNotBlank()) {
+                                urnActions?.setLocation(
+                                    UrnetworkLocationUi(
+                                        id = locId,
+                                        code = cc,
+                                        name = urn.countryName.ifBlank { profile.name },
+                                        providers = 0,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    repository.setActive(profile.id)
+                    onServerActivated()
+                },
+            )
+        }
+    }
+}

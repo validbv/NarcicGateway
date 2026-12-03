@@ -5,6 +5,7 @@
 
     <string name="nav_home">主页</string>
     <string name="nav_servers">服务器</string>
+    <string name="nav_engines">引擎</string>
 
     <string name="servers_count">%1$d 个服务器</string>
     <string name="servers_add">添加服务器</string>

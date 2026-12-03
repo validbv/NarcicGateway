@@ -85,6 +85,7 @@ class DesktopPlanner(
         data class Narcissus(val remark: String, val profile: NarcissusProfile, val socksPort: Int) : Plan
         data class NeedsNarcissusAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
         data class NeedsTunnelBearAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
+        data class NeedsWindscribeAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
         data class SniSpoof(
             val remark: String,
             val profile: SniSpoofProfile,
@@ -198,6 +199,23 @@ class DesktopPlanner(
             !dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.hasUsableAccount()
         ) {
             return Plan.NeedsTunnelBearAuth(profile.id, displayName)
+        }
+
+        profile.windscribeSettings()?.let { ws ->
+            if (!isCarrier && !dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.hasUsableAccount()) {
+                return Plan.NeedsWindscribeAuth(profile.id, displayName)
+            }
+            val geoReady = geoAssets.allPresent()
+            val options = settings.buildOptions(geoReady, isCarrier, profile)
+            val json = runBlocking {
+                dev.valid7996.narcicgeteway.domain.windscribe.WindscribeSessionManager.prepareXrayConfig(
+                    profile = ws,
+                    options = options,
+                    availableServers = { configRepository.profiles.value.mapNotNull { it.windscribeSettings() } },
+                    syncServers = { nodes -> configRepository.syncWindscribeServers(nodes) },
+                )
+            }
+            return Plan.Xray(displayName, json, socksPort, httpPort, VpnManager.KIND_XRAY)
         }
 
         (profile.source as? ProfileSource.SingBoxConfig)?.let { src ->

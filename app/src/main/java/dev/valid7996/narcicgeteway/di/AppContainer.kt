@@ -30,15 +30,20 @@ class AppContainer(context: Context) {
     val tunnelBearStore = AndroidKeyValueStore(context, "nrg_tunnelbear").also {
         dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.install(it)
     }
+    val windscribeStore = AndroidKeyValueStore(context, "nrg_windscribe").also {
+        dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.install(it)
+    }
     val configRepository: ConfigRepository = ConfigRepository(AndroidKeyValueStore(context, "nrg_configs")).apply {
         ensureBuiltInNarcissusServers()
         ensureBuiltInUrnetworkServers()
         ensureBuiltInTunnelBearServers()
+        ensureBuiltInWindscribeServers()
         // The shipped subscriptions land on the first start and fetch their servers once.
         if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             ensureDefaultSubscriptions(autoFetch = true)
         }
     }
+    val windscribeActions = dev.valid7996.narcicgeteway.domain.windscribe.JvmWindscribeActions(configRepository)
     val narcissusControlHost: dev.valid7996.narcicgeteway.core.NarcissusControlHost =
         dev.valid7996.narcicgeteway.core.NarcissusControlHost(context)
 
@@ -129,6 +134,9 @@ class AppContainer(context: Context) {
                 host = profile.address,
                 splitTcp = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.useSplitTcp.value,
             )
+        }
+        dev.valid7996.narcicgeteway.data.net.PingService.windscribeProbe = { profile ->
+            dev.valid7996.narcicgeteway.domain.windscribe.WindscribeSessionManager.probeServer(profile)
         }
 
         dev.valid7996.narcicgeteway.core.AutoSelect.readStatus = {

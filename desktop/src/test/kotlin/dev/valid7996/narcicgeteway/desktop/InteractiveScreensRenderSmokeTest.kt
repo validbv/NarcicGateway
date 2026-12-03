@@ -43,6 +43,10 @@ import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.domain.model.GeoFilesSource
 import dev.valid7996.narcicgeteway.domain.model.ThemeMode
 import dev.valid7996.narcicgeteway.domain.narcissus.JvmNarcissusActions
+import dev.valid7996.narcicgeteway.domain.windscribe.LocalWindscribeActions
+import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeAccount
+import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeActions
+import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeLoginChallenge
 import dev.valid7996.narcicgeteway.platform.KeyValueStore
 import dev.valid7996.narcicgeteway.ui.MainScaffold
 import dev.valid7996.narcicgeteway.ui.platform.DesktopBackDispatcher
@@ -158,6 +162,23 @@ class InteractiveScreensRenderSmokeTest {
         ensureDaemonStartedFn = { throw UnsupportedOperationException("stub") },
         hasUsableAccountFn = { false },
     )
+
+    private val stubWindscribeActions = object : WindscribeActions {
+        override suspend fun login(username: String, password: String, twoFa: String): Result<WindscribeAccount> =
+            Result.failure(UnsupportedOperationException("stub"))
+        override suspend fun submitCaptcha(answer: String): Result<WindscribeAccount> =
+            Result.failure(UnsupportedOperationException("stub"))
+        override suspend fun refreshCaptcha(): Result<WindscribeLoginChallenge?> = Result.success(null)
+        override fun cancelChallenge() {}
+        override suspend fun refreshActiveAccountAndServers(): Result<Int> = Result.success(0)
+        override suspend fun switchAccount(accountId: String): Result<Unit> = Result.success(Unit)
+        override suspend fun logoutAccount(accountId: String): Result<Unit> = Result.success(Unit)
+        override suspend fun resendVerificationEmail(): Result<Unit> = Result.success(Unit)
+        override suspend fun addEmailAddress(email: String): Result<Unit> = Result.success(Unit)
+        override suspend fun pingServer(profileId: String): Result<Int> = Result.success(42)
+        override suspend fun pingAllServers(onProgress: (done: Int, total: Int) -> Unit): Result<Map<String, Int>> = Result.success(emptyMap())
+        override fun refreshProtocolLabels() {}
+    }
 
     @AfterTest
     fun cleanup() {
@@ -364,6 +385,7 @@ class InteractiveScreensRenderSmokeTest {
                 LocalPlatform provides platform,
                 LocalAetherActions provides stubAetherActions,
                 LocalNarcissusActions provides stubNarcissusActions,
+                LocalWindscribeActions provides stubWindscribeActions,
             ) {
                 NrgSecureTheme(
                     darkTheme = isDark,
@@ -447,7 +469,7 @@ class InteractiveScreensRenderSmokeTest {
 
             val visitedSubpages = linkedSetOf<String>()
             val ignoredLabels = setOf(
-                "خانه", "سرورها", "تنظیمات", "Home", "Servers", "Settings",
+                "خانه", "سرورها", "موتورها", "تنظیمات", "Home", "Servers", "Engines", "Settings",
                 "همه", "All",
             )
             fun onSettingsRoot(): Boolean = allNodes(scene).any {
@@ -515,6 +537,28 @@ class InteractiveScreensRenderSmokeTest {
                 visitedSubpages.size >= 12,
                 "Expected >= 12 settings subpages/rows visited, got (${visitedSubpages.size}): $visitedSubpages",
             )
+
+            // 5. Engines tab between Servers & Settings: switch across all 4 engines without crashing
+            repo.ensureBuiltInWindscribeServers()
+            repo.ensureBuiltInNarcissusServers()
+            repo.ensureBuiltInUrnetworkServers()
+            repo.ensureBuiltInTunnelBearServers()
+            val enginesNavNode = allNodes(scene).last { node ->
+                val txt = node.labelText().trim()
+                val sub = node.subtreeText().trim()
+                node.config.getOrNull(SemanticsActions.OnClick) != null &&
+                    (txt == "موتورها" || txt == "Engines" || sub == "موتورها موتورها" || sub == "Engines Engines")
+            }
+            enginesNavNode.config.getOrNull(SemanticsActions.OnClick)!!.action!!.invoke()
+            pumpFrames(scene, 5)
+            requireClick(scene, "Firefox VPN")
+            pumpFrames(scene, 3)
+            requireClick(scene, "URnetwork")
+            pumpFrames(scene, 3)
+            requireClick(scene, "TunnelBear")
+            pumpFrames(scene, 3)
+            requireClick(scene, "Windscribe")
+            pumpFrames(scene, 3)
         } finally {
             scene.close()
             lifecycleOwner.destroy()
@@ -552,6 +596,7 @@ class InteractiveScreensRenderSmokeTest {
                 LocalPlatform provides platform,
                 LocalAetherActions provides stubAetherActions,
                 LocalNarcissusActions provides stubNarcissusActions,
+                LocalWindscribeActions provides stubWindscribeActions,
             ) {
                 NrgSecureTheme(
                     darkTheme = false,

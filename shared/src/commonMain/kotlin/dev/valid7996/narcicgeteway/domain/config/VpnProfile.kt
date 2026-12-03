@@ -100,6 +100,10 @@ sealed interface ProfileSource {
     @Serializable
     @SerialName("urnetwork")
     data class Urnetwork(val settings: UrnetworkProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("windscribe")
+    data class Windscribe(val settings: WindscribeProfile) : ProfileSource
 }
 
 @Serializable
@@ -174,6 +178,8 @@ data class VpnProfile(
 
     val isUrnetwork: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Urnetwork)
 
+    val isWindscribe: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Windscribe)
+
     val isTunnelBear: Boolean
         get() = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.isTunnelBearProfile(this)
 
@@ -229,7 +235,7 @@ data class VpnProfile(
 
     val isManagedTunnel: Boolean
         get() = isPsiphon || isDnsTunnel || isMasterDns || isWhiteDns || isMhrvRelay || isTor || isSsh || isSniSpoof ||
-            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork
+            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork || isWindscribe
 
     val isDnsBasedTunnel: Boolean get() = isDnsTunnel || isMasterDns || isWhiteDns
 
@@ -254,6 +260,8 @@ data class VpnProfile(
     fun narcissusSettings(): NarcissusProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Narcissus)?.settings
 
     fun urNetworkSettings(): UrnetworkProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Urnetwork)?.settings
+
+    fun windscribeSettings(): WindscribeProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Windscribe)?.settings
 
     fun proxyChainSettings(): List<String>? = (source as? ProfileSource.ProxyChain)?.memberIds
 
@@ -503,6 +511,7 @@ data class VpnProfile(
         is ProfileSource.Sstp -> src.settings.toLink(name)
         is ProfileSource.Narcissus -> NrgLink.build(name, src)
         is ProfileSource.Urnetwork -> NrgLink.build(name, src)
+        is ProfileSource.Windscribe -> NrgLink.build(name, src)
 
         is ProfileSource.ProxyChain -> null
         is ProfileSource.CrossChain -> null
@@ -613,6 +622,7 @@ data class VpnProfile(
         is ProfileSource.Sstp -> throw IllegalStateException("SSTP profiles do not build Xray config")
         is ProfileSource.Narcissus -> throw IllegalStateException("Firefox VPN profiles do not build Xray config")
         is ProfileSource.Urnetwork -> throw IllegalStateException("URnetwork profiles do not build Xray config")
+        is ProfileSource.Windscribe -> throw IllegalStateException("Windscribe profiles require active account session preparation")
         is ProfileSource.Tor -> throw IllegalStateException("Tor profiles do not build Xray config")
         is ProfileSource.Ssh -> throw IllegalStateException("SSH profiles do not build Xray config")
 
@@ -695,6 +705,7 @@ data class VpnProfile(
             is ProfileSource.Sstp -> "SSTP"
             is ProfileSource.Narcissus -> "Firefox VPN"
             is ProfileSource.Urnetwork -> "URnetwork"
+            is ProfileSource.Windscribe -> "Windscribe"
             is ProfileSource.MhrvRelay -> "MHRV"
             is ProfileSource.CrossChain -> ENGINE_CHAIN
             is ProfileSource.AutoSelect -> ENGINE_AUTO
@@ -994,6 +1005,21 @@ data class VpnProfile(
                 countryCode = iso?.lowercase(),
             )
         }
+
+        fun fromWindscribe(
+            settings: WindscribeProfile,
+            id: String = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.profileIdFor(settings.serverId),
+            addedAt: Long,
+            name: String = "",
+            subscriptionId: String = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.SUBSCRIPTION_ID,
+            protocol: WindscribeProtocol = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.protocol.value,
+        ): VpnProfile = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.toProfile(
+            settings = settings,
+            addedAt = addedAt,
+            subscriptionId = subscriptionId,
+            protocol = protocol,
+        ).let { base -> if (id.isNotBlank() && id != base.id) base.copy(id = id) else base }
+            .let { base -> if (name.isNotBlank()) base.copy(name = name) else base }
 
         fun fromAutoSelect(subscriptionId: String?, groupName: String, members: Int): VpnProfile = VpnProfile(
             id = AutoSelectIds.of(subscriptionId),

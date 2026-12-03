@@ -760,6 +760,30 @@ class ConfigRepository(private val store: KeyValueStore) {
         return profile
     }
 
+    fun addWindscribe(
+        settings: dev.valid7996.narcicgeteway.domain.config.WindscribeProfile,
+        name: String,
+        id: String? = null,
+        subscriptionId: String = DEFAULT_SUB_WINDSCRIBE,
+    ): VpnProfile {
+        val existing = id?.let { profile(it) }
+        val profile = VpnProfile.fromWindscribe(
+            settings = settings,
+            id = existing?.id ?: dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.profileIdFor(settings.serverId),
+            addedAt = existing?.addedAt ?: currentTimeMillis(),
+            name = name,
+            subscriptionId = subscriptionId.ifBlank { existing?.subscriptionId ?: DEFAULT_SUB_WINDSCRIBE },
+        ).let { carryOver(existing, it) }
+        _profiles.value = if (existing != null || _profiles.value.any { it.id == profile.id }) {
+            _profiles.value.map { if (it.id == profile.id) profile else it }
+        } else {
+            listOf(profile) + _profiles.value
+        }
+        persistProfiles()
+        if (_activeId.value == null && subscriptionId.isBlank()) setActive(profile.id)
+        return profile
+    }
+
     fun addSstp(
         settings: dev.valid7996.narcicgeteway.domain.config.SstpProfile,
         name: String,
@@ -1060,6 +1084,7 @@ class ConfigRepository(private val store: KeyValueStore) {
             is ProfileSource.Sstp -> { addSstp(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.Narcissus -> { addNarcissus(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.Urnetwork -> { addUrnetwork(src.settings, name, subscriptionId = subscriptionId); 1 }
+            is ProfileSource.Windscribe -> { addWindscribe(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.ProxyChain, is ProfileSource.CrossChain -> {
                 val ids = payload.members.map { link ->
                     val before = _profiles.value.map { it.id }.toSet()
@@ -1088,6 +1113,7 @@ class ConfigRepository(private val store: KeyValueStore) {
     fun autoSelectMembers(subscriptionId: String?, excluded: Set<String> = emptySet()): List<VpnProfile> = _profiles.value.filter { p ->
         !p.isLocked &&
             (subscriptionId == null || p.subscriptionId == subscriptionId) &&
+            (subscriptionId != null || !isEngineProfile(p)) &&
             (p.source is ProfileSource.Link || p.source is ProfileSource.RawJson || p.source is ProfileSource.SingBox) &&
             (excluded.isEmpty() || dev.valid7996.narcicgeteway.domain.config.ProfileCountry.of(p) !in excluded)
     }
@@ -1337,7 +1363,7 @@ class ConfigRepository(private val store: KeyValueStore) {
             if (subscriptionId != null) {
                 it.subscriptionId != subscriptionId
             } else {
-                it.subscriptionId.isBlank()
+                it.subscriptionId.isBlank() || isEngineSubscription(it.subscriptionId)
             }
         }
         val removed = before - _profiles.value.size
@@ -1845,7 +1871,7 @@ class ConfigRepository(private val store: KeyValueStore) {
 
     suspend fun updateAllSubscriptions(): Int {
         var total = 0
-        _subscriptions.value.filter { it.enabled }.forEach { sub ->
+        _subscriptions.value.filter { it.enabled && !isEngineSubscription(it.id) }.forEach { sub ->
             updateSubscription(sub.id).onSuccess { total += it }
         }
         return total
@@ -2349,6 +2375,96 @@ class ConfigRepository(private val store: KeyValueStore) {
     }
 
     /**
+     * Seeds the curated initial Windscribe server list so users see the Windscribe catalog inside the
+     * Engines tab right away; signing in replaces it with their live datacenter inventory.
+     */
+    fun ensureBuiltInWindscribeServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_WINDSCRIBE }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_WINDSCRIBE }
+        if (existingServers.isNotEmpty() && hasSub) return 0
+
+        val seeded = if (existingServers.isEmpty()) {
+            dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.defaultProfiles(
+                addedAt = currentTimeMillis(),
+                subscriptionId = DEFAULT_SUB_WINDSCRIBE,
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            _profiles.value = _profiles.value + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_WINDSCRIBE }
+        val sub = Subscription(
+            id = DEFAULT_SUB_WINDSCRIBE,
+            name = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.ACCOUNT_URL,
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_WINDSCRIBE) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
+    fun syncWindscribeServers(nodes: List<dev.valid7996.narcicgeteway.domain.config.WindscribeProfile>): Int {
+        if (nodes.isEmpty()) return 0
+        val now = currentTimeMillis()
+        val protocol = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.protocol.value
+        val fresh = nodes.map { settings ->
+            VpnProfile.fromWindscribe(
+                settings = settings,
+                addedAt = now,
+                subscriptionId = DEFAULT_SUB_WINDSCRIBE,
+                protocol = protocol,
+            )
+        }
+        val existing = _profiles.value
+        val existingById = existing.associateBy { it.id }
+        val merged = fresh.map { node ->
+            val old = existingById[node.id]
+            if (old == null) node else node.copy(
+                addedAt = old.addedAt,
+                lastPingMs = old.lastPingMs,
+                bytesDown = old.bytesDown,
+                bytesUp = old.bytesUp,
+            )
+        }
+        val mergedIds = merged.map { it.id }.toSet()
+        val kept = existing.filterNot { it.subscriptionId == DEFAULT_SUB_WINDSCRIBE && it.id !in mergedIds }
+        _profiles.value = kept.filterNot { it.id in mergedIds } + merged
+        persistProfiles()
+        val count = merged.size
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_WINDSCRIBE }
+        val sub = Subscription(
+            id = DEFAULT_SUB_WINDSCRIBE,
+            name = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.ACCOUNT_URL,
+            enabled = true,
+            lastUpdated = now,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + subs
+        } else {
+            _subscriptions.value = subs.map {
+                if (it.id == DEFAULT_SUB_WINDSCRIBE) it.copy(lastUpdated = now, serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return count
+    }
+
+    /**
      * Writes the shipped subscriptions when the store has none, and with [autoFetch] fetches their
      * servers once, quietly. Also syncs updated default subscription names/URLs and prunes retired
      * built-in subscriptions on app updates.
@@ -2441,9 +2557,30 @@ class ConfigRepository(private val store: KeyValueStore) {
 
         const val DEFAULT_SUB_TUNNELBEAR = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.SUBSCRIPTION_ID
 
+        const val DEFAULT_SUB_WINDSCRIBE = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.SUBSCRIPTION_ID
+
+        val ENGINE_SUBSCRIPTION_IDS: Set<String> = setOf(
+            DEFAULT_SUB_FIREFOX_VPN,
+            DEFAULT_SUB_URNW,
+            DEFAULT_SUB_TUNNELBEAR,
+            DEFAULT_SUB_WINDSCRIBE,
+        )
+
         val DEFAULT_SUB_IDS: Set<String> by lazy {
-            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR
+            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE
         }
+
+        fun isEngineSubscription(id: String?): Boolean {
+            if (id.isNullOrBlank()) return false
+            return id in ENGINE_SUBSCRIPTION_IDS
+        }
+
+        fun isEngineProfile(profile: VpnProfile): Boolean =
+            profile.isNarcissus ||
+                profile.isUrnetwork ||
+                profile.isTunnelBear ||
+                profile.isWindscribe ||
+                isEngineSubscription(profile.subscriptionId)
 
         fun isDefaultSubscription(id: String?): Boolean {
             if (id.isNullOrBlank()) return false

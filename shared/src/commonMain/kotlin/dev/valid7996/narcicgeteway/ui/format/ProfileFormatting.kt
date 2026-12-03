@@ -10,6 +10,9 @@ import dev.valid7996.narcicgeteway.domain.config.VpnProfile
 fun formatProfileProtocol(profile: VpnProfile): String {
     if (profile.isTunnelBear) return "TunnelBear · OpenVPN"
     if (profile.isUrnetwork) return "URnetwork · WireGuard"
+    if (profile.isWindscribe) {
+        return profile.transportLabel.trim().ifBlank { "Windscribe · WireGuard" }
+    }
     if (profile.isNarcissus) {
         return profile.transportLabel.trim().ifBlank { "Firefox · HTTP/3" }
     }

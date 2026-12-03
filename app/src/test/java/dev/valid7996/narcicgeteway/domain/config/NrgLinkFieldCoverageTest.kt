@@ -85,6 +85,21 @@ class NrgLinkFieldCoverageTest {
         assertAllFieldsPresent("UrnetworkProfile.kt", "UrnetworkProfile", ProfileSource.Urnetwork(UrnetworkProfile()))
 
     @Test
+    fun `windscribe carries every field`() =
+        assertAllFieldsPresent(
+            "WindscribeProfile.kt",
+            "WindscribeProfile",
+            ProfileSource.Windscribe(
+                WindscribeProfile(
+                    serverId = "s1",
+                    countryCode = "DE",
+                    cityName = "Frankfurt",
+                    protocolOverride = WindscribeProtocol.WIREGUARD,
+                ),
+            ),
+        )
+
+    @Test
     fun `a fully populated openconnect profile is byte-for-byte identical after a round trip`() {
         val p = OpenConnectProfile(
             server = "https://vpn.example.com:8443/grp", protocol = OpenConnectProfile.PROTO_PULSE,

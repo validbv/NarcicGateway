@@ -290,7 +290,9 @@ fun MainScaffold(
                     contentPadding = innerPadding,
                     onToggleConnection = onToggleConnection,
                     onBrowseConfigs = {
-                        if (dev.valid7996.narcicgeteway.ui.navigation.NavConfig.SHOW_SERVERS_TAB) {
+                        if (activeProfile != null && dev.valid7996.narcicgeteway.data.config.ConfigRepository.isEngineProfile(activeProfile)) {
+                            current = TopDestination.Engines
+                        } else if (dev.valid7996.narcicgeteway.ui.navigation.NavConfig.SHOW_SERVERS_TAB) {
                             current = TopDestination.Servers
                         }
                     },
@@ -343,6 +345,15 @@ fun MainScaffold(
                         onActiveServerChanged()
                     },
                 )
+                TopDestination.Engines -> dev.valid7996.narcicgeteway.ui.engines.EnginesScreen(
+                    repository = configRepository,
+                    contentPadding = innerPadding,
+                    personalization = personalization,
+                    onServerActivated = {
+                        if (settings.homeAfterSelect) current = TopDestination.Home
+                        onActiveServerChanged()
+                    },
+                )
                 TopDestination.Settings -> SettingsScreen(
                     settings = settings,
                     contentPadding = innerPadding,
@@ -381,6 +392,10 @@ fun MainScaffold(
             onAuthCompleteAndConnect = onToggleConnection,
         )
         dev.valid7996.narcicgeteway.ui.tunnelbear.TunnelBearAuthDialogHost(
+            repository = configRepository,
+            onAuthCompleteAndConnect = onToggleConnection,
+        )
+        dev.valid7996.narcicgeteway.ui.windscribe.WindscribeAuthDialogHost(
             repository = configRepository,
             onAuthCompleteAndConnect = onToggleConnection,
         )

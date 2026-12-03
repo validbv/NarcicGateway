@@ -435,8 +435,14 @@ fun ServersScreen(
         }
     }
 
-    val profiles by repository.profiles.collectAsStateWithLifecycle()
-    val subscriptions by repository.subscriptions.collectAsStateWithLifecycle()
+    val allProfiles by repository.profiles.collectAsStateWithLifecycle()
+    val allSubscriptions by repository.subscriptions.collectAsStateWithLifecycle()
+    val profiles = remember(allProfiles) {
+        allProfiles.filterNot { dev.valid7996.narcicgeteway.data.config.ConfigRepository.isEngineProfile(it) }
+    }
+    val subscriptions = remember(allSubscriptions) {
+        allSubscriptions.filterNot { dev.valid7996.narcicgeteway.data.config.ConfigRepository.isEngineSubscription(it.id) }
+    }
     val activeId by repository.activeId.collectAsStateWithLifecycle()
 
     var showAddSheet by remember { mutableStateOf(false) }
@@ -1977,14 +1983,6 @@ fun ServersScreen(
                 showAddSheet = false
                 showSstp = true
             },
-            onTunnelBear = {
-                showAddSheet = false
-                dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.requestAuth(
-                    profileId = "",
-                    serverName = "افزودن یا ساخت پروفایل حساب TunnelBear",
-                    autoConnectAfterAuth = false,
-                )
-            },
             onTor = {
                 showAddSheet = false
                 repository.addTor("Tor")
@@ -2625,8 +2623,8 @@ fun ServersScreen(
                 TextButton(
                     onClick = {
                         confirmDeleteAll = false
-                        val removed = servers.size
-                        repository.removeAll { !it.isLocked }
+                        val removed = servers.count { !it.isLocked }
+                        repository.removeAll { !it.isLocked && !dev.valid7996.narcicgeteway.data.config.ConfigRepository.isEngineProfile(it) }
                         toastRes(Res.string.removed_count, removed)
                     },
                     colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = Color(0xFFFF3B30)),

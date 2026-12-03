@@ -210,20 +210,6 @@ fun DesktopSettingsRoot(
             accent = Color(0xFF6366F1),
             onClick = { onOpen(SettingsPage.WhiteDns) },
         ),
-        DesktopSettingTileItem(
-            title = stringResource(Res.string.tile_firefox_vpn_title),
-            subtitle = stringResource(Res.string.tile_firefox_vpn_sub),
-            icon = Res.drawable.ic_key,
-            accent = Color(0xFFFF7139),
-            onClick = { onOpen(SettingsPage.FirefoxVpn) },
-        ),
-        DesktopSettingTileItem(
-            title = stringResource(Res.string.tile_tunnelbear_title),
-            subtitle = stringResource(Res.string.tile_tunnelbear_sub),
-            icon = Res.drawable.ic_key,
-            accent = Color(0xFFEA7E20),
-            onClick = { onOpen(SettingsPage.TunnelBear) },
-        ),
         if (platform.supportsPerAppProxy) {
             DesktopSettingTileItem(
                 title = stringResource(Res.string.tile_per_app_title),

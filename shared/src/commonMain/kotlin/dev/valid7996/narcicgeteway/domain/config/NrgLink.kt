@@ -68,6 +68,7 @@ object NrgLink {
         is ProfileSource.Sstp,
         is ProfileSource.Narcissus,
         is ProfileSource.Urnetwork,
+        is ProfileSource.Windscribe,
         is ProfileSource.Aether,
         is ProfileSource.ProxyChain,
         is ProfileSource.CrossChain,
