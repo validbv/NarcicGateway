@@ -65,7 +65,6 @@ class DesktopConnectionManager(
     private val outerSingBoxDriver = SingBoxDriver()
     private var sshController: SshController? = null
     @Volatile private var tunnelBearRelay: dev.valid7996.narcicgeteway.domain.tunnelbear.OpenVpnSplitRelay? = null
-    @Volatile private var windscribeRelay: dev.valid7996.narcicgeteway.domain.tunnelbear.OpenVpnSplitRelay? = null
 
     private val tunController = TunController()
     private var monitorJob: Job? = null
@@ -279,13 +278,8 @@ class DesktopConnectionManager(
                     runCatching { tunnelBearRelay?.close() }
                     tunnelBearRelay = tbPrepared.relay
                 }
-                val wsPrepared = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeSessionHelper.prepareSession(tbPrepared.configJson)
-                if (wsPrepared.relay != null) {
-                    runCatching { windscribeRelay?.close() }
-                    windscribeRelay = wsPrepared.relay
-                }
                 val prepared = xrayDriver.prepareConfig(
-                    rawConfigJson = wsPrepared.configJson,
+                    rawConfigJson = tbPrepared.configJson,
                     preferredSocksPort = plan.socksPort,
                     preferredHttpPort = plan.httpPort,
                     allowLan = settings.proxySharing,
@@ -295,7 +289,7 @@ class DesktopConnectionManager(
                         remark = plan.remark,
                         socksPort = prepared.socksPort,
                         httpPort = prepared.httpPort,
-                        bypassHosts = ServerEndpointExtractor.extractHosts(plan.configJson) + tbPrepared.upstreamHosts + wsPrepared.upstreamHosts,
+                        bypassHosts = ServerEndpointExtractor.extractHosts(plan.configJson) + tbPrepared.upstreamHosts,
                     )
                 }
             }
@@ -658,8 +652,6 @@ class DesktopConnectionManager(
         sshController = null
         runCatching { tunnelBearRelay?.close() }
         tunnelBearRelay = null
-        runCatching { windscribeRelay?.close() }
-        windscribeRelay = null
         runCatching { outerTorDriver.stop() }
         runCatching { outerXrayDriver.stop() }
         runCatching { outerSingBoxDriver.stop() }

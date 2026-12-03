@@ -202,7 +202,10 @@ class DesktopPlanner(
         }
 
         profile.windscribeSettings()?.let { ws ->
-            if (!isCarrier && !dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.hasUsableAccount()) {
+            if (!isCarrier &&
+                !ws.hasInlineWireGuard() &&
+                !dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.hasUsableAccount()
+            ) {
                 return Plan.NeedsWindscribeAuth(profile.id, displayName)
             }
             val geoReady = geoAssets.allPresent()

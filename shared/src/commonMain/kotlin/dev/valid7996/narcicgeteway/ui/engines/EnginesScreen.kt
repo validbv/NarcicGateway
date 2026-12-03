@@ -75,7 +75,7 @@ enum class BuiltInEngineKind(
     val subtitle: String,
     val accent: Color,
 ) {
-    Windscribe("Windscribe", "WireGuard · Amnezia · OpenVPN", WINDSCRIBE_ACCENT),
+    Windscribe("Windscribe", "WireGuard · Iran Junk · .conf", WINDSCRIBE_ACCENT),
     Firefox("Firefox VPN", "HTTP/3 · Fastly MASQUE", NARCISSUS_ACCENT),
     Urnetwork("URnetwork", "۳۰ گیگ روزانه رایگان", URNETWORK_ACCENT),
     TunnelBear("TunnelBear", "OpenVPN TCP 7011 Split", TUNNELBEAR_ACCENT),
@@ -403,9 +403,16 @@ fun EnginesScreen(
                                         wsActions.refreshActiveAccountAndServers()
                                             .onSuccess { c -> platform.toast("$c سرور Windscribe به‌روزرسانی شد") }
                                             .onFailure { err -> platform.toast(err.message ?: "خطا در دریافت سرورها") }
+                                    } else if (wsActions != null) {
+                                        wsActions.syncPublicFreeServers()
+                                            .onSuccess { c -> platform.toast("$c سرور رایگان Windscribe همگام‌سازی شد؛ برای اتصال و پینگ واقعی وارد شوید") }
+                                            .onFailure {
+                                                repository.ensureBuiltInWindscribeServers()
+                                                platform.toast("فهرست پایه Windscribe همگام شد؛ برای پینگ واقعی وارد شوید")
+                                            }
                                     } else {
                                         repository.ensureBuiltInWindscribeServers()
-                                        platform.toast("فهرست پایه Windscribe همگام شد؛ برای سرورهای کامل وارد شوید")
+                                        platform.toast("فهرست پایه Windscribe همگام شد")
                                     }
                                 }
                                 BuiltInEngineKind.Firefox -> {
@@ -449,7 +456,12 @@ fun EnginesScreen(
                 syncing = syncing,
                 pingingServerId = pingingSingleId,
                 onPingAll = {
-                    if (!pingingAll && filteredServers.isNotEmpty()) {
+                    if (selectedEngine == BuiltInEngineKind.Windscribe &&
+                        !wsHasUsable &&
+                        filteredServers.none { it.windscribeSettings()?.hasInlineWireGuard() == true }
+                    ) {
+                        platform.toast("برای پینگ واقعی WireGuard ابتدا وارد حساب Windscribe شوید یا فایل .conf وارد کنید")
+                    } else if (!pingingAll && filteredServers.isNotEmpty()) {
                         pingingAll = true
                         pingProgress = 0 to filteredServers.size
                         scope.launch(Dispatchers.Default) {
@@ -474,7 +486,10 @@ fun EnginesScreen(
                 },
                 onSync = onSync,
                 onPingSingle = { profile ->
-                    if (pingingSingleId == null) {
+                    val ws = profile.windscribeSettings()
+                    if (ws != null && !ws.hasInlineWireGuard() && !WindscribeRuntime.hasUsableAccount()) {
+                        platform.toast("برای پینگ واقعی WireGuard ابتدا وارد حساب Windscribe شوید یا فایل .conf وارد کنید")
+                    } else if (pingingSingleId == null) {
                         pingingSingleId = profile.id
                         scope.launch(Dispatchers.Default) {
                             try {
@@ -511,6 +526,9 @@ fun EnginesScreen(
                     }
                     repository.setActive(profile.id)
                     onServerActivated()
+                },
+                onDeleteServer = { profile ->
+                    repository.remove(profile.id)
                 },
             )
         }

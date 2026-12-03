@@ -71,6 +71,7 @@ internal fun LazyListScope.engineServerListItems(
     onSync: (() -> Unit)?,
     onPingSingle: (VpnProfile) -> Unit,
     onSelectServer: (VpnProfile) -> Unit,
+    onDeleteServer: ((VpnProfile) -> Unit)? = null,
 ) {
     item(key = "engine-servers-header") {
         Column(
@@ -249,6 +250,11 @@ internal fun LazyListScope.engineServerListItems(
             palette = palette,
             onPing = { onPingSingle(profile) },
             onClick = { onSelectServer(profile) },
+            onDelete = if (onDeleteServer != null && profile.windscribeSettings()?.isManualImport == true) {
+                { onDeleteServer(profile) }
+            } else {
+                null
+            },
         )
     }
 }
@@ -262,6 +268,7 @@ private fun EngineServerItemRow(
     palette: NaturalPalette,
     onPing: () -> Unit,
     onClick: () -> Unit,
+    onDelete: (() -> Unit)? = null,
 ) {
     val borderColor = if (active) accent else palette.hairline
     val bgColor = if (active) accent.copy(alpha = if (palette.isDark) 0.14f else 0.08f) else palette.cardSurface
@@ -371,6 +378,19 @@ private fun EngineServerItemRow(
                             contentDescription = "Ping",
                             tint = accent.copy(alpha = 0.85f),
                             modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                if (onDelete != null) {
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_close),
+                            contentDescription = "Delete",
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(14.dp),
                         )
                     }
                 }

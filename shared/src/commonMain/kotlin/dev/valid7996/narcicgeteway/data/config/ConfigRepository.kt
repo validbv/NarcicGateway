@@ -2382,9 +2382,12 @@ class ConfigRepository(private val store: KeyValueStore) {
         val existingSubs = loadSubscriptions().toMutableList()
         val hasSub = existingSubs.any { it.id == DEFAULT_SUB_WINDSCRIBE }
         val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_WINDSCRIBE }
-        if (existingServers.isNotEmpty() && hasSub) return 0
+        val allStaleCurated = existingServers.isNotEmpty() && existingServers.all {
+            it.windscribeSettings()?.serverId?.startsWith("ws-curated-") == true
+        }
+        if (existingServers.isNotEmpty() && !allStaleCurated && hasSub) return 0
 
-        val seeded = if (existingServers.isEmpty()) {
+        val seeded = if (existingServers.isEmpty() || allStaleCurated) {
             dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.defaultProfiles(
                 addedAt = currentTimeMillis(),
                 subscriptionId = DEFAULT_SUB_WINDSCRIBE,
@@ -2393,7 +2396,12 @@ class ConfigRepository(private val store: KeyValueStore) {
             emptyList()
         }
         if (seeded.isNotEmpty()) {
-            _profiles.value = _profiles.value + seeded
+            val baseProfiles = if (allStaleCurated) {
+                _profiles.value.filterNot { it.subscriptionId == DEFAULT_SUB_WINDSCRIBE }
+            } else {
+                _profiles.value
+            }
+            _profiles.value = baseProfiles + seeded
             persistProfiles()
         }
         val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_WINDSCRIBE }
@@ -2439,10 +2447,15 @@ class ConfigRepository(private val store: KeyValueStore) {
             )
         }
         val mergedIds = merged.map { it.id }.toSet()
-        val kept = existing.filterNot { it.subscriptionId == DEFAULT_SUB_WINDSCRIBE && it.id !in mergedIds }
+        // Keep user-imported Windscribe .conf tunnels alongside live API datacenter entries.
+        val kept = existing.filterNot {
+            it.subscriptionId == DEFAULT_SUB_WINDSCRIBE &&
+                it.windscribeSettings()?.isManualImport != true &&
+                it.id !in mergedIds
+        }
         _profiles.value = kept.filterNot { it.id in mergedIds } + merged
         persistProfiles()
-        val count = merged.size
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_WINDSCRIBE }
         val subs = loadSubscriptions().toMutableList()
         val hasSub = subs.any { it.id == DEFAULT_SUB_WINDSCRIBE }
         val sub = Subscription(

@@ -1,5 +1,6 @@
 package dev.valid7996.narcicgeteway.domain.windscribe
 
+import dev.valid7996.narcicgeteway.domain.config.WindscribePreset
 import dev.valid7996.narcicgeteway.domain.config.WindscribeProtocol
 import dev.valid7996.narcicgeteway.platform.KeyValueStore
 import dev.valid7996.narcicgeteway.platform.currentTimeMillis
@@ -9,23 +10,23 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /**
  * Persisted cross-platform runtime and account store for Windscribe across Android & Desktop.
- * Holds multiple signed-in Windscribe accounts, cached WireGuard & OpenVPN credentials/templates,
- * advertised ports, protocol preferences, and active auth prompts.
+ * Mirrors Blackdey's Windscribe/WsSettings model: encrypted-at-rest store key values, API route
+ * cache, per-account X25519 WireGuard key/PSK/HashedCIDR, and Protocol Tweaks (default OFF).
  */
 object WindscribeRuntime {
     private const val KEY_ACCOUNTS = "ws_accounts"
     private const val KEY_ACTIVE_ID = "ws_active_id"
     private const val KEY_PROTOCOL = "ws_protocol"
-    private const val KEY_SPLIT_TCP = "ws_split_tcp"
-    private const val KEY_AWG_OBFS = "ws_awg_obfs"
+    private const val KEY_TWEAKS = "ws_protocol_tweaks_v2"
+    private const val KEY_PRESET = "ws_preset"
     private const val KEY_WG_PORT = "ws_wg_port"
     private const val KEY_API_RELAY = "ws_api_relay"
+    private const val KEY_WORKING_ROUTE = "ws_working_route"
     private const val KEY_PORTS = "ws_ports"
     private const val KEY_WG_CREDS = "ws_wg_creds"
     private const val KEY_OVPN_CREDS = "ws_ovpn_creds"
@@ -38,12 +39,6 @@ object WindscribeRuntime {
         val reason: String? = null,
     )
 
-    @Serializable
-    private data class AccountSecretsEntry(
-        val wg: WindscribeWireGuardCredentials? = null,
-        val ovpn: WindscribeOvpnCredentials? = null,
-    )
-
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private var store: KeyValueStore? = null
 
@@ -53,20 +48,30 @@ object WindscribeRuntime {
     private val _activeAccountId = MutableStateFlow<String?>(null)
     val activeAccountId: StateFlow<String?> = _activeAccountId.asStateFlow()
 
-    private val _protocol = MutableStateFlow(WindscribeProtocol.AUTO)
+    private val _protocol = MutableStateFlow(WindscribeProtocol.WIREGUARD)
     val protocol: StateFlow<WindscribeProtocol> = _protocol.asStateFlow()
 
-    private val _useSplitTcp = MutableStateFlow(true)
-    val useSplitTcp: StateFlow<Boolean> = _useSplitTcp.asStateFlow()
+    /** Protocol Tweaks (Iran Junk Packets via Xray freedom noises); off by default like Blackdey. */
+    private val _useProtocolTweaks = MutableStateFlow(false)
+    val useProtocolTweaks: StateFlow<Boolean> = _useProtocolTweaks.asStateFlow()
 
-    private val _useAwgObfuscation = MutableStateFlow(true)
-    val useAwgObfuscation: StateFlow<Boolean> = _useAwgObfuscation.asStateFlow()
+    /** Backwards-compatible alias used by older call sites/tests. */
+    val useAwgObfuscation: StateFlow<Boolean> get() = _useProtocolTweaks
+
+    private val _preset = MutableStateFlow(WindscribePreset.IRAN_JUNK)
+    val preset: StateFlow<WindscribePreset> = _preset.asStateFlow()
+
+    private val _useSplitTcp = MutableStateFlow(false)
+    val useSplitTcp: StateFlow<Boolean> = _useSplitTcp.asStateFlow()
 
     private val _preferredWgPort = MutableStateFlow(443)
     val preferredWgPort: StateFlow<Int> = _preferredWgPort.asStateFlow()
 
     private val _apiRelayUrl = MutableStateFlow("")
     val apiRelayUrl: StateFlow<String> = _apiRelayUrl.asStateFlow()
+
+    private val _workingRoute = MutableStateFlow("")
+    val workingRoute: StateFlow<String> = _workingRoute.asStateFlow()
 
     private val _portMap = MutableStateFlow(WindscribePortMap())
     val portMap: StateFlow<WindscribePortMap> = _portMap.asStateFlow()
@@ -104,12 +109,16 @@ object WindscribeRuntime {
 
         val savedProto = keyValueStore.getString(KEY_PROTOCOL)
         _protocol.value = savedProto?.let { name -> runCatching { WindscribeProtocol.valueOf(name) }.getOrNull() }
-            ?: WindscribeProtocol.AUTO
+            ?: WindscribeProtocol.WIREGUARD
 
-        _useSplitTcp.value = keyValueStore.getBoolean(KEY_SPLIT_TCP, true)
-        _useAwgObfuscation.value = keyValueStore.getBoolean(KEY_AWG_OBFS, true)
+        _useProtocolTweaks.value = keyValueStore.getBoolean(KEY_TWEAKS, false)
+        _preset.value = keyValueStore.getString(KEY_PRESET)
+            ?.let { id -> WindscribePreset.entries.firstOrNull { it.id == id || it.name == id } }
+            ?: WindscribePreset.IRAN_JUNK
+        _useSplitTcp.value = false
         _preferredWgPort.value = keyValueStore.getInt(KEY_WG_PORT, 443).takeIf { it in 1..65535 } ?: 443
         _apiRelayUrl.value = keyValueStore.getString(KEY_API_RELAY).orEmpty()
+        _workingRoute.value = keyValueStore.getString(KEY_WORKING_ROUTE).orEmpty()
 
         val rawPorts = keyValueStore.getString(KEY_PORTS)
         if (!rawPorts.isNullOrBlank()) {
@@ -157,12 +166,18 @@ object WindscribeRuntime {
 
     @Synchronized
     fun upsertAccount(account: WindscribeAccount, makeActive: Boolean = true) {
-        val current = _accounts.value.filterNot { it.id == account.id } + account
+        val existing = _accounts.value.firstOrNull { it.id == account.id }
+        val merged = account.copy(
+            wgPrivateKey = account.wgPrivateKey.ifBlank { existing?.wgPrivateKey.orEmpty() },
+            workingRoute = account.workingRoute.ifBlank { existing?.workingRoute.orEmpty() },
+            locHash = account.locHash.ifBlank { existing?.locHash.orEmpty() },
+        )
+        val current = _accounts.value.filterNot { it.id == merged.id } + merged
         _accounts.value = current
         persistAccounts(current)
         if (makeActive || _activeAccountId.value == null) {
-            _activeAccountId.value = account.id
-            store?.putString(KEY_ACTIVE_ID, account.id)
+            _activeAccountId.value = merged.id
+            store?.putString(KEY_ACTIVE_ID, merged.id)
         }
         _error.value = null
     }
@@ -207,15 +222,25 @@ object WindscribeRuntime {
     }
 
     @Synchronized
-    fun setUseSplitTcp(enabled: Boolean) {
-        _useSplitTcp.value = enabled
-        store?.putBoolean(KEY_SPLIT_TCP, enabled)
+    fun setProtocolTweaks(enabled: Boolean) {
+        _useProtocolTweaks.value = enabled
+        store?.putBoolean(KEY_TWEAKS, enabled)
     }
 
+    fun setUseAwgObfuscation(enabled: Boolean) = setProtocolTweaks(enabled)
+
     @Synchronized
-    fun setUseAwgObfuscation(enabled: Boolean) {
-        _useAwgObfuscation.value = enabled
-        store?.putBoolean(KEY_AWG_OBFS, enabled)
+    fun setPreset(preset: WindscribePreset) {
+        _preset.value = preset
+        store?.putString(KEY_PRESET, preset.id)
+    }
+
+    fun isIranJunkEnabled(): Boolean =
+        _useProtocolTweaks.value && _preset.value == WindscribePreset.IRAN_JUNK
+
+    @Synchronized
+    fun setUseSplitTcp(enabled: Boolean) {
+        _useSplitTcp.value = false
     }
 
     @Synchronized
@@ -233,6 +258,19 @@ object WindscribeRuntime {
     }
 
     @Synchronized
+    fun setWorkingRoute(routeId: String) {
+        val clean = routeId.trim()
+        _workingRoute.value = clean
+        store?.putString(KEY_WORKING_ROUTE, clean.takeIf { it.isNotEmpty() })
+        val activeId = _activeAccountId.value ?: return
+        val updated = _accounts.value.map {
+            if (it.id == activeId) it.copy(workingRoute = clean) else it
+        }
+        _accounts.value = updated
+        persistAccounts(updated)
+    }
+
+    @Synchronized
     fun updatePortMap(ports: WindscribePortMap) {
         _portMap.value = ports
         runCatching { json.encodeToString(ports) }.getOrNull()?.let { store?.putString(KEY_PORTS, it) }
@@ -245,6 +283,13 @@ object WindscribeRuntime {
     fun saveWgCredentials(accountId: String, creds: WindscribeWireGuardCredentials) {
         wgCredsByAccount[accountId] = creds
         persistWgCreds()
+        val updated = _accounts.value.map {
+            if (it.id == accountId) it.copy(wgPrivateKey = creds.privateKey) else it
+        }
+        if (updated != _accounts.value) {
+            _accounts.value = updated
+            persistAccounts(updated)
+        }
     }
 
     @Synchronized
@@ -261,7 +306,7 @@ object WindscribeRuntime {
     }
 
     fun setError(message: String?) {
-        _error.value = message
+        _error.value = message?.takeIf { it.isNotBlank() }
     }
 
     fun setChallenge(challenge: WindscribeLoginChallenge?) {
@@ -273,29 +318,38 @@ object WindscribeRuntime {
     }
 
     fun requestAuth(
-        profileId: String,
-        serverName: String,
+        profileId: String = "",
+        serverName: String = "",
         autoConnectAfterAuth: Boolean = true,
         reason: String? = null,
     ) {
-        _authPrompts.tryEmit(AuthPromptRequest(profileId, serverName, autoConnectAfterAuth, reason))
+        _authPrompts.tryEmit(
+            AuthPromptRequest(
+                profileId = profileId,
+                serverName = serverName,
+                autoConnectAfterAuth = autoConnectAfterAuth,
+                reason = reason,
+            ),
+        )
     }
 
-    private fun persistAccounts(list: List<WindscribeAccount>) {
-        val s = store ?: return
-        val encoded = runCatching { json.encodeToString(list) }.getOrNull() ?: return
-        s.putString(KEY_ACCOUNTS, encoded)
+    private fun persistAccounts(accounts: List<WindscribeAccount>) {
+        runCatching { json.encodeToString(accounts) }.getOrNull()?.let {
+            store?.putString(KEY_ACCOUNTS, it)
+        }
     }
 
     private fun persistWgCreds() {
-        val s = store ?: return
-        val encoded = runCatching { json.encodeToString(wgCredsByAccount.toMap()) }.getOrNull() ?: return
-        s.putString(KEY_WG_CREDS, encoded)
+        runCatching { json.encodeToString(wgCredsByAccount) }.getOrNull()?.let {
+            store?.putString(KEY_WG_CREDS, it)
+        }
     }
 
     private fun persistOvpnCreds() {
-        val s = store ?: return
-        val encoded = runCatching { json.encodeToString(ovpnCredsByAccount.toMap()) }.getOrNull() ?: return
-        s.putString(KEY_OVPN_CREDS, encoded)
+        runCatching { json.encodeToString(ovpnCredsByAccount) }.getOrNull()?.let {
+            store?.putString(KEY_OVPN_CREDS, it)
+        }
     }
+
+    fun nowMillis(): Long = currentTimeMillis()
 }

@@ -81,7 +81,6 @@ private var bentoCard: Boolean = false
     private var narcissus: NarcissusController? = null
     private var urnetwork: UrnetworkController? = null
     @Volatile private var tunnelBearRelay: dev.valid7996.narcicgeteway.domain.tunnelbear.OpenVpnSplitRelay? = null
-    @Volatile private var windscribeRelay: dev.valid7996.narcicgeteway.domain.tunnelbear.OpenVpnSplitRelay? = null
     private var singBox: SingBoxEngine? = null
 
     private var singBoxLastUp = 0L
@@ -1023,15 +1022,7 @@ private var bentoCard: Boolean = false
             runCatching { tunnelBearRelay?.close() }
             tunnelBearRelay = tbPrepared.relay
         }
-        val wsPrepared = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeSessionHelper.prepareSession(
-            xrayConfigJson = tbPrepared.configJson,
-            protectSocket = { sock -> protect(sock) },
-        )
-        if (wsPrepared.relay != null) {
-            runCatching { windscribeRelay?.close() }
-            windscribeRelay = wsPrepared.relay
-        }
-        return wsPrepared.configJson
+        return tbPrepared.configJson
     }
 
     private fun startProxyOnly(configJson: String, socksPort: Int) {
@@ -1922,7 +1913,6 @@ private var bentoCard: Boolean = false
         narcissus?.stop(); narcissus = null
         urnetwork?.stop(); urnetwork = null
         runCatching { tunnelBearRelay?.close() }; tunnelBearRelay = null
-        runCatching { windscribeRelay?.close() }; windscribeRelay = null
         singBox?.stop(); singBox = null
         socksShim?.stop(); socksShim = null
         outerPsiphon?.stop(); outerPsiphon = null

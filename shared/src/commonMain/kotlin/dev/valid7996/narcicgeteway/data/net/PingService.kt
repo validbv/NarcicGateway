@@ -259,6 +259,7 @@ object PingService {
         val windscribeTargets = profiles.filter { it.isWindscribe }
         val aetherPermits = Semaphore(1)
         val tunnelBearPermits = Semaphore(TUNNELBEAR_PROBE_CONCURRENCY)
+        val windscribePermits = Semaphore(3)
         val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size
         var done = 0
         val doneLock = Semaphore(1)
@@ -284,7 +285,7 @@ object PingService {
                 }
                 val windscribeJobs = windscribeTargets.map { profile ->
                     launch(Dispatchers.IO) {
-                        val ms = tunnelBearPermits.withPermit { windscribeDelay(profile, url) }
+                        val ms = windscribePermits.withPermit { windscribeDelay(profile, url) }
                         onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
                         doneLock.withPermit { onProgress(++done, total) }
                     }
@@ -824,7 +825,7 @@ object PingService {
         }
         val probe = windscribeProbe
         if (probe != null) {
-            val ms = withTimeoutOrNull(8_000L) {
+            val ms = withTimeoutOrNull(15_000L) {
                 try {
                     probe(profile)
                 } catch (e: CancellationException) {

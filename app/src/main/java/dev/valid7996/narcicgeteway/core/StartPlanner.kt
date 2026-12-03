@@ -108,8 +108,10 @@ class StartPlanner(context: Context) {
         ) {
             return Plan.NeedsTunnelBearAuth(profile.id, profile.name)
         }
-        effective.windscribeSettings()?.let {
-            if (!dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.hasUsableAccount()) {
+        effective.windscribeSettings()?.let { ws ->
+            if (!ws.hasInlineWireGuard() &&
+                !dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.hasUsableAccount()
+            ) {
                 return Plan.NeedsWindscribeAuth(profile.id, profile.name)
             }
         }

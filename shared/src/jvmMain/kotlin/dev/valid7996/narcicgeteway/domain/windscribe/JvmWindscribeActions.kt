@@ -2,7 +2,6 @@ package dev.valid7996.narcicgeteway.domain.windscribe
 
 import dev.valid7996.narcicgeteway.data.config.ConfigRepository
 import dev.valid7996.narcicgeteway.domain.config.WindscribeProfile
-import dev.valid7996.narcicgeteway.platform.currentTimeMillis
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -47,16 +46,38 @@ class JvmWindscribeActions(
         WindscribeSessionManager.cancelChallenge()
     }
 
+    override suspend fun refreshSessionOnly(): Result<WindscribeAccount?> =
+        try {
+            Result.success(WindscribeSessionManager.refreshSessionOnly())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+
     override suspend fun refreshActiveAccountAndServers(): Result<Int> {
         val active = WindscribeRuntime.activeAccount()
-            ?: return Result.failure(
-                WindscribeException(WindscribeError.AUTH, WindscribeErrorMessages.localized(WindscribeError.AUTH)),
-            )
+            ?: return syncPublicFreeServers()
         WindscribeRuntime.setBusy(true)
         WindscribeRuntime.setError(null)
         return try {
             val (_, count) = WindscribeSessionManager.refreshAccountAndSync(active, syncLambda)
             Result.success(count)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            WindscribeRuntime.setError(t.message)
+            Result.failure(t)
+        } finally {
+            WindscribeRuntime.setBusy(false)
+        }
+    }
+
+    override suspend fun syncPublicFreeServers(): Result<Int> {
+        WindscribeRuntime.setBusy(true)
+        WindscribeRuntime.setError(null)
+        return try {
+            Result.success(WindscribeSessionManager.syncPublicFreeServers(syncLambda))
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -120,6 +141,21 @@ class JvmWindscribeActions(
         }
     }
 
+    override suspend fun importWireGuardConf(text: String, nameHint: String?): Result<Int> =
+        try {
+            val parsed = WindscribeApiClient.parseImportedConfigs(text, nameHint)
+            var count = 0
+            for (ws in parsed) {
+                configRepository.addWindscribe(settings = ws, name = ws.cityName)
+                count++
+            }
+            Result.success(count)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+
     override suspend fun pingServer(profileId: String): Result<Int> {
         val profile = configRepository.profile(profileId)
             ?: return Result.failure(IllegalArgumentException("Server not found"))
@@ -144,13 +180,10 @@ class JvmWindscribeActions(
         return Result.success(out)
     }
 
-    /** Updates protocol labels across synced Windscribe profiles after user changes global protocol. */
     override fun refreshProtocolLabels() {
         val current = configRepository.profiles.value.filter { it.isWindscribe }.mapNotNull { it.windscribeSettings() }
         if (current.isNotEmpty()) {
             configRepository.syncWindscribeServers(current)
-        } else {
-            configRepository.ensureBuiltInWindscribeServers()
         }
     }
 }

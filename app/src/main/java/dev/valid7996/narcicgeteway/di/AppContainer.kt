@@ -113,6 +113,9 @@ class AppContainer(context: Context) {
         CoreProbe.measureOutboundDelay = { cfg, url ->
             runCatching { Libv2ray.measureOutboundDelay(cfg, url) }.getOrDefault(-1L)
         }
+        CoreProbe.startSocksCore = { cfg, port ->
+            startEphemeralSocksCore(appContext, cfg, port)
+        }
         dev.valid7996.narcicgeteway.data.net.PingService.narcissusTunnelPing = { codes ->
             narcissusControlHost.actions.pingLocations(codes)
                 .onFailure { dev.valid7996.narcicgeteway.core.LogBus.append("W/Narcissus tunnel ping failed: ${it.message}") }
@@ -271,4 +274,44 @@ private class TrafficAccountant(
             }
         }
     }
+}
+
+private fun startEphemeralSocksCore(
+    appContext: Context,
+    configJson: String,
+    port: Int,
+): (() -> Unit)? {
+    dev.valid7996.narcicgeteway.core.XrayController.init(appContext)
+    val controller = Libv2ray.newCoreController(object : libv2ray.CoreCallbackHandler {
+        override fun onEmitStatus(status: Long, message: String?): Long = 0
+        override fun startup(): Long = 0
+        override fun shutdown(): Long = 0
+    })
+    val running = runCatching {
+        controller.startLoop(configJson, 0)
+        controller.isRunning
+    }.getOrDefault(false)
+    if (!running) {
+        runCatching { controller.stopLoop() }
+        return null
+    }
+    val deadline = System.currentTimeMillis() + 4_000L
+    while (controller.isRunning && System.currentTimeMillis() < deadline) {
+        val open = runCatching {
+            java.net.Socket(java.net.Proxy.NO_PROXY).use { sock ->
+                sock.connect(java.net.InetSocketAddress("127.0.0.1", port), 120)
+            }
+            true
+        }.getOrDefault(false)
+        if (open) {
+            return { runCatching { controller.stopLoop() } }
+        }
+        try {
+            Thread.sleep(25L)
+        } catch (_: InterruptedException) {
+            break
+        }
+    }
+    runCatching { controller.stopLoop() }
+    return null
 }

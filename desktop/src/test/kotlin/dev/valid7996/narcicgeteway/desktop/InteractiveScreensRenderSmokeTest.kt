@@ -171,6 +171,9 @@ class InteractiveScreensRenderSmokeTest {
         override suspend fun refreshCaptcha(): Result<WindscribeLoginChallenge?> = Result.success(null)
         override fun cancelChallenge() {}
         override suspend fun refreshActiveAccountAndServers(): Result<Int> = Result.success(0)
+        override suspend fun refreshSessionOnly(): Result<WindscribeAccount?> = Result.success(null)
+        override suspend fun syncPublicFreeServers(): Result<Int> = Result.success(0)
+        override suspend fun importWireGuardConf(text: String, nameHint: String?): Result<Int> = Result.success(0)
         override suspend fun switchAccount(accountId: String): Result<Unit> = Result.success(Unit)
         override suspend fun logoutAccount(accountId: String): Result<Unit> = Result.success(Unit)
         override suspend fun resendVerificationEmail(): Result<Unit> = Result.success(Unit)

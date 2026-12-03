@@ -124,6 +124,7 @@ class DesktopContainer {
         CoreProbe.measureDelay = { url -> DesktopProbeEngine.measureActiveDelay(url) }
         CoreProbe.measureDelayDetailed = { url -> DesktopProbeEngine.measureActiveDelayDetailed(url) }
         CoreProbe.measureOutboundDelay = { cfg, url -> DesktopProbeEngine.measureOutboundDelay(cfg, url) }
+        CoreProbe.startSocksCore = { cfg, port -> DesktopProbeEngine.startSocksCore(cfg, port) }
 
         PingService.aetherTunnel = { profile, measure ->
             DesktopProbeEngine.runAetherDelayProbe(settingsRepository.settings.value, profile, measure)
