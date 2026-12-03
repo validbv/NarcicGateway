@@ -104,6 +104,10 @@ sealed interface ProfileSource {
     @Serializable
     @SerialName("windscribe")
     data class Windscribe(val settings: WindscribeProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("geph")
+    data class Geph(val settings: GephProfile) : ProfileSource
 }
 
 @Serializable
@@ -180,6 +184,8 @@ data class VpnProfile(
 
     val isWindscribe: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Windscribe)
 
+    val isGeph: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Geph)
+
     val isTunnelBear: Boolean
         get() = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.isTunnelBearProfile(this)
 
@@ -235,7 +241,7 @@ data class VpnProfile(
 
     val isManagedTunnel: Boolean
         get() = isPsiphon || isDnsTunnel || isMasterDns || isWhiteDns || isMhrvRelay || isTor || isSsh || isSniSpoof ||
-            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork || isWindscribe
+            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork || isWindscribe || isGeph
 
     val isDnsBasedTunnel: Boolean get() = isDnsTunnel || isMasterDns || isWhiteDns
 
@@ -262,6 +268,8 @@ data class VpnProfile(
     fun urNetworkSettings(): UrnetworkProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Urnetwork)?.settings
 
     fun windscribeSettings(): WindscribeProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Windscribe)?.settings
+
+    fun gephSettings(): GephProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Geph)?.settings
 
     fun proxyChainSettings(): List<String>? = (source as? ProfileSource.ProxyChain)?.memberIds
 
@@ -512,6 +520,7 @@ data class VpnProfile(
         is ProfileSource.Narcissus -> NrgLink.build(name, src)
         is ProfileSource.Urnetwork -> NrgLink.build(name, src)
         is ProfileSource.Windscribe -> NrgLink.build(name, src)
+        is ProfileSource.Geph -> NrgLink.build(name, src)
 
         is ProfileSource.ProxyChain -> null
         is ProfileSource.CrossChain -> null
@@ -623,6 +632,7 @@ data class VpnProfile(
         is ProfileSource.Narcissus -> throw IllegalStateException("Firefox VPN profiles do not build Xray config")
         is ProfileSource.Urnetwork -> throw IllegalStateException("URnetwork profiles do not build Xray config")
         is ProfileSource.Windscribe -> throw IllegalStateException("Windscribe profiles require active account session preparation")
+        is ProfileSource.Geph -> throw IllegalStateException("Geph profiles do not build Xray config")
         is ProfileSource.Tor -> throw IllegalStateException("Tor profiles do not build Xray config")
         is ProfileSource.Ssh -> throw IllegalStateException("SSH profiles do not build Xray config")
 
@@ -706,6 +716,7 @@ data class VpnProfile(
             is ProfileSource.Narcissus -> "Firefox VPN"
             is ProfileSource.Urnetwork -> "URnetwork"
             is ProfileSource.Windscribe -> "Windscribe"
+            is ProfileSource.Geph -> "Geph"
             is ProfileSource.MhrvRelay -> "MHRV"
             is ProfileSource.CrossChain -> ENGINE_CHAIN
             is ProfileSource.AutoSelect -> ENGINE_AUTO
@@ -1020,6 +1031,42 @@ data class VpnProfile(
             protocol = protocol,
         ).let { base -> if (id.isNotBlank() && id != base.id) base.copy(id = id) else base }
             .let { base -> if (name.isNotBlank()) base.copy(name = name) else base }
+
+        fun fromGeph(
+            settings: GephProfile,
+            id: String = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.profileIdFor(settings.countryCode),
+            addedAt: Long,
+            name: String = "",
+            subscriptionId: String = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.SUBSCRIPTION_ID,
+        ): VpnProfile {
+            val base = if (settings.isAuto) {
+                dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.toAutoProfile(
+                    addedAt = addedAt,
+                    subscriptionId = subscriptionId,
+                    allowDirect = settings.allowDirect,
+                )
+            } else {
+                val iso = settings.normalizedCountry()
+                val label = settings.countryName.ifBlank {
+                    dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.countryDisplayName(iso)
+                }
+                VpnProfile(
+                    id = id,
+                    name = name.ifBlank { "$label · Geph" },
+                    protocol = "GEPH",
+                    address = "exit-${iso.lowercase()}.geph.io",
+                    port = 443,
+                    transportLabel = if (settings.cityName.isNotBlank()) "Geph5 · ${settings.cityName}" else "Geph5",
+                    source = ProfileSource.Geph(settings.copy(countryCode = iso, countryName = label)),
+                    addedAt = addedAt,
+                    subscriptionId = subscriptionId,
+                    countryCode = iso.lowercase(),
+                )
+            }
+            return base
+                .let { if (id.isNotBlank() && id != it.id) it.copy(id = id) else it }
+                .let { if (name.isNotBlank()) it.copy(name = name) else it }
+        }
 
         fun fromAutoSelect(subscriptionId: String?, groupName: String, members: Int): VpnProfile = VpnProfile(
             id = AutoSelectIds.of(subscriptionId),

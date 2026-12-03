@@ -13,6 +13,9 @@ fun formatProfileProtocol(profile: VpnProfile): String {
     if (profile.isWindscribe) {
         return profile.transportLabel.trim().ifBlank { "Windscribe · WireGuard" }
     }
+    if (profile.isGeph) {
+        return profile.transportLabel.trim().ifBlank { "Geph5" }
+    }
     if (profile.isNarcissus) {
         return profile.transportLabel.trim().ifBlank { "Firefox · HTTP/3" }
     }

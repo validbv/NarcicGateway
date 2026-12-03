@@ -115,6 +115,11 @@ class StartPlanner(context: Context) {
                 return Plan.NeedsWindscribeAuth(profile.id, profile.name)
             }
         }
+        effective.gephSettings()?.let {
+            if (!GephSupport.isBinaryAvailable(appContext)) {
+                return Plan.Failure(dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.MSG_MISSING_BINARY)
+            }
+        }
         effective.mhrvRelaySettings()?.let {
             if (!it.isValid) return Plan.Failure(appContext.getString(R.string.mhrv_missing_creds))
         }
@@ -193,6 +198,7 @@ class StartPlanner(context: Context) {
         profile.sstpSettings() != null -> VpnManager.KIND_SSTP
         profile.narcissusSettings() != null -> VpnManager.KIND_NARCISSUS
         profile.urNetworkSettings() != null -> VpnManager.KIND_URNW
+        profile.gephSettings() != null -> VpnManager.KIND_GEPH
         profile.isTor -> VpnManager.KIND_TOR
         profile.sshSettings() != null -> VpnManager.KIND_SSH
         profile.sniSpoofSettings() != null -> VpnManager.KIND_SNISPOOF
@@ -297,6 +303,11 @@ class StartPlanner(context: Context) {
             val effectiveUrn = it.copy(blockerEnabled = it.blockerEnabled || UrnetworkSupport.blocker(appContext))
             return kotlinx.serialization.json.Json.encodeToString(
                 dev.valid7996.narcicgeteway.domain.config.UrnetworkProfile.serializer(), effectiveUrn,
+            )
+        }
+        profile.gephSettings()?.let {
+            return kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.config.GephProfile.serializer(), it,
             )
         }
         profile.dnsTunnelSettings()?.let { dnsTunnel ->
@@ -481,6 +492,7 @@ class StartPlanner(context: Context) {
             VpnManager.KIND_SSH,
             VpnManager.KIND_NARCISSUS,
             VpnManager.KIND_URNW,
+            VpnManager.KIND_GEPH,
         )
     }
 }

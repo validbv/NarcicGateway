@@ -297,6 +297,8 @@ class AppAiBridge(
         is ProfileSource.Aether -> "aether"
         is ProfileSource.Narcissus -> "narcissus"
         is ProfileSource.Urnetwork -> "urnetwork"
+        is ProfileSource.Windscribe -> "windscribe"
+        is ProfileSource.Geph -> "geph"
         is ProfileSource.ProxyChain -> "chain"
         is ProfileSource.CrossChain -> "crosschain"
         is ProfileSource.SniSpoof -> "snispoof"

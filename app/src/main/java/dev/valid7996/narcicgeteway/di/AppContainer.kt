@@ -38,12 +38,14 @@ class AppContainer(context: Context) {
         ensureBuiltInUrnetworkServers()
         ensureBuiltInTunnelBearServers()
         ensureBuiltInWindscribeServers()
+        ensureBuiltInGephServers()
         // The shipped subscriptions land on the first start and fetch their servers once.
         if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             ensureDefaultSubscriptions(autoFetch = true)
         }
     }
     val windscribeActions = dev.valid7996.narcicgeteway.domain.windscribe.JvmWindscribeActions(configRepository)
+    val gephActions = dev.valid7996.narcicgeteway.domain.geph.JvmGephActions(configRepository)
     val narcissusControlHost: dev.valid7996.narcicgeteway.core.NarcissusControlHost =
         dev.valid7996.narcicgeteway.core.NarcissusControlHost(context)
 
@@ -65,11 +67,26 @@ class AppContainer(context: Context) {
         dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.setHasAccount(
             dev.valid7996.narcicgeteway.core.UrnetworkSupport.hasAccount(appContext),
         )
+        dev.valid7996.narcicgeteway.core.GephSupport.install(appContext)
+        dev.valid7996.narcicgeteway.domain.geph.GephRuntime.attachStore(
+            kv = AndroidKeyValueStore(appContext, "nrg_geph"),
+            actualHasCredential = dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.hasStoredCredential(),
+        )
         scope.launch(Dispatchers.IO) {
             runCatching { narcissusControlHost.syncAccountsQuietly() }
             runCatching {
                 val list = dev.valid7996.narcicgeteway.ui.UrnetworkActionsAndroid.fetchLocations(appContext)
                 if (list.isNotEmpty()) configRepository.syncUrnetworkServers(list)
+            }
+            if (gephActions.isBinaryAvailable()) {
+                runCatching {
+                    if (dev.valid7996.narcicgeteway.domain.geph.GephRuntime.exits.value.isEmpty()) {
+                        gephActions.syncExits()
+                    }
+                    if (dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.hasStoredCredential()) {
+                        gephActions.refreshAccountInfo()
+                    }
+                }
             }
         }
 
@@ -140,6 +157,12 @@ class AppContainer(context: Context) {
         }
         dev.valid7996.narcicgeteway.data.net.PingService.windscribeProbe = { profile ->
             dev.valid7996.narcicgeteway.domain.windscribe.WindscribeSessionManager.probeServer(profile)
+        }
+        dev.valid7996.narcicgeteway.data.net.PingService.gephProbe = { profile ->
+            dev.valid7996.narcicgeteway.core.GephSupport.install(appContext)
+            dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.measureCountry(
+                profile.gephSettings()?.normalizedCountry().orEmpty(),
+            )
         }
 
         dev.valid7996.narcicgeteway.core.AutoSelect.readStatus = {

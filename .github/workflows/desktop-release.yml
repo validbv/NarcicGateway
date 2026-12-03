@@ -104,6 +104,22 @@ jobs:
           else
             echo "::warning::the Aether core (aether-linux) is not in the natives run"
           fi
+          rm -rf "/tmp/nat/geph-linux"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "geph-linux" --dir "/tmp/nat/geph-linux" \
+             && src=$(find "/tmp/nat/geph-linux" -type f -name "geph*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/geph"
+          else
+            echo "::warning::geph-linux not in natives run; building cached fallback"
+            (
+              set +e
+              export PATH="$HOME/.cargo/bin:$PATH"
+              sudo apt-get update -qq && sudo apt-get install -y -qq pkg-config libssl-dev
+              rustup toolchain install stable --profile minimal && rustup default stable
+              git clone --depth 1 --branch geph5-client-v0.5.5 https://github.com/geph-official/geph5.git "$RUNNER_TEMP/geph5" &&
+              ( cd "$RUNNER_TEMP/geph5" && cargo build --release --locked -p geph5-client --bin geph5-client ) &&
+              cp "$RUNNER_TEMP/geph5/target/release/geph5-client" "$dest/geph"
+            ) || echo "::warning::geph Linux fallback build failed"
+          fi
           ( cd tools/narcissus-core && go test -mod=readonly ./internal/proxy ./internal/service && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
             go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
             -o "$GITHUB_WORKSPACE/$dest/narcissus" ./cmd/arman-vpn-core )
@@ -310,6 +326,21 @@ jobs:
           else
             echo "::warning::the Aether core (aether-windows) is not in the natives run"
           fi
+          rm -rf "/tmp/nat/geph-windows"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "geph-windows" --dir "/tmp/nat/geph-windows" \
+             && src=$(find "/tmp/nat/geph-windows" -type f -name "geph*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/geph.exe"
+          else
+            echo "::warning::geph-windows not in natives run; building fallback"
+            (
+              set +e
+              export PATH="$HOME/.cargo/bin:$PATH"
+              rustup toolchain install stable --profile minimal && rustup default stable
+              git clone --depth 1 --branch geph5-client-v0.5.5 https://github.com/geph-official/geph5.git "$RUNNER_TEMP/geph5" &&
+              ( cd "$RUNNER_TEMP/geph5" && cargo build --release --locked -p geph5-client --bin geph5-client ) &&
+              cp "$RUNNER_TEMP/geph5/target/release/geph5-client.exe" "$dest/geph.exe"
+            ) || echo "::warning::geph Windows fallback build failed"
+          fi
           ( cd tools/narcissus-core && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
             go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
             -o "$GITHUB_WORKSPACE/$dest/narcissus.exe" ./cmd/arman-vpn-core )
@@ -456,6 +487,25 @@ jobs:
             cp "$src" "$dest/aether"
           else
             echo "::warning::the Aether core (aether-macos-$ARCH) is not in the natives run"
+          fi
+          rm -rf "/tmp/nat/geph-macos-$ARCH"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "geph-macos-$ARCH" --dir "/tmp/nat/geph-macos-$ARCH" \
+             && src=$(find "/tmp/nat/geph-macos-$ARCH" -type f -name "geph*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/geph"
+          else
+            echo "::warning::geph-macos-$ARCH not in natives run; building fallback"
+            (
+              set +e
+              export PATH="$HOME/.cargo/bin:$PATH"
+              export MACOSX_DEPLOYMENT_TARGET="12.0"
+              rustup toolchain install stable --profile minimal && rustup default stable
+              RUST_TARGET="aarch64-apple-darwin"
+              [ "$ARCH" = "x86_64" ] && RUST_TARGET="x86_64-apple-darwin"
+              rustup target add "$RUST_TARGET" &&
+              git clone --depth 1 --branch geph5-client-v0.5.5 https://github.com/geph-official/geph5.git "$RUNNER_TEMP/geph5" &&
+              ( cd "$RUNNER_TEMP/geph5" && cargo build --release --locked --target "$RUST_TARGET" -p geph5-client --bin geph5-client ) &&
+              cp "$RUNNER_TEMP/geph5/target/$RUST_TARGET/release/geph5-client" "$dest/geph"
+            ) || echo "::warning::geph macOS fallback build failed"
           fi
           GO_ARCH="$ARCH"
           if [ "$GO_ARCH" = "x86_64" ]; then

@@ -39,7 +39,7 @@ object WindscribeSessionManager {
         password: String,
         twoFa: String,
         syncServers: suspend (List<WindscribeProfile>) -> Unit,
-    ): WindscribeAccount = authLock.withLock {
+    ): WindscribeAccount = authLock.withLock(null) {
         val cleanUser = username.trim()
         if (cleanUser.isBlank() || password.isEmpty()) {
             val msg = "نام کاربری و رمز را وارد کنید."
@@ -79,7 +79,7 @@ object WindscribeSessionManager {
     suspend fun submitCaptcha(
         answer: String,
         syncServers: suspend (List<WindscribeProfile>) -> Unit,
-    ): WindscribeAccount = authLock.withLock {
+    ): WindscribeAccount = authLock.withLock(null) {
         val pending = pendingLogin ?: throw WindscribeException(
             WindscribeError.CAPTCHA,
             WindscribeErrorMessages.localized(WindscribeError.CAPTCHA),
@@ -113,7 +113,7 @@ object WindscribeSessionManager {
         }
     }
 
-    suspend fun refreshCaptcha(): WindscribeLoginChallenge? = authLock.withLock {
+    suspend fun refreshCaptcha(): WindscribeLoginChallenge? = authLock.withLock(null) {
         val pending = pendingLogin ?: return@withLock null
         WindscribeRuntime.setBusy(true)
         try {
@@ -213,7 +213,7 @@ object WindscribeSessionManager {
         return servers.size
     }
 
-    suspend fun logoutAccount(accountId: String) = authLock.withLock {
+    suspend fun logoutAccount(accountId: String) = authLock.withLock(null) {
         val account = WindscribeRuntime.accounts.value.firstOrNull { it.id == accountId }
         if (account != null && account.sessionAuthHash.isNotBlank()) {
             runCatching { WindscribeApiClient.deleteSession(account.sessionAuthHash) }
@@ -313,7 +313,7 @@ object WindscribeSessionManager {
         )
     }
 
-    private suspend fun ensureWireGuardCreds(account: WindscribeAccount): WindscribeWireGuardCredentials = wgCredsLock.withLock {
+    private suspend fun ensureWireGuardCreds(account: WindscribeAccount): WindscribeWireGuardCredentials = wgCredsLock.withLock(null) {
         val cached = WindscribeRuntime.wgCredentials(account.id)
         if (cached != null && WindscribeApiClient.isWgKey(cached.privateKey) && WindscribeApiClient.isWgKey(cached.presharedKey)) {
             return@withLock cached

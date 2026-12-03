@@ -211,3 +211,62 @@ jobs:
           ls -lR out
       - uses: actions/upload-artifact@v4
         with: { name: native-prebuilt, path: "out/*", retention-days: 5 }
+
+  geph:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restore cached Geph Android binaries
+        id: geph-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/geph-android-out
+          key: geph5-android-cf2d90fb-ndk28-api24-16k-v1
+
+      - name: Install Rust toolchain for Android ABIs
+        if: steps.geph-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Build geph5-client v0.5.5 for arm64-v8a, armeabi-v7a, x86_64
+        if: steps.geph-cache.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          cargo install cargo-ndk --version 4.1.2 --locked
+          git clone --depth 1 --branch geph5-client-v0.5.5 https://github.com/geph-official/geph5.git "$RUNNER_TEMP/geph5"
+          cd "$RUNNER_TEMP/geph5"
+          test "$(git rev-parse HEAD)" = cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35
+          NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          export ANDROID_NDK_HOME="$NDK"
+          export ANDROID_NDK_ROOT="$NDK"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=none"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=none"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=none"
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 --platform 24 build --release --locked -p geph5-client --bin geph5-client
+          STRIP="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          for pair in "arm64-v8a:aarch64-linux-android" \
+                      "armeabi-v7a:armv7-linux-androideabi" \
+                      "x86_64:x86_64-linux-android"; do
+            abi=${pair%%:*}; triple=${pair#*:}
+            mkdir -p "$RUNNER_TEMP/geph-android-out/$abi"
+            out="$RUNNER_TEMP/geph-android-out/$abi/libgeph.so"
+            cp "target/$triple/release/geph5-client" "$out"
+            "$STRIP" --strip-unneeded "$out"
+            chmod +x "$out"
+          done
+
+      - name: Stage and verify Geph binaries
+        run: |
+          set -e
+          mkdir -p out
+          cp -r "$RUNNER_TEMP/geph-android-out/"* out/
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            so="out/$abi/libgeph.so"
+            [ -x "$so" ] || { echo "::error::$abi libgeph.so is missing"; exit 1; }
+            readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | grep -qv 0x4000 && { echo "::error::$abi libgeph.so is not 16 KB aligned"; exit 1; } || true
+            if readelf -d "$so" | grep -qE '\(RELR\)|0x0*6fffe000 '; then echo "::error::$so uses RELR relocations"; exit 1; fi
+          done
+          ls -lR out
+      - uses: actions/upload-artifact@v4
+        with: { name: native-geph, path: "out/*", retention-days: 5 }

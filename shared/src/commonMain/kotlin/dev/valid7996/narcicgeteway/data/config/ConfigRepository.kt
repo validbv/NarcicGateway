@@ -784,6 +784,30 @@ class ConfigRepository(private val store: KeyValueStore) {
         return profile
     }
 
+    fun addGeph(
+        settings: dev.valid7996.narcicgeteway.domain.config.GephProfile,
+        name: String,
+        id: String? = null,
+        subscriptionId: String = DEFAULT_SUB_GEPH,
+    ): VpnProfile {
+        val existing = id?.let { profile(it) }
+        val profile = VpnProfile.fromGeph(
+            settings = settings,
+            id = existing?.id ?: dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.profileIdFor(settings.countryCode),
+            addedAt = existing?.addedAt ?: currentTimeMillis(),
+            name = name,
+            subscriptionId = subscriptionId.ifBlank { existing?.subscriptionId ?: DEFAULT_SUB_GEPH },
+        ).let { carryOver(existing, it) }
+        _profiles.value = if (existing != null || _profiles.value.any { it.id == profile.id }) {
+            _profiles.value.map { if (it.id == profile.id) profile else it }
+        } else {
+            listOf(profile) + _profiles.value
+        }
+        persistProfiles()
+        if (_activeId.value == null && subscriptionId.isBlank()) setActive(profile.id)
+        return profile
+    }
+
     fun addSstp(
         settings: dev.valid7996.narcicgeteway.domain.config.SstpProfile,
         name: String,
@@ -1085,6 +1109,7 @@ class ConfigRepository(private val store: KeyValueStore) {
             is ProfileSource.Narcissus -> { addNarcissus(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.Urnetwork -> { addUrnetwork(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.Windscribe -> { addWindscribe(src.settings, name, subscriptionId = subscriptionId); 1 }
+            is ProfileSource.Geph -> { addGeph(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.ProxyChain, is ProfileSource.CrossChain -> {
                 val ids = payload.members.map { link ->
                     val before = _profiles.value.map { it.id }.toSet()
@@ -2477,6 +2502,104 @@ class ConfigRepository(private val store: KeyValueStore) {
         return count
     }
 
+    /** Seeds the default Geph auto-select entry so Geph shows immediately inside the Engines tab. */
+    fun ensureBuiltInGephServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_GEPH }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_GEPH }
+        if (existingServers.isNotEmpty() && hasSub) return 0
+
+        val seeded = if (existingServers.isEmpty()) {
+            dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.defaultProfiles(
+                addedAt = currentTimeMillis(),
+                subscriptionId = DEFAULT_SUB_GEPH,
+                allowDirect = dev.valid7996.narcicgeteway.domain.geph.GephRuntime.allowDirect.value,
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            _profiles.value = _profiles.value + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_GEPH }
+        val sub = Subscription(
+            id = DEFAULT_SUB_GEPH,
+            name = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.ACCOUNT_URL,
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_GEPH) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
+    /** Replaces Geph exit country entries from broker `net_status` while preserving pinned Auto and user pings. */
+    fun syncGephServers(groups: List<dev.valid7996.narcicgeteway.domain.geph.GephCountryGroup>): Int {
+        val now = currentTimeMillis()
+        val existing = _profiles.value
+        val existingById = existing.filter { it.subscriptionId == DEFAULT_SUB_GEPH }.associateBy { it.id }
+        val allowDirect = dev.valid7996.narcicgeteway.domain.geph.GephRuntime.allowDirect.value
+        val autoProfile = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.toAutoProfile(
+            addedAt = now,
+            subscriptionId = DEFAULT_SUB_GEPH,
+            allowDirect = allowDirect,
+        )
+        val fresh = buildList {
+            add(autoProfile)
+            groups.forEach { group ->
+                add(
+                    dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.toCountryProfile(
+                        group = group,
+                        addedAt = now,
+                        subscriptionId = DEFAULT_SUB_GEPH,
+                        allowDirect = allowDirect,
+                    ),
+                )
+            }
+        }
+        val merged = fresh.map { node ->
+            val old = existingById[node.id]
+            if (old == null) node else node.copy(
+                addedAt = old.addedAt,
+                lastPingMs = old.lastPingMs,
+                bytesDown = old.bytesDown,
+                bytesUp = old.bytesUp,
+            )
+        }
+        val mergedIds = merged.map { it.id }.toSet()
+        val kept = existing.filterNot { it.subscriptionId == DEFAULT_SUB_GEPH }
+        _profiles.value = kept.filterNot { it.id in mergedIds } + merged
+        persistProfiles()
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_GEPH }
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_GEPH }
+        val sub = Subscription(
+            id = DEFAULT_SUB_GEPH,
+            name = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.ACCOUNT_URL,
+            enabled = true,
+            lastUpdated = now,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + subs
+        } else {
+            _subscriptions.value = subs.map {
+                if (it.id == DEFAULT_SUB_GEPH) it.copy(lastUpdated = now, serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return count
+    }
+
     /**
      * Writes the shipped subscriptions when the store has none, and with [autoFetch] fetches their
      * servers once, quietly. Also syncs updated default subscription names/URLs and prunes retired
@@ -2572,15 +2695,18 @@ class ConfigRepository(private val store: KeyValueStore) {
 
         const val DEFAULT_SUB_WINDSCRIBE = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.SUBSCRIPTION_ID
 
+        const val DEFAULT_SUB_GEPH = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.SUBSCRIPTION_ID
+
         val ENGINE_SUBSCRIPTION_IDS: Set<String> = setOf(
             DEFAULT_SUB_FIREFOX_VPN,
             DEFAULT_SUB_URNW,
             DEFAULT_SUB_TUNNELBEAR,
             DEFAULT_SUB_WINDSCRIBE,
+            DEFAULT_SUB_GEPH,
         )
 
         val DEFAULT_SUB_IDS: Set<String> by lazy {
-            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE
+            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH
         }
 
         fun isEngineSubscription(id: String?): Boolean {
@@ -2593,6 +2719,7 @@ class ConfigRepository(private val store: KeyValueStore) {
                 profile.isUrnetwork ||
                 profile.isTunnelBear ||
                 profile.isWindscribe ||
+                profile.isGeph ||
                 isEngineSubscription(profile.subscriptionId)
 
         fun isDefaultSubscription(id: String?): Boolean {

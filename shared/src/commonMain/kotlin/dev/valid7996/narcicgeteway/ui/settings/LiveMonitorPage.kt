@@ -448,6 +448,8 @@ private fun CoreCard(
         VpnManager.KIND_SSTP -> "MS-SSTP (Microsoft / MikroTik)"
         VpnManager.KIND_AETHER -> "Aether Engine"
         VpnManager.KIND_NARCISSUS -> "Firefox VPN (Narcissus)"
+        VpnManager.KIND_URNW -> "URnetwork"
+        VpnManager.KIND_GEPH -> "Geph5 (geph5-client)"
         VpnManager.KIND_DNS_TUNNEL -> "DNS Tunnel"
         VpnManager.KIND_MASTERDNS -> "MasterDNS"
         VpnManager.KIND_WHITEDNS -> "WhiteDNS"

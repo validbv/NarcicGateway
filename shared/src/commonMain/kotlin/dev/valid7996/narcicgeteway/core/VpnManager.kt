@@ -86,6 +86,8 @@ object VpnManager {
 
     const val KIND_URNW = "urnetwork"
 
+    const val KIND_GEPH = "geph"
+
     fun onStarting(remark: String) {
         activeSocksPort = null
         _status.value = Status(

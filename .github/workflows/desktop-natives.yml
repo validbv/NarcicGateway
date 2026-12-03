@@ -255,3 +255,70 @@ jobs:
         with: { name: hev-windows, path: "windows/*", retention-days: 30 }
       - uses: actions/upload-artifact@v4
         with: { name: hev-macos, path: "macos/*", retention-days: 30 }
+
+  geph:
+    # Geph5 engine (geph5-client v0.5.5, MPL-2.0) built across desktop OS/architectures.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, name: linux, bin: geph, target: "" }
+          - { runner: windows-latest, name: windows, bin: geph.exe, target: "" }
+          - { runner: macos-latest, name: macos-arm64, bin: geph, target: aarch64-apple-darwin }
+          - { runner: macos-15-intel, name: macos-x86_64, bin: geph, target: x86_64-apple-darwin }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/cache@v4
+        id: geph-cache
+        with:
+          path: ${{ runner.temp }}/geph-desk-out
+          key: geph5-desk-${{ matrix.name }}-cf2d90fb-v1
+
+      - name: Rust toolchain
+        if: steps.geph-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          if [ -n "${{ matrix.target }}" ]; then
+            rustup target add "${{ matrix.target }}"
+          fi
+
+      - name: Linux OpenSSL build dependencies
+        if: steps.geph-cache.outputs.cache-hit != 'true' && matrix.name == 'linux'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq pkg-config libssl-dev
+
+      - name: Build geph5-client v0.5.5
+        if: steps.geph-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+        run: |
+          set -e
+          git clone --depth 1 --branch geph5-client-v0.5.5 https://github.com/geph-official/geph5.git "$RUNNER_TEMP/geph5"
+          cd "$RUNNER_TEMP/geph5"
+          test "$(git rev-parse HEAD)" = cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35
+          if [ -n "${{ matrix.target }}" ]; then
+            cargo build --release --locked --target "${{ matrix.target }}" -p geph5-client --bin geph5-client
+            src="target/${{ matrix.target }}/release/geph5-client"
+          else
+            cargo build --release --locked -p geph5-client --bin geph5-client
+            src=$(find target/release -maxdepth 1 -type f \( -name "geph5-client" -o -name "geph5-client.exe" \) | head -1)
+          fi
+          [ -f "$src" ] || { echo "::error::geph5-client binary missing"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/geph-desk-out"
+          cp "$src" "$RUNNER_TEMP/geph-desk-out/${{ matrix.bin }}"
+          chmod +x "$RUNNER_TEMP/geph-desk-out/${{ matrix.bin }}" 2>/dev/null || true
+
+      - name: Stage artifact
+        shell: bash
+        run: |
+          mkdir -p out
+          cp "$RUNNER_TEMP/geph-desk-out/${{ matrix.bin }}" "out/${{ matrix.bin }}"
+          ls -lh out
+      - uses: actions/upload-artifact@v4
+        with: { name: "geph-${{ matrix.name }}", path: "out/*", retention-days: 30 }

@@ -219,6 +219,7 @@ data class DeepLinkPreview(
             is ProfileSource.Narcissus -> "Firefox VPN"
             is ProfileSource.Urnetwork -> "URnetwork"
             is ProfileSource.Windscribe -> "Windscribe"
+            is ProfileSource.Geph -> "Geph"
             is ProfileSource.ProxyChain -> "Proxy chain"
             is ProfileSource.CrossChain -> "Cross chain"
             is ProfileSource.SniSpoof -> "SNI spoof"

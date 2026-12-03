@@ -39,6 +39,8 @@ class DesktopContainer {
     val platform = DesktopPlatform(geoAssets)
     val aetherActions = DesktopAetherActions()
     val windscribeActions = dev.valid7996.narcicgeteway.domain.windscribe.JvmWindscribeActions(configRepository)
+    val gephDriver = dev.valid7996.narcicgeteway.desktop.engines.GephDriver()
+    val gephActions = dev.valid7996.narcicgeteway.domain.geph.JvmGephActions(configRepository)
     val narcissusDriver = dev.valid7996.narcicgeteway.desktop.engines.NarcissusDriver()
     val narcissusActions: dev.valid7996.narcicgeteway.domain.narcissus.NarcissusActions =
         dev.valid7996.narcicgeteway.domain.narcissus.JvmNarcissusActions(
@@ -53,6 +55,7 @@ class DesktopContainer {
         geoAssets = geoAssets,
         narcissusAvailable = { narcissusDriver.isAvailable() },
         narcissusHasAccount = { narcissusDriver.hasUsableAccount() },
+        gephAvailable = { gephDriver.isAvailable() },
     )
     val connectionManager = DesktopConnectionManager(
         configRepository = configRepository,
@@ -61,6 +64,7 @@ class DesktopContainer {
         scope = scope,
         onToast = { platform.toast(it) },
         narcissusDriver = narcissusDriver,
+        gephDriver = gephDriver,
     )
 
     val aiBridge: AiAppBridge = AppAiBridge(
@@ -102,15 +106,31 @@ class DesktopContainer {
         // Shipped subscriptions (when enabled for this build) and ready-to-use Firefox VPN + TunnelBear + Windscribe servers load cleanly on startup
         dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.install(store)
         dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.install(store)
+        gephDriver.installHost()
+        dev.valid7996.narcicgeteway.domain.geph.GephRuntime.attachStore(
+            kv = store,
+            actualHasCredential = dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.hasStoredCredential(),
+        )
         configRepository.ensureBuiltInNarcissusServers()
         configRepository.ensureBuiltInTunnelBearServers()
         configRepository.ensureBuiltInWindscribeServers()
+        configRepository.ensureBuiltInGephServers()
         if (DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             configRepository.ensureDefaultSubscriptions(autoFetch = true)
         }
         dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.setCoreAvailable(narcissusDriver.isAvailable())
         scope.launch(Dispatchers.IO) {
             narcissusDriver.syncAccountsQuietly()
+            if (gephDriver.isAvailable()) {
+                runCatching {
+                    if (dev.valid7996.narcicgeteway.domain.geph.GephRuntime.exits.value.isEmpty()) {
+                        gephActions.syncExits()
+                    }
+                    if (dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.hasStoredCredential()) {
+                        gephActions.refreshAccountInfo()
+                    }
+                }
+            }
         }
 
         runCatching {
@@ -153,6 +173,12 @@ class DesktopContainer {
         }
         PingService.windscribeProbe = { profile ->
             dev.valid7996.narcicgeteway.domain.windscribe.WindscribeSessionManager.probeServer(profile)
+        }
+        PingService.gephProbe = { profile ->
+            gephDriver.installHost()
+            dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.measureCountry(
+                profile.gephSettings()?.normalizedCountry().orEmpty(),
+            )
         }
 
         AutoSelect.supportsPinning = false
@@ -221,6 +247,7 @@ class DesktopContainer {
     fun shutdown() {
         connectionManager.shutdownSync()
         narcissusDriver.shutdown()
+        gephDriver.shutdown()
         ProcessSupervisor.stopAll()
     }
 }

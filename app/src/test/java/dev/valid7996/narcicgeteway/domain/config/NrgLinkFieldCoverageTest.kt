@@ -85,6 +85,14 @@ class NrgLinkFieldCoverageTest {
         assertAllFieldsPresent("UrnetworkProfile.kt", "UrnetworkProfile", ProfileSource.Urnetwork(UrnetworkProfile()))
 
     @Test
+    fun `geph carries every field`() =
+        assertAllFieldsPresent(
+            "GephProfile.kt",
+            "GephProfile",
+            ProfileSource.Geph(GephProfile(countryCode = "NL", countryName = "Netherlands", cityName = "Amsterdam", allowDirect = false)),
+        )
+
+    @Test
     fun `windscribe carries every field`() =
         assertAllFieldsPresent(
             "WindscribeProfile.kt",

@@ -56,6 +56,7 @@ class DesktopPlanner(
     private val geoAssets: GeoAssets,
     private val narcissusAvailable: () -> Boolean = { true },
     private val narcissusHasAccount: () -> Boolean = { true },
+    private val gephAvailable: () -> Boolean = { true },
 ) {
     sealed interface Plan {
         data class Xray(
@@ -83,6 +84,7 @@ class DesktopPlanner(
         data class MasterDns(val remark: String, val profile: MasterDnsProfile, val socksPort: Int) : Plan
         data class Aether(val remark: String, val profile: AetherProfile, val frontConfigJson: String?, val socksPort: Int) : Plan
         data class Narcissus(val remark: String, val profile: NarcissusProfile, val socksPort: Int) : Plan
+        data class Geph(val remark: String, val profile: dev.valid7996.narcicgeteway.domain.config.GephProfile, val socksPort: Int) : Plan
         data class NeedsNarcissusAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
         data class NeedsTunnelBearAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
         data class NeedsWindscribeAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
@@ -192,6 +194,13 @@ class DesktopPlanner(
 
         profile.urNetworkSettings()?.let {
             return Plan.Failure("هسته URnetwork در حال حاضر فقط روی نسخه اندروید پشتیبانی می‌شود")
+        }
+
+        profile.gephSettings()?.let { geph ->
+            if (!isCarrier && !gephAvailable()) {
+                return Plan.Failure(dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.MSG_MISSING_BINARY)
+            }
+            return Plan.Geph(displayName, geph, socksPort)
         }
 
         if (!isCarrier && profile.isTunnelBear &&

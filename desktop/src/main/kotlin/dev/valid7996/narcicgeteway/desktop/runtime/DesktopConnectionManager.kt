@@ -47,6 +47,8 @@ class DesktopConnectionManager(
     private val scope: CoroutineScope,
     private val onToast: (String) -> Unit,
     private val narcissusDriver: NarcissusDriver = NarcissusDriver(),
+    private val gephDriver: dev.valid7996.narcicgeteway.desktop.engines.GephDriver =
+        dev.valid7996.narcicgeteway.desktop.engines.GephDriver(),
 ) {
     private val busy = AtomicBoolean(false)
 
@@ -415,6 +417,19 @@ class DesktopConnectionManager(
                 }
             }
 
+            is DesktopPlanner.Plan.Geph -> {
+                VpnManager.setActiveKind(VpnManager.KIND_GEPH)
+                gephDriver.start(plan.profile).flatMap { socks ->
+                    wrapWithHttpAndStatsBridge(
+                        remark = plan.remark,
+                        backendSocksPort = socks,
+                        preferredFrontPort = plan.socksPort,
+                        settings = settings,
+                        bypassHosts = gephDriver.currentBypassHosts(),
+                    )
+                }
+            }
+
             is DesktopPlanner.Plan.SniSpoof -> {
                 VpnManager.setActiveKind(VpnManager.KIND_SNISPOOF)
                 val (origHost, origPort) = SniSpoofConfig.outboundOf(plan.xrayConfigJson)
@@ -606,6 +621,7 @@ class DesktopConnectionManager(
                     VpnManager.KIND_SINGBOX, VpnManager.KIND_OPENCONNECT -> !singBoxDriver.isAlive()
                     VpnManager.KIND_PSIPHON -> !psiphonDriver.isAlive()
                     VpnManager.KIND_NARCISSUS -> !narcissusDriver.isAlive() || !bridgeXrayDriver.isAlive()
+                    VpnManager.KIND_GEPH -> !gephDriver.isAlive() || !bridgeXrayDriver.isAlive()
                     VpnManager.KIND_IKEV2 -> {
                         systemMissCount = if (ikev2Driver.isConnected()) 0 else systemMissCount + 1
                         systemMissCount >= 2
@@ -647,6 +663,7 @@ class DesktopConnectionManager(
         runCatching { dnsTunnelDriver.stop() }
         runCatching { aetherDriver.stop() }
         runCatching { narcissusDriver.stopTunnel() }
+        runCatching { gephDriver.stopTunnel() }
         runCatching { sniSpoofDriver.stop() }
         runCatching { sshController?.stop() }
         sshController = null
