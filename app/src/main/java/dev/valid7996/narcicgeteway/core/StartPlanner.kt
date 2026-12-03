@@ -27,7 +27,7 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.util.concurrent.Callable
-import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 class StartPlanner(context: Context) {
@@ -399,10 +399,10 @@ class StartPlanner(context: Context) {
             .filter { it.isNotEmpty() && !XrayJsonBuilder.isIpLiteral(it) }
             .distinct()
         if (hosts.isEmpty()) return emptyMap()
-        val pool = Executors.newFixedThreadPool(hosts.size.coerceAtMost(4))
+        val pending = LinkedHashMap<String, Future<List<InetAddress>>>(hosts.size)
         return try {
-            val pending = hosts.associateWith { host ->
-                pool.submit(Callable { guardedLookup(host) })
+            hosts.forEach { host ->
+                pending[host] = SharedExecutors.dnsLookupPool.submit(Callable { guardedLookup(host) })
             }
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(RESOLVE_BUDGET_MS)
             pending.mapNotNull { (host, future) ->
@@ -412,7 +412,7 @@ class StartPlanner(context: Context) {
                 orderAddresses(addresses, preferIpv6).takeIf { it.isNotEmpty() }?.let { host to it }
             }.toMap()
         } finally {
-            pool.shutdownNow()
+            pending.values.forEach { it.cancel(true) }
         }
     }
 

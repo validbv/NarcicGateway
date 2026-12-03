@@ -34,7 +34,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -712,13 +714,25 @@ private fun UiPage(
     }
     val palette = rememberNaturalPalette(s.amoledBlack)
     val scope = rememberCoroutineScope()
+    val previewSizePx = with(LocalDensity.current) { 44.dp.roundToPx().coerceAtLeast(1) }
+    val appInForeground by dev.valid7996.narcicgeteway.domain.power.PowerPolicy.appInForeground.collectAsState()
     var heroPreview by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(s.heroCustomBackgroundPath) {
+    LaunchedEffect(s.heroCustomBackgroundPath, previewSizePx, appInForeground) {
         val path = s.heroCustomBackgroundPath
         heroPreview = null
-        if (!path.isNullOrBlank()) {
-            heroPreview = platform.loadInternalFileBytes(path)?.let { decodeImageBitmap(it) }
+        if (appInForeground && !path.isNullOrBlank()) {
+            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                platform.loadInternalFileBytes(path)
+            }
+            heroPreview = bytes?.let {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    decodeImageBitmap(it, previewSizePx, previewSizePx)
+                }
+            }
         }
+    }
+    DisposableEffect(Unit) {
+        onDispose { heroPreview = null }
     }
 
     SettingsPageScaffold(

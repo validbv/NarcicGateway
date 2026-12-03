@@ -10,6 +10,8 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.SecureRandom
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
@@ -33,6 +35,8 @@ class OpenVpnSplitRelay(
 
     @Volatile
     private var closed = false
+
+    private val closeSignal = CountDownLatch(1)
 
     private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
     val localPort: Int get() = server.localPort
@@ -65,6 +69,9 @@ class OpenVpnSplitRelay(
             val trace = Trace(t0)
 
             if (clamped) {
+                synchronized(openSockets) {
+                    if (closed) throw IOException("relay closed")
+                }
                 thread(name = "ovpn-split-unclamp", isDaemon = true) {
                     runCatching {
                         while (
@@ -72,13 +79,16 @@ class OpenVpnSplitRelay(
                             trace.downBytes < UNCLAMP_AFTER_BYTES &&
                             System.currentTimeMillis() - t0 < UNCLAMP_AFTER_MS
                         ) {
-                            Thread.sleep(100)
+                            if (closeSignal.await(100, TimeUnit.MILLISECONDS)) break
                         }
                         if (!closed) OpenVpnSocketTuning.clampReceiveWindow(up, OPEN_WINDOW)
                     }
                 }
             }
 
+            synchronized(openSockets) {
+                if (closed) throw IOException("relay closed")
+            }
             thread(name = "ovpn-split-down", isDaemon = true) {
                 try {
                     pump(up.getInputStream(), client.getOutputStream(), trace)
@@ -86,6 +96,7 @@ class OpenVpnSplitRelay(
                 } catch (_: Exception) {
                 } finally {
                     runCatching { client.shutdownOutput() }
+                    runCatching { up.close() }
                 }
             }
 
@@ -97,6 +108,10 @@ class OpenVpnSplitRelay(
             runCatching { client.close() }
             runCatching { upstream?.close() }
         } finally {
+            if (closed) {
+                runCatching { client.close() }
+                runCatching { upstream?.close() }
+            }
             synchronized(openSockets) {
                 openSockets -= client
                 upstream?.let { openSockets -= it }
@@ -127,6 +142,11 @@ class OpenVpnSplitRelay(
                 }
                 OpenVpnSocketTuning.clampReceiveWindow(socket, HANDSHAKE_WINDOW)
                 socket.connect(InetSocketAddress(InetAddress.getByName(candidate), port), timeoutMs)
+                if (closed) {
+                    runCatching { socket.close() }
+                    synchronized(openSockets) { openSockets -= socket }
+                    throw IOException("relay closed")
+                }
                 nextIndex = idx
                 return candidate to socket
             } catch (e: IOException) {
@@ -198,7 +218,9 @@ class OpenVpnSplitRelay(
                     break
                 }
                 if (at < n) {
-                    Thread.sleep(PAUSE_MIN_MS + rng.nextInt(PAUSE_SPREAD_MS).toLong())
+                    if (closeSignal.await(PAUSE_MIN_MS + rng.nextInt(PAUSE_SPREAD_MS).toLong(), TimeUnit.MILLISECONDS)) {
+                        return
+                    }
                 }
             }
         }
@@ -228,6 +250,7 @@ class OpenVpnSplitRelay(
 
     override fun close() {
         closed = true
+        closeSignal.countDown()
         runCatching { server.close() }
         synchronized(openSockets) {
             openSockets.forEach { runCatching { it.close() } }

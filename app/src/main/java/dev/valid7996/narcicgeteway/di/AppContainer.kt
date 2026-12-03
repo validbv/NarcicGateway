@@ -78,17 +78,30 @@ class AppContainer(context: Context) {
         dev.valid7996.narcicgeteway.data.net.AndroidMtuProbe.install(context)
 
         val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val activeVpnNetwork: () -> android.net.Network? = {
+            if (VpnManager.status.value.state == ConnectionState.Connected) {
+                connectivity?.allNetworks?.firstOrNull { network ->
+                    connectivity.getNetworkCapabilities(network)
+                        ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+                }
+            } else {
+                null
+            }
+        }
         VpnManager.deviceVpnProbe = { connectivity != null && anyVpnNetwork(connectivity) }
         dev.valid7996.narcicgeteway.platform.VpnNet.urlOpener = { url ->
-            val vpnNetwork = connectivity?.allNetworks?.firstOrNull { network ->
-                connectivity.getNetworkCapabilities(network)
-                    ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
-            }
+            val vpnNetwork = activeVpnNetwork()
             if (vpnNetwork != null) {
                 vpnNetwork.openConnection(url) as java.net.HttpURLConnection
             } else {
                 url.openConnection() as java.net.HttpURLConnection
             }
+        }
+        dev.valid7996.narcicgeteway.platform.VpnNet.socketFactoryProvider = {
+            activeVpnNetwork()?.socketFactory
+        }
+        dev.valid7996.narcicgeteway.platform.VpnNet.hostResolver = { host ->
+            activeVpnNetwork()?.let { runCatching { it.getAllByName(host) }.getOrNull() }
         }
         CoreProbe.measureDelay = { url -> XrayController.measureDelay(url) }
         CoreProbe.measureDelayDetailed = { url -> XrayController.measureDelayDetailed(url) }

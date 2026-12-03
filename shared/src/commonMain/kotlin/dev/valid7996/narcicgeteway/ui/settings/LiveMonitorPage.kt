@@ -42,10 +42,14 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import dev.valid7996.narcicgeteway.core.VpnManager
+import dev.valid7996.narcicgeteway.domain.power.PowerPolicy
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.*
+import dev.valid7996.narcicgeteway.ui.components.WhileStarted
+import dev.valid7996.narcicgeteway.ui.format.ltrIsolate
 import dev.valid7996.narcicgeteway.ui.platform.LiveStats
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,6 +59,11 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 private const val HISTORY = 120
+private val SPARKLINE_GRID_FRACTIONS = floatArrayOf(0.33f, 0.66f)
+private val MA_UNIT_REGEX = Regex("""([\d\u0660-\u0669\u06F0-\u06F9]+\s*(?:mA|мА))""")
+
+private fun isolateMaUnit(text: String): String =
+    MA_UNIT_REGEX.replace(text) { ltrIsolate(it.value) }
 
 @Composable
 fun LiveMonitorPage(contentPadding: PaddingValues, modifier: Modifier) {
@@ -67,6 +76,7 @@ fun LiveMonitorPage(contentPadding: PaddingValues, modifier: Modifier) {
 
     val activeKind by VpnManager.activeKind.collectAsStateWithLifecycle()
     val vpnStatus by VpnManager.status.collectAsStateWithLifecycle()
+    val appInForeground by PowerPolicy.appInForeground.collectAsStateWithLifecycle()
 
     var crypto by remember { mutableStateOf("") }
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -75,17 +85,20 @@ fun LiveMonitorPage(contentPadding: PaddingValues, modifier: Modifier) {
         }
     }
 
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    WhileStarted(appInForeground) {
+        if (!appInForeground) return@WhileStarted
         suspend fun sample(): LiveStats =
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { platform.liveStats() }
-        sample()
-        while (true) {
-            delay(2_000)
-            val s = sample()
+        fun applySample(s: LiveStats) {
             stats = s
             deviceShare(s)?.let { cpuHistory.push(it) }
             s.memoryBytes?.let { memHistory.push(it / 1_048_576f) }
             s.tempC?.let { tempHistory.push(it) }
+        }
+        applySample(sample())
+        while (true) {
+            delay(2_000)
+            applySample(sample())
         }
     }
 
@@ -140,8 +153,8 @@ private fun UsageCard(stats: LiveStats, history: List<Float>, computer: Boolean,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    if (percent == null) "—" else formatOneDecimal(shown) + "%",
-                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    if (percent == null) "—" else ltrIsolate(formatOneDecimal(shown) + "%"),
+                    style = MaterialTheme.typography.headlineSmallEmphasized.copy(textDirection = TextDirection.Ltr),
                     fontWeight = FontWeight.SemiBold,
                     color = tone,
                 )
@@ -204,8 +217,8 @@ private fun HeatCard(stats: LiveStats, history: List<Float>, computer: Boolean, 
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    formatOneDecimal(headroomShown) + "%",
-                    style = MaterialTheme.typography.labelMedium,
+                    ltrIsolate(formatOneDecimal(headroomShown) + "%"),
+                    style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
@@ -238,8 +251,8 @@ private fun HeatCard(stats: LiveStats, history: List<Float>, computer: Boolean, 
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    if (temp == null) "—" else formatOneDecimal(tempShown) + "°C",
-                    style = MaterialTheme.typography.titleMedium,
+                    if (temp == null) "—" else ltrIsolate(formatOneDecimal(tempShown) + "°C"),
+                    style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Ltr),
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -305,13 +318,13 @@ private fun BatteryCard(stats: LiveStats, computer: Boolean, modifier: Modifier)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        if (percent == null) "—" else "$percent",
-                        style = MaterialTheme.typography.headlineMediumEmphasized,
+                        if (percent == null) "—" else ltrIsolate("$percent"),
+                        style = MaterialTheme.typography.headlineMediumEmphasized.copy(textDirection = TextDirection.Ltr),
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        "%",
-                        style = MaterialTheme.typography.labelSmall,
+                        ltrIsolate("%"),
+                        style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -319,17 +332,18 @@ private fun BatteryCard(stats: LiveStats, computer: Boolean, modifier: Modifier)
         }
         Spacer(Modifier.height(8.dp))
         val draw = stats.currentMilliAmps
+        val rawBatteryLine = when {
+            computer && percent == null -> stringResource(Res.string.monitor_no_battery)
+            stats.charging && draw != null -> stringResource(Res.string.monitor_charging_at, draw.absoluteValue())
+            stats.charging -> stringResource(Res.string.monitor_charging)
+            draw != null -> stringResource(
+                if (computer) Res.string.monitor_draw_computer else Res.string.monitor_draw,
+                draw.absoluteValue(),
+            )
+            else -> stringResource(Res.string.monitor_on_battery)
+        }
         Text(
-            when {
-                computer && percent == null -> stringResource(Res.string.monitor_no_battery)
-                stats.charging && draw != null -> stringResource(Res.string.monitor_charging_at, draw.absoluteValue())
-                stats.charging -> stringResource(Res.string.monitor_charging)
-                draw != null -> stringResource(
-                    if (computer) Res.string.monitor_draw_computer else Res.string.monitor_draw,
-                    draw.absoluteValue(),
-                )
-                else -> stringResource(Res.string.monitor_on_battery)
-            },
+            isolateMaUnit(rawBatteryLine),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -352,8 +366,8 @@ private fun MemoryCard(stats: LiveStats, history: List<Float>, modifier: Modifie
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    if (stats.memoryBytes == null) "—" else "${shown.roundToInt()} MB",
-                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    if (stats.memoryBytes == null) "—" else ltrIsolate("${shown.roundToInt()} MB"),
+                    style = MaterialTheme.typography.headlineSmallEmphasized.copy(textDirection = TextDirection.Ltr),
                     fontWeight = FontWeight.Bold,
                     color = tone,
                 )
@@ -449,10 +463,12 @@ private fun CoreCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(8.dp))
+        val coreValueLtr = activeKind != null || vpnStatus.state.isActive
         LabelledValue(
             stringResource(Res.string.monitor_running_core),
-            engineName,
+            if (coreValueLtr) ltrIsolate(engineName) else engineName,
             valueColour = if (vpnStatus.state.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            valueLtr = coreValueLtr,
         )
         Spacer(Modifier.height(6.dp))
         if (vpnStatus.state.isActive) {
@@ -461,16 +477,20 @@ private fun CoreCard(
                 Spacer(Modifier.height(6.dp))
             }
             VpnManager.activeSocksPort?.let { port ->
-                LabelledValue(stringResource(Res.string.monitor_local_proxy_port), "127.0.0.1:$port")
+                LabelledValue(
+                    stringResource(Res.string.monitor_local_proxy_port),
+                    ltrIsolate("127.0.0.1:$port"),
+                    valueLtr = true,
+                )
                 Spacer(Modifier.height(6.dp))
             }
         }
         stats.threads?.let {
-            LabelledValue(stringResource(Res.string.monitor_active_threads), "$it")
+            LabelledValue(stringResource(Res.string.monitor_active_threads), ltrIsolate("$it"), valueLtr = true)
             Spacer(Modifier.height(6.dp))
         }
         stats.processUptimeMs?.let {
-            LabelledValue(stringResource(Res.string.monitor_uptime), formatDuration(it))
+            LabelledValue(stringResource(Res.string.monitor_uptime), ltrIsolate(formatDuration(it)), valueLtr = true)
             Spacer(Modifier.height(6.dp))
         }
         val accelerated = crypto.contains("repaired=[") && !crypto.contains("repaired=[]") ||
@@ -488,8 +508,8 @@ private fun CoreCard(
         if (crypto.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
             Text(
-                crypto,
-                style = MaterialTheme.typography.labelSmall,
+                ltrIsolate(crypto),
+                style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -514,10 +534,21 @@ private fun MonitorCard(modifier: Modifier = Modifier, content: @Composable Colu
 }
 
 @Composable
-private fun LabelledValue(label: String, value: String, valueColour: Color = MaterialTheme.colorScheme.onSurface) {
+private fun LabelledValue(
+    label: String,
+    value: String,
+    valueColour: Color = MaterialTheme.colorScheme.onSurface,
+    valueLtr: Boolean = false,
+) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = valueColour)
+        Text(
+            value,
+            style = if (valueLtr) MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr)
+            else MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = valueColour,
+        )
     }
 }
 
@@ -532,35 +563,44 @@ private fun Sparkline(
     modifier: Modifier = Modifier,
 ) {
     val grid = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    val linePath = remember { Path() }
+    val areaPath = remember { Path() }
+    val areaBrush = remember(colour) {
+        Brush.verticalGradient(listOf(colour.copy(alpha = 0.32f), colour.copy(alpha = 0.02f)))
+    }
     Canvas(modifier) {
         val top = if (fixedTop) minimumTop else max(minimumTop, values.maxOrNull() ?: 0f)
 
-        for (f in listOf(0.33f, 0.66f)) {
+        for (i in SPARKLINE_GRID_FRACTIONS.indices) {
+            val f = SPARKLINE_GRID_FRACTIONS[i]
             drawLine(grid, Offset(0f, size.height * f), Offset(size.width, size.height * f), strokeWidth = 1f)
         }
-        if (values.size < 2) return@Canvas
+        val count = values.size
+        if (count < 2) return@Canvas
 
-        val step = size.width / (values.size - 1).toFloat()
+        val span = (top - baseline).takeIf { it > 0f } ?: 1f
+        val step = size.width / (count - 1).toFloat()
         fun yOf(v: Float): Float {
-            val t = ((v - baseline) / (top - baseline)).coerceIn(0f, 1f)
+            val t = ((v - baseline) / span).coerceIn(0f, 1f)
             return size.height - t * size.height
         }
-        val line = Path().apply {
-            moveTo(0f, yOf(values.first()))
-            values.forEachIndexed { i, v -> if (i > 0) lineTo(i * step, yOf(v)) }
+        linePath.reset()
+        areaPath.reset()
+        val firstY = yOf(values[0])
+        linePath.moveTo(0f, firstY)
+        areaPath.moveTo(0f, firstY)
+        for (i in 1 until count) {
+            val x = i * step
+            val y = yOf(values[i])
+            linePath.lineTo(x, y)
+            areaPath.lineTo(x, y)
         }
-        val area = Path().apply {
-            addPath(line)
-            lineTo(size.width, size.height)
-            lineTo(0f, size.height)
-            close()
-        }
-        drawPath(
-            area,
-            Brush.verticalGradient(listOf(colour.copy(alpha = 0.32f), colour.copy(alpha = 0.02f))),
-        )
-        drawPath(line, colour, style = Stroke(width = 2.5f * density, cap = StrokeCap.Round))
-        drawCircle(colour, radius = 3f * density, center = Offset(size.width, yOf(values.last())))
+        areaPath.lineTo(size.width, size.height)
+        areaPath.lineTo(0f, size.height)
+        areaPath.close()
+        drawPath(areaPath, areaBrush)
+        drawPath(linePath, colour, style = Stroke(width = 2.5f * density, cap = StrokeCap.Round))
+        drawCircle(colour, radius = 3f * density, center = Offset(size.width, yOf(values[count - 1])))
     }
 }
 
@@ -573,12 +613,15 @@ private fun ScaleBar(value: Float?, from: Float, to: Float, colour: Color) {
         motion.easeSpec(260, 140),
         label = "scale",
     )
+    val fillBrush = remember(colour) {
+        Brush.horizontalGradient(listOf(colour.copy(alpha = 0.35f), colour))
+    }
     Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(track)) {
         Canvas(Modifier.fillMaxSize()) {
             if (value == null) return@Canvas
             val x = size.width * position.coerceIn(0f, 1f)
             drawRoundRect(
-                brush = Brush.horizontalGradient(listOf(colour.copy(alpha = 0.35f), colour)),
+                brush = fillBrush,
                 size = androidx.compose.ui.geometry.Size(max(x, 6f), size.height),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2, size.height / 2),
             )

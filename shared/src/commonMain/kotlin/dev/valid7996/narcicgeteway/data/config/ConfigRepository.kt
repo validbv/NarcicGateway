@@ -44,6 +44,7 @@ import dev.valid7996.narcicgeteway.domain.config.XrayJsonBuilder
 import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -72,6 +73,8 @@ class CrossChainUdpUnsupportedException(val protocol: String, val carrier: Strin
 class ConfigRepository(private val store: KeyValueStore) {
     private val json = Json { ignoreUnknownKeys = true }
     private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var defaultSubFetchJob: Job? = null
 
     private val _profiles = MutableStateFlow(loadProfiles())
     val profiles: StateFlow<List<VpnProfile>> = _profiles.asStateFlow()
@@ -2372,7 +2375,8 @@ class ConfigRepository(private val store: KeyValueStore) {
             _subscriptions.value = defaults
             persistSubscriptions()
             if (!autoFetch) return
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            defaultSubFetchJob?.cancel()
+            defaultSubFetchJob = repoScope.launch {
                 defaults.forEach { def ->
                     runCatching { updateSubscription(def.id) }
                 }
@@ -2407,7 +2411,8 @@ class ConfigRepository(private val store: KeyValueStore) {
         }
 
         if (autoFetch && toFetch.isNotEmpty()) {
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            defaultSubFetchJob?.cancel()
+            defaultSubFetchJob = repoScope.launch {
                 toFetch.distinct().forEach { id ->
                     runCatching { updateSubscription(id) }
                 }

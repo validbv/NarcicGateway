@@ -19,6 +19,8 @@ import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.ui.format.formatBytes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 open class NrgWidgetProvider : AppWidgetProvider() {
@@ -68,7 +70,8 @@ open class NrgWidgetProvider : AppWidgetProvider() {
             return
         }
 
-        CoroutineScope(Dispatchers.IO).launch {
+        connectJob?.cancel()
+        connectJob = widgetScope.launch {
             val plan = runCatching { StartPlanner(ctx).plan(profile) }.getOrNull()
             when (plan) {
                 is StartPlanner.Plan.Start -> {
@@ -131,6 +134,9 @@ open class NrgWidgetProvider : AppWidgetProvider() {
         private const val REQ_OPEN = 101
 
         private const val MIN_INTERVAL_MS = 1_500L
+
+        private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private var connectJob: Job? = null
 
         @Volatile private var lastPush = 0L
         @Volatile private var hasWidgets: Boolean? = null

@@ -31,6 +31,8 @@ class AndroidPlatform(
     private val qrScanner: ((String?) -> Unit) -> Unit = { it(null) },
 
     private val imagePicker: suspend () -> ByteArray? = { null },
+    private val uiScope: kotlinx.coroutines.CoroutineScope =
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate),
 ) : Platform {
     override fun scanQrCode(onResult: (String?) -> Unit) = qrScanner(onResult)
 
@@ -82,11 +84,18 @@ class AndroidPlatform(
     }.getOrNull()
 
     private fun memorySample(): Long? = runCatching {
-        java.io.File("/proc/self/status").useLines { lines ->
-            lines.firstOrNull { it.startsWith("VmRSS:") }
-                ?.filter { it.isDigit() }
-                ?.toLongOrNull()
-                ?.times(1024)
+        val info = android.os.Debug.MemoryInfo()
+        android.os.Debug.getMemoryInfo(info)
+        val pssKb = info.totalPss
+        if (pssKb > 0) {
+            pssKb * 1024L
+        } else {
+            java.io.File("/proc/self/status").useLines { lines ->
+                lines.firstOrNull { it.startsWith("VmRSS:") }
+                    ?.filter { it.isDigit() }
+                    ?.toLongOrNull()
+                    ?.times(1024)
+            }
         }
     }.getOrNull()
 
@@ -141,7 +150,7 @@ class AndroidPlatform(
         runCatching { dev.valid7996.narcicgeteway.core.XrayController.cryptoAcceleration() }.getOrDefault("")
 
     override fun scanQrFromImage(onResult: (String?) -> Unit) {
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+        uiScope.launch {
             val bytes = runCatching { imagePicker() }.getOrNull()
             if (bytes == null) {
                 onResult(null)

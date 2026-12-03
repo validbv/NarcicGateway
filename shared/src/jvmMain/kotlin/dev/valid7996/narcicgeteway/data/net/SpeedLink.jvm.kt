@@ -1,8 +1,8 @@
 package dev.valid7996.narcicgeteway.data.net
 
 import dev.valid7996.narcicgeteway.domain.config.LocalProxyAuth
+import dev.valid7996.narcicgeteway.platform.withImmediateCancel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -43,9 +43,7 @@ private class JvmSpeedLink(private val host: String, private val socksPort: Int?
         keepBody: Boolean,
         onBytes: (Long) -> Boolean,
     ): SpeedResponse = withContext(Dispatchers.IO) {
-        val job = coroutineContext[Job]
-        val cancelHandle = job?.invokeOnCompletion { if (job.isCancelled) close() }
-        try {
+        withImmediateCancel(onCancel = { close() }) {
             val reused = socket != null
             try {
                 attempt(method, path, uploadBytes, keepBody, onBytes)
@@ -54,8 +52,6 @@ private class JvmSpeedLink(private val host: String, private val socksPort: Int?
                 if (!reused) throw e.cause ?: e
                 attempt(method, path, uploadBytes, keepBody, onBytes)
             }
-        } finally {
-            cancelHandle?.dispose()
         }
     }
 

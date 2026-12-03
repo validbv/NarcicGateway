@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -187,21 +188,11 @@ fun HomeScreen(
         }
     }
 
-    // Load custom gallery image asynchronously on IO; clears completely on reset so anime artwork renders instead.
-    var customHeroBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(settings.heroCustomBackgroundPath) {
-        val path = settings.heroCustomBackgroundPath
-        customHeroBitmap = null
-        if (!path.isNullOrBlank()) {
-            val bytes = platform.loadInternalFileBytes(path)
-            if (bytes != null) {
-                customHeroBitmap = decodeImageBitmap(bytes)
-            }
-        }
-    }
-    DisposableEffect(Unit) {
-        onDispose { customHeroBitmap = null }
-    }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+    val isStarted = lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    val appInForeground by dev.valid7996.narcicgeteway.domain.power.PowerPolicy.appInForeground.collectAsState()
+    val isVisible = isStarted && appInForeground
 
     val scrollState = rememberScrollState()
     val hasCustomBackground = !settings.heroCustomBackgroundPath.isNullOrBlank()
@@ -212,11 +203,35 @@ fun HomeScreen(
             .fillMaxSize()
             .background(palette.bgCanvas),
     ) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
         val compactScreen = maxWidth < 360.dp || maxHeight < 660.dp
         val heroArtHeight = if (compactScreen) 186.dp else 212.dp
         val orbOuterSize = if (compactScreen) 104.dp else 114.dp
         val orbInnerSize = if (compactScreen) 84.dp else 92.dp
+        val heroWidthPx = with(density) { maxWidth.roundToPx().coerceAtLeast(1) }
+        val heroHeightPx = with(density) { heroArtHeight.roundToPx().coerceAtLeast(1) }
         val viewportContentMinHeight = (maxHeight - contentPadding.calculateBottomPadding()).coerceAtLeast(0.dp)
+
+        // Decode custom gallery photo downsampled to exact hero bounds on IO/Default, and release immediately off-screen.
+        var customHeroBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+        LaunchedEffect(settings.heroCustomBackgroundPath, heroWidthPx, heroHeightPx, isVisible) {
+            val path = settings.heroCustomBackgroundPath
+            if (!isVisible || path.isNullOrBlank()) {
+                customHeroBitmap = null
+                return@LaunchedEffect
+            }
+            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                platform.loadInternalFileBytes(path)
+            }
+            customHeroBitmap = bytes?.let {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    decodeImageBitmap(it, heroWidthPx, heroHeightPx)
+                }
+            }
+        }
+        DisposableEffect(Unit) {
+            onDispose { customHeroBitmap = null }
+        }
 
         Column(
             modifier = Modifier
@@ -249,6 +264,7 @@ fun HomeScreen(
                         palette = palette,
                         motion = motion,
                         state = ui.state,
+                        isVisible = isVisible,
                         hasCustomBackground = hasCustomBackground,
                         customBitmap = customHeroBitmap,
                         showLines = settings.showConnectionLines,
@@ -417,6 +433,7 @@ private fun HeroConnectionStage(
     palette: NaturalPalette,
     motion: MotionPolicy,
     state: ConnectionState,
+    isVisible: Boolean,
     hasCustomBackground: Boolean,
     customBitmap: ImageBitmap?,
     showLines: Boolean,
@@ -440,6 +457,11 @@ private fun HeroConnectionStage(
                 .align(Alignment.TopCenter),
         ) {
             when {
+                !isVisible -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(palette.cardSurface),
+                )
                 customBitmap != null -> CustomHeroPhoto(
                     bitmap = customBitmap,
                     palette = palette,
@@ -452,6 +474,7 @@ private fun HeroConnectionStage(
                 )
                 else -> TwinAnimeWindows(
                     state = state,
+                    isVisible = true,
                     palette = palette,
                     motion = motion,
                     modifier = Modifier.fillMaxSize(),
@@ -473,6 +496,7 @@ private fun HeroConnectionStage(
         val orbOffsetY = heroArtHeight - (orbOuterSize / 2f)
         ConnectButtonOrb(
             state = state,
+            isVisible = isVisible,
             palette = palette,
             motion = motion,
             outerSize = orbOuterSize,
@@ -516,6 +540,7 @@ private fun CustomHeroPhoto(
 @Composable
 private fun TwinAnimeWindows(
     state: ConnectionState,
+    isVisible: Boolean,
     palette: NaturalPalette,
     motion: MotionPolicy,
     modifier: Modifier = Modifier,
@@ -590,8 +615,8 @@ private fun TwinAnimeWindows(
                 },
         )
 
-        // Atmospheric daytime/nighttime calm breeze wisps ONLY in Normal mode when active
-        if (motion.allowLoops && state == ConnectionState.Connected) {
+        // Atmospheric daytime/nighttime calm breeze wisps ONLY in Normal mode when visible & active
+        if (isVisible && motion.allowLoops && state == ConnectionState.Connected) {
             AmbientWindowWisps(isDark = palette.isDark, modifier = Modifier.fillMaxSize())
         }
 
@@ -744,6 +769,7 @@ private fun ConnectionPlusBeamsOverlay(
 @Composable
 private fun ConnectButtonOrb(
     state: ConnectionState,
+    isVisible: Boolean,
     palette: NaturalPalette,
     motion: MotionPolicy,
     outerSize: Dp,
@@ -783,8 +809,8 @@ private fun ConnectButtonOrb(
         label = "orb-ring",
     )
 
-    // Infinite spinner composed strictly when motion.allowLoops && isBusy (released cleanly otherwise)
-    val spinAngle = if (motion.allowLoops && isBusy) {
+    // Infinite spinner composed strictly when visible && motion.allowLoops && isBusy (released cleanly otherwise)
+    val spinAngle = if (isVisible && motion.allowLoops && isBusy) {
         val infinite = rememberInfiniteTransition(label = "orb-spin")
         val angle by infinite.animateFloat(
             initialValue = 0f,

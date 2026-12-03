@@ -2,6 +2,7 @@ package dev.valid7996.narcicgeteway.desktop.runtime
 
 import dev.valid7996.narcicgeteway.core.AutoSelect
 import dev.valid7996.narcicgeteway.core.LogBus
+import dev.valid7996.narcicgeteway.core.SharedExecutors
 import dev.valid7996.narcicgeteway.core.VpnManager
 import dev.valid7996.narcicgeteway.data.assets.GeoAssets
 import dev.valid7996.narcicgeteway.data.assets.GeoCodeReader
@@ -46,7 +47,7 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URLEncoder
 import java.util.concurrent.Callable
-import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 class DesktopPlanner(
@@ -267,10 +268,10 @@ class DesktopPlanner(
             .filter { it.isNotEmpty() && !XrayJsonBuilder.isIpLiteral(it) }
             .distinct()
         if (hosts.isEmpty()) return emptyMap()
-        val pool = Executors.newFixedThreadPool(hosts.size.coerceAtMost(4))
+        val pending = LinkedHashMap<String, Future<List<InetAddress>>>(hosts.size)
         return try {
-            val pending = hosts.associateWith { host ->
-                pool.submit(Callable { guardedLookup(host) })
+            hosts.forEach { host ->
+                pending[host] = SharedExecutors.dnsLookupPool.submit(Callable { guardedLookup(host) })
             }
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(2_500L)
             pending.mapNotNull { (host, future) ->
@@ -280,7 +281,7 @@ class DesktopPlanner(
                 orderAddresses(addresses, preferIpv6).takeIf { it.isNotEmpty() }?.let { host to it }
             }.toMap()
         } finally {
-            pool.shutdownNow()
+            pending.values.forEach { it.cancel(true) }
         }
     }
 

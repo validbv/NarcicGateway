@@ -38,6 +38,7 @@ class UrnetworkController(
     @Volatile private var process: Process? = null
     @Volatile private var stdinStream: OutputStream? = null
     @Volatile private var worker: Thread? = null
+    @Volatile private var reader: Thread? = null
     @Volatile private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     @Volatile private var lastErrorLine: String? = null
@@ -91,8 +92,18 @@ class UrnetworkController(
             runCatching { stdinStream?.close() }
             stdinStream = null
         }
-        runCatching { process?.destroy() }
+        val proc = process
         process = null
+        if (proc != null) {
+            runCatching { proc.inputStream.close() }
+            runCatching { proc.errorStream.close() }
+            runCatching { proc.destroy() }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && proc.isAlive) {
+                runCatching { proc.destroyForcibly() }
+            }
+        }
+        runCatching { reader?.interrupt() }
+        reader = null
         runCatching { worker?.interrupt() }
         if (!endedWithError) UrnetworkRuntime.endSession()
     }
@@ -294,7 +305,7 @@ class UrnetworkController(
     }
 
     private fun startReaderThread(spawned: Process, listening: AtomicBoolean) {
-        Thread({
+        val logReader = Thread({
             runCatching {
                 BufferedReader(InputStreamReader(spawned.inputStream, Charsets.UTF_8)).useLines { lines ->
                     lines.forEach { raw ->
@@ -314,7 +325,9 @@ class UrnetworkController(
                     }
                 }
             }
-        }, "urnetwork-vpn-log").apply { isDaemon = true }.start()
+        }, "urnetwork-vpn-log").apply { isDaemon = true }
+        reader = logReader
+        logReader.start()
     }
 
     private fun handleEvent(payload: String) {

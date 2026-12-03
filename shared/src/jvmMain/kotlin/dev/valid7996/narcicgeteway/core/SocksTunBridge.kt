@@ -13,7 +13,8 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.FutureTask
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -29,7 +30,8 @@ class SocksTunBridge(
     private val useDoh: Boolean = false,
 ) {
     private val running = AtomicBoolean(false)
-    private var server: ServerSocket? = null
+    @Volatile private var server: ServerSocket? = null
+    private val activeSockets = ConcurrentHashMap.newKeySet<Socket>()
 
     private val bytesToUpstream = AtomicLong(0)
     private val bytesFromUpstream = AtomicLong(0)
@@ -68,6 +70,8 @@ class SocksTunBridge(
         running.set(false)
         runCatching { server?.close() }
         server = null
+        activeSockets.toList().forEach { runCatching { it.close() } }
+        activeSockets.clear()
         resolver.shutdown()
     }
 
@@ -83,7 +87,9 @@ class SocksTunBridge(
     }
 
     private fun serve(client: Socket) {
+        activeSockets.add(client)
         try {
+            if (!running.get()) return
             client.use { socket ->
                 socket.soTimeout = HANDSHAKE_TIMEOUT_MS
                 socket.tcpNoDelay = true
@@ -112,6 +118,9 @@ class SocksTunBridge(
             }
         } catch (e: Exception) {
             if (running.get()) LogBus.append("D/$TAG connection ended: ${e.message}")
+        } finally {
+            activeSockets.remove(client)
+            runCatching { client.close() }
         }
     }
 
@@ -159,7 +168,9 @@ class SocksTunBridge(
 
     private fun proxyStream(request: Request, client: Socket, from: InputStream, to: OutputStream) {
         val upstream = Socket()
+        activeSockets.add(upstream)
         try {
+            if (!running.get()) return
             upstream.connect(InetSocketAddress(upstreamHost, upstreamPort), CONNECT_TIMEOUT_MS)
             upstream.tcpNoDelay = true
             val fromUpstream = upstream.getInputStream()
@@ -183,6 +194,9 @@ class SocksTunBridge(
             }
         } catch (e: Exception) {
             runCatching { to.writeFlush(refusal(REPLY_REFUSED)) }
+            runCatching { upstream.close() }
+        } finally {
+            activeSockets.remove(upstream)
             runCatching { upstream.close() }
         }
     }
@@ -259,7 +273,7 @@ class SocksTunBridge(
     }
 
     private inner class ResolverPool {
-        private val workers = Executors.newFixedThreadPool(POOL_SIZE)
+        private val inFlight = ConcurrentHashMap.newKeySet<Future<*>>()
         private val links = arrayOfNulls<Link>(POOL_SIZE)
         private val guards = Array(POOL_SIZE) { ReentrantLock() }
         private val turn = AtomicInteger(0)
@@ -284,11 +298,24 @@ class SocksTunBridge(
         }
 
         fun submit(task: () -> Unit) {
-            runCatching { workers.submit(task) }
+            if (!running.get()) return
+            val futureTask = object : FutureTask<Unit>({ if (running.get()) task() }, Unit) {
+                override fun done() {
+                    inFlight.remove(this)
+                }
+            }
+            inFlight.add(futureTask)
+            if (!running.get()) {
+                inFlight.remove(futureTask)
+                return
+            }
+            runCatching { SharedExecutors.bridgeResolverPool.execute(futureTask) }
+                .onFailure { inFlight.remove(futureTask) }
         }
 
         fun shutdown() {
-            runCatching { workers.shutdownNow() }
+            inFlight.toList().forEach { it.cancel(true) }
+            inFlight.clear()
             for (slot in links.indices) release(slot)
         }
 
@@ -397,9 +424,16 @@ class SocksTunBridge(
         }
 
         private fun open(): Link? {
+            if (!running.get()) return null
             val target = address ?: return null
             val socket = Socket()
+            activeSockets.add(socket)
             return try {
+                if (!running.get()) {
+                    activeSockets.remove(socket)
+                    runCatching { socket.close() }
+                    return null
+                }
                 socket.connect(InetSocketAddress(upstreamHost, upstreamPort), RESOLVER_CONNECT_TIMEOUT_MS)
                 socket.soTimeout = RESOLVER_READ_TIMEOUT_MS
                 socket.tcpNoDelay = true
@@ -407,18 +441,23 @@ class SocksTunBridge(
                 val to = socket.getOutputStream()
                 val port = byteArrayOf(((dnsPort shr 8) and 0xFF).toByte(), (dnsPort and 0xFF).toByte())
                 if (openUpstream(from, to, byteArrayOf(ADDR_IPV4.toByte()) + target, port) != REPLY_OK) {
+                    activeSockets.remove(socket)
                     socket.close()
                     return null
                 }
                 Link(socket, from, to)
             } catch (e: Exception) {
+                activeSockets.remove(socket)
                 runCatching { socket.close() }
                 null
             }
         }
 
         private fun release(slot: Int) {
-            runCatching { links[slot]?.socket?.close() }
+            links[slot]?.socket?.let { sock ->
+                activeSockets.remove(sock)
+                runCatching { sock.close() }
+            }
             links[slot] = null
         }
     }

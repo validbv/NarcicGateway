@@ -2,12 +2,16 @@ package dev.valid7996.narcicgeteway.domain.tunnelbear
 
 import dev.valid7996.narcicgeteway.domain.config.DnsGuard
 import dev.valid7996.narcicgeteway.domain.config.XrayJsonBuilder
+import dev.valid7996.narcicgeteway.platform.closeQuietly
+import dev.valid7996.narcicgeteway.platform.withImmediateCancel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.DataInputStream
@@ -99,112 +103,131 @@ object TunnelBearLatencyProbe {
 
     private suspend fun handshakeTcp(address: InetAddress, port: Int, split: Boolean): Handshake {
         Socket().use { socket ->
-            socket.tcpNoDelay = true
-            if (split) OpenVpnSocketTuning.clampReceiveWindow(socket, 1_024)
-            val start = System.nanoTime()
-            try {
-                socket.connect(InetSocketAddress(address, port), REPLY_MS)
-            } catch (_: Exception) {
-                return Handshake(null, false)
-            }
-            if (split) OpenVpnSocketTuning.clampReceiveWindow(socket, 1_024)
-            socket.soTimeout = REPLY_MS
-            val out = socket.getOutputStream()
-            val input = DataInputStream(socket.getInputStream())
-            val session = ByteArray(8).also { SecureRandom().nextBytes(it) }
-            out.write(frame(OpenVpnProbePacket.request(session)))
-            out.flush()
-            val reply = try {
-                readFrame(input)
-            } catch (_: Exception) {
-                return Handshake(null, false)
-            }
-            if (!OpenVpnProbePacket.accepts(reply, session)) return Handshake(null, false)
-            val rtt = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
-            currentCoroutineContext().ensureActive()
-
-            val hello = OpenVpnProbePacket.control(
-                session = session,
-                ackId = OpenVpnProbePacket.packetId(reply),
-                remoteSession = OpenVpnProbePacket.serverSession(reply),
-                packetId = 1,
-                payload = clientHello(),
-            )
-            val framed = frame(hello)
-            if (split) {
-                writeSplit(out, framed)
-            } else {
-                out.write(framed)
-                out.flush()
-            }
-
-            val deadline = System.currentTimeMillis() + TLS_MS
-            var got = 0
-            while (System.currentTimeMillis() < deadline) {
-                currentCoroutineContext().ensureActive()
-                socket.soTimeout = (deadline - System.currentTimeMillis()).toInt().coerceIn(1, TLS_MS)
-                val pkt = try {
-                    readFrame(input)
+            return withImmediateCancel(onCancel = { socket.closeQuietly() }) {
+                socket.tcpNoDelay = true
+                if (split) OpenVpnSocketTuning.clampReceiveWindow(socket, 1_024)
+                val start = System.nanoTime()
+                try {
+                    socket.connect(InetSocketAddress(address, port), REPLY_MS)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
-                    break
+                    currentCoroutineContext().ensureActive()
+                    return@withImmediateCancel Handshake(null, false)
                 }
-                val tls = OpenVpnProbePacket.controlPayload(pkt) ?: continue
-                if (tls.isNotEmpty() && tls[0].toInt() == 0x15) return Handshake(rtt, true)
-                got += tls.size
-                if (got >= FLIGHT_BYTES) return Handshake(rtt, true)
+                if (split) OpenVpnSocketTuning.clampReceiveWindow(socket, 1_024)
+                socket.soTimeout = REPLY_MS
+                val out = socket.getOutputStream()
+                val input = DataInputStream(socket.getInputStream())
+                val session = ByteArray(8).also { SecureRandom().nextBytes(it) }
+                out.write(frame(OpenVpnProbePacket.request(session)))
+                out.flush()
+                val reply = try {
+                    readFrame(input)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    return@withImmediateCancel Handshake(null, false)
+                }
+                if (!OpenVpnProbePacket.accepts(reply, session)) return@withImmediateCancel Handshake(null, false)
+                val rtt = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+                currentCoroutineContext().ensureActive()
+
+                val hello = OpenVpnProbePacket.control(
+                    session = session,
+                    ackId = OpenVpnProbePacket.packetId(reply),
+                    remoteSession = OpenVpnProbePacket.serverSession(reply),
+                    packetId = 1,
+                    payload = clientHello(),
+                )
+                val framed = frame(hello)
+                if (split) {
+                    writeSplit(out, framed)
+                } else {
+                    out.write(framed)
+                    out.flush()
+                }
+
+                val deadline = System.currentTimeMillis() + TLS_MS
+                var got = 0
+                while (System.currentTimeMillis() < deadline) {
+                    currentCoroutineContext().ensureActive()
+                    socket.soTimeout = (deadline - System.currentTimeMillis()).toInt().coerceIn(1, TLS_MS)
+                    val pkt = try {
+                        readFrame(input)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        break
+                    }
+                    val tls = OpenVpnProbePacket.controlPayload(pkt) ?: continue
+                    if (tls.isNotEmpty() && tls[0].toInt() == 0x15) return@withImmediateCancel Handshake(rtt, true)
+                    got += tls.size
+                    if (got >= FLIGHT_BYTES) return@withImmediateCancel Handshake(rtt, true)
+                }
+                Handshake(rtt, false)
             }
-            return Handshake(rtt, false)
         }
     }
 
     private suspend fun handshakeUdp(address: InetAddress, port: Int): Handshake {
         DatagramSocket().use { socket ->
-            socket.connect(address, port)
-            val session = ByteArray(8).also { SecureRandom().nextBytes(it) }
-            val start = System.nanoTime()
-            val request = OpenVpnProbePacket.request(session)
-            socket.send(DatagramPacket(request, request.size))
-            val deadline = System.nanoTime() + REPLY_MS * 1_000_000L
-            var reply: ByteArray? = null
-            while (reply == null && System.nanoTime() < deadline) {
-                currentCoroutineContext().ensureActive()
-                socket.soTimeout = ((deadline - System.nanoTime()) / 1_000_000L).toInt().coerceIn(1, REPLY_MS)
-                val packet = DatagramPacket(ByteArray(2048), 2048)
-                try {
-                    socket.receive(packet)
-                } catch (_: Exception) {
-                    break
+            return withImmediateCancel(onCancel = { socket.closeQuietly() }) {
+                socket.connect(address, port)
+                val session = ByteArray(8).also { SecureRandom().nextBytes(it) }
+                val start = System.nanoTime()
+                val request = OpenVpnProbePacket.request(session)
+                socket.send(DatagramPacket(request, request.size))
+                val deadline = System.nanoTime() + REPLY_MS * 1_000_000L
+                var reply: ByteArray? = null
+                while (reply == null && System.nanoTime() < deadline) {
+                    currentCoroutineContext().ensureActive()
+                    socket.soTimeout = ((deadline - System.nanoTime()) / 1_000_000L).toInt().coerceIn(1, REPLY_MS)
+                    val packet = DatagramPacket(ByteArray(2048), 2048)
+                    try {
+                        socket.receive(packet)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        break
+                    }
+                    val data = packet.data.copyOf(packet.length)
+                    if (OpenVpnProbePacket.accepts(data, session)) reply = data
                 }
-                val data = packet.data.copyOf(packet.length)
-                if (OpenVpnProbePacket.accepts(data, session)) reply = data
-            }
-            val r = reply ?: return Handshake(null, false)
-            val rtt = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
-            val hello = OpenVpnProbePacket.control(
-                session = session,
-                ackId = OpenVpnProbePacket.packetId(r),
-                remoteSession = OpenVpnProbePacket.serverSession(r),
-                packetId = 1,
-                payload = clientHello(),
-            )
-            socket.send(DatagramPacket(hello, hello.size))
-            val until = System.currentTimeMillis() + TLS_MS
-            var got = 0
-            while (System.currentTimeMillis() < until) {
-                currentCoroutineContext().ensureActive()
-                socket.soTimeout = (until - System.currentTimeMillis()).toInt().coerceIn(1, TLS_MS)
-                val packet = DatagramPacket(ByteArray(4096), 4096)
-                try {
-                    socket.receive(packet)
-                } catch (_: Exception) {
-                    break
+                val r = reply ?: return@withImmediateCancel Handshake(null, false)
+                val rtt = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+                val hello = OpenVpnProbePacket.control(
+                    session = session,
+                    ackId = OpenVpnProbePacket.packetId(r),
+                    remoteSession = OpenVpnProbePacket.serverSession(r),
+                    packetId = 1,
+                    payload = clientHello(),
+                )
+                socket.send(DatagramPacket(hello, hello.size))
+                val until = System.currentTimeMillis() + TLS_MS
+                var got = 0
+                while (System.currentTimeMillis() < until) {
+                    currentCoroutineContext().ensureActive()
+                    socket.soTimeout = (until - System.currentTimeMillis()).toInt().coerceIn(1, TLS_MS)
+                    val packet = DatagramPacket(ByteArray(4096), 4096)
+                    try {
+                        socket.receive(packet)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        break
+                    }
+                    val tls = OpenVpnProbePacket.controlPayload(packet.data.copyOf(packet.length)) ?: continue
+                    if (tls.isNotEmpty() && tls[0].toInt() == 0x15) return@withImmediateCancel Handshake(rtt, true)
+                    got += tls.size
+                    if (got >= FLIGHT_BYTES) return@withImmediateCancel Handshake(rtt, true)
                 }
-                val tls = OpenVpnProbePacket.controlPayload(packet.data.copyOf(packet.length)) ?: continue
-                if (tls.isNotEmpty() && tls[0].toInt() == 0x15) return Handshake(rtt, true)
-                got += tls.size
-                if (got >= FLIGHT_BYTES) return Handshake(rtt, true)
+                Handshake(rtt, false)
             }
-            return Handshake(rtt, false)
         }
     }
 
@@ -217,18 +240,19 @@ object TunnelBearLatencyProbe {
         return ByteArray(length).also { input.readFully(it) }
     }
 
-    private fun writeSplit(out: OutputStream, bytes: ByteArray) {
+    private suspend fun writeSplit(out: OutputStream, bytes: ByteArray) {
         val rng = SecureRandom()
         var at = 0
         var first = true
         while (at < bytes.size) {
+            currentCoroutineContext().ensureActive()
             val size = if (first) 1 else 3 + rng.nextInt(27)
             first = false
             val end = minOf(bytes.size, at + size)
             out.write(bytes, at, end - at)
             out.flush()
             at = end
-            if (at < bytes.size) Thread.sleep(2L + rng.nextInt(6))
+            if (at < bytes.size) delay(2L + rng.nextInt(6))
         }
     }
 

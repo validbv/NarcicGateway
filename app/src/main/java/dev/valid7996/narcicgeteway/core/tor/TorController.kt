@@ -19,8 +19,8 @@ class TorController(
     val socksPort: Int = TorConfigBuilder.SOCKS_PORT,
 ) {
     private val active = AtomicBoolean(false)
-    private var process: Process? = null
-    private var reader: Thread? = null
+    @Volatile private var process: Process? = null
+    @Volatile private var reader: Thread? = null
 
     val isRunning: Boolean get() = active.get()
 
@@ -89,9 +89,23 @@ class TorController(
 
     fun stop() {
         active.set(false)
-        runCatching { process?.destroy() }
+        val p = process
         process = null
+        val r = reader
         reader = null
+        if (p != null) {
+            runCatching { p.outputStream.close() }
+            runCatching { p.inputStream.close() }
+            runCatching { p.errorStream.close() }
+            runCatching { p.destroy() }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                val exited = runCatching {
+                    p.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                }.getOrDefault(false)
+                if (!exited) runCatching { p.destroyForcibly() }
+            }
+        }
+        runCatching { r?.interrupt() }
     }
 
     private fun extractAsset(name: String, destDir: File) {

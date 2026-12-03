@@ -1,6 +1,10 @@
 package dev.valid7996.narcicgeteway.platform
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -40,7 +44,7 @@ actual suspend fun dnsQuery(
     }
 }
 
-private fun overUdp(
+private suspend fun overUdp(
     server: String,
     port: Int,
     id: Int,
@@ -50,33 +54,46 @@ private fun overUdp(
     askedType: Int,
 ): DnsResult {
     var socket: DatagramSocket? = null
+    val job = currentCoroutineContext()[Job]
     return try {
-        val address = InetAddress.getByName(server)
-        socket = DatagramSocket().apply { soTimeout = timeoutMs }
-        val started = System.nanoTime()
-        socket.send(DatagramPacket(query, query.size, address, port))
-        val buffer = ByteArray(UDP_BUFFER)
+        withImmediateCancel(onCancel = { socket.closeQuietly() }) {
+            val address = InetAddress.getByName(server)
+            socket = DatagramSocket().apply {
+                soTimeout = timeoutMs
+                if (job?.isActive == false) {
+                    runCatching { close() }
+                    throw CancellationException()
+                }
+            }
+            val started = System.nanoTime()
+            socket!!.send(DatagramPacket(query, query.size, address, port))
+            val buffer = ByteArray(UDP_BUFFER)
 
-        val deadline = started + timeoutMs * 1_000_000L
-        while (System.nanoTime() < deadline) {
-            val packet = DatagramPacket(buffer, buffer.size)
-            socket.receive(packet)
-            val elapsed = (System.nanoTime() - started) / 1_000_000
-            val parsed = DnsWire.parseReply(buffer, packet.length, id, elapsed, askedName, askedType)
-            if (parsed is DnsResult.Failed && parsed.reason == DnsFailure.Mismatch) continue
-            return parsed
+            val deadline = started + timeoutMs * 1_000_000L
+            while (System.nanoTime() < deadline) {
+                currentCoroutineContext().ensureActive()
+                val packet = DatagramPacket(buffer, buffer.size)
+                socket!!.receive(packet)
+                val elapsed = (System.nanoTime() - started) / 1_000_000
+                val parsed = DnsWire.parseReply(buffer, packet.length, id, elapsed, askedName, askedType)
+                if (parsed is DnsResult.Failed && parsed.reason == DnsFailure.Mismatch) continue
+                return@withImmediateCancel parsed
+            }
+            DnsResult.Failed(DnsFailure.Timeout)
         }
-        DnsResult.Failed(DnsFailure.Timeout)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: java.net.SocketTimeoutException) {
         DnsResult.Failed(DnsFailure.Timeout)
     } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
         DnsResult.Failed(DnsFailure.Unreachable)
     } finally {
         runCatching { socket?.close() }
     }
 }
 
-private fun overStream(
+private suspend fun overStream(
     server: String,
     port: Int,
     id: Int,
@@ -88,37 +105,47 @@ private fun overStream(
     askedType: Int,
 ): DnsResult {
     var socket: Socket? = null
+    val job = currentCoroutineContext()[Job]
     return try {
-        val started = System.nanoTime()
-        socket = Socket().apply {
-            soTimeout = timeoutMs
-            connect(InetSocketAddress(InetAddress.getByName(server), port), timeoutMs)
+        withImmediateCancel(onCancel = { socket.closeQuietly() }) {
+            val started = System.nanoTime()
+            socket = Socket().apply {
+                soTimeout = timeoutMs
+                if (job?.isActive == false) {
+                    runCatching { close() }
+                    throw CancellationException()
+                }
+                connect(InetSocketAddress(InetAddress.getByName(server), port), timeoutMs)
+            }
+            if (tls) {
+                socket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                    .createSocket(socket, sni ?: server, port, true)
+                    .also { (it as SSLSocket).soTimeout = timeoutMs; it.startHandshake() }
+            }
+            val out = DataOutputStream(socket!!.getOutputStream())
+            out.writeShort(query.size)
+            out.write(query)
+            out.flush()
+            val input = DataInputStream(socket!!.getInputStream())
+            val length = input.readUnsignedShort()
+            if (length <= 0 || length > 65535) return@withImmediateCancel DnsResult.Failed(DnsFailure.Malformed)
+            val reply = ByteArray(length)
+            input.readFully(reply)
+            DnsWire.parseReply(reply, length, id, (System.nanoTime() - started) / 1_000_000, askedName, askedType)
         }
-        if (tls) {
-            socket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
-                .createSocket(socket, sni ?: server, port, true)
-                .also { (it as SSLSocket).soTimeout = timeoutMs; it.startHandshake() }
-        }
-        val out = DataOutputStream(socket.getOutputStream())
-        out.writeShort(query.size)
-        out.write(query)
-        out.flush()
-        val input = DataInputStream(socket.getInputStream())
-        val length = input.readUnsignedShort()
-        if (length <= 0 || length > 65535) return DnsResult.Failed(DnsFailure.Malformed)
-        val reply = ByteArray(length)
-        input.readFully(reply)
-        DnsWire.parseReply(reply, length, id, (System.nanoTime() - started) / 1_000_000, askedName, askedType)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: java.net.SocketTimeoutException) {
         DnsResult.Failed(DnsFailure.Timeout)
     } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
         DnsResult.Failed(DnsFailure.Unreachable)
     } finally {
         runCatching { socket?.close() }
     }
 }
 
-private fun overHttps(
+private suspend fun overHttps(
     url: String,
     id: Int,
     query: ByteArray,
@@ -127,26 +154,37 @@ private fun overHttps(
     askedType: Int,
 ): DnsResult {
     var connection: HttpURLConnection? = null
+    val job = currentCoroutineContext()[Job]
     return try {
-        val started = System.nanoTime()
-        connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = timeoutMs
-            readTimeout = timeoutMs
-            doOutput = true
-            setRequestProperty("Content-Type", "application/dns-message")
-            setRequestProperty("Accept", "application/dns-message")
-            setFixedLengthStreamingMode(query.size)
+        withImmediateCancel(onCancel = { connection?.disconnectAsync() }) {
+            val started = System.nanoTime()
+            connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                doOutput = true
+                setRequestProperty("Connection", "close")
+                setRequestProperty("Content-Type", "application/dns-message")
+                setRequestProperty("Accept", "application/dns-message")
+                setFixedLengthStreamingMode(query.size)
+                if (job?.isActive == false) {
+                    disconnectQuietly()
+                    throw CancellationException()
+                }
+            }
+            connection!!.outputStream.use { it.write(query); it.flush() }
+            if (connection!!.responseCode !in 200..299) return@withImmediateCancel DnsResult.Failed(DnsFailure.Refused)
+            val reply = connection!!.inputStream.use { it.readBytes() }
+            DnsWire.parseReply(reply, reply.size, id, (System.nanoTime() - started) / 1_000_000, askedName, askedType)
         }
-        connection.outputStream.use { it.write(query); it.flush() }
-        if (connection.responseCode !in 200..299) return DnsResult.Failed(DnsFailure.Refused)
-        val reply = connection.inputStream.use { it.readBytes() }
-        DnsWire.parseReply(reply, reply.size, id, (System.nanoTime() - started) / 1_000_000, askedName, askedType)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: java.net.SocketTimeoutException) {
         DnsResult.Failed(DnsFailure.Timeout)
     } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
         DnsResult.Failed(DnsFailure.Unreachable)
     } finally {
-        runCatching { connection?.disconnect() }
+        connection?.disconnectQuietly()
     }
 }

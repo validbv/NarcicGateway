@@ -32,6 +32,7 @@ class NarcissusController(
     @Volatile private var process: Process? = null
     @Volatile private var stdinStream: OutputStream? = null
     @Volatile private var worker: Thread? = null
+    @Volatile private var reader: Thread? = null
     @Volatile private var apiClient: NarcissusApiClient? = null
     @Volatile private var lastErrorLine: String? = null
 
@@ -65,8 +66,18 @@ class NarcissusController(
         runCatching { apiClient?.exitApp() }
         runCatching { stdinStream?.close() }
         stdinStream = null
-        runCatching { process?.destroy() }
+        val proc = process
         process = null
+        if (proc != null) {
+            runCatching { proc.inputStream.close() }
+            runCatching { proc.errorStream.close() }
+            runCatching { proc.destroy() }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && proc.isAlive) {
+                runCatching { proc.destroyForcibly() }
+            }
+        }
+        runCatching { reader?.interrupt() }
+        reader = null
         runCatching { worker?.interrupt() }
     }
 
@@ -121,7 +132,7 @@ class NarcissusController(
                 process = spawned
                 stdinStream = spawned.outputStream
 
-                Thread({
+                val logReader = Thread({
                     runCatching {
                         BufferedReader(InputStreamReader(spawned.inputStream)).useLines { lines ->
                             lines.forEach { line ->
@@ -132,7 +143,9 @@ class NarcissusController(
                             }
                         }
                     }
-                }, "narcissus-vpn-log").apply { isDaemon = true }.start()
+                }, "narcissus-vpn-log").apply { isDaemon = true }
+                reader = logReader
+                logReader.start()
 
                 var retryLockHandoff = false
                 val apiDeadline = System.currentTimeMillis() + 8_000L

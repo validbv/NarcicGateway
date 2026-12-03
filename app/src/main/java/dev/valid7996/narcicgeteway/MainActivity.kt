@@ -108,12 +108,16 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             val pending = imagePickPending
             imagePickPending = null
-            pending?.complete(
-                uri?.let {
-                    runCatching { contentResolver.openInputStream(it)?.use { s -> s.readBytes() } }
-                        .getOrNull()
-                },
-            )
+            if (uri == null) {
+                pending?.complete(null)
+                return@registerForActivityResult
+            }
+            lifecycleScope.launch(Dispatchers.IO) {
+                val bytes = runCatching {
+                    contentResolver.openInputStream(uri)?.use { s -> s.readBytes() }
+                }.getOrNull()
+                pending?.complete(bytes)
+            }
         }
 
     private suspend fun pickImage(): ByteArray? {
@@ -176,7 +180,7 @@ class MainActivity : ComponentActivity() {
             }
     }
 
-    private val androidPlatform by lazy { AndroidPlatform(this, ::pickFile, ::scanQr, ::pickImage) }
+    private val androidPlatform by lazy { AndroidPlatform(this, ::pickFile, ::scanQr, ::pickImage, lifecycleScope) }
 
     override fun attachBaseContext(newBase: Context) {
         val tag = SettingsRepository.readLanguageTag(newBase)
