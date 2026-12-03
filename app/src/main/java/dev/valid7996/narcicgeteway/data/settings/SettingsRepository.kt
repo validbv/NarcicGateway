@@ -278,7 +278,6 @@ class SettingsRepository(context: Context) {
         }
     }
 
-    private val aiJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_settings.value)
@@ -523,6 +522,7 @@ class SettingsRepository(context: Context) {
         private const val PREFS_NAME = "nrg_settings"
 
         private val json = Json { ignoreUnknownKeys = true }
+        private val aiJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         private val RULESETS = ListSerializer(RulesetItem.serializer())
 
         fun readLanguageTag(context: Context): String? {

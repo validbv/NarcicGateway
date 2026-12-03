@@ -13,6 +13,7 @@ import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.platform.AndroidKeyValueStore
 import dev.valid7996.narcicgeteway.platform.AppInfo
 import dev.valid7996.narcicgeteway.platform.DeviceIdentity
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,7 +42,11 @@ class AppContainer(context: Context) {
     val narcissusControlHost: dev.valid7996.narcicgeteway.core.NarcissusControlHost =
         dev.valid7996.narcicgeteway.core.NarcissusControlHost(context)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scopeExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        android.util.Log.e("AppContainer", "Uncaught background coroutine error", throwable)
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + scopeExceptionHandler)
 
     init {
         val appContext = context.applicationContext
@@ -56,7 +61,7 @@ class AppContainer(context: Context) {
             dev.valid7996.narcicgeteway.core.UrnetworkSupport.hasAccount(appContext),
         )
         scope.launch(Dispatchers.IO) {
-            narcissusControlHost.syncAccountsQuietly()
+            runCatching { narcissusControlHost.syncAccountsQuietly() }
             runCatching {
                 val list = dev.valid7996.narcicgeteway.ui.UrnetworkActionsAndroid.fetchLocations(appContext)
                 if (list.isNotEmpty()) configRepository.syncUrnetworkServers(list)

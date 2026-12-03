@@ -241,7 +241,7 @@ compose.resources {
     generateResClass = always
 }
 
-tasks.register<Copy>("copyComposeResForAndroid") {
+tasks.register<Sync>("copyComposeResForAndroid") {
     dependsOn("prepareComposeResourcesTaskForCommonMain")
     from(layout.buildDirectory.dir("generated/compose/resourceGenerator/preparedResources/commonMain/composeResources"))
     into(layout.buildDirectory.dir("composeResForAndroid/composeResources/dev.valid7996.narcicgeteway.shared.resources"))
