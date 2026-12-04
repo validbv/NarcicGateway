@@ -55,13 +55,16 @@ object LocalPorts {
     const val GEPH_SOCKS = 10940
     const val GEPH_CONTROL = 10941
 
+    const val WARP_SOCKS = 10950
+    const val WARP_CHAIN_SOCKS = 10951
+
     fun isInternal(port: Int): Boolean =
         port == XRAY_SOCKS || port == XRAY_HTTP || port == SNI_SPOOF || port == DESKTOP_METRICS ||
             port == SHIM || port == PSIPHON_SOCKS || port == PSIPHON_HTTP || port == TOR_SOCKS || port in AETHER_SOCKS..AETHER_EXIT ||
             port in SSH..SSH_MAX || port in DNS_TUNNEL..DNS_TUNNEL_MAX ||
             port in MASTER_DNS..MASTER_DNS_MAX || port in WHITE_DNS..WHITE_DNS_MAX || port == MHRV_HTTP || port == MHRV_SOCKS || port in SSH_OVER_DNS..SSH_OVER_DNS_MAX ||
             port == NARCISSUS_SOCKS || port == NARCISSUS_API || port == URNWORK_SOCKS ||
-            port == GEPH_SOCKS || port == GEPH_CONTROL
+            port == GEPH_SOCKS || port == GEPH_CONTROL || port == WARP_SOCKS || port == WARP_CHAIN_SOCKS
 
 
     fun localProxyPort(requested: Int): Int =

@@ -129,7 +129,7 @@ jobs:
           for a in artifacts/native-*/; do cp -r "$a"* app/src/main/jniLibs/ 2>/dev/null || true; done
           echo "engines in place:"; find app/src/main/jniLibs -name '*.so' | sort
           for abi in arm64-v8a armeabi-v7a x86_64; do
-            for lib in libtor libobfs4proxy libsnowflake libconjure libsnispoof libhev-socks5-tunnel libopenconnect libzeptun-jni libstormdns_client libcottendns_client libsoar_client libnarcissus liburnetwork libgeph; do
+            for lib in libtor libobfs4proxy libsnowflake libconjure libsnispoof libhev-socks5-tunnel libopenconnect libzeptun-jni libstormdns_client libcottendns_client libsoar_client libnarcissus liburnetwork libgeph libwarp; do
               [ -f "app/src/main/jniLibs/$abi/$lib.so" ] || echo "::warning::$abi/$lib.so is missing; that protocol will not work"
             done
             for lib in libhev-socks5-tunnel libopenconnect libzeptun-jni; do

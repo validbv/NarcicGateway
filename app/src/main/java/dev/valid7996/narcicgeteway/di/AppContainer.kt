@@ -39,6 +39,7 @@ class AppContainer(context: Context) {
         ensureBuiltInTunnelBearServers()
         ensureBuiltInWindscribeServers()
         ensureBuiltInGephServers()
+        ensureBuiltInWarpServers()
         // The shipped subscriptions land on the first start and fetch their servers once.
         if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             ensureDefaultSubscriptions(autoFetch = true)
@@ -46,6 +47,7 @@ class AppContainer(context: Context) {
     }
     val windscribeActions = dev.valid7996.narcicgeteway.domain.windscribe.JvmWindscribeActions(configRepository)
     val gephActions = dev.valid7996.narcicgeteway.domain.geph.JvmGephActions(configRepository)
+    val warpActions = dev.valid7996.narcicgeteway.domain.warp.JvmWarpActions(configRepository)
     val narcissusControlHost: dev.valid7996.narcicgeteway.core.NarcissusControlHost =
         dev.valid7996.narcicgeteway.core.NarcissusControlHost(context)
 
@@ -72,6 +74,10 @@ class AppContainer(context: Context) {
             kv = AndroidKeyValueStore(appContext, "nrg_geph"),
             actualHasCredential = dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.hasStoredCredential(),
         )
+        dev.valid7996.narcicgeteway.domain.warp.WarpRuntime.attachStore(
+            kv = AndroidKeyValueStore(appContext, "nrg_warp"),
+        )
+        dev.valid7996.narcicgeteway.core.WarpSupport.install(appContext)
         scope.launch(Dispatchers.IO) {
             runCatching { narcissusControlHost.syncAccountsQuietly() }
             runCatching {
@@ -163,6 +169,11 @@ class AppContainer(context: Context) {
             dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.measureCountry(
                 profile.gephSettings()?.normalizedCountry().orEmpty(),
             )
+        }
+        dev.valid7996.narcicgeteway.data.net.PingService.warpProbe = { profile ->
+            dev.valid7996.narcicgeteway.core.WarpSupport.install(appContext)
+            val wp = profile.warpSettings() ?: dev.valid7996.narcicgeteway.domain.config.WarpProfile()
+            dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.measureDelay(wp)
         }
 
         dev.valid7996.narcicgeteway.core.AutoSelect.readStatus = {

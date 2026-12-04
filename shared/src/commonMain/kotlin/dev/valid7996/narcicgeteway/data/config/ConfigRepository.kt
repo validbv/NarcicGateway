@@ -784,6 +784,30 @@ class ConfigRepository(private val store: KeyValueStore) {
         return profile
     }
 
+    fun addWarp(
+        settings: dev.valid7996.narcicgeteway.domain.config.WarpProfile,
+        name: String,
+        id: String? = null,
+        subscriptionId: String = DEFAULT_SUB_WARP,
+    ): VpnProfile {
+        val existing = id?.let { profile(it) }
+        val profile = VpnProfile.fromWarp(
+            settings = settings,
+            id = existing?.id ?: dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.profileIdFor(settings.exitCountryCode),
+            addedAt = existing?.addedAt ?: currentTimeMillis(),
+            name = name,
+            subscriptionId = subscriptionId.ifBlank { existing?.subscriptionId ?: DEFAULT_SUB_WARP },
+        ).let { carryOver(existing, it) }
+        _profiles.value = if (existing != null || _profiles.value.any { it.id == profile.id }) {
+            _profiles.value.map { if (it.id == profile.id) profile else it }
+        } else {
+            listOf(profile) + _profiles.value
+        }
+        persistProfiles()
+        if (_activeId.value == null && subscriptionId.isBlank()) setActive(profile.id)
+        return profile
+    }
+
     fun addGeph(
         settings: dev.valid7996.narcicgeteway.domain.config.GephProfile,
         name: String,
@@ -1110,6 +1134,7 @@ class ConfigRepository(private val store: KeyValueStore) {
             is ProfileSource.Urnetwork -> { addUrnetwork(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.Windscribe -> { addWindscribe(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.Geph -> { addGeph(src.settings, name, subscriptionId = subscriptionId); 1 }
+            is ProfileSource.Warp -> { addWarp(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.ProxyChain, is ProfileSource.CrossChain -> {
                 val ids = payload.members.map { link ->
                     val before = _profiles.value.map { it.id }.toSet()
@@ -2502,6 +2527,88 @@ class ConfigRepository(private val store: KeyValueStore) {
         return count
     }
 
+    fun ensureBuiltInWarpServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_WARP }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_WARP }
+        val activeSettings = dev.valid7996.narcicgeteway.domain.warp.WarpRuntime.settings.value
+        val desired = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.defaultProfiles(
+            addedAt = currentTimeMillis(),
+            subscriptionId = DEFAULT_SUB_WARP,
+            settings = activeSettings,
+        )
+        val seeded = if (existingServers.isEmpty()) desired else emptyList()
+        if (seeded.isNotEmpty()) {
+            val ids = seeded.map { it.id }.toSet()
+            _profiles.value = _profiles.value.filterNot { it.id in ids } + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_WARP }
+        val sub = Subscription(
+            id = DEFAULT_SUB_WARP,
+            name = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.SUBSCRIPTION_NAME,
+            url = "warp://cloudflareclient.com",
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_WARP) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
+    /** Refreshes Cloudflare WARP built-in entries while preserving user ping measurements and traffic stats. */
+    fun syncWarpServers(
+        settings: dev.valid7996.narcicgeteway.domain.config.WarpProfile = dev.valid7996.narcicgeteway.domain.warp.WarpRuntime.settings.value,
+    ): Int {
+        val now = currentTimeMillis()
+        val existing = _profiles.value
+        val existingById = existing.filter { it.subscriptionId == DEFAULT_SUB_WARP }.associateBy { it.id }
+        val fresh = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.defaultProfiles(
+            addedAt = now,
+            subscriptionId = DEFAULT_SUB_WARP,
+            settings = settings,
+        )
+        val merged = fresh.map { node ->
+            val old = existingById[node.id]
+            if (old == null) node else node.copy(
+                addedAt = old.addedAt,
+                lastPingMs = old.lastPingMs,
+                bytesDown = old.bytesDown,
+                bytesUp = old.bytesUp,
+            )
+        }
+        val mergedIds = merged.map { it.id }.toSet()
+        val kept = existing.filterNot { it.subscriptionId == DEFAULT_SUB_WARP }
+        _profiles.value = kept.filterNot { it.id in mergedIds } + merged
+        persistProfiles()
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_WARP }
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_WARP }
+        val sub = Subscription(
+            id = DEFAULT_SUB_WARP,
+            name = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.SUBSCRIPTION_NAME,
+            url = "warp://cloudflareclient.com",
+            enabled = true,
+            lastUpdated = now,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + subs
+        } else {
+            _subscriptions.value = subs.map {
+                if (it.id == DEFAULT_SUB_WARP) it.copy(lastUpdated = now, serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return count
+    }
+
     /** Seeds the default Geph auto-select entry so Geph shows immediately inside the Engines tab. */
     fun ensureBuiltInGephServers(): Int {
         val existingSubs = loadSubscriptions().toMutableList()
@@ -2697,16 +2804,19 @@ class ConfigRepository(private val store: KeyValueStore) {
 
         const val DEFAULT_SUB_GEPH = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.SUBSCRIPTION_ID
 
+        const val DEFAULT_SUB_WARP = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.SUBSCRIPTION_ID
+
         val ENGINE_SUBSCRIPTION_IDS: Set<String> = setOf(
             DEFAULT_SUB_FIREFOX_VPN,
             DEFAULT_SUB_URNW,
             DEFAULT_SUB_TUNNELBEAR,
             DEFAULT_SUB_WINDSCRIBE,
             DEFAULT_SUB_GEPH,
+            DEFAULT_SUB_WARP,
         )
 
         val DEFAULT_SUB_IDS: Set<String> by lazy {
-            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH
+            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH + DEFAULT_SUB_WARP
         }
 
         fun isEngineSubscription(id: String?): Boolean {
@@ -2720,6 +2830,7 @@ class ConfigRepository(private val store: KeyValueStore) {
                 profile.isTunnelBear ||
                 profile.isWindscribe ||
                 profile.isGeph ||
+                profile.isWarp ||
                 isEngineSubscription(profile.subscriptionId)
 
         fun isDefaultSubscription(id: String?): Boolean {

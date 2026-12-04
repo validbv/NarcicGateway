@@ -41,6 +41,8 @@ class DesktopContainer {
     val windscribeActions = dev.valid7996.narcicgeteway.domain.windscribe.JvmWindscribeActions(configRepository)
     val gephDriver = dev.valid7996.narcicgeteway.desktop.engines.GephDriver()
     val gephActions = dev.valid7996.narcicgeteway.domain.geph.JvmGephActions(configRepository)
+    val warpDriver = dev.valid7996.narcicgeteway.desktop.engines.WarpDriver()
+    val warpActions = dev.valid7996.narcicgeteway.domain.warp.JvmWarpActions(configRepository)
     val narcissusDriver = dev.valid7996.narcicgeteway.desktop.engines.NarcissusDriver()
     val narcissusActions: dev.valid7996.narcicgeteway.domain.narcissus.NarcissusActions =
         dev.valid7996.narcicgeteway.domain.narcissus.JvmNarcissusActions(
@@ -56,6 +58,7 @@ class DesktopContainer {
         narcissusAvailable = { narcissusDriver.isAvailable() },
         narcissusHasAccount = { narcissusDriver.hasUsableAccount() },
         gephAvailable = { gephDriver.isAvailable() },
+        warpAvailable = { warpDriver.isAvailable() },
     )
     val connectionManager = DesktopConnectionManager(
         configRepository = configRepository,
@@ -65,6 +68,7 @@ class DesktopContainer {
         onToast = { platform.toast(it) },
         narcissusDriver = narcissusDriver,
         gephDriver = gephDriver,
+        warpDriver = warpDriver,
     )
 
     val aiBridge: AiAppBridge = AppAiBridge(
@@ -111,10 +115,13 @@ class DesktopContainer {
             kv = store,
             actualHasCredential = dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.hasStoredCredential(),
         )
+        warpDriver.installHost()
+        dev.valid7996.narcicgeteway.domain.warp.WarpRuntime.attachStore(store)
         configRepository.ensureBuiltInNarcissusServers()
         configRepository.ensureBuiltInTunnelBearServers()
         configRepository.ensureBuiltInWindscribeServers()
         configRepository.ensureBuiltInGephServers()
+        configRepository.ensureBuiltInWarpServers()
         if (DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             configRepository.ensureDefaultSubscriptions(autoFetch = true)
         }
@@ -179,6 +186,11 @@ class DesktopContainer {
             dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.measureCountry(
                 profile.gephSettings()?.normalizedCountry().orEmpty(),
             )
+        }
+        PingService.warpProbe = { profile ->
+            warpDriver.installHost()
+            val wp = profile.warpSettings() ?: dev.valid7996.narcicgeteway.domain.config.WarpProfile()
+            dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.measureDelay(wp)
         }
 
         AutoSelect.supportsPinning = false

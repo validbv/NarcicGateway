@@ -335,6 +335,7 @@ class MainActivity : ComponentActivity() {
                     dev.valid7996.narcicgeteway.ui.servers.LocalUrnetworkActions provides urnetworkActions,
                     dev.valid7996.narcicgeteway.domain.windscribe.LocalWindscribeActions provides (application as NrgSecureApp).container.windscribeActions,
                     dev.valid7996.narcicgeteway.domain.geph.LocalGephActions provides (application as NrgSecureApp).container.gephActions,
+                    dev.valid7996.narcicgeteway.domain.warp.LocalWarpActions provides (application as NrgSecureApp).container.warpActions,
                 ) {
                     val aiBridge = androidx.compose.runtime.remember {
                         dev.valid7996.narcicgeteway.ai.AndroidAiBridge.create(

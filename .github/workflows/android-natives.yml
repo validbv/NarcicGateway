@@ -270,3 +270,115 @@ jobs:
           ls -lR out
       - uses: actions/upload-artifact@v4
         with: { name: native-geph, path: "out/*", retention-days: 5 }
+
+  warp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore cached Cloudflare WARP Android binaries
+        id: warp-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/warp-android-out
+          key: warp-android-${{ hashFiles('tools/warp-core/**') }}-ndk28-api24-16k-v1
+
+      - name: Install Rust toolchain for Android ABIs
+        if: steps.warp-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Build Cloudflare WARP core (tools/warp-core) for arm64-v8a, armeabi-v7a, x86_64
+        if: steps.warp-cache.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libclang-dev cmake ninja-build
+          cargo install cargo-ndk --version 4.1.2 --locked
+          NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          export ANDROID_NDK_HOME="$NDK"
+          export ANDROID_NDK_ROOT="$NDK"
+          export CMAKE_GENERATOR="Ninja"
+          export LIBCLANG_PATH="$(dirname "$(find /usr/lib /usr/lib/llvm-* -name 'libclang.so*' 2>/dev/null | head -1)")"
+          [ -n "$LIBCLANG_PATH" ] || export LIBCLANG_PATH="$NDK/toolchains/llvm/prebuilt/linux-x86_64/musl/lib"
+
+          CRATE="$GITHUB_WORKSPACE/tools/warp-core/aether"
+          TARGET="$RUNNER_TEMP/warp-target"
+          export CARGO_TARGET_DIR="$TARGET"
+          STRIP="$BIN/llvm-strip"
+
+          for spec in "arm64-v8a:aarch64-linux-android:aarch64-linux-android:aarch64-linux-android" \
+                      "armeabi-v7a:armv7-linux-androideabi:armv7a-linux-androideabi:arm-linux-androideabi" \
+                      "x86_64:x86_64-linux-android:x86_64-linux-android:x86_64-linux-android"; do
+            IFS=':' read -r abi triple clang_prefix include_arch <<< "$spec"
+            env_triple="$(echo "$triple" | tr 'a-z-' 'A-Z_')"
+            under_triple="$(echo "$triple" | tr '-' '_')"
+
+            # Ensure static libc++ linking and 16KB / no-RELR flags apply from pass 1 onward.
+            set +e
+            (
+              cd "$CRATE"
+              env \
+                "BORING_BSSL_RUST_CPPLIB_${under_triple}=static:-bundle=c++" \
+                "CARGO_TARGET_${env_triple}_LINKER=$BIN/${clang_prefix}24-clang" \
+                "CARGO_TARGET_${env_triple}_AR=$BIN/llvm-ar" \
+                "AR_${under_triple}=$BIN/llvm-ar" \
+                "CC_${under_triple}=$BIN/clang" \
+                "CXX_${under_triple}=$BIN/clang++" \
+                "CFLAGS_${under_triple}=--target=${clang_prefix}24" \
+                "CXXFLAGS_${under_triple}=--target=${clang_prefix}24" \
+                "BINDGEN_EXTRA_CLANG_ARGS_${under_triple}=--target=${clang_prefix}24 --sysroot=$SYSROOT -I$SYSROOT/usr/include -I$SYSROOT/usr/include/$include_arch" \
+                "CARGO_TARGET_${env_triple}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=none" \
+                cargo ndk -t "$abi" --platform 24 build --release --locked --bin aether
+            )
+            PASS1_EXIT=$?
+            set -e
+            if [ "$PASS1_EXIT" -ne 0 ]; then
+              BSSL_OUT="$(find "$TARGET/$triple/release/build" -path '*/out/build/libssl.a' -print 2>/dev/null | sed 's#/build/libssl\.a$##' | tail -n 1)"
+              [ -n "$BSSL_OUT" ] || { echo "::error::$abi BoringSSL static libs failed"; exit 1; }
+              env \
+                BORING_BSSL_PATH="$BSSL_OUT/build" \
+                BORING_BSSL_INCLUDE_PATH="$BSSL_OUT/boringssl/src/include" \
+                BORING_BSSL_ASSUME_PATCHED="1" \
+                CLANG_PATH="$BIN/clang" \
+                "BORING_BSSL_RUST_CPPLIB_${under_triple}=static:-bundle=c++" \
+                "CARGO_TARGET_${env_triple}_LINKER=$BIN/${clang_prefix}24-clang" \
+                "CARGO_TARGET_${env_triple}_AR=$BIN/llvm-ar" \
+                "AR_${under_triple}=$BIN/llvm-ar" \
+                "CC_${under_triple}=$BIN/clang" \
+                "CXX_${under_triple}=$BIN/clang++" \
+                "CFLAGS_${under_triple}=--target=${clang_prefix}24" \
+                "CXXFLAGS_${under_triple}=--target=${clang_prefix}24" \
+                "BINDGEN_EXTRA_CLANG_ARGS_${under_triple}=--target=${clang_prefix}24 --sysroot=$SYSROOT -I$SYSROOT/usr/include -I$SYSROOT/usr/include/$include_arch" \
+                "CARGO_TARGET_${env_triple}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=none" \
+                cargo build --manifest-path "$CRATE/Cargo.toml" --release --locked --target "$triple" --bin aether
+            fi
+
+            mkdir -p "$RUNNER_TEMP/warp-android-out/$abi"
+            out="$RUNNER_TEMP/warp-android-out/$abi/libwarp.so"
+            cp "$TARGET/$triple/release/aether" "$out"
+            "$STRIP" --strip-unneeded "$out"
+            chmod +x "$out"
+          done
+
+      - name: Stage and verify Cloudflare WARP binaries
+        run: |
+          set -e
+          mkdir -p out
+          cp -r "$RUNNER_TEMP/warp-android-out/"* out/
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            so="out/$abi/libwarp.so"
+            [ -x "$so" ] || { echo "::error::$abi libwarp.so is missing"; exit 1; }
+            needed="$($ANDROID_HOME/ndk/$(ls -1 "$ANDROID_HOME/ndk" | sort -V | tail -1)/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf --dynamic-table "$so" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')"
+            if grep -qx 'libc++_shared.so' <<< "$needed"; then
+              echo "::error::$abi libwarp.so depends on libc++_shared.so"
+              exit 1
+            fi
+            readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | grep -qv 0x4000 && { echo "::error::$abi libwarp.so is not 16 KB aligned"; exit 1; } || true
+            if readelf -d "$so" | grep -qE '\(RELR\)|0x0*6fffe000 '; then echo "::error::$so uses RELR relocations"; exit 1; fi
+          done
+          ls -lR out
+      - uses: actions/upload-artifact@v4
+        with: { name: native-warp, path: "out/*", retention-days: 5 }

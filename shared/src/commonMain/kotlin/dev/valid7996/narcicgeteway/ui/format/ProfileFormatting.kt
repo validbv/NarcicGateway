@@ -16,6 +16,9 @@ fun formatProfileProtocol(profile: VpnProfile): String {
     if (profile.isGeph) {
         return profile.transportLabel.trim().ifBlank { "Geph5" }
     }
+    if (profile.isWarp) {
+        return profile.transportLabel.trim().ifBlank { "Cloudflare WARP" }
+    }
     if (profile.isNarcissus) {
         return profile.transportLabel.trim().ifBlank { "Firefox · HTTP/3" }
     }

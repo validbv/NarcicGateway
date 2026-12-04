@@ -93,6 +93,14 @@ class NrgLinkFieldCoverageTest {
         )
 
     @Test
+    fun `warp carries every field`() =
+        assertAllFieldsPresent(
+            "WarpProfile.kt",
+            "WarpProfile",
+            ProfileSource.Warp(WarpProfile(exitCountryCode = "DE")),
+        )
+
+    @Test
     fun `windscribe carries every field`() =
         assertAllFieldsPresent(
             "WindscribeProfile.kt",

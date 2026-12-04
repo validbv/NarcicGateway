@@ -88,6 +88,8 @@ object VpnManager {
 
     const val KIND_GEPH = "geph"
 
+    const val KIND_WARP = "warp"
+
     fun onStarting(remark: String) {
         activeSocksPort = null
         _status.value = Status(

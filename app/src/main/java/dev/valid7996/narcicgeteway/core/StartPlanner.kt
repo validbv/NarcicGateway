@@ -120,6 +120,11 @@ class StartPlanner(context: Context) {
                 return Plan.Failure(dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.MSG_MISSING_BINARY)
             }
         }
+        effective.warpSettings()?.let {
+            if (!WarpSupport.isBinaryAvailable(appContext)) {
+                return Plan.Failure(dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.MSG_MISSING_BINARY)
+            }
+        }
         effective.mhrvRelaySettings()?.let {
             if (!it.isValid) return Plan.Failure(appContext.getString(R.string.mhrv_missing_creds))
         }
@@ -199,6 +204,7 @@ class StartPlanner(context: Context) {
         profile.narcissusSettings() != null -> VpnManager.KIND_NARCISSUS
         profile.urNetworkSettings() != null -> VpnManager.KIND_URNW
         profile.gephSettings() != null -> VpnManager.KIND_GEPH
+        profile.warpSettings() != null -> VpnManager.KIND_WARP
         profile.isTor -> VpnManager.KIND_TOR
         profile.sshSettings() != null -> VpnManager.KIND_SSH
         profile.sniSpoofSettings() != null -> VpnManager.KIND_SNISPOOF
@@ -308,6 +314,11 @@ class StartPlanner(context: Context) {
         profile.gephSettings()?.let {
             return kotlinx.serialization.json.Json.encodeToString(
                 dev.valid7996.narcicgeteway.domain.config.GephProfile.serializer(), it,
+            )
+        }
+        profile.warpSettings()?.let {
+            return kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.config.WarpProfile.serializer(), it,
             )
         }
         profile.dnsTunnelSettings()?.let { dnsTunnel ->
@@ -493,6 +504,7 @@ class StartPlanner(context: Context) {
             VpnManager.KIND_NARCISSUS,
             VpnManager.KIND_URNW,
             VpnManager.KIND_GEPH,
+            VpnManager.KIND_WARP,
         )
     }
 }

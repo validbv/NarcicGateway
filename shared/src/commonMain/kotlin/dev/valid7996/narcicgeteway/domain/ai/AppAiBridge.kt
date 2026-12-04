@@ -299,6 +299,7 @@ class AppAiBridge(
         is ProfileSource.Urnetwork -> "urnetwork"
         is ProfileSource.Windscribe -> "windscribe"
         is ProfileSource.Geph -> "geph"
+        is ProfileSource.Warp -> "warp"
         is ProfileSource.ProxyChain -> "chain"
         is ProfileSource.CrossChain -> "crosschain"
         is ProfileSource.SniSpoof -> "snispoof"

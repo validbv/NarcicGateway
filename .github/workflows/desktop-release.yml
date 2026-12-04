@@ -6,7 +6,7 @@ on:
       tag_name:
         description: "Release tag"
         required: false
-        default: "4.3.3-desk"
+        default: "4.3.4-desk"
   workflow_call:
   push:
     tags:
@@ -119,6 +119,22 @@ jobs:
               ( cd "$RUNNER_TEMP/geph5" && cargo build --release --locked -p geph5-client --bin geph5-client ) &&
               cp "$RUNNER_TEMP/geph5/target/release/geph5-client" "$dest/geph"
             ) || echo "::warning::geph Linux fallback build failed"
+          fi
+          rm -rf "/tmp/nat/warp-linux"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "warp-linux" --dir "/tmp/nat/warp-linux" \
+             && src=$(find "/tmp/nat/warp-linux" -type f -name "warp*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/warp"
+          else
+            echo "::warning::warp-linux not in natives run; building fallback"
+            (
+              set +e
+              export PATH="$HOME/.cargo/bin:$PATH"
+              sudo apt-get update -qq && sudo apt-get install -y -qq clang libclang-dev cmake ninja-build pkg-config
+              export LIBCLANG_PATH="$(dirname "$(find /usr/lib /usr/lib/llvm-* -name 'libclang.so*' 2>/dev/null | head -1)")"
+              rustup toolchain install stable --profile minimal && rustup default stable
+              ( cd tools/warp-core/aether && cargo build --release --locked --bin aether ) &&
+              cp tools/warp-core/aether/target/release/aether "$dest/warp"
+            ) || echo "::warning::warp Linux fallback build failed"
           fi
           ( cd tools/narcissus-core && go test -mod=readonly ./internal/proxy ./internal/service && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
             go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
@@ -341,6 +357,22 @@ jobs:
               cp "$RUNNER_TEMP/geph5/target/release/geph5-client.exe" "$dest/geph.exe"
             ) || echo "::warning::geph Windows fallback build failed"
           fi
+          rm -rf "/tmp/nat/warp-windows"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "warp-windows" --dir "/tmp/nat/warp-windows" \
+             && src=$(find "/tmp/nat/warp-windows" -type f -name "warp*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/warp.exe"
+          else
+            echo "::warning::warp-windows not in natives run; building fallback"
+            (
+              set +e
+              export PATH="$HOME/.cargo/bin:$PATH"
+              if [ ! -f "/c/Program Files/LLVM/bin/libclang.dll" ] && command -v choco >/dev/null 2>&1; then choco install -y llvm >/dev/null 2>&1 || true; fi
+              if [ -d "/c/Program Files/LLVM/bin" ]; then export LIBCLANG_PATH="C:/Program Files/LLVM/bin"; fi
+              rustup toolchain install stable --profile minimal && rustup default stable
+              ( cd tools/warp-core/aether && cargo build --release --locked --bin aether ) &&
+              cp tools/warp-core/aether/target/release/aether.exe "$dest/warp.exe"
+            ) || echo "::warning::warp Windows fallback build failed"
+          fi
           ( cd tools/narcissus-core && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
             go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
             -o "$GITHUB_WORKSPACE/$dest/narcissus.exe" ./cmd/arman-vpn-core )
@@ -506,6 +538,25 @@ jobs:
               ( cd "$RUNNER_TEMP/geph5" && cargo build --release --locked --target "$RUST_TARGET" -p geph5-client --bin geph5-client ) &&
               cp "$RUNNER_TEMP/geph5/target/$RUST_TARGET/release/geph5-client" "$dest/geph"
             ) || echo "::warning::geph macOS fallback build failed"
+          fi
+          rm -rf "/tmp/nat/warp-macos-$ARCH"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "warp-macos-$ARCH" --dir "/tmp/nat/warp-macos-$ARCH" \
+             && src=$(find "/tmp/nat/warp-macos-$ARCH" -type f -name "warp*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/warp"
+          else
+            echo "::warning::warp-macos-$ARCH not in natives run; building fallback"
+            (
+              set +e
+              export PATH="$HOME/.cargo/bin:$PATH"
+              export MACOSX_DEPLOYMENT_TARGET="12.0"
+              export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+              rustup toolchain install stable --profile minimal && rustup default stable
+              RUST_TARGET="aarch64-apple-darwin"
+              [ "$ARCH" = "x86_64" ] && RUST_TARGET="x86_64-apple-darwin"
+              rustup target add "$RUST_TARGET" &&
+              ( cd tools/warp-core/aether && cargo build --release --locked --target "$RUST_TARGET" --bin aether ) &&
+              cp "tools/warp-core/aether/target/$RUST_TARGET/release/aether" "$dest/warp"
+            ) || echo "::warning::warp macOS fallback build failed"
           fi
           GO_ARCH="$ARCH"
           if [ "$GO_ARCH" = "x86_64" ]; then

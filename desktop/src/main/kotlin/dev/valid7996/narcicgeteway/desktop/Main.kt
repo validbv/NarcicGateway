@@ -203,6 +203,7 @@ fun main(args: Array<String>) {
                         dev.valid7996.narcicgeteway.ui.servers.LocalNarcissusActions provides container.narcissusActions,
                         dev.valid7996.narcicgeteway.domain.windscribe.LocalWindscribeActions provides container.windscribeActions,
                         dev.valid7996.narcicgeteway.domain.geph.LocalGephActions provides container.gephActions,
+                        dev.valid7996.narcicgeteway.domain.warp.LocalWarpActions provides container.warpActions,
                     ) {
                         Box(Modifier.fillMaxSize()) {
                             MainScaffold(

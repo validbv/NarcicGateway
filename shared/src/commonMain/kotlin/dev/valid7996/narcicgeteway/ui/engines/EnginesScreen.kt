@@ -48,6 +48,8 @@ import dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime
 import dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime
 import dev.valid7996.narcicgeteway.domain.windscribe.LocalWindscribeActions
 import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime
+import dev.valid7996.narcicgeteway.domain.warp.LocalWarpActions
+import dev.valid7996.narcicgeteway.domain.warp.WarpRuntime
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.nav_engines
 import dev.valid7996.narcicgeteway.ui.narcissus.NARCISSUS_ACCENT
@@ -70,6 +72,8 @@ import dev.valid7996.narcicgeteway.ui.windscribe.WINDSCRIBE_ACCENT
 import dev.valid7996.narcicgeteway.ui.windscribe.WindscribeManagementPanel
 import dev.valid7996.narcicgeteway.ui.geph.GEPH_ACCENT
 import dev.valid7996.narcicgeteway.ui.geph.GephManagementPanel
+import dev.valid7996.narcicgeteway.ui.warp.WARP_ACCENT
+import dev.valid7996.narcicgeteway.ui.warp.WarpManagementPanel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -81,6 +85,7 @@ enum class BuiltInEngineKind(
 ) {
     Windscribe("Windscribe", "WireGuard · Iran Junk · .conf", WINDSCRIBE_ACCENT),
     Geph("Geph", "رایگان · بدون ایمیل · ضد فیلتر", GEPH_ACCENT),
+    Warp("Cloudflare WARP", "MASQUE · HTTP/2 · H3 · WoW", WARP_ACCENT),
     Firefox("Firefox VPN", "HTTP/3 · Fastly MASQUE", NARCISSUS_ACCENT),
     Urnetwork("URnetwork", "۳۰ گیگ روزانه رایگان", URNETWORK_ACCENT),
     TunnelBear("TunnelBear", "OpenVPN TCP 7011 Split", TUNNELBEAR_ACCENT),
@@ -90,6 +95,7 @@ fun engineKindForProfile(profile: VpnProfile?): BuiltInEngineKind? = when {
     profile == null -> null
     profile.isWindscribe || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_WINDSCRIBE -> BuiltInEngineKind.Windscribe
     profile.isGeph || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_GEPH -> BuiltInEngineKind.Geph
+    profile.isWarp || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_WARP -> BuiltInEngineKind.Warp
     profile.isNarcissus || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_FIREFOX_VPN -> BuiltInEngineKind.Firefox
     profile.isUrnetwork || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_URNW -> BuiltInEngineKind.Urnetwork
     profile.isTunnelBear || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_TUNNELBEAR -> BuiltInEngineKind.TunnelBear
@@ -130,6 +136,9 @@ fun EnginesScreen(
     val wsAccounts by WindscribeRuntime.accounts.collectAsStateWithLifecycle()
     val wsHasUsable = wsAccounts.any { it.sessionValid && it.sessionAuthHash.isNotBlank() }
     val gephHasAccount by GephRuntime.hasAccount.collectAsStateWithLifecycle()
+    val warpIdentity by WarpRuntime.identity.collectAsStateWithLifecycle()
+    val warpCoreReady by WarpRuntime.coreAvailable.collectAsStateWithLifecycle()
+    val warpReady = warpCoreReady || warpIdentity.enrolled
     val fxAccounts by NarcissusRuntime.accounts.collectAsStateWithLifecycle()
     val fxHasUsable = fxAccounts.isNotEmpty()
     val urnHasAccount by UrnetworkRuntime.hasAccount.collectAsStateWithLifecycle()
@@ -141,6 +150,9 @@ fun EnginesScreen(
     }
     val gephServers = remember(profiles) {
         profiles.filter { it.isGeph || it.subscriptionId == ConfigRepository.DEFAULT_SUB_GEPH }
+    }
+    val warpServers = remember(profiles) {
+        profiles.filter { it.isWarp || it.subscriptionId == ConfigRepository.DEFAULT_SUB_WARP }
     }
     val fxServers = remember(profiles) {
         profiles.filter { it.isNarcissus || it.subscriptionId == ConfigRepository.DEFAULT_SUB_FIREFOX_VPN }
@@ -155,6 +167,7 @@ fun EnginesScreen(
     val currentServers = when (selectedEngine) {
         BuiltInEngineKind.Windscribe -> wsServers
         BuiltInEngineKind.Geph -> gephServers
+        BuiltInEngineKind.Warp -> warpServers
         BuiltInEngineKind.Firefox -> fxServers
         BuiltInEngineKind.Urnetwork -> urnServers
         BuiltInEngineKind.TunnelBear -> tbServers
@@ -180,6 +193,7 @@ fun EnginesScreen(
 
     val wsActions = LocalWindscribeActions.current
     val gephActions = LocalGephActions.current
+    val warpActions = LocalWarpActions.current
     val fxActions = LocalNarcissusActions.current
     val urnActions = LocalUrnetworkActions.current
 
@@ -216,7 +230,7 @@ fun EnginesScreen(
                     )
                     Surface(shape = CircleShape, color = palette.accentSoft) {
                         Text(
-                            text = "۵ موتور · ${selectedEngine.title}",
+                            text = "۶ موتور · ${selectedEngine.title}",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = palette.onAccentSoft,
@@ -232,7 +246,7 @@ fun EnginesScreen(
                     .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
             ) {
                 val wideRow = maxWidth >= 560.dp
-                val chunked = BuiltInEngineKind.entries.chunked(if (wideRow) 5 else 2)
+                val chunked = BuiltInEngineKind.entries.chunked(if (wideRow) 3 else 2)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     chunked.forEach { rowKinds ->
                         Row(
@@ -243,6 +257,7 @@ fun EnginesScreen(
                                 val count = when (kind) {
                                     BuiltInEngineKind.Windscribe -> wsServers.size
                                     BuiltInEngineKind.Geph -> gephServers.size
+                                    BuiltInEngineKind.Warp -> warpServers.size
                                     BuiltInEngineKind.Firefox -> fxServers.size
                                     BuiltInEngineKind.Urnetwork -> urnServers.size
                                     BuiltInEngineKind.TunnelBear -> tbServers.size
@@ -250,6 +265,7 @@ fun EnginesScreen(
                                 val ready = when (kind) {
                                     BuiltInEngineKind.Windscribe -> wsHasUsable
                                     BuiltInEngineKind.Geph -> gephHasAccount
+                                    BuiltInEngineKind.Warp -> warpReady
                                     BuiltInEngineKind.Firefox -> fxHasUsable
                                     BuiltInEngineKind.Urnetwork -> urnHasAccount
                                     BuiltInEngineKind.TunnelBear -> tbHasAccount
@@ -336,6 +352,13 @@ fun EnginesScreen(
                             GephManagementPanel(
                                 cardColor = cardColor,
                                 repository = repository,
+                                showAdvancedExpanded = false,
+                            )
+                        }
+
+                        BuiltInEngineKind.Warp -> {
+                            WarpManagementPanel(
+                                cardColor = cardColor,
                                 showAdvancedExpanded = false,
                             )
                         }
@@ -450,6 +473,11 @@ fun EnginesScreen(
                                         platform.toast("پروفایل خودکار Geph همگام شد")
                                     }
                                 }
+                                BuiltInEngineKind.Warp -> {
+                                    val c = repository.syncWarpServers(WarpRuntime.settings.value)
+                                    warpActions?.refreshState()
+                                    platform.toast("$c مسیر Cloudflare WARP همگام‌سازی شد")
+                                }
                                 BuiltInEngineKind.Firefox -> {
                                     repository.updateSubscription(ConfigRepository.DEFAULT_SUB_FIREFOX_VPN)
                                         .onSuccess { c -> platform.toast("$c سرور Firefox VPN همگام‌سازی شد") }
@@ -493,6 +521,8 @@ fun EnginesScreen(
                 onPingAll = {
                     val gephBlocked = selectedEngine == BuiltInEngineKind.Geph &&
                         (gephActions?.isBinaryAvailable() != true || !gephHasAccount)
+                    val warpBlocked = selectedEngine == BuiltInEngineKind.Warp &&
+                        warpActions?.isBinaryAvailable() != true
                     if (selectedEngine == BuiltInEngineKind.Windscribe &&
                         !wsHasUsable &&
                         filteredServers.none { it.windscribeSettings()?.hasInlineWireGuard() == true }
@@ -503,12 +533,14 @@ fun EnginesScreen(
                             if (gephActions?.isBinaryAvailable() != true) "موتور Geph در این بیلد موجود نیست"
                             else "برای اندازه‌گیری پینگ Geph ابتدا «ساخت حساب رایگان» را بزنید",
                         )
+                    } else if (warpBlocked) {
+                        platform.toast("هسته Cloudflare WARP در این بیلد موجود نیست")
                     } else if (!pingingAll && filteredServers.isNotEmpty()) {
-                        val targets = if (selectedEngine == BuiltInEngineKind.Geph) {
-                            filteredServers.filter { it.gephSettings()?.isAuto != true }.take(8)
+                        val targets = when (selectedEngine) {
+                            BuiltInEngineKind.Geph -> filteredServers.filter { it.gephSettings()?.isAuto != true }.take(8)
                                 .ifEmpty { filteredServers.take(8) }
-                        } else {
-                            filteredServers
+                            BuiltInEngineKind.Warp -> filteredServers.take(4)
+                            else -> filteredServers
                         }
                         pingingAll = true
                         pingProgress = 0 to targets.size
@@ -536,6 +568,7 @@ fun EnginesScreen(
                 onPingSingle = { profile ->
                     val ws = profile.windscribeSettings()
                     val gp = profile.gephSettings()
+                    val wp = profile.warpSettings()
                     if (ws != null && !ws.hasInlineWireGuard() && !WindscribeRuntime.hasUsableAccount()) {
                         platform.toast("برای پینگ واقعی WireGuard ابتدا وارد حساب Windscribe شوید یا فایل .conf وارد کنید")
                     } else if (gp != null && (gephActions?.isBinaryAvailable() != true || !gephHasAccount)) {
@@ -543,6 +576,8 @@ fun EnginesScreen(
                             if (gephActions?.isBinaryAvailable() != true) "موتور Geph در این بیلد موجود نیست"
                             else "برای اندازه‌گیری پینگ Geph ابتدا «ساخت حساب رایگان» را بزنید",
                         )
+                    } else if (wp != null && warpActions?.isBinaryAvailable() != true) {
+                        platform.toast("هسته Cloudflare WARP در این بیلد موجود نیست")
                     } else if (pingingSingleId == null) {
                         pingingSingleId = profile.id
                         scope.launch(Dispatchers.Default) {

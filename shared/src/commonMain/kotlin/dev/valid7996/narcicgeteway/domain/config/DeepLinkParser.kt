@@ -220,6 +220,7 @@ data class DeepLinkPreview(
             is ProfileSource.Urnetwork -> "URnetwork"
             is ProfileSource.Windscribe -> "Windscribe"
             is ProfileSource.Geph -> "Geph"
+            is ProfileSource.Warp -> "Cloudflare WARP"
             is ProfileSource.ProxyChain -> "Proxy chain"
             is ProfileSource.CrossChain -> "Cross chain"
             is ProfileSource.SniSpoof -> "SNI spoof"

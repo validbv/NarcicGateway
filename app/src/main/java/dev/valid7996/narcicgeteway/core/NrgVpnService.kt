@@ -81,6 +81,7 @@ private var bentoCard: Boolean = false
     private var narcissus: NarcissusController? = null
     private var urnetwork: UrnetworkController? = null
     private var geph: GephController? = null
+    private var warp: WarpController? = null
     @Volatile private var tunnelBearRelay: dev.valid7996.narcicgeteway.domain.tunnelbear.OpenVpnSplitRelay? = null
     private var singBox: SingBoxEngine? = null
 
@@ -178,7 +179,7 @@ private var bentoCard: Boolean = false
                 startInForeground(connectingNotification())
                 scope.launch {
                     startLock.withLock {
-                        if (tun != null || urnetwork != null || geph != null) stopEngines()
+                        if (tun != null || urnetwork != null || geph != null || warp != null) stopEngines()
                         startTunnel(config, socksPort, kind)
                     }
                 }
@@ -341,6 +342,7 @@ private var bentoCard: Boolean = false
             VpnManager.KIND_AETHER -> startAether(configJson, descriptor, tunMtu)
             VpnManager.KIND_NARCISSUS -> startNarcissus(configJson, descriptor, tunMtu)
             VpnManager.KIND_GEPH -> startGeph(configJson, descriptor, tunMtu)
+            VpnManager.KIND_WARP -> startWarp(configJson, descriptor, tunMtu)
             VpnManager.KIND_DNS_TUNNEL -> startDnsTunnel(configJson, descriptor, tunMtu, settings)
             VpnManager.KIND_MASTERDNS -> startMasterDns(configJson, descriptor, tunMtu, settings)
             VpnManager.KIND_WHITEDNS -> startWhiteDns(configJson, descriptor, tunMtu, settings)
@@ -964,6 +966,7 @@ private var bentoCard: Boolean = false
             VpnManager.KIND_NARCISSUS -> startNarcissus(configJson, null, mtu)
             VpnManager.KIND_URNW -> startUrnetworkCore(configJson, mtu, openTun = null)
             VpnManager.KIND_GEPH -> startGeph(configJson, null, mtu)
+            VpnManager.KIND_WARP -> startWarp(configJson, null, mtu)
         }
     }
 
@@ -1248,6 +1251,24 @@ private var bentoCard: Boolean = false
         if (!controller.start()) stopEverything()
     }
 
+    private fun startWarp(configJson: String, descriptor: ParcelFileDescriptor?, tunMtu: Int) {
+        val bridged = java.util.concurrent.atomic.AtomicBoolean(false)
+        val controller = WarpController(
+            service = this,
+            profileJson = configJson,
+            onEstablished = { port ->
+                if (bridged.compareAndSet(false, true)) {
+                    bridgeEngine(descriptor, port, tunMtu)
+                }
+            },
+            onStopped = { reason ->
+                onTunnelFailed(reason)
+            },
+        )
+        warp = controller
+        if (!controller.start()) stopEverything()
+    }
+
     private fun buildTunDescriptor(
         configJson: String,
         settings: AppSettings,
@@ -1442,6 +1463,7 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_NARCISSUS -> "Firefox VPN"
         VpnManager.KIND_URNW -> "URnetwork"
         VpnManager.KIND_GEPH -> "Geph"
+        VpnManager.KIND_WARP -> "Cloudflare WARP"
         VpnManager.KIND_SINGBOX -> "sing-box"
         VpnManager.KIND_IKEV2 -> "IKEv2"
         VpnManager.KIND_SNISPOOF -> "Xray · SNI"
@@ -1462,6 +1484,7 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_NARCISSUS -> "Firefox VPN"
         VpnManager.KIND_URNW -> "URnetwork"
         VpnManager.KIND_GEPH -> "Geph"
+        VpnManager.KIND_WARP -> "Cloudflare WARP"
         else -> "Xray"
     }
 
@@ -1634,6 +1657,7 @@ private var bentoCard: Boolean = false
                         VpnManager.KIND_NARCISSUS -> narcissus?.isRunning == true
                         VpnManager.KIND_URNW -> urnetwork?.isRunning == true
                         VpnManager.KIND_GEPH -> geph?.isRunning == true
+                        VpnManager.KIND_WARP -> warp?.isRunning == true
 
                         VpnManager.KIND_CROSS_CHAIN ->
                             engineAlive(crossInnerKind, outer = false) && engineAlive(crossOuterKind, outer = true)
@@ -1702,7 +1726,7 @@ private var bentoCard: Boolean = false
                         VpnManager.KIND_XRAY, VpnManager.KIND_SNISPOOF -> XrayController.readTrafficDelta()
 
                         // The core and its carriers are processes of this app, so their sockets are the tunnel's own traffic.
-                        VpnManager.KIND_PSIPHON, VpnManager.KIND_AETHER, VpnManager.KIND_NARCISSUS, VpnManager.KIND_URNW, VpnManager.KIND_GEPH -> uidTrafficDelta()
+                        VpnManager.KIND_PSIPHON, VpnManager.KIND_AETHER, VpnManager.KIND_NARCISSUS, VpnManager.KIND_URNW, VpnManager.KIND_GEPH, VpnManager.KIND_WARP -> uidTrafficDelta()
                         VpnManager.KIND_OPENCONNECT -> { openConnect?.pokeStats(); openConnect?.trafficDelta() ?: (0L to 0L) }
                         VpnManager.KIND_SSTP -> sstp?.trafficDelta() ?: (0L to 0L)
                         VpnManager.KIND_MHRV -> socksShim?.readDelta() ?: (0L to 0L)
@@ -1937,6 +1961,7 @@ private var bentoCard: Boolean = false
         narcissus?.stop(); narcissus = null
         urnetwork?.stop(); urnetwork = null
         geph?.stop(); geph = null
+        warp?.stop(); warp = null
         runCatching { tunnelBearRelay?.close() }; tunnelBearRelay = null
         singBox?.stop(); singBox = null
         socksShim?.stop(); socksShim = null

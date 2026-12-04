@@ -196,6 +196,16 @@ class InteractiveScreensRenderSmokeTest {
         override suspend fun pingAllCountries(onProgress: (done: Int, total: Int) -> Unit) = Result.success(emptyMap<String, Int>())
     }
 
+    private val stubWarpActions = object : dev.valid7996.narcicgeteway.domain.warp.WarpActions {
+        override fun isBinaryAvailable(): Boolean = true
+        override suspend fun refreshState() {}
+        override suspend fun prepareIdentity(renewCert: Boolean) =
+            Result.success(dev.valid7996.narcicgeteway.domain.warp.WarpIdentityStatus())
+        override suspend fun forgetIdentity() = Result.success(Unit)
+        override suspend fun forgetPathMemory() = Result.success(0)
+        override fun updateSettings(transform: (dev.valid7996.narcicgeteway.domain.config.WarpProfile) -> dev.valid7996.narcicgeteway.domain.config.WarpProfile) {}
+    }
+
     @AfterTest
     fun cleanup() {
         VpnManager.onDisconnected()
@@ -403,6 +413,7 @@ class InteractiveScreensRenderSmokeTest {
                 LocalNarcissusActions provides stubNarcissusActions,
                 LocalWindscribeActions provides stubWindscribeActions,
                 dev.valid7996.narcicgeteway.domain.geph.LocalGephActions provides stubGephActions,
+                dev.valid7996.narcicgeteway.domain.warp.LocalWarpActions provides stubWarpActions,
             ) {
                 NrgSecureTheme(
                     darkTheme = isDark,
@@ -615,6 +626,7 @@ class InteractiveScreensRenderSmokeTest {
                 LocalNarcissusActions provides stubNarcissusActions,
                 LocalWindscribeActions provides stubWindscribeActions,
                 dev.valid7996.narcicgeteway.domain.geph.LocalGephActions provides stubGephActions,
+                dev.valid7996.narcicgeteway.domain.warp.LocalWarpActions provides stubWarpActions,
             ) {
                 NrgSecureTheme(
                     darkTheme = false,

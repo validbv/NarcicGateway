@@ -108,6 +108,10 @@ object PingService {
     @kotlin.concurrent.Volatile
     var gephProbe: (suspend (VpnProfile) -> Long)? = null
 
+    /** Measures real HTTP RTT through Cloudflare WARP (`tools/warp-core`). */
+    @kotlin.concurrent.Volatile
+    var warpProbe: (suspend (VpnProfile) -> Long)? = null
+
     private const val TUNNELBEAR_PROBE_CONCURRENCY = 8
 
     private val DNS_TUNNEL_KINDS = setOf(VpnManager.KIND_DNS_TUNNEL, VpnManager.KIND_MASTERDNS, VpnManager.KIND_WHITEDNS)
@@ -254,7 +258,7 @@ object PingService {
         val targets = profiles.filterNot {
             ((it.isManagedTunnel && !it.isSingBoxConfig && !it.isSniSpoof && !it.isNoRootSniSpoof &&
                 !it.isMhrvRelay && !it.isSstp && !it.isDnsBasedTunnel && !it.isIkev2 &&
-                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork || it.isTunnelBear || it.isWindscribe || it.isGeph
+                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork || it.isTunnelBear || it.isWindscribe || it.isGeph || it.isWarp
         }
         val aetherTargets = profiles.filter { it.isAether }
         val narcissusTargets = profiles.filter { it.isNarcissus }
@@ -262,11 +266,13 @@ object PingService {
         val tunnelBearTargets = profiles.filter { it.isTunnelBear }
         val windscribeTargets = profiles.filter { it.isWindscribe }
         val gephTargets = profiles.filter { it.isGeph }
+        val warpTargets = profiles.filter { it.isWarp }
         val aetherPermits = Semaphore(1)
         val tunnelBearPermits = Semaphore(TUNNELBEAR_PROBE_CONCURRENCY)
         val windscribePermits = Semaphore(3)
         val gephPermits = Semaphore(1)
-        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size + gephTargets.size
+        val warpPermits = Semaphore(1)
+        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size + gephTargets.size + warpTargets.size
         var done = 0
         val doneLock = Semaphore(1)
         onProgress(0, total)
@@ -299,6 +305,13 @@ object PingService {
                 val gephJobs = gephTargets.map { profile ->
                     launch(Dispatchers.IO) {
                         val ms = gephPermits.withPermit { gephDelay(profile, url) }
+                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
+                    }
+                }
+                val warpJobs = warpTargets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        val ms = warpPermits.withPermit { warpDelay(profile, url) }
                         onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
                         doneLock.withPermit { onProgress(++done, total) }
                     }
@@ -365,7 +378,7 @@ object PingService {
                         }
                     }
                 }
-                (aetherJobs + narcissusJobs + urnetworkJobs + tunnelBearJobs + windscribeJobs + gephJobs + targetJobs).joinAll()
+                (aetherJobs + narcissusJobs + urnetworkJobs + tunnelBearJobs + windscribeJobs + gephJobs + warpJobs + targetJobs).joinAll()
             }
         } finally {
             batchLease?.invoke()
@@ -601,6 +614,7 @@ object PingService {
         if (effective.isTunnelBear) return tunnelBearDelay(effective, url)
         if (effective.isWindscribe) return windscribeDelay(effective, url)
         if (effective.isGeph) return gephDelay(effective, url)
+        if (effective.isWarp) return warpDelay(effective, url)
         if (effective.isOpenVpn) {
             val config = runCatching { effective.toXrayConfigJson(forSpeedtest = true) }.getOrNull()
             // A request through the real core is the answer; a port that happens to be open is not.
@@ -656,6 +670,7 @@ object PingService {
         if (effective.isNarcissus) return false
         if (effective.isUrnetwork) return false
         if (effective.isGeph) return false
+        if (effective.isWarp) return false
         if (effective.isProxyChain) return false
         if (effective.isSniSpoof || effective.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(effective.address, effective.port)) return false
         if (effective.address.isBlank() || effective.address == "-") return false
@@ -863,6 +878,28 @@ object PingService {
         val probe = gephProbe
         if (probe != null) {
             val ms = withTimeoutOrNull(55_000L) {
+                try {
+                    probe(profile)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                    -1L
+                }
+            } ?: -1L
+            if (ms > 0) return ms
+        }
+        return -1L
+    }
+
+    private suspend fun warpDelay(profile: VpnProfile, url: String): Long {
+        if (VpnManager.activeKind.value == VpnManager.KIND_WARP && VpnManager.deviceVpnActive()) {
+            val activeMs = realDelayOfActiveConnection(url)
+            if (activeMs > 0) return activeMs
+        }
+        val probe = warpProbe
+        if (probe != null) {
+            val ms = withTimeoutOrNull(95_000L) {
                 try {
                     probe(profile)
                 } catch (e: CancellationException) {

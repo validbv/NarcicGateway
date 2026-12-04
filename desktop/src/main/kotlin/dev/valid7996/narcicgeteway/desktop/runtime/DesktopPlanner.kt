@@ -57,6 +57,7 @@ class DesktopPlanner(
     private val narcissusAvailable: () -> Boolean = { true },
     private val narcissusHasAccount: () -> Boolean = { true },
     private val gephAvailable: () -> Boolean = { true },
+    private val warpAvailable: () -> Boolean = { true },
 ) {
     sealed interface Plan {
         data class Xray(
@@ -85,6 +86,7 @@ class DesktopPlanner(
         data class Aether(val remark: String, val profile: AetherProfile, val frontConfigJson: String?, val socksPort: Int) : Plan
         data class Narcissus(val remark: String, val profile: NarcissusProfile, val socksPort: Int) : Plan
         data class Geph(val remark: String, val profile: dev.valid7996.narcicgeteway.domain.config.GephProfile, val socksPort: Int) : Plan
+        data class Warp(val remark: String, val profile: dev.valid7996.narcicgeteway.domain.config.WarpProfile, val socksPort: Int) : Plan
         data class NeedsNarcissusAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
         data class NeedsTunnelBearAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
         data class NeedsWindscribeAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
@@ -201,6 +203,13 @@ class DesktopPlanner(
                 return Plan.Failure(dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.MSG_MISSING_BINARY)
             }
             return Plan.Geph(displayName, geph, socksPort)
+        }
+
+        profile.warpSettings()?.let { warp ->
+            if (!isCarrier && !warpAvailable()) {
+                return Plan.Failure(dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.MSG_MISSING_BINARY)
+            }
+            return Plan.Warp(displayName, warp, socksPort)
         }
 
         if (!isCarrier && profile.isTunnelBear &&

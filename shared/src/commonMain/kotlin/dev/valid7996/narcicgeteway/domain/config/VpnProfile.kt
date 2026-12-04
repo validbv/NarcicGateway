@@ -108,6 +108,10 @@ sealed interface ProfileSource {
     @Serializable
     @SerialName("geph")
     data class Geph(val settings: GephProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("warp")
+    data class Warp(val settings: WarpProfile) : ProfileSource
 }
 
 @Serializable
@@ -186,6 +190,8 @@ data class VpnProfile(
 
     val isGeph: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Geph)
 
+    val isWarp: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Warp)
+
     val isTunnelBear: Boolean
         get() = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.isTunnelBearProfile(this)
 
@@ -241,7 +247,7 @@ data class VpnProfile(
 
     val isManagedTunnel: Boolean
         get() = isPsiphon || isDnsTunnel || isMasterDns || isWhiteDns || isMhrvRelay || isTor || isSsh || isSniSpoof ||
-            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork || isWindscribe || isGeph
+            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork || isWindscribe || isGeph || isWarp
 
     val isDnsBasedTunnel: Boolean get() = isDnsTunnel || isMasterDns || isWhiteDns
 
@@ -270,6 +276,8 @@ data class VpnProfile(
     fun windscribeSettings(): WindscribeProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Windscribe)?.settings
 
     fun gephSettings(): GephProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Geph)?.settings
+
+    fun warpSettings(): WarpProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Warp)?.settings
 
     fun proxyChainSettings(): List<String>? = (source as? ProfileSource.ProxyChain)?.memberIds
 
@@ -521,6 +529,7 @@ data class VpnProfile(
         is ProfileSource.Urnetwork -> NrgLink.build(name, src)
         is ProfileSource.Windscribe -> NrgLink.build(name, src)
         is ProfileSource.Geph -> NrgLink.build(name, src)
+        is ProfileSource.Warp -> NrgLink.build(name, src)
 
         is ProfileSource.ProxyChain -> null
         is ProfileSource.CrossChain -> null
@@ -633,6 +642,7 @@ data class VpnProfile(
         is ProfileSource.Urnetwork -> throw IllegalStateException("URnetwork profiles do not build Xray config")
         is ProfileSource.Windscribe -> throw IllegalStateException("Windscribe profiles require active account session preparation")
         is ProfileSource.Geph -> throw IllegalStateException("Geph profiles do not build Xray config")
+        is ProfileSource.Warp -> throw IllegalStateException("Cloudflare WARP profiles do not build Xray config")
         is ProfileSource.Tor -> throw IllegalStateException("Tor profiles do not build Xray config")
         is ProfileSource.Ssh -> throw IllegalStateException("SSH profiles do not build Xray config")
 
@@ -717,6 +727,7 @@ data class VpnProfile(
             is ProfileSource.Urnetwork -> "URnetwork"
             is ProfileSource.Windscribe -> "Windscribe"
             is ProfileSource.Geph -> "Geph"
+            is ProfileSource.Warp -> "Cloudflare WARP"
             is ProfileSource.MhrvRelay -> "MHRV"
             is ProfileSource.CrossChain -> ENGINE_CHAIN
             is ProfileSource.AutoSelect -> ENGINE_AUTO
@@ -1061,6 +1072,33 @@ data class VpnProfile(
                     addedAt = addedAt,
                     subscriptionId = subscriptionId,
                     countryCode = iso.lowercase(),
+                )
+            }
+            return base
+                .let { if (id.isNotBlank() && id != it.id) it.copy(id = id) else it }
+                .let { if (name.isNotBlank()) it.copy(name = name) else it }
+        }
+
+        fun fromWarp(
+            settings: WarpProfile,
+            id: String = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.profileIdFor(settings.exitCountryCode),
+            addedAt: Long,
+            name: String = "",
+            subscriptionId: String = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.SUBSCRIPTION_ID,
+        ): VpnProfile {
+            val clean = settings.validated()
+            val base = if (clean.isChainExit && clean.normalizedCountry().isNotEmpty()) {
+                dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.toChainProfile(
+                    countryCode = clean.normalizedCountry(),
+                    settings = clean,
+                    addedAt = addedAt,
+                    subscriptionId = subscriptionId,
+                )
+            } else {
+                dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.toDirectProfile(
+                    settings = clean,
+                    addedAt = addedAt,
+                    subscriptionId = subscriptionId,
                 )
             }
             return base
