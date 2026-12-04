@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -53,7 +54,10 @@ import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.MotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.NrgSecureTheme
 import dev.valid7996.narcicgeteway.ui.theme.Personalization
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skiko.MainUIDispatcher
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -78,11 +82,23 @@ class EnginesUiBlackdeyTest {
     }
 
     private class TestOwner : LifecycleOwner {
+        private val lock = Any()
         private val reg = LifecycleRegistry.createUnsafe(this).apply {
             currentState = Lifecycle.State.RESUMED
         }
-        override val lifecycle: Lifecycle get() = reg
-        fun destroy() { reg.currentState = Lifecycle.State.DESTROYED }
+        override val lifecycle: Lifecycle = object : Lifecycle() {
+            override val currentState: State
+                get() = synchronized(lock) { reg.currentState }
+            override fun addObserver(observer: LifecycleObserver) {
+                synchronized(lock) { reg.addObserver(observer) }
+            }
+            override fun removeObserver(observer: LifecycleObserver) {
+                synchronized(lock) { reg.removeObserver(observer) }
+            }
+        }
+        fun destroy() {
+            synchronized(lock) { reg.currentState = Lifecycle.State.DESTROYED }
+        }
     }
 
     private class StubPlatform : Platform {
@@ -225,6 +241,7 @@ class EnginesUiBlackdeyTest {
         repo.ensureBuiltInUrnetworkServers()
         repo.ensureBuiltInTunnelBearServers()
 
+        runBlocking { withContext(MainUIDispatcher) {
         val platform = StubPlatform()
         val owner = TestOwner()
         var dark by mutableStateOf(true)
@@ -341,5 +358,6 @@ class EnginesUiBlackdeyTest {
             scene.close()
             owner.destroy()
         }
+        } }
     }
 }

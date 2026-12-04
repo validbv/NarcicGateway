@@ -21,6 +21,8 @@ import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.MotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.NrgSecureTheme
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.jetbrains.skiko.MainUIDispatcher
 import kotlin.test.Test
 
 class UiStartupRenderSmokeTest {
@@ -62,6 +64,7 @@ class UiStartupRenderSmokeTest {
                 repo.importPasted("vless://11111111-1111-1111-1111-111111111111@example.com:443?security=reality#TestServer")
             }
         }
+        runBlocking { withContext(MainUIDispatcher) {
         val scene = ImageComposeScene(width = 1080, height = 2400) {
             val dark = settings.themeMode != ThemeMode.Light
             val langTag = settings.language.tag ?: "fa"
@@ -113,6 +116,7 @@ class UiStartupRenderSmokeTest {
         } finally {
             scene.close()
         }
+        } }
     }
 
     @Test

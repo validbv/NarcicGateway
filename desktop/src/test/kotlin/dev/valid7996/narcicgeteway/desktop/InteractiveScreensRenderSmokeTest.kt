@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -61,8 +62,11 @@ import dev.valid7996.narcicgeteway.ui.servers.LocalAetherActions
 import dev.valid7996.narcicgeteway.ui.servers.LocalNarcissusActions
 import dev.valid7996.narcicgeteway.ui.servers.ServersScreen
 import dev.valid7996.narcicgeteway.ui.theme.NrgSecureTheme
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import org.jetbrains.skiko.MainUIDispatcher
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
@@ -92,12 +96,22 @@ class InteractiveScreensRenderSmokeTest {
     }
 
     private class TestLifecycleOwner : LifecycleOwner {
+        private val lock = Any()
         private val registry = LifecycleRegistry.createUnsafe(this).apply {
             currentState = Lifecycle.State.RESUMED
         }
-        override val lifecycle: Lifecycle get() = registry
+        override val lifecycle: Lifecycle = object : Lifecycle() {
+            override val currentState: State
+                get() = synchronized(lock) { registry.currentState }
+            override fun addObserver(observer: LifecycleObserver) {
+                synchronized(lock) { registry.addObserver(observer) }
+            }
+            override fun removeObserver(observer: LifecycleObserver) {
+                synchronized(lock) { registry.removeObserver(observer) }
+            }
+        }
         fun destroy() {
-            registry.currentState = Lifecycle.State.DESTROYED
+            synchronized(lock) { registry.currentState = Lifecycle.State.DESTROYED }
         }
     }
 
@@ -378,6 +392,7 @@ class InteractiveScreensRenderSmokeTest {
         val store = MemoryStore()
         seed209Profiles(store)
         val repo = ConfigRepository(store)
+        runBlocking { withContext(MainUIDispatcher) {
         val platform = FakePlatform(isComputer = false, heroFile = tempHero, pngBytes = pngBytes)
         val lifecycleOwner = TestLifecycleOwner()
 
@@ -593,6 +608,7 @@ class InteractiveScreensRenderSmokeTest {
             lifecycleOwner.destroy()
             tempHero.delete()
         }
+        } }
     }
 
     @Test
@@ -602,6 +618,7 @@ class InteractiveScreensRenderSmokeTest {
         val store = MemoryStore()
         seed209Profiles(store)
         val repo = ConfigRepository(store)
+        runBlocking { withContext(MainUIDispatcher) {
         val platform = FakePlatform(isComputer = false, heroFile = tempHero, pngBytes = tinyPngBytes())
         val lifecycleOwner = TestLifecycleOwner()
 
@@ -674,5 +691,6 @@ class InteractiveScreensRenderSmokeTest {
             lifecycleOwner.destroy()
             tempHero.delete()
         }
+        } }
     }
 }
