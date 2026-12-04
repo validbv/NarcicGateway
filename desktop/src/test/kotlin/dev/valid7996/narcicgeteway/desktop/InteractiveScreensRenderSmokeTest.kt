@@ -300,11 +300,12 @@ class InteractiveScreensRenderSmokeTest {
         store.putString("active_id", profiles.first().id)
     }
 
+    private var frameClockNs = 1_000_000_000L
+
     private fun pumpFrames(scene: ImageComposeScene, count: Int = 4, stepNs: Long = 16_666_667L) {
-        var nano = System.nanoTime()
         repeat(count) {
-            nano += stepNs
-            val img = scene.render(nano)
+            frameClockNs += stepNs
+            val img = scene.render(frameClockNs)
             assertNotNull(img)
         }
     }
@@ -586,7 +587,7 @@ class InteractiveScreensRenderSmokeTest {
             requireClick(scene, "TunnelBear")
             pumpFrames(scene, 3)
             requireClick(scene, "Windscribe")
-            pumpFrames(scene, 3)
+            pumpFrames(scene, 20)
         } finally {
             scene.close()
             lifecycleOwner.destroy()
@@ -667,7 +668,7 @@ class InteractiveScreensRenderSmokeTest {
 
             // Empty server list
             repo.removeAll { true }
-            pumpFrames(scene, 4)
+            pumpFrames(scene, 20)
         } finally {
             scene.close()
             lifecycleOwner.destroy()

@@ -99,6 +99,10 @@ class ConfigRepository(private val store: KeyValueStore) {
 
     fun activeProfile(): VpnProfile? = _activeId.value?.let { profile(it) }
 
+    fun getEngineUiPref(key: String): String? = store.getString(key)
+
+    fun putEngineUiPref(key: String, value: String?) = store.putString(key, value)
+
     fun profile(id: String): VpnProfile? =
         _profiles.value.firstOrNull { it.id == id } ?: autoSelectProfile(id)
 
