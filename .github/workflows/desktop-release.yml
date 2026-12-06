@@ -145,7 +145,7 @@ jobs:
           gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "tor-linux" --dir "/tmp/nat/tor-linux" \
             || { echo "::error::artifact 'tor-linux' is missing; run the desktop-natives workflow first"; exit 1; }
           cp -r "/tmp/nat/tor-linux" "$dest/tor"
-          cp app/src/main/assets/tor/bridges_default.lst "$dest/tor/"
+          cp app/src/main/assets/tor/bridges-webtunnel.txt "$dest/tor/"
           ( cd "$dest/tor" && find . -type f ! -name files.txt | sed 's#^\./##' | sort > files.txt && cat files.txt )
           ls -l "$dest"
 
@@ -380,7 +380,7 @@ jobs:
           gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "tor-windows" --dir "/tmp/nat/tor-windows" \
             || { echo "::error::artifact 'tor-windows' is missing; run the desktop-natives workflow first"; exit 1; }
           cp -r "/tmp/nat/tor-windows" "$dest/tor"
-          cp app/src/main/assets/tor/bridges_default.lst "$dest/tor/"
+          cp app/src/main/assets/tor/bridges-webtunnel.txt "$dest/tor/"
           ( cd "$dest/tor" && find . -type f ! -name files.txt | sed 's#^\./##' | sort > files.txt && cat files.txt )
           ls -l "$dest"
 
@@ -570,7 +570,7 @@ jobs:
           gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "tor-macos-$ARCH" --dir "/tmp/nat/tor-macos-$ARCH" \
             || { echo "::error::artifact 'tor-macos-$ARCH' is missing; run the desktop-natives workflow first"; exit 1; }
           cp -r "/tmp/nat/tor-macos-$ARCH" "$dest/tor"
-          cp app/src/main/assets/tor/bridges_default.lst "$dest/tor/"
+          cp app/src/main/assets/tor/bridges-webtunnel.txt "$dest/tor/"
           ( cd "$dest/tor" && find . -type f ! -name files.txt | sed 's#^\./##' | sort > files.txt && cat files.txt )
           file "$dest"/*
 

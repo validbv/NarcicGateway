@@ -216,35 +216,16 @@ class SettingsRepository(context: Context) {
             dnsWorkerMode = prefs.str("dns_worker_mode", d.dnsWorkerMode),
             preventDnsFallback = prefs.getBoolean("prevent_dns_fallback", d.preventDnsFallback),
 
-            torBridgesMode = prefs.str("tor_bridges_mode", d.torBridgesMode),
-            torBridgeTransport = prefs.str("tor_bridge_transport", d.torBridgeTransport),
-            torOwnBridges = prefs.str("tor_own_bridges", d.torOwnBridges),
-            torEntryNodes = prefs.str("tor_entry", d.torEntryNodes),
-            torExitNodes = prefs.str("tor_exit", d.torExitNodes),
-            torExcludeNodes = prefs.str("tor_exclude", d.torExcludeNodes),
-            torExcludeExitNodes = prefs.str("tor_exclude_exit", d.torExcludeExitNodes),
-            torStrictNodes = prefs.getBoolean("tor_strict", d.torStrictNodes),
-            torVirtualAddrNetwork = prefs.str("tor_vaddr", d.torVirtualAddrNetwork),
-            torHardwareAccel = prefs.getBoolean("tor_hwaccel", d.torHardwareAccel),
-            torAvoidDiskWrites = prefs.getBoolean("tor_avoiddisk", d.torAvoidDiskWrites),
-            torConnectionPadding = prefs.getBoolean("tor_padding", d.torConnectionPadding),
-            torReducedConnectionPadding = prefs.getBoolean("tor_reduced_padding", d.torReducedConnectionPadding),
-            torFascistFirewall = prefs.getBoolean("tor_fascist", d.torFascistFirewall),
-            torNewCircuitPeriod = prefs.getInt("tor_new_circuit", d.torNewCircuitPeriod),
-            torMaxCircuitDirtiness = prefs.getInt("tor_max_dirty", d.torMaxCircuitDirtiness),
-            torDormantClientTimeout = prefs.getInt("tor_dormant", d.torDormantClientTimeout),
-            torEnforceDistinctSubnets = prefs.getBoolean("tor_distinct", d.torEnforceDistinctSubnets),
-            torTrackHostExits = prefs.getBoolean("tor_track_host", d.torTrackHostExits),
-            torClientUseIPv4 = prefs.getBoolean("tor_ipv4", d.torClientUseIPv4),
-            torClientUseIPv6 = prefs.getBoolean("tor_ipv6", d.torClientUseIPv6),
-            torIsolateUid = prefs.getBoolean("tor_iso_uid", d.torIsolateUid),
-            torIsolateDestAddr = prefs.getBoolean("tor_iso_addr", d.torIsolateDestAddr),
-            torIsolateDestPort = prefs.getBoolean("tor_iso_port", d.torIsolateDestPort),
-            torSnowflakeRendezvous = prefs.str("tor_rendezvous", d.torSnowflakeRendezvous),
-            torSnowflakeStun = prefs.str("tor_stun", d.torSnowflakeStun),
-            torEnabledBridges = prefs.str("tor_enabled_bridges", d.torEnabledBridges),
-            torFakeSniEnabled = prefs.getBoolean("tor_fakesni", d.torFakeSniEnabled),
-            torFakeSniHosts = prefs.str("tor_fakesni_hosts", d.torFakeSniHosts),
+            tor = prefs.getString("tor_settings", null)
+                ?.let {
+                    runCatching {
+                        aiJson.decodeFromString(
+                            dev.valid7996.narcicgeteway.domain.tor.TorEngineSettings.serializer(),
+                            it,
+                        ).validated()
+                    }.getOrNull()
+                }
+                ?: d.tor,
 
             sshCipher = prefs.str("ssh_cipher", d.sshCipher),
             sshCompression = prefs.getBoolean("ssh_compression", d.sshCompression),
@@ -445,35 +426,13 @@ class SettingsRepository(context: Context) {
             putString("dns_worker_mode", s.dnsWorkerMode)
             putBoolean("prevent_dns_fallback", s.preventDnsFallback)
 
-            putString("tor_bridges_mode", s.torBridgesMode)
-            putString("tor_bridge_transport", s.torBridgeTransport)
-            putString("tor_own_bridges", s.torOwnBridges)
-            putString("tor_entry", s.torEntryNodes)
-            putString("tor_exit", s.torExitNodes)
-            putString("tor_exclude", s.torExcludeNodes)
-            putString("tor_exclude_exit", s.torExcludeExitNodes)
-            putBoolean("tor_strict", s.torStrictNodes)
-            putString("tor_vaddr", s.torVirtualAddrNetwork)
-            putBoolean("tor_hwaccel", s.torHardwareAccel)
-            putBoolean("tor_avoiddisk", s.torAvoidDiskWrites)
-            putBoolean("tor_padding", s.torConnectionPadding)
-            putBoolean("tor_reduced_padding", s.torReducedConnectionPadding)
-            putBoolean("tor_fascist", s.torFascistFirewall)
-            putInt("tor_new_circuit", s.torNewCircuitPeriod)
-            putInt("tor_max_dirty", s.torMaxCircuitDirtiness)
-            putInt("tor_dormant", s.torDormantClientTimeout)
-            putBoolean("tor_distinct", s.torEnforceDistinctSubnets)
-            putBoolean("tor_track_host", s.torTrackHostExits)
-            putBoolean("tor_ipv4", s.torClientUseIPv4)
-            putBoolean("tor_ipv6", s.torClientUseIPv6)
-            putBoolean("tor_iso_uid", s.torIsolateUid)
-            putBoolean("tor_iso_addr", s.torIsolateDestAddr)
-            putBoolean("tor_iso_port", s.torIsolateDestPort)
-            putString("tor_rendezvous", s.torSnowflakeRendezvous)
-            putString("tor_stun", s.torSnowflakeStun)
-            putString("tor_enabled_bridges", s.torEnabledBridges)
-            putBoolean("tor_fakesni", s.torFakeSniEnabled)
-            putString("tor_fakesni_hosts", s.torFakeSniHosts)
+            putString(
+                "tor_settings",
+                aiJson.encodeToString(
+                    dev.valid7996.narcicgeteway.domain.tor.TorEngineSettings.serializer(),
+                    s.tor.validated(),
+                ),
+            )
 
             putString("ssh_cipher", s.sshCipher)
             putBoolean("ssh_compression", s.sshCompression)

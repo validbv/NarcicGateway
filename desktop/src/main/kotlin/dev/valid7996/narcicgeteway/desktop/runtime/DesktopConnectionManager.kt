@@ -77,6 +77,10 @@ class DesktopConnectionManager(
     private var activeHttpPort: Int? = null
     private var isSystemTunnelEngine: Boolean = false
 
+    init {
+        torDriver.wireRuntime(settingsRepository)
+    }
+
     fun isDeviceVpnActive(): Boolean {
         val state = VpnManager.status.value.state
         if (!state.isActive) return false

@@ -161,7 +161,7 @@ val generateDefaultSubscriptionCatalog = tasks.register<GenerateDefaultSubscript
     "generateDefaultSubscriptionCatalog",
 ) {
     includeDefaultSubs.set(includeDefaultSubsProp)
-    outputDir.set(layout.buildDirectory.dir("generated/source/defaultSubs/desktopMain/kotlin"))
+    outputDir.set(layout.buildDirectory.dir("generated/source/defaultSubs/jvmMain/kotlin"))
 }
 
 kotlin {
@@ -180,6 +180,7 @@ kotlin {
     sourceSets {
         val jvmMain = create("jvmMain") {
             dependsOn(getByName("commonMain"))
+            kotlin.srcDir(generateDefaultSubscriptionCatalog.flatMap { it.outputDir })
             dependencies {
                 implementation(libs.bouncycastle)
 
@@ -216,7 +217,6 @@ kotlin {
         }
         getByName("desktopMain") {
             dependsOn(jvmMain)
-            kotlin.srcDir(generateDefaultSubscriptionCatalog.flatMap { it.outputDir })
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation(libs.kotlinx.coroutines.swing)

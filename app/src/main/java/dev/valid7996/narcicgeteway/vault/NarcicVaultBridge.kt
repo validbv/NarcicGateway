@@ -11,11 +11,11 @@ internal object NarcicVaultBridge {
     }
 
     @JvmStatic
-    private external fun a(context: Context): String
+    private external fun a(context: Context, socksPort: Int): String
 
-    fun fetchVaultJson(context: Context): String? {
+    fun fetchVaultJson(context: Context, socksPort: Int = 0): String? {
         if (!loaded) return null
-        return runCatching { a(context.applicationContext) }
+        return runCatching { a(context.applicationContext, socksPort) }
             .getOrNull()
             ?.takeIf { it.isNotBlank() }
     }

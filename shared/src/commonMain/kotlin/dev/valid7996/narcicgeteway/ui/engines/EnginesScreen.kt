@@ -1246,7 +1246,7 @@ private fun EngineDetailSubPage(
                                 onServerActivated()
                             },
                         )
-                        EngineChoiceKind.Xray, EngineChoiceKind.Psiphon, EngineChoiceKind.Tor -> {
+                        EngineChoiceKind.Xray, EngineChoiceKind.Psiphon -> {
                             Surface(
                                 color = palette.cardSurface,
                                 shape = RoundedCornerShape(14.dp),
@@ -1261,31 +1261,27 @@ private fun EngineDetailSubPage(
                                 ) {
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
-                                            text = when (choice) {
-                                                EngineChoiceKind.Xray -> if (rtl) "کانفیگ‌ها و اشتراک‌های Xray" else "Xray configs & subscriptions"
-                                                EngineChoiceKind.Psiphon -> if (rtl) "تونل خودکار Psiphon" else "Automatic Psiphon tunnel"
-                                                else -> if (rtl) "شبکه ناشناس Tor" else "Tor anonymity network"
+                                            text = if (choice == EngineChoiceKind.Xray) {
+                                                if (rtl) "کانفیگ‌ها و اشتراک‌های Xray" else "Xray configs & subscriptions"
+                                            } else {
+                                                if (rtl) "تونل خودکار Psiphon" else "Automatic Psiphon tunnel"
                                             },
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = palette.textPrimary,
                                         )
                                         Text(
-                                            text = when (choice) {
-                                                EngineChoiceKind.Xray -> if (rtl) {
+                                            text = if (choice == EngineChoiceKind.Xray) {
+                                                if (rtl) {
                                                     "از لیست زیر می‌توانید سرور Xray را پینگ بگیرید یا مستقیماً فعال کنید."
                                                 } else {
                                                     "Ping or pick any Xray server below."
                                                 }
-                                                EngineChoiceKind.Psiphon -> if (rtl) {
+                                            } else {
+                                                if (rtl) {
                                                     "بدون نیاز به کانفیگ؛ تنظیمات پیشرفته‌ی Psiphon از کارت زیر قابل انتخاب است."
                                                 } else {
                                                     "Ready out of the box without configs."
-                                                }
-                                                else -> if (rtl) {
-                                                    "برای پل‌های Tor می‌توانید از بخش تنظیمات Tor Bridge نیز استفاده کنید."
-                                                } else {
-                                                    "Tor bridges can also be configured under Settings -> Tor."
                                                 }
                                             },
                                             fontSize = 12.5.sp,
@@ -1298,6 +1294,51 @@ private fun EngineDetailSubPage(
                                     }
                                 }
                             }
+                        }
+                        EngineChoiceKind.Tor -> {
+                            val torSettings by dev.valid7996.narcicgeteway.domain.tor.TorRuntime.settings
+                                .collectAsStateWithLifecycle()
+                            Surface(
+                                color = palette.cardSurface,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = if (rtl) "Tor + WebTunnel (موتور جدید)" else "Tor + WebTunnel",
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.textPrimary,
+                                        )
+                                        Text(
+                                            text = if (rtl) {
+                                                "پیش‌اسکن HTTP 101، تکه‌سازی ClientHello، Conflux و انتخاب کشور خروجی."
+                                            } else {
+                                                "WebTunnel HTTPS + ClientHello fragment + live trace."
+                                            },
+                                            fontSize = 12.5.sp,
+                                            color = palette.textSecondary,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    OutlinedButton(onClick = onActivateEngine) {
+                                        Text(if (rtl) "فعال‌سازی" else "Select")
+                                    }
+                                }
+                            }
+                            dev.valid7996.narcicgeteway.ui.tor.TorSettingsPanel(
+                                torSettings = torSettings,
+                                onUpdateTor = dev.valid7996.narcicgeteway.domain.tor.TorRuntime::updateSettings,
+                                palette = palette,
+                                accent = accent,
+                            )
                         }
                     }
                 }

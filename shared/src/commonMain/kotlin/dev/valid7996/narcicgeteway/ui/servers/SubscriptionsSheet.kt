@@ -86,6 +86,7 @@ fun SubscriptionsSheet(
     var renameTarget by remember { mutableStateOf<dev.valid7996.narcicgeteway.domain.config.Subscription?>(null) }
     var deleteTarget by remember { mutableStateOf<dev.valid7996.narcicgeteway.domain.config.Subscription?>(null) }
     var qrTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var updatingAll by remember { mutableStateOf(false) }
 
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     ModalBottomSheet(
@@ -195,8 +196,46 @@ fun SubscriptionsSheet(
                 ) { Text(stringResource(Res.string.action_add), fontWeight = FontWeight.Bold) }
             }
 
+            if (subs.isNotEmpty() || dev.valid7996.narcicgeteway.data.config.VaultSyncBridge.fetcher != null) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SectionTitle(stringResource(Res.string.subs_existing))
+                    androidx.compose.material3.OutlinedButton(
+                        enabled = !updatingAll && busyId == null,
+                        onClick = {
+                            updatingAll = true
+                            scope.launch {
+                                val count = repository.updateAllSubscriptions()
+                                updatingAll = false
+                                platform.toast(
+                                    if (count > 0) getString(Res.string.subs_updated, count)
+                                    else getString(Res.string.subs_failed),
+                                )
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        if (updatingAll) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF007AFF))
+                        } else {
+                            Icon(
+                                painterResource(Res.drawable.ic_sync),
+                                contentDescription = stringResource(Res.string.subs_update_all),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            stringResource(if (subs.isNotEmpty()) Res.string.subs_update_all else Res.string.subs_update_only),
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
             if (subs.isNotEmpty()) {
-                SectionTitle(stringResource(Res.string.subs_existing))
                 val subCardBorder = if (isDark) Color(0xFF38383A) else Color(0xFFE5E5EA)
                 val subCardBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
                 val subCardShape = RoundedCornerShape(14.dp)

@@ -170,24 +170,34 @@ jobs:
   tor:
     runs-on: ubuntu-latest
     steps:
-      - name: Tor, lyrebird and Conjure from the official desktop bundles
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.25" }
+      - name: Tor, lyrebird and WebTunnel for every desktop target
         run: |
           set -e
-          for pair in "linux-x86_64 tor-linux" "windows-x86_64 tor-windows" \
-                      "macos-aarch64 tor-macos-arm64" "macos-x86_64 tor-macos-x86_64"; do
-            set -- $pair
+          ( cd tools/webtunnel-client && go mod download && go mod verify )
+          for spec in "linux-x86_64 tor-linux linux amd64 ''" \
+                      "windows-x86_64 tor-windows windows amd64 .exe" \
+                      "macos-aarch64 tor-macos-arm64 darwin arm64 ''" \
+                      "macos-x86_64 tor-macos-x86_64 darwin amd64 ''"; do
+            set -- $spec
+            bundle=$1; out=$2; goos=$3; goarch=$4; ext=$5
             rm -rf teb && mkdir teb
-            curl -fsSL --retry 3 "https://archive.torproject.org/tor-package-archive/torbrowser/${TOR_BUNDLE}/tor-expert-bundle-$1-${TOR_BUNDLE}.tar.gz" | tar -xz -C teb
-            mkdir -p "$2/pt"
-            find teb/tor -maxdepth 1 -type f -exec cp {} "$2/" \;
-            for pt in lyrebird lyrebird.exe conjure-client conjure-client.exe; do
-              [ -f "teb/tor/pluggable_transports/$pt" ] && cp "teb/tor/pluggable_transports/$pt" "$2/pt/"
+            curl -fsSL --retry 3 "https://archive.torproject.org/tor-package-archive/torbrowser/${TOR_BUNDLE}/tor-expert-bundle-$bundle-${TOR_BUNDLE}.tar.gz" | tar -xz -C teb
+            mkdir -p "$out/pt"
+            find teb/tor -maxdepth 1 -type f -exec cp {} "$out/" \;
+            for pt in lyrebird lyrebird.exe; do
+              [ -f "teb/tor/pluggable_transports/$pt" ] && cp "teb/tor/pluggable_transports/$pt" "$out/pt/"
             done
-            cp teb/data/geoip teb/data/geoip6 "$2/"
-            ls "$2" | grep -q -E '^tor(\.exe)?$' || { echo "::error::$1 has no tor binary"; exit 1; }
-            ls "$2/pt" | grep -q -E '^lyrebird(\.exe)?$' || { echo "::error::$1 has no lyrebird"; exit 1; }
-            chmod +x "$2"/* "$2"/pt/* 2>/dev/null || true
-            ls -lR "$2"
+            ( cd tools/webtunnel-client && CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
+              go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
+              -o "$GITHUB_WORKSPACE/$out/pt/webtunnel$ext" . )
+            cp teb/data/geoip teb/data/geoip6 "$out/"
+            ls "$out" | grep -q -E '^tor(\.exe)?$' || { echo "::error::$bundle has no tor binary"; exit 1; }
+            ls "$out/pt" | grep -q -E '^webtunnel(\.exe)?$' || { echo "::error::$bundle has no webtunnel PT"; exit 1; }
+            chmod +x "$out"/* "$out"/pt/* 2>/dev/null || true
+            ls -lR "$out"
           done
       - uses: actions/upload-artifact@v4
         with: { name: tor-linux, path: "tor-linux/", retention-days: 30 }

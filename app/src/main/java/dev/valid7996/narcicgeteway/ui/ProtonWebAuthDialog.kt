@@ -3,33 +3,41 @@ package dev.valid7996.narcicgeteway.ui
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Message
+import android.util.Base64
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.SslErrorHandler
+import android.webkit.URLUtil
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,14 +45,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
+import dev.valid7996.narcicgeteway.core.VpnManager
+import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers
 import dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
@@ -89,15 +107,56 @@ fun ProtonWebAuthDialog() {
     if (!open) return
 
     val platform = LocalPlatform.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val vpnStatus by VpnManager.status.collectAsStateWithLifecycle()
+    val activeSocksPort = VpnManager.activeSocksPort?.takeIf { it in 1024..65535 }
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var progress by remember { mutableIntStateOf(0) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var errorBanner by remember { mutableStateOf<String?>(null) }
     var busySync by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var currentUrl by remember { mutableStateOf(ProtonBuiltInServers.SIGN_IN_URL) }
+    var appliedSocksPort by remember { mutableStateOf<Int?>(null) }
+    var proxyInitialized by remember { mutableStateOf(false) }
     var autoAttempted by remember { mutableStateOf(false) }
     val bridgeToken = remember { UUID.randomUUID().toString() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { CookieManager.getInstance().flush() }
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                runCatching {
+                    ProxyController.getInstance().clearProxyOverride(
+                        ContextCompat.getMainExecutor(context),
+                    ) {}
+                }
+            }
+            webViewRef?.let { w ->
+                runCatching {
+                    w.stopLoading()
+                    w.destroy()
+                }
+            }
+            webViewRef = null
+        }
+    }
+
+    LaunchedEffect(open, vpnStatus.state, vpnStatus.sessionId, activeSocksPort, proxyInitialized) {
+        if (!open || !proxyInitialized) return@LaunchedEffect
+        val w = webViewRef ?: return@LaunchedEffect
+        if (activeSocksPort != appliedSocksPort) {
+            applyProtonWebViewProxy(context, activeSocksPort) {
+                appliedSocksPort = activeSocksPort
+                if (errorBanner != null || activeSocksPort != null) {
+                    errorBanner = null
+                    val target = w.url?.takeIf { it.startsWith("http") } ?: currentUrl
+                    w.loadUrl(target)
+                }
+            }
+        }
+    }
 
     suspend fun runCookieTake(view: WebView, closeOnSuccess: Boolean) {
         if (busySync) return
@@ -154,13 +213,47 @@ fun ProtonWebAuthDialog() {
         }
     }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = { ProtonRuntime.closeBrowserAuth() },
-        shape = RoundedCornerShape(14.dp),
-        containerColor = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF),
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("ورود / ساخت حساب Proton VPN", fontWeight = FontWeight.Bold)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false,
+        ),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .fillMaxHeight(0.90f)
+                .imePadding(),
+            shape = RoundedCornerShape(16.dp),
+            color = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF),
+            tonalElevation = 6.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "ورود / ساخت حساب Proton VPN",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (activeSocksPort != null) {
+                        Text(
+                            text = "مسیر VPN فعال",
+                            fontSize = 11.sp,
+                            color = Color(0xFF10B981),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
                 Text(
                     text = statusBanner
                         ?: errorBanner
@@ -172,31 +265,58 @@ fun ProtonWebAuthDialog() {
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                 )
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    val btnPad = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                     OutlinedButton(
-                        onClick = { webViewRef?.loadUrl(ProtonBuiltInServers.SIGN_IN_URL) },
+                        onClick = {
+                            errorBanner = null
+                            currentUrl = ProtonBuiltInServers.SIGN_IN_URL
+                            webViewRef?.loadUrl(ProtonBuiltInServers.SIGN_IN_URL)
+                        },
+                        contentPadding = btnPad,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("ورود / دانلودها", fontSize = 11.sp, maxLines = 1)
+                        Text("ورود", fontSize = 11.sp, maxLines = 1)
                     }
                     OutlinedButton(
-                        onClick = { webViewRef?.loadUrl(ProtonBuiltInServers.SIGN_UP_URL) },
+                        onClick = {
+                            errorBanner = null
+                            currentUrl = ProtonBuiltInServers.SIGN_UP_URL
+                            webViewRef?.loadUrl(ProtonBuiltInServers.SIGN_UP_URL)
+                        },
+                        contentPadding = btnPad,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("ساخت حساب رایگان", fontSize = 11.sp, maxLines = 1)
+                        Text("ثبت‌نام", fontSize = 11.sp, maxLines = 1)
                     }
                     OutlinedButton(
-                        onClick = { platform.openUri(ProtonBuiltInServers.SIGN_IN_URL) },
+                        onClick = {
+                            errorBanner = null
+                            val w = webViewRef ?: return@OutlinedButton
+                            applyProtonWebViewProxy(context, activeSocksPort) {
+                                appliedSocksPort = activeSocksPort
+                                if (w.url.isNullOrBlank() || w.url == "about:blank") {
+                                    w.loadUrl(currentUrl)
+                                } else {
+                                    w.reload()
+                                }
+                            }
+                        },
+                        contentPadding = btnPad,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("تلاش مجدد", fontSize = 11.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val openTarget = currentUrl.takeIf { it.startsWith("http") }
+                                ?: ProtonBuiltInServers.SIGN_IN_URL
+                            platform.openUri(openTarget)
+                        },
+                        contentPadding = btnPad,
                         modifier = Modifier.weight(1f),
                     ) {
                         Text("مرورگر", fontSize = 11.sp, maxLines = 1)
@@ -208,7 +328,11 @@ fun ProtonWebAuthDialog() {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Box(Modifier.fillMaxWidth().height(420.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                ) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
@@ -222,8 +346,12 @@ fun ProtonWebAuthDialog() {
                                 settings.domStorageEnabled = true
                                 settings.databaseEnabled = true
                                 settings.allowFileAccess = false
-                                settings.allowContentAccess = false
-                                settings.setSupportMultipleWindows(false)
+                                settings.allowContentAccess = true
+                                settings.loadsImagesAutomatically = true
+                                settings.useWideViewPort = true
+                                settings.loadWithOverviewMode = true
+                                settings.javaScriptCanOpenWindowsAutomatically = true
+                                settings.setSupportMultipleWindows(true)
                                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                 settings.userAgentString = WebSettings.getDefaultUserAgent(ctx)
                                     .replace("; wv", "")
@@ -246,9 +374,88 @@ fun ProtonWebAuthDialog() {
                                     },
                                     "NrgProtonBridge",
                                 )
+                                setDownloadListener { url, _, contentDisposition, mimeType, _ ->
+                                    val rawUrl = url.orEmpty()
+                                    val guessedName = runCatching {
+                                        URLUtil.guessFileName(rawUrl, contentDisposition, mimeType)
+                                    }.getOrNull()
+                                    if (rawUrl.startsWith("data:", ignoreCase = true)) {
+                                        val comma = rawUrl.indexOf(',')
+                                        if (comma > 0) {
+                                            val meta = rawUrl.substring(5, comma)
+                                            val payload = rawUrl.substring(comma + 1)
+                                            val decoded = if (meta.contains(";base64", ignoreCase = true)) {
+                                                runCatching {
+                                                    String(Base64.decode(payload, Base64.DEFAULT), Charsets.UTF_8)
+                                                }.getOrNull()
+                                            } else {
+                                                Uri.decode(payload)
+                                            }
+                                            if (!decoded.isNullOrBlank() &&
+                                                decoded.contains("[Interface]") &&
+                                                decoded.contains("[Peer]")
+                                            ) {
+                                                ProtonRuntime.importConfAction?.invoke(decoded, guessedName)
+                                                    ?.onSuccess { p ->
+                                                        statusBanner = "پروفایل ${p.logicalName} ذخیره شد"
+                                                        platform.toast("پروفایل ${p.logicalName} اضافه شد")
+                                                    }
+                                            }
+                                        }
+                                    } else if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
+                                        platform.openUri(rawUrl)
+                                    }
+                                }
+                                val parentWebView = this
                                 webChromeClient = object : WebChromeClient() {
                                     override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                         progress = newProgress
+                                    }
+
+                                    override fun onCreateWindow(
+                                        view: WebView?,
+                                        isDialog: Boolean,
+                                        isUserGesture: Boolean,
+                                        resultMsg: Message?,
+                                    ): Boolean {
+                                        val transport = (resultMsg?.obj as? WebView.WebViewTransport) ?: return false
+                                        val popup = WebView(ctx).apply {
+                                            settings.javaScriptEnabled = true
+                                            webViewClient = object : WebViewClient() {
+                                                private var handled = false
+                                                private fun routePopup(target: Uri?) {
+                                                    if (handled) return
+                                                    val s = target?.toString().orEmpty()
+                                                    if (!s.startsWith("http://") && !s.startsWith("https://")) return
+                                                    handled = true
+                                                    if (ProtonBuiltInServers.isProtonHost(target?.host)) {
+                                                        parentWebView.loadUrl(s)
+                                                    } else {
+                                                        platform.openUri(s)
+                                                    }
+                                                    post { destroy() }
+                                                }
+
+                                                override fun shouldOverrideUrlLoading(
+                                                    pView: WebView?,
+                                                    request: WebResourceRequest?,
+                                                ): Boolean {
+                                                    routePopup(request?.url)
+                                                    return true
+                                                }
+
+                                                override fun onPageStarted(
+                                                    pView: WebView?,
+                                                    url: String?,
+                                                    favicon: android.graphics.Bitmap?,
+                                                ) {
+                                                    routePopup(runCatching { Uri.parse(url) }.getOrNull())
+                                                }
+                                            }
+                                        }
+                                        transport.webView = popup
+                                        resultMsg.sendToTarget()
+                                        return true
                                     }
                                 }
                                 webViewClient = object : WebViewClient() {
@@ -258,13 +465,52 @@ fun ProtonWebAuthDialog() {
                                         favicon: android.graphics.Bitmap?,
                                     ) {
                                         progress = 10
+                                        if (!url.isNullOrBlank() && url != "about:blank") {
+                                            currentUrl = url
+                                            errorBanner = null
+                                        }
                                     }
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         progress = 100
+                                        runCatching { CookieManager.getInstance().flush() }
                                         val host = runCatching { Uri.parse(url.orEmpty()).host }.getOrNull()
                                         if (ProtonBuiltInServers.isProtonHost(host)) {
                                             view?.evaluateJavascript(jsHook, null)
+                                        }
+                                    }
+
+                                    override fun onReceivedError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        error: WebResourceError?,
+                                    ) {
+                                        if (request?.isForMainFrame != true) return
+                                        val rawDesc = error?.description?.toString().orEmpty()
+                                        if (rawDesc.contains("ERR_ABORTED", ignoreCase = true)) return
+                                        progress = 0
+                                        val desc = rawDesc.ifBlank { "خطای شبکه" }
+                                        val liveConnected = VpnManager.status.value.state == ConnectionState.Connected
+                                        val liveSocks = VpnManager.activeSocksPort?.takeIf { it in 1024..65535 }
+                                        errorBanner = when {
+                                            liveConnected && liveSocks == null ->
+                                                "صفحه لود نشد ($desc). موتور VPN فعلی مسیر تانل مرورگر ندارد؛ از دکمه «مرورگر» استفاده کنید."
+                                            liveSocks != null ->
+                                                "بارگذاری صفحه از مسیر تانل ناموفق بود ($desc). «تلاش مجدد» یا «مرورگر» را بزنید."
+                                            else ->
+                                                "بارگذاری صفحه Proton ناموفق بود ($desc). در صورت فیلتر بودن، VPN را وصل کرده و «تلاش مجدد» را بزنید."
+                                        }
+                                    }
+
+                                    override fun onReceivedHttpError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        errorResponse: WebResourceResponse?,
+                                    ) {
+                                        if (request?.isForMainFrame != true) return
+                                        val code = errorResponse?.statusCode ?: return
+                                        if (code >= 400) {
+                                            errorBanner = "خطای سرور Proton (کد $code). «تلاش مجدد» یا «مرورگر» را امتحان کنید."
                                         }
                                     }
 
@@ -280,37 +526,79 @@ fun ProtonWebAuthDialog() {
                                     override fun shouldOverrideUrlLoading(
                                         view: WebView?,
                                         request: WebResourceRequest?,
-                                    ): Boolean = false
+                                    ): Boolean {
+                                        val uri = request?.url ?: return false
+                                        val scheme = uri.scheme?.lowercase().orEmpty()
+                                        return if (scheme == "http" || scheme == "https") {
+                                            false
+                                        } else {
+                                            platform.openUri(uri.toString())
+                                            true
+                                        }
+                                    }
                                 }
                                 webViewRef = this
-                                loadUrl(ProtonBuiltInServers.SIGN_IN_URL)
+                                val initialSocks = VpnManager.activeSocksPort?.takeIf { it in 1024..65535 }
+                                applyProtonWebViewProxy(ctx, initialSocks) {
+                                    appliedSocksPort = initialSocks
+                                    proxyInitialized = true
+                                    loadUrl(ProtonBuiltInServers.SIGN_IN_URL)
+                                }
                             }
                         },
                     )
                 }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = !busySync && webViewRef != null,
-                onClick = {
-                    val w = webViewRef ?: return@Button
-                    scope.launch(Dispatchers.Main) {
-                        runCookieTake(w, closeOnSuccess = true)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { ProtonRuntime.closeBrowserAuth() }) {
+                        Text("بستن")
                     }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = PROTON_ACCENT, contentColor = Color.White),
-            ) {
-                Text(if (busySync) "در حال همگام‌سازی…" else "دریافت سرورها", fontSize = 12.sp)
+                    Button(
+                        enabled = !busySync && webViewRef != null,
+                        onClick = {
+                            val w = webViewRef ?: return@Button
+                            scope.launch(Dispatchers.Main) {
+                                runCookieTake(w, closeOnSuccess = true)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = PROTON_ACCENT, contentColor = Color.White),
+                    ) {
+                        Text(if (busySync) "در حال همگام‌سازی…" else "دریافت سرورها", fontSize = 12.sp)
+                    }
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = { ProtonRuntime.closeBrowserAuth() }) {
-                Text("بستن")
-            }
-        },
-        modifier = Modifier.padding(6.dp),
-    )
+        }
+    }
+}
+
+private fun applyProtonWebViewProxy(
+    context: android.content.Context,
+    socksPort: Int?,
+    onApplied: () -> Unit,
+) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+        onApplied()
+        return
+    }
+    val executor = ContextCompat.getMainExecutor(context)
+    val validPort = socksPort?.takeIf { it in 1024..65535 }
+    val applied = runCatching {
+        if (validPort != null) {
+            val cfg = ProxyConfig.Builder()
+                .addProxyRule("socks5://127.0.0.1:$validPort")
+                .build()
+            ProxyController.getInstance().setProxyOverride(cfg, executor, Runnable { onApplied() })
+        } else {
+            ProxyController.getInstance().clearProxyOverride(executor, Runnable { onApplied() })
+        }
+        true
+    }.getOrDefault(false)
+    if (!applied) {
+        onApplied()
+    }
 }
 
 private suspend fun readWebUid(w: WebView): String? = withTimeoutOrNull(3_000) {

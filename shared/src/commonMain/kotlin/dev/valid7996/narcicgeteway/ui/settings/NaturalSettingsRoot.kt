@@ -243,7 +243,7 @@ fun NaturalSettingsRoot(
             subtitle = stringResource(Res.string.tile_tor_sub),
             icon = Res.drawable.ic_encrypted,
             accent = Color(0xFF9333EA),
-            keywords = "tor bridges obfs4 snowflake تور پل",
+            keywords = "tor bridges webtunnel fragment تور پل وب تونل",
             onClick = { onOpen(SettingsPage.Tor) },
         ),
         SettingsEntry(

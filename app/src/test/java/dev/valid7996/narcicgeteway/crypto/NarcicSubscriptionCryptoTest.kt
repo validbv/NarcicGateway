@@ -16,12 +16,14 @@ class NarcicSubscriptionCryptoTest {
         repo.ensureDefaultSubscriptions(autoFetch = false)
         val subs = repo.subscriptions.value
 
-        assertTrue(
-            "Android DefaultSubscriptionCatalog must be replaced by narcic_vault",
-            subs.isEmpty(),
-        )
-        assertFalse(ConfigRepository.isDefaultSubscription("default-surfshark-ikev2"))
-        assertFalse(subs.any { it.url.contains("nargesbv") || it.url.contains("Narcic_APK") || it.url.contains("hamedp-71") })
+        if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
+            assertEquals(18, subs.size)
+            assertTrue(ConfigRepository.isDefaultSubscription("default-surfshark-ikev2"))
+        } else {
+            assertTrue(subs.isEmpty())
+            assertFalse(ConfigRepository.isDefaultSubscription("default-surfshark-ikev2"))
+            assertFalse(subs.any { it.url.contains("nargesbv") || it.url.contains("Narcic_APK") || it.url.contains("hamedp-71") })
+        }
     }
 
     @Test

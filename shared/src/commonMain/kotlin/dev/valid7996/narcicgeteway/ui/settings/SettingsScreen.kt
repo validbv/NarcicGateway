@@ -102,7 +102,7 @@ import org.jetbrains.compose.resources.stringResource
 
 enum class SettingsPage {
     Root, Ui, Vpn, Core, Routing, PerApp, Mux, Fragment, Observatory, Advanced, Mode, Assets, SingBox,
-    DnsProtocols, WhiteDns, FirefoxVpn, Urnetwork, TunnelBear, Tor, TorBridges, Ssh, Support, Privacy, Monitor, Ai, AiChat, IpScanner, TelegramProxy, Patt, Backup,
+    DnsProtocols, WhiteDns, FirefoxVpn, Urnetwork, TunnelBear, Tor, Ssh, Support, Privacy, Monitor, Ai, AiChat, IpScanner, TelegramProxy, Patt, Backup,
 }
 
 @Composable
@@ -125,7 +125,7 @@ fun SettingsScreen(
     var showDeviceCode by rememberSaveable { mutableStateOf(false) }
 
     val goUp: () -> Unit = {
-        page = if (page == SettingsPage.TorBridges) SettingsPage.Tor else SettingsPage.Root
+        page = SettingsPage.Root
     }
 
     if (showAbout) AboutSheet(onDismiss = { showAbout = false })
@@ -252,8 +252,7 @@ fun SettingsScreen(
             SettingsPage.FirefoxVpn -> FirefoxVpnSettingsPage(contentPadding, modifier)
             SettingsPage.Urnetwork -> UrnetworkSettingsPage(contentPadding, modifier)
             SettingsPage.TunnelBear -> TunnelBearSettingsPage(contentPadding, modifier, repository = configRepository)
-            SettingsPage.Tor -> TorPage(settings, contentPadding, modifier, onUpdate) { page = it }
-            SettingsPage.TorBridges -> TorBridgesScreen(settings, contentPadding, modifier, onUpdate)
+            SettingsPage.Tor -> TorPage(settings, contentPadding, modifier, onUpdate)
             SettingsPage.Ssh -> SshPage(settings, contentPadding, modifier, onUpdate)
             SettingsPage.Support -> SupportPage(contentPadding, modifier)
             SettingsPage.Privacy -> PrivacyPage(contentPadding, modifier)
@@ -321,7 +320,6 @@ fun SettingsScreen(
 
 private fun pageDepth(page: SettingsPage): Int = when (page) {
     SettingsPage.Root -> 0
-    SettingsPage.TorBridges -> 2
     else -> 1
 }
 
@@ -439,207 +437,22 @@ private fun TorPage(
     contentPadding: PaddingValues,
     modifier: Modifier,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
-    onOpen: (SettingsPage) -> Unit,
 ) {
     SettingsPageScaffold(
         title = stringResource(Res.string.title_tor_settings),
         contentPadding = contentPadding,
         modifier = modifier,
     ) {
-        SettingsGroup(stringResource(Res.string.tor_bridges_group)) {
-            SettingsListRow(
-                title = stringResource(Res.string.tor_bridges_mode),
-                options = listOf(
-                    "none" to stringResource(Res.string.tor_bridges_none),
-                    "default" to stringResource(Res.string.tor_bridges_default),
-                    "own" to stringResource(Res.string.tor_bridges_own),
-                ),
-                selected = s.torBridgesMode,
-                onSelected = { v -> onUpdate { it.copy(torBridgesMode = v) } },
-            )
-            if (s.torBridgesMode != "none") {
-                val transports = if (s.torBridgesMode == "own") {
-                    listOf("obfs4", "obfs3", "scramblesuit", "meek_lite", "snowflake", "conjure", "webtunnel", "vanilla")
-                } else {
-                    listOf("obfs4", "obfs3", "meek_lite", "snowflake", "conjure", "webtunnel", "vanilla")
+        dev.valid7996.narcicgeteway.ui.tor.TorSettingsPanel(
+            torSettings = s.tor,
+            onUpdateTor = { transform ->
+                onUpdate { current ->
+                    val nextTor = transform(current.tor).validated()
+                    dev.valid7996.narcicgeteway.domain.tor.TorRuntime.setSettings(nextTor)
+                    current.copy(tor = nextTor)
                 }
-                SettingsDivider(hasIcon = false)
-                SettingsListRow(
-                    title = stringResource(Res.string.tor_bridge_transport),
-                    options = transports.map { it to it },
-                    selected = s.torBridgeTransport,
-                    onSelected = { v -> onUpdate { it.copy(torBridgeTransport = v) } },
-                )
-                if (s.torBridgeTransport == "snowflake") {
-                    SettingsDivider(hasIcon = false)
-                    SettingsListRow(
-                        title = stringResource(Res.string.tor_rendezvous),
-                        options = listOf("amp" to "AMP", "cdn77" to "CDN77", "amazon" to "AMAZON"),
-                        selected = s.torSnowflakeRendezvous,
-                        onSelected = { v -> onUpdate { it.copy(torSnowflakeRendezvous = v) } },
-                    )
-                    SettingsDivider(hasIcon = false)
-                    SettingsEditRow(
-                        title = stringResource(Res.string.tor_snowflake_stun_hint),
-                        value = s.torSnowflakeStun,
-                        onValueChanged = { v -> onUpdate { it.copy(torSnowflakeStun = v) } },
-                    )
-                }
-                if (s.torBridgesMode == "own") {
-                    SettingsDivider(hasIcon = false)
-                    SettingsEditRow(
-                        title = stringResource(Res.string.tor_own_bridges),
-                        value = s.torOwnBridges,
-                        placeholder = "obfs4 1.2.3.4:443 CERT… iat-mode=0",
-                        onValueChanged = { v -> onUpdate { it.copy(torOwnBridges = v) } },
-                    )
-                } else {
-                    SettingsDivider(hasIcon = false)
-                    SettingsMenuRow(
-                        stringResource(Res.string.tor_bridges_title),
-                        stringResource(Res.string.tor_bridges_browse_sum),
-                    ) { onOpen(SettingsPage.TorBridges) }
-                }
-            }
-        }
-
-        SettingsGroup(stringResource(Res.string.tor_nodes_group)) {
-            SettingsEditRow(
-                title = stringResource(Res.string.tor_entry_nodes_t),
-                value = s.torEntryNodes, placeholder = "{de},{nl}",
-                onValueChanged = { v -> onUpdate { it.copy(torEntryNodes = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            SettingsEditRow(
-                title = stringResource(Res.string.tor_exit_nodes_t),
-                value = s.torExitNodes, placeholder = "{us},{gb}",
-                onValueChanged = { v -> onUpdate { it.copy(torExitNodes = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            SettingsEditRow(
-                title = stringResource(Res.string.tor_exclude_nodes_t),
-                value = s.torExcludeNodes, placeholder = "{ru},{cn}",
-                onValueChanged = { v -> onUpdate { it.copy(torExcludeNodes = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            SettingsEditRow(
-                title = stringResource(Res.string.tor_exclude_exit_nodes_t),
-                value = s.torExcludeExitNodes, placeholder = "{ru},{cn}",
-                onValueChanged = { v -> onUpdate { it.copy(torExcludeExitNodes = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            SettingsSwitchRow(
-                title = stringResource(Res.string.tor_strict_nodes_t),
-                summary = stringResource(Res.string.tor_strict_nodes_t_sum),
-                checked = s.torStrictNodes,
-                onCheckedChange = { v -> onUpdate { it.copy(torStrictNodes = v) } },
-            )
-        }
-
-        SettingsGroup(stringResource(Res.string.tor_common_group)) {
-            SettingsEditRow(
-                title = stringResource(Res.string.tor_virtual_addr), value = s.torVirtualAddrNetwork,
-                onValueChanged = { v -> onUpdate { it.copy(torVirtualAddrNetwork = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            SettingsSwitchRow(
-                title = stringResource(Res.string.tor_hardware_accel),
-                summary = stringResource(Res.string.tor_hardware_accel_sum),
-                checked = s.torHardwareAccel,
-                onCheckedChange = { v -> onUpdate { it.copy(torHardwareAccel = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            SettingsSwitchRow(
-                title = stringResource(Res.string.tor_avoid_disk),
-                summary = stringResource(Res.string.tor_avoid_disk_sum),
-                checked = s.torAvoidDiskWrites,
-                onCheckedChange = { v -> onUpdate { it.copy(torAvoidDiskWrites = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            SettingsSwitchRow(
-                title = stringResource(Res.string.tor_conn_padding),
-                summary = stringResource(Res.string.tor_conn_padding_sum),
-                checked = s.torConnectionPadding,
-                onCheckedChange = { v -> onUpdate { it.copy(torConnectionPadding = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            SettingsSwitchRow(
-                title = stringResource(Res.string.tor_reduced_padding),
-                summary = stringResource(Res.string.tor_reduced_padding_sum),
-                checked = s.torReducedConnectionPadding,
-                onCheckedChange = { v -> onUpdate { it.copy(torReducedConnectionPadding = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            SettingsSwitchRow(
-                title = stringResource(Res.string.tor_fascist),
-                summary = stringResource(Res.string.tor_fascist_sum),
-                checked = s.torFascistFirewall,
-                onCheckedChange = { v -> onUpdate { it.copy(torFascistFirewall = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            IntEditRow(stringResource(Res.string.tor_new_circuit), s.torNewCircuitPeriod) { v -> onUpdate { it.copy(torNewCircuitPeriod = v) } }
-            SettingsDivider(hasIcon = false)
-            IntEditRow(stringResource(Res.string.tor_max_dirtiness), s.torMaxCircuitDirtiness) { v -> onUpdate { it.copy(torMaxCircuitDirtiness = v) } }
-            SettingsDivider(hasIcon = false)
-            IntEditRow(stringResource(Res.string.tor_dormant_timeout), s.torDormantClientTimeout) { v -> onUpdate { it.copy(torDormantClientTimeout = v) } }
-            SettingsDivider(hasIcon = false)
-            SettingsSwitchRow(
-                title = stringResource(Res.string.tor_distinct_subnets),
-                summary = stringResource(Res.string.tor_distinct_subnets_sum),
-                checked = s.torEnforceDistinctSubnets,
-                onCheckedChange = { v -> onUpdate { it.copy(torEnforceDistinctSubnets = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            SettingsSwitchRow(
-                title = stringResource(Res.string.tor_track_host),
-                summary = stringResource(Res.string.tor_track_host_sum),
-                checked = s.torTrackHostExits,
-                onCheckedChange = { v -> onUpdate { it.copy(torTrackHostExits = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            SettingsSwitchRow(
-                title = stringResource(Res.string.tor_client_ipv4), checked = s.torClientUseIPv4,
-                onCheckedChange = { v -> onUpdate { it.copy(torClientUseIPv4 = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            SettingsSwitchRow(
-                title = stringResource(Res.string.tor_client_ipv6), checked = s.torClientUseIPv6,
-                onCheckedChange = { v -> onUpdate { it.copy(torClientUseIPv6 = v) } },
-            )
-        }
-
-        SettingsGroup(stringResource(Res.string.tor_isolation_group)) {
-            SettingsSwitchRow(
-                title = stringResource(Res.string.tor_isolate_addr_t),
-                summary = stringResource(Res.string.tor_isolate_addr_t_sum),
-                checked = s.torIsolateDestAddr,
-                onCheckedChange = { v -> onUpdate { it.copy(torIsolateDestAddr = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            SettingsSwitchRow(
-                title = stringResource(Res.string.tor_isolate_port_t),
-                summary = stringResource(Res.string.tor_isolate_port_t_sum),
-                checked = s.torIsolateDestPort,
-                onCheckedChange = { v -> onUpdate { it.copy(torIsolateDestPort = v) } },
-            )
-        }
-
-        SettingsGroup(stringResource(Res.string.tor_advanced_group)) {
-            SettingsSwitchRow(
-                title = stringResource(Res.string.tor_fake_sni),
-                summary = stringResource(Res.string.tor_fake_sni_sum),
-                checked = s.torFakeSniEnabled,
-                onCheckedChange = { v -> onUpdate { it.copy(torFakeSniEnabled = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            SettingsEditRow(
-                title = stringResource(Res.string.tor_fake_sni_hosts),
-                value = s.torFakeSniHosts,
-                enabled = s.torFakeSniEnabled,
-                placeholder = "play.googleapis.com, drive.google.com (blank = defaults)",
-                onValueChanged = { v -> onUpdate { it.copy(torFakeSniHosts = v) } },
-            )
-        }
+            },
+        )
     }
 }
 

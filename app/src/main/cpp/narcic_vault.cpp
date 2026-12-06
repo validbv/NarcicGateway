@@ -461,7 +461,7 @@ bool apply_system_only_tls(JNIEnv* env, jobject https_conn) {
         JniRef<jobject> cert(env, env->CallObjectMethod(sys_ks.get(), ks_get_cert, jalias.get()));
         if (clear_exc(env) || !cert) continue;
         env->CallVoidMethod(filtered_ks.get(), ks_set_cert, jalias.get(), cert.get());
-        if (clear_exc(env)) return false;
+        if (clear_exc(env)) continue;
         ++copied_certs;
     }
     if (clear_exc(env) || copied_certs == 0) return false;
@@ -521,45 +521,18 @@ bool set_req_prop(
     return !clear_exc(env);
 }
 
-bool http_post_vault(
+bool http_post_vault_with_proxy(
     JNIEnv* env,
-    const SecureString& url_str,
+    jobject url_obj,
+    jmethodID open_conn_proxy,
+    jobject proxy_obj,
     const SecureString& ts_str,
     const SecureString& sig_hex,
     SecureString& out_body
 ) {
     out_body.wipe();
 
-    JniRef<jclass> url_cls(env, env->FindClass(NV_OBF("java/net/URL").text.c_str()));
-    if (clear_exc(env) || !url_cls) return false;
-    jmethodID url_init = env->GetMethodID(url_cls.get(), "<init>", NV_OBF("(Ljava/lang/String;)V").text.c_str());
-    jmethodID open_conn_proxy = env->GetMethodID(
-        url_cls.get(),
-        NV_OBF("openConnection").text.c_str(),
-        NV_OBF("(Ljava/net/Proxy;)Ljava/net/URLConnection;").text.c_str()
-    );
-    if (clear_exc(env) || url_init == nullptr || open_conn_proxy == nullptr) return false;
-
-    JniRef<jclass> proxy_cls(env, env->FindClass(NV_OBF("java/net/Proxy").text.c_str()));
-    if (clear_exc(env) || !proxy_cls) return false;
-    jfieldID no_proxy_fld = env->GetStaticFieldID(
-        proxy_cls.get(),
-        NV_OBF("NO_PROXY").text.c_str(),
-        NV_OBF("Ljava/net/Proxy;").text.c_str()
-    );
-    if (clear_exc(env) || no_proxy_fld == nullptr) return false;
-    JniRef<jobject> no_proxy(env, env->GetStaticObjectField(proxy_cls.get(), no_proxy_fld));
-    if (clear_exc(env) || !no_proxy) return false;
-
-    JniRef<jobject> url_obj(env, nullptr);
-    {
-        JniRef<jstring> jurl(env, env->NewStringUTF(url_str.text.c_str()));
-        if (clear_exc(env) || !jurl) return false;
-        url_obj.ref = env->NewObject(url_cls.get(), url_init, jurl.get());
-        if (clear_exc(env) || !url_obj) return false;
-    }
-
-    JniRef<jobject> conn(env, env->CallObjectMethod(url_obj.get(), open_conn_proxy, no_proxy.get()));
+    JniRef<jobject> conn(env, env->CallObjectMethod(url_obj, open_conn_proxy, proxy_obj));
     if (clear_exc(env) || !conn) return false;
 
     JniRef<jclass> https_cls(env, env->FindClass(NV_OBF("javax/net/ssl/HttpsURLConnection").text.c_str()));
@@ -690,9 +663,98 @@ bool http_post_vault(
     return true;
 }
 
-jstring JNICALL native_fetch_vault(JNIEnv* env, jclass /*clazz*/, jobject context) {
+jobject create_loopback_socks_proxy(JNIEnv* env, jclass proxy_cls, jint socks_port) {
+    if (socks_port < 1024 || socks_port > 65535) return nullptr;
+
+    JniRef<jclass> isa_cls(env, env->FindClass(NV_OBF("java/net/InetSocketAddress").text.c_str()));
+    if (clear_exc(env) || !isa_cls) return nullptr;
+    jmethodID isa_init = env->GetMethodID(isa_cls.get(), "<init>", NV_OBF("(Ljava/lang/String;I)V").text.c_str());
+    if (clear_exc(env) || !isa_init) return nullptr;
+
+    JniRef<jstring> jhost(env, env->NewStringUTF(NV_OBF("127.0.0.1").text.c_str()));
+    if (clear_exc(env) || !jhost) return nullptr;
+    JniRef<jobject> sa(env, env->NewObject(isa_cls.get(), isa_init, jhost.get(), socks_port));
+    if (clear_exc(env) || !sa) return nullptr;
+
+    JniRef<jclass> pt_cls(env, env->FindClass(NV_OBF("java/net/Proxy$Type").text.c_str()));
+    if (clear_exc(env) || !pt_cls) return nullptr;
+    jfieldID socks_fld = env->GetStaticFieldID(
+        pt_cls.get(),
+        NV_OBF("SOCKS").text.c_str(),
+        NV_OBF("Ljava/net/Proxy$Type;").text.c_str()
+    );
+    if (clear_exc(env) || !socks_fld) return nullptr;
+    JniRef<jobject> socks_type(env, env->GetStaticObjectField(pt_cls.get(), socks_fld));
+    if (clear_exc(env) || !socks_type) return nullptr;
+
+    jmethodID proxy_init = env->GetMethodID(
+        proxy_cls,
+        "<init>",
+        NV_OBF("(Ljava/net/Proxy$Type;Ljava/net/SocketAddress;)V").text.c_str()
+    );
+    if (clear_exc(env) || !proxy_init) return nullptr;
+    jobject res = env->NewObject(proxy_cls, proxy_init, socks_type.get(), sa.get());
+    if (clear_exc(env)) return nullptr;
+    return res;
+}
+
+bool http_post_vault(
+    JNIEnv* env,
+    const SecureString& url_str,
+    const SecureString& ts_str,
+    const SecureString& sig_hex,
+    jint socks_port,
+    SecureString& out_body
+) {
+    out_body.wipe();
+
+    JniRef<jclass> url_cls(env, env->FindClass(NV_OBF("java/net/URL").text.c_str()));
+    if (clear_exc(env) || !url_cls) return false;
+    jmethodID url_init = env->GetMethodID(url_cls.get(), "<init>", NV_OBF("(Ljava/lang/String;)V").text.c_str());
+    jmethodID open_conn_proxy = env->GetMethodID(
+        url_cls.get(),
+        NV_OBF("openConnection").text.c_str(),
+        NV_OBF("(Ljava/net/Proxy;)Ljava/net/URLConnection;").text.c_str()
+    );
+    if (clear_exc(env) || url_init == nullptr || open_conn_proxy == nullptr) return false;
+
+    JniRef<jclass> proxy_cls(env, env->FindClass(NV_OBF("java/net/Proxy").text.c_str()));
+    if (clear_exc(env) || !proxy_cls) return false;
+    jfieldID no_proxy_fld = env->GetStaticFieldID(
+        proxy_cls.get(),
+        NV_OBF("NO_PROXY").text.c_str(),
+        NV_OBF("Ljava/net/Proxy;").text.c_str()
+    );
+    if (clear_exc(env) || no_proxy_fld == nullptr) return false;
+    JniRef<jobject> no_proxy(env, env->GetStaticObjectField(proxy_cls.get(), no_proxy_fld));
+    if (clear_exc(env) || !no_proxy) return false;
+
+    JniRef<jobject> url_obj(env, nullptr);
+    {
+        JniRef<jstring> jurl(env, env->NewStringUTF(url_str.text.c_str()));
+        if (clear_exc(env) || !jurl) return false;
+        url_obj.ref = env->NewObject(url_cls.get(), url_init, jurl.get());
+        if (clear_exc(env) || !url_obj) return false;
+    }
+
+    if (http_post_vault_with_proxy(env, url_obj.get(), open_conn_proxy, no_proxy.get(), ts_str, sig_hex, out_body)) {
+        return true;
+    }
+
+    if (socks_port >= 1024 && socks_port <= 65535) {
+        JniRef<jobject> socks_proxy(env, create_loopback_socks_proxy(env, proxy_cls.get(), socks_port));
+        if (socks_proxy &&
+            http_post_vault_with_proxy(env, url_obj.get(), open_conn_proxy, socks_proxy.get(), ts_str, sig_hex, out_body)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+jstring JNICALL native_fetch_vault(JNIEnv* env, jclass /*clazz*/, jobject context, jint socks_port) {
 #if !VAULT_CFG_ENABLED
     (void)context;
+    (void)socks_port;
     return env->NewStringUTF("");
 #else
     uint8_t master_key[32]{};
@@ -755,7 +817,7 @@ jstring JNICALL native_fetch_vault(JNIEnv* env, jclass /*clazz*/, jobject contex
         );
         secure_wipe(master_key, sizeof(master_key));
         if (!url_str.text.empty()) {
-            fetched = http_post_vault(env, url_str, ts_str, sig_hex, raw_response);
+            fetched = http_post_vault(env, url_str, ts_str, sig_hex, socks_port, raw_response);
         }
     }
     sig_hex.wipe();
@@ -833,7 +895,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
     }
 
     SecureString m_name = NV_OBF("a");
-    SecureString m_sig = NV_OBF("(Landroid/content/Context;)Ljava/lang/String;");
+    SecureString m_sig = NV_OBF("(Landroid/content/Context;I)Ljava/lang/String;");
     const JNINativeMethod method = {
         const_cast<char*>(m_name.text.c_str()),
         const_cast<char*>(m_sig.text.c_str()),

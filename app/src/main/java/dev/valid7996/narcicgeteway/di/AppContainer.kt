@@ -61,7 +61,14 @@ class AppContainer(context: Context) {
         // The shipped subscriptions land on the first start and fetch their servers once.
         if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             dev.valid7996.narcicgeteway.data.config.VaultSyncBridge.fetcher = {
-                dev.valid7996.narcicgeteway.vault.NarcicVaultBridge.fetchVaultJson(context.applicationContext)
+                val activeSocks = VpnManager.activeSocksPort?.takeIf { port ->
+                    port in 1024..65535 &&
+                        VpnManager.status.value.state == ConnectionState.Connected
+                } ?: 0
+                dev.valid7996.narcicgeteway.vault.NarcicVaultBridge.fetchVaultJson(
+                    context.applicationContext,
+                    activeSocks,
+                )
             }
             ensureDefaultSubscriptions(autoFetch = true)
         }
@@ -229,6 +236,7 @@ class AppContainer(context: Context) {
         }
         dev.valid7996.narcicgeteway.core.AutoSelect.supportsPinning = true
         TrafficAccountant(configRepository, scope)
+        dev.valid7996.narcicgeteway.core.tor.TorController.wireRuntime(context, settingsRepository)
 
         LogcatTail.register(scope)
 
@@ -257,6 +265,37 @@ class AppContainer(context: Context) {
                         dev.valid7996.narcicgeteway.core.SubscriptionUpdateScheduler.sync(context, s, subs)
                     }
                 }
+        }
+
+        if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
+            scope.launch(Dispatchers.IO) {
+                var wasConnected = false
+                VpnManager.status.collect { status ->
+                    val nowConnected = status.state == ConnectionState.Connected &&
+                        (VpnManager.activeSocksPort ?: 0) in 1024..65535
+                    if (nowConnected && !wasConnected) {
+                        wasConnected = true
+                        kotlinx.coroutines.delay(800L)
+                        val hasVault = configRepository.subscriptions.value.any {
+                            ConfigRepository.isVaultSubscription(it.id)
+                        }
+                        if (!hasVault) {
+                            runCatching { configRepository.refreshVaultSubscriptions() }
+                        }
+                        val emptyDefaults = configRepository.subscriptions.value.filter { sub ->
+                            ConfigRepository.isDefaultSubscription(sub.id) &&
+                                !ConfigRepository.isEngineSubscription(sub.id) &&
+                                !ConfigRepository.isVaultSubscription(sub.id) &&
+                                sub.serverCount == 0
+                        }
+                        emptyDefaults.forEach { sub ->
+                            runCatching { configRepository.updateSubscription(sub.id) }
+                        }
+                    } else if (!nowConnected) {
+                        wasConnected = false
+                    }
+                }
+            }
         }
 
         scope.launch {

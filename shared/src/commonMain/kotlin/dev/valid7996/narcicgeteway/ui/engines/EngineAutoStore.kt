@@ -61,8 +61,8 @@ internal enum class EngineChoiceKind(
     Tor(
         id = "tor",
         title = "Tor",
-        subtitleFa = "بیشترین ناشناسی، مسیر Tor از روی پل‌ها",
-        subtitleEn = "Maximum anonymity, Tor over bridges",
+        subtitleFa = "Tor + WebTunnel HTTPS · فرگمنت ClientHello و رتبه‌بندی پل",
+        subtitleEn = "Tor 0.4.9.11 over WebTunnel HTTPS bridges",
     ),
     Windscribe(
         id = "windscribe",

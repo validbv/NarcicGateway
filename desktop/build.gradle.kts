@@ -66,7 +66,7 @@ val generateDesktopBuildConfig = tasks.register<GenerateDesktopBuildConfigTask>(
 val copyDesktopCommonAssets = tasks.register<Copy>("copyDesktopCommonAssets") {
     val caFile = rootProject.file("app/src/main/assets/nrg-ca.crt")
     val whiteResolvers = rootProject.file("app/src/main/assets/whitedns_default_resolvers.txt")
-    val bridges = rootProject.file("app/src/main/assets/tor/bridges_default.lst")
+    val bridges = rootProject.file("app/src/main/assets/tor/bridges-webtunnel.txt")
     from(caFile)
     from(whiteResolvers)
     from(bridges)

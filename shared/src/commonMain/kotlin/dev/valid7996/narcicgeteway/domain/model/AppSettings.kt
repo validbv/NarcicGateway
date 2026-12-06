@@ -262,6 +262,9 @@ data class AppSettings(
     val whiteDns: dev.valid7996.narcicgeteway.domain.config.WhiteDnsSettings =
         dev.valid7996.narcicgeteway.domain.config.WhiteDnsSettings(),
 
+    val tor: dev.valid7996.narcicgeteway.domain.tor.TorEngineSettings =
+        dev.valid7996.narcicgeteway.domain.tor.TorEngineSettings(),
+
     val themeMode: ThemeMode = ThemeMode.System,
     val dynamicColor: Boolean = false,
 
@@ -500,45 +503,6 @@ data class AppSettings(
     val sshMaxChannels: Int = 16,
 
     val killSwitch: Boolean = false,
-
-    val torBridgesMode: String = "none",
-
-    val torBridgeTransport: String = "obfs4",
-
-    val torOwnBridges: String = "",
-
-    val torEntryNodes: String = "",
-    val torExitNodes: String = "",
-    val torExcludeNodes: String = "",
-    val torExcludeExitNodes: String = "",
-    val torStrictNodes: Boolean = false,
-
-    val torVirtualAddrNetwork: String = "10.192.0.0/10",
-    val torHardwareAccel: Boolean = true,
-    val torAvoidDiskWrites: Boolean = true,
-    val torConnectionPadding: Boolean = true,
-    val torReducedConnectionPadding: Boolean = true,
-    val torFascistFirewall: Boolean = false,
-    val torNewCircuitPeriod: Int = 30,
-    val torMaxCircuitDirtiness: Int = 600,
-    val torDormantClientTimeout: Int = 15,
-    val torEnforceDistinctSubnets: Boolean = true,
-    val torTrackHostExits: Boolean = false,
-    val torClientUseIPv4: Boolean = true,
-    val torClientUseIPv6: Boolean = true,
-
-    val torIsolateUid: Boolean = true,
-    val torIsolateDestAddr: Boolean = false,
-    val torIsolateDestPort: Boolean = false,
-
-    val torSnowflakeRendezvous: String = "cdn77",
-
-    val torSnowflakeStun: String = "",
-
-    val torEnabledBridges: String = "",
-
-    val torFakeSniEnabled: Boolean = false,
-    val torFakeSniHosts: String = "",
 
     val autoSelectExcludedCountries: List<String> = emptyList(),
     val localProxyAuth: Boolean = false,

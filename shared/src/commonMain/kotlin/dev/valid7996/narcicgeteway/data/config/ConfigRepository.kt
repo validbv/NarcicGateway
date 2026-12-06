@@ -1950,7 +1950,12 @@ class ConfigRepository(private val store: KeyValueStore) {
 
     suspend fun updateAllSubscriptions(): Int {
         var total = 0
-        _subscriptions.value.filter { it.enabled && !isEngineSubscription(it.id) }.forEach { sub ->
+        if (VaultSyncBridge.fetcher != null) {
+            refreshVaultSubscriptions().onSuccess { total += it }
+        }
+        _subscriptions.value.filter {
+            it.enabled && !isEngineSubscription(it.id) && !isVaultSubscription(it.id)
+        }.forEach { sub ->
             updateSubscription(sub.id).onSuccess { total += it }
         }
         return total

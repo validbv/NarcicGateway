@@ -425,15 +425,6 @@ class StartPlanner(context: Context) {
     private fun buildCrossChainWrapper(profile: VpnProfile): String {
         val (inner, outer) = configRepository.crossChainMembers(profile)
 
-        if (inner.isTor &&
-            !dev.valid7996.narcicgeteway.core.tor.TorConfigBuilder.supportsUpstreamProxy(
-                settingsRepository.settings.value,
-            )
-        ) {
-            throw dev.valid7996.narcicgeteway.data.config.CrossChainUnsupportedException(
-                dev.valid7996.narcicgeteway.data.config.CrossChainUnsupportedException.DIALER, inner.name,
-            )
-        }
         return org.json.JSONObject().apply {
             put("innerKind", engineKindOf(inner))
             put("inner", engineConfigOf(inner))

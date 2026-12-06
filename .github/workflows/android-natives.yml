@@ -8,8 +8,8 @@ permissions:
   contents: read
 
 env:
-  TOR_BUNDLE: "14.5.1"
-  SNOWFLAKE_VERSION: "v2.14.1"
+  TOR_ANDROID_VERSION: "0.4.9.11"
+  TOR_ANDROID_SHA256: "018a0b0bc28f83364595cdc729fc1e2a559d408bf91b9f4cef0f7f9b907c73a4"
   SNISPOOF_VERSION: "v0.7.2"
   HEV_RELEASE: "2.18.0"
   ZEPTUN_RELEASE: "v1.1.3"
@@ -19,30 +19,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Tor with fake SNI, built from the release and our patch
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.25" }
+      - name: Guardian Project Tor (0.4.9.11) and WebTunnel PT for every ABI
         run: |
           set -e
-          NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
-          NDK="$NDK" OUT="$PWD/out" WORK="$RUNNER_TEMP/tor-build" bash tools/build-tor-android.sh
+          aar="$RUNNER_TEMP/tor-android-$TOR_ANDROID_VERSION.aar"
+          url="https://repo1.maven.org/maven2/info/guardianproject/tor-android/$TOR_ANDROID_VERSION/tor-android-$TOR_ANDROID_VERSION.aar"
+          curl -fsSL --retry 5 -o "$aar" "$url"
+          echo "$TOR_ANDROID_SHA256  $aar" | sha256sum -c -
+          unzip -q -o "$aar" 'jni/*/libtor.so' -d "$RUNNER_TEMP/tor-aar"
           for abi in arm64-v8a armeabi-v7a x86_64; do
-            so="out/$abi/libtor.so"
-            grep -aq -- '--fake-hosts' "$so" || { echo "::error::$abi tor was built without the fake SNI patch"; exit 1; }
-            readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | grep -qv 0x4000 && { echo "::error::$abi tor is not 16 KB aligned"; exit 1; } || true
+            mkdir -p "out/$abi"
+            cp "$RUNNER_TEMP/tor-aar/jni/$abi/libtor.so" "out/$abi/libtor.so"
           done
-      - name: obfs4proxy and Conjure from the official Android bundle
-        run: |
-          set -e
-          for pair in "aarch64 arm64-v8a" "armv7 armeabi-v7a" "x86_64 x86_64"; do
-            set -- $pair
-            url="https://archive.torproject.org/tor-package-archive/torbrowser/${TOR_BUNDLE}/tor-expert-bundle-android-$1-${TOR_BUNDLE}.tar.gz"
-            rm -rf teb && mkdir teb && curl -fsSL --retry 5 "$url" | tar -xz -C teb
-            mkdir -p "out/$2"
-            cp teb/tor/pluggable_transports/lyrebird        "out/$2/libobfs4proxy.so"
-            if [ -f teb/tor/pluggable_transports/conjure-client ]; then
-              cp teb/tor/pluggable_transports/conjure-client "out/$2/libconjure.so"
-            else
-              echo "::warning::no conjure-client for $2"
-            fi
+          OUT="$PWD/out" bash tools/build-webtunnel.sh
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            so="out/$abi/libwebtunnel.so"
+            [ -x "$so" ] || { echo "::error::$abi libwebtunnel.so was not built"; exit 1; }
+            readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | grep -qv 0x4000 && { echo "::error::$abi libwebtunnel.so is not 16 KB aligned"; exit 1; } || true
+            if readelf -d "$so" | grep -qE '\(RELR\)|0x0*6fffe000 '; then echo "::error::$so uses RELR relocations"; exit 1; fi
           done
           find out -type f -exec chmod +x {} +
           ls -lR out
@@ -55,13 +51,10 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version: "1.24" }
 
-      - name: Snowflake and SNI-spoof for every ABI
+      - name: SNI-spoof for every ABI
         run: |
           set -e
           NDK="$ANDROID_HOME/ndk/$(ls -1 "$ANDROID_HOME/ndk" | sort -V | tail -1)"
-          SNOWFLAKE=$(go mod download -json "gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/snowflake/v2@$SNOWFLAKE_VERSION" \
-            | python3 -c 'import sys, json; print(json.load(sys.stdin)["Dir"])')
-          [ -d "$SNOWFLAKE/client" ] || { echo "::error::snowflake $SNOWFLAKE_VERSION did not come through the Go module proxy"; exit 1; }
           git clone -q --depth 1 -b "$SNISPOOF_VERSION" https://github.com/aleskxyz/SNI-Spoofing-Go.git snispoof
           BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for triple in "arm64:arm64-v8a:aarch64-linux-android24-clang" \
@@ -70,7 +63,6 @@ jobs:
             arch=${triple%%:*}; rest=${triple#*:}; abi=${rest%%:*}; cc=${rest#*:}
             mkdir -p "out/$abi"
             export CGO_ENABLED=1 CC="$BIN/$cc" GOOS=android GOARCH=$arch GOARM=7
-            ( cd "$SNOWFLAKE" && go build -trimpath -ldflags="-s -w -checklinkname=0" -o "$GITHUB_WORKSPACE/out/$abi/libsnowflake.so" ./client )
             ( cd snispoof && go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/out/$abi/libsnispoof.so" . )
           done
           ls -lR out

@@ -2238,7 +2238,7 @@ private var bentoCard: Boolean = false
                     settings = settings,
                     onBootstrapped = {
                         if (bridged.compareAndSet(false, true)) {
-                            onReady(dev.valid7996.narcicgeteway.core.tor.TorConfigBuilder.SOCKS_PORT)
+                            onReady(dev.valid7996.narcicgeteway.domain.tor.TorEngineSettings.SOCKS_PORT)
                         }
                     },
                     onProgress = { pct -> LogBus.append("I/Tor bootstrap $pct%") },
@@ -2371,7 +2371,7 @@ private var bentoCard: Boolean = false
                     settings = settings,
                     onBootstrapped = {
                         if (bridged.compareAndSet(false, true)) {
-                            bridgeThroughShim(dev.valid7996.narcicgeteway.core.tor.TorConfigBuilder.SOCKS_PORT)
+                            bridgeThroughShim(dev.valid7996.narcicgeteway.domain.tor.TorEngineSettings.SOCKS_PORT)
                         }
                     },
                     onProgress = { pct -> LogBus.append("I/Tor bootstrap $pct%") },
@@ -2455,7 +2455,7 @@ private var bentoCard: Boolean = false
 
         private const val WHITEDNS_MAX_WAIT_MS = 600_000L
 
-        private const val TOR_BOOTSTRAP_TIMEOUT_MS = 120_000L
+        private const val TOR_BOOTSTRAP_TIMEOUT_MS = 180_000L
 
         /** How long an unresponsive engine is tolerated before the tunnel is torn down. */
         private const val ENGINE_LOST_AFTER_MS = 5_000L

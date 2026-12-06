@@ -75,6 +75,12 @@
 
 -keep class com.therealaleph.mhrv.Native { *; }
 
+-keep class org.torproject.jni.** { *; }
+-keepclasseswithmembers,includedescriptorclasses class org.torproject.jni.TorService {
+    native <methods>;
+    *;
+}
+
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }

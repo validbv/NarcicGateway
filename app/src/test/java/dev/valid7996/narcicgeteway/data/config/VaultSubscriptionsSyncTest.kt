@@ -133,23 +133,38 @@ class VaultSubscriptionsSyncTest {
         VaultSyncBridge.fetcher = { "" }
         assertTrue(repo.updateSubscription("vault:pack_alpha").isFailure)
         assertEquals(1, repo.profiles.value.count { it.subscriptionId == "vault:pack_alpha" })
+
+        // updateAllSubscriptions calls the vault fetcher once and refreshes vault packs + custom subs.
+        var fetcherCalls = 0
+        VaultSyncBridge.fetcher = {
+            fetcherCalls++
+            refreshedJson
+        }
+        repo.updateAllSubscriptions()
+        assertEquals(1, fetcherCalls)
+        assertEquals(1, repo.profiles.value.count { it.subscriptionId == "vault:pack_alpha" })
     }
 
     @Test
-    fun ensureDefaultSubscriptions_migrates_legacy_catalog_ids_when_vault_enabled() {
+    fun ensureDefaultSubscriptions_keeps_restored_catalog_and_purges_obsolete_ids() {
         val store = InMemoryKeyValueStore()
         val seed = ConfigRepository(store)
-        seed.addSubscription("Legacy", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_ikev2_locked.txt")
-        // Simulate an old persisted default-surfshark-ikev2 subscription + profile
+        seed.addSubscription("Legacy", "https://example.com/sub.txt")
         val rawSubs = store.getString("subscriptions")!!.replace(
             seed.subscriptions.value.single().id,
-            "default-surfshark-ikev2",
+            "default-narcic-irancell",
         )
         store.putString("subscriptions", rawSubs)
 
         VaultSyncBridge.fetcher = { null }
         val upgraded = ConfigRepository(store)
         upgraded.ensureDefaultSubscriptions(autoFetch = false)
-        assertTrue(upgraded.subscriptions.value.none { it.id == "default-surfshark-ikev2" })
+        if (dev.valid7996.narcicgeteway.BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
+            assertTrue(upgraded.subscriptions.value.none { it.id == "default-narcic-irancell" })
+            assertTrue(upgraded.subscriptions.value.any { it.id == "default-surfshark-ikev2" })
+            assertTrue(upgraded.subscriptions.value.any { it.id == "default-windscribe-wg-443" })
+        } else {
+            assertTrue(upgraded.subscriptions.value.none { ConfigRepository.isDefaultSubscription(it.id) })
+        }
     }
 }
