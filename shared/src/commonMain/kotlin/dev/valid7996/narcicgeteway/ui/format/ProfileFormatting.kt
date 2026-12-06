@@ -22,6 +22,9 @@ fun formatProfileProtocol(profile: VpnProfile): String {
     if (profile.isNarcissus) {
         return profile.transportLabel.trim().ifBlank { "Firefox · HTTP/3" }
     }
+    if (profile.isArgo) {
+        return profile.transportLabel.trim().ifBlank { "Argo VPN · TLS" }
+    }
 
     val rawProto = profile.protocol.trim()
     val prettyProto = when (rawProto.uppercase()) {

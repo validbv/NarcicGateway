@@ -6,6 +6,7 @@ import dev.valid7996.narcicgeteway.domain.config.PsiphonProfile
 import dev.valid7996.narcicgeteway.domain.config.VpnProfile
 import dev.valid7996.narcicgeteway.domain.geph.GephRuntime
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
+import dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime
 import dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime
 import dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime
 import dev.valid7996.narcicgeteway.domain.warp.WarpRuntime
@@ -84,6 +85,27 @@ internal enum class EngineChoiceKind(
         subtitleEn = "OpenVPN TCP 7011 split anti-censorship tunnel",
         builtIn = BuiltInEngineKind.TunnelBear,
     ),
+    Outline(
+        id = "outline",
+        title = "Outline",
+        subtitleFa = "کلید ss:// و Shadowmere · عبور از WARP",
+        subtitleEn = "Shadowmere & ss:// keys with WARP bypass",
+        builtIn = BuiltInEngineKind.Outline,
+    ),
+    Proton(
+        id = "proton",
+        title = "Proton VPN",
+        subtitleFa = "حساب Proton · Stealth TLS 443 + WireGuard",
+        subtitleEn = "Proton VPN Stealth TLS 443 + WireGuard",
+        builtIn = BuiltInEngineKind.Proton,
+    ),
+    Argo(
+        id = "argo",
+        title = "Argo VPN",
+        subtitleFa = "پل‌ها، فالکن و آی‌پی تمیز آرگو · VMess TLS",
+        subtitleEn = "ArgoVPN bridges, falcons & clean IP · VMess TLS",
+        builtIn = BuiltInEngineKind.Argo,
+    ),
     ;
 
     fun subtitle(rtl: Boolean): String = if (rtl) subtitleFa else subtitleEn
@@ -107,6 +129,9 @@ internal data class PersistedAutoEngines(
             EngineChoiceKind.Tor.id,
             EngineChoiceKind.Urnetwork.id,
             EngineChoiceKind.TunnelBear.id,
+            EngineChoiceKind.Outline.id,
+            EngineChoiceKind.Proton.id,
+            EngineChoiceKind.Argo.id,
         )
     }
 }
@@ -161,6 +186,9 @@ internal fun choiceKindForProfile(profile: VpnProfile?): EngineChoiceKind? = whe
     profile.isNarcissus || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_FIREFOX_VPN -> EngineChoiceKind.Firefox
     profile.isUrnetwork || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_URNW -> EngineChoiceKind.Urnetwork
     profile.isTunnelBear || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_TUNNELBEAR -> EngineChoiceKind.TunnelBear
+    profile.isOutline || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_OUTLINE -> EngineChoiceKind.Outline
+    profile.isProton || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_PROTON -> EngineChoiceKind.Proton
+    profile.isArgo || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_ARGO -> EngineChoiceKind.Argo
     profile.isPsiphon -> EngineChoiceKind.Psiphon
     profile.isTor -> EngineChoiceKind.Tor
     else -> EngineChoiceKind.Xray
@@ -176,6 +204,9 @@ internal fun profilesForChoice(kind: EngineChoiceKind, profiles: List<VpnProfile
     EngineChoiceKind.Windscribe -> profiles.filter { it.isWindscribe || it.subscriptionId == ConfigRepository.DEFAULT_SUB_WINDSCRIBE }
     EngineChoiceKind.Urnetwork -> profiles.filter { it.isUrnetwork || it.subscriptionId == ConfigRepository.DEFAULT_SUB_URNW }
     EngineChoiceKind.TunnelBear -> profiles.filter { it.isTunnelBear || it.subscriptionId == ConfigRepository.DEFAULT_SUB_TUNNELBEAR }
+    EngineChoiceKind.Outline -> profiles.filter { it.isOutline || it.subscriptionId == ConfigRepository.DEFAULT_SUB_OUTLINE }
+    EngineChoiceKind.Proton -> profiles.filter { it.isProton || it.subscriptionId == ConfigRepository.DEFAULT_SUB_PROTON }
+    EngineChoiceKind.Argo -> profiles.filter { it.isArgo || it.subscriptionId == ConfigRepository.DEFAULT_SUB_ARGO }
 }
 
 internal data class EngineReadiness(
@@ -186,6 +217,9 @@ internal data class EngineReadiness(
     val windscribeReady: Boolean,
     val urnetworkReady: Boolean,
     val tunnelBearReady: Boolean,
+    val outlineReady: Boolean,
+    val protonReady: Boolean,
+    val argoReady: Boolean = true,
 ) {
     fun isReady(kind: EngineChoiceKind, profiles: List<VpnProfile>): Boolean = when (kind) {
         EngineChoiceKind.Xray -> xrayReady
@@ -198,6 +232,9 @@ internal data class EngineReadiness(
             windscribeReady || profilesForChoice(kind, profiles).any { it.windscribeSettings()?.hasInlineWireGuard() == true }
         EngineChoiceKind.Urnetwork -> urnetworkReady
         EngineChoiceKind.TunnelBear -> tunnelBearReady
+        EngineChoiceKind.Outline -> outlineReady
+        EngineChoiceKind.Proton -> protonReady
+        EngineChoiceKind.Argo -> argoReady
     }
 }
 
@@ -221,6 +258,9 @@ internal fun EngineChoiceKind.needsAuthWarning(
     EngineChoiceKind.TunnelBear -> if (TunnelBearRuntime.accounts.value.isEmpty()) {
         if (rtl) "انتخاب شد؛ از آیکون چرخ‌دنده حساب TunnelBear را بسازید یا وارد شوید" else "Selected; tap gear to set up TunnelBear account"
     } else null
+    EngineChoiceKind.Proton -> if (!readiness.protonReady) {
+        if (rtl) "انتخاب شد؛ از آیکون چرخ‌دنده وارد Proton شوید یا فایل .conf وارد کنید" else "Selected; tap gear to sign in to Proton VPN or import .conf"
+    } else null
     else -> null
 }
 
@@ -242,12 +282,15 @@ internal fun activateChoiceProfile(
         EngineChoiceKind.Windscribe -> repository.ensureBuiltInWindscribeServers()
         EngineChoiceKind.Urnetwork -> repository.ensureBuiltInUrnetworkServers()
         EngineChoiceKind.TunnelBear -> repository.ensureBuiltInTunnelBearServers()
+        EngineChoiceKind.Outline -> repository.ensureBuiltInOutlineServers()
+        EngineChoiceKind.Argo -> repository.ensureBuiltInArgoServers()
         EngineChoiceKind.Psiphon -> if (createOnDemand && profilesForChoice(kind, repository.profiles.value).isEmpty()) {
             repository.addPsiphon(PsiphonProfile(), "Psiphon")
         }
         EngineChoiceKind.Tor -> if (createOnDemand && profilesForChoice(kind, repository.profiles.value).isEmpty()) {
             repository.addTor("Tor")
         }
+        EngineChoiceKind.Proton -> Unit
         EngineChoiceKind.Xray -> Unit
     }
 

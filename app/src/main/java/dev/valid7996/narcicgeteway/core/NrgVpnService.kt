@@ -83,6 +83,8 @@ private var bentoCard: Boolean = false
     private var geph: GephController? = null
     private var warp: WarpController? = null
     @Volatile private var tunnelBearRelay: dev.valid7996.narcicgeteway.domain.tunnelbear.OpenVpnSplitRelay? = null
+    @Volatile private var protonRelay: dev.valid7996.narcicgeteway.domain.proton.ProtonRelayHandle? = null
+    @Volatile private var argoKeepaliveJob: kotlinx.coroutines.Job? = null
     private var singBox: SingBoxEngine? = null
 
     private var singBoxLastUp = 0L
@@ -179,7 +181,7 @@ private var bentoCard: Boolean = false
                 startInForeground(connectingNotification())
                 scope.launch {
                     startLock.withLock {
-                        if (tun != null || urnetwork != null || geph != null || warp != null) stopEngines()
+                        if (tun != null || urnetwork != null || geph != null || warp != null || protonRelay != null) stopEngines()
                         startTunnel(config, socksPort, kind)
                     }
                 }
@@ -291,7 +293,16 @@ private var bentoCard: Boolean = false
         hevRwTimeout = settings.hevTunRwTimeout
 
         if (proxyOnly) {
-            if (kind == VpnManager.KIND_XRAY) { startProxyOnly(configJson, socksPort); return }
+            if (kind == VpnManager.KIND_XRAY || kind == VpnManager.KIND_ARGO) {
+                startProxyOnly(configJson, socksPort)
+                if (kind == VpnManager.KIND_ARGO) startArgoKeepaliveLoop(socksPort)
+                return
+            }
+            if (kind == VpnManager.KIND_PROTON) {
+                val prepared = prepareProtonRuntimeConfig(configJson) ?: return
+                startProxyOnly(prepared, socksPort)
+                return
+            }
             if (kind in StartPlanner.PROXY_ENGINES) { startEngineProxyOnly(configJson, settings); return }
             proxyOnly = false
         }
@@ -350,6 +361,14 @@ private var bentoCard: Boolean = false
             VpnManager.KIND_TOR -> startTor(settings, descriptor, tunMtu)
             VpnManager.KIND_SSH -> startSsh(configJson, descriptor, tunMtu, settings)
             VpnManager.KIND_SNISPOOF -> startSniSpoof(configJson, socksPort, descriptor, tunMtu)
+            VpnManager.KIND_PROTON -> {
+                val prepared = prepareProtonRuntimeConfig(configJson) ?: return
+                startXray(prepared, socksPort, descriptor, tunMtu)
+            }
+            VpnManager.KIND_ARGO -> {
+                startXray(configJson, socksPort, descriptor, tunMtu)
+                startArgoKeepaliveLoop(socksPort)
+            }
             VpnManager.KIND_CROSS_CHAIN -> startCrossChain(configJson, descriptor, tunMtu, settings)
             else -> startXray(configJson, socksPort, descriptor, tunMtu)
         }
@@ -1031,6 +1050,48 @@ private var bentoCard: Boolean = false
         return tbPrepared.configJson
     }
 
+    private fun prepareProtonRuntimeConfig(configJson: String): String? {
+        return try {
+            val wrapper = JSONObject(configJson)
+            val protonRaw = wrapper.getJSONObject("proton").toString()
+            val xrayRaw = wrapper.getJSONObject("xray").toString()
+            val profile = kotlinx.serialization.json.Json {
+                ignoreUnknownKeys = true
+                isLenient = true
+            }.decodeFromString(
+                dev.valid7996.narcicgeteway.domain.proton.ProtonProfile.serializer(),
+                protonRaw,
+            )
+            runCatching { protonRelay?.close() }
+            protonRelay = null
+            val relay = dev.valid7996.narcicgeteway.domain.proton.ProtonStealthRelay(
+                proton = profile,
+                mode = dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.settings.value.transportMode,
+                socksProxyPort = null,
+                protectUdp = { sock -> protect(sock) },
+                protectTcp = { sock -> protect(sock) },
+            )
+            protonRelay = relay
+            val sentinel = "127.0.0.1:${StartPlanner.PROTON_RELAY_SENTINEL_PORT}"
+            xrayRaw.replace(sentinel, "127.0.0.1:${relay.localUdpPort}")
+        } catch (e: Exception) {
+            Log.e(TAG, "Proton Stealth relay startup failed", e)
+            VpnManager.onError("راه‌اندازی تونل Stealth Proton ناموفق بود: ${e.message ?: "خطای داخلی"}")
+            stopEverything()
+            null
+        }
+    }
+
+    private fun startArgoKeepaliveLoop(socksPort: Int) {
+        argoKeepaliveJob?.cancel()
+        argoKeepaliveJob = scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(10L * 60_000L)
+                dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.sendKeepaliveAction?.invoke(socksPort)
+            }
+        }
+    }
+
     private fun startProxyOnly(configJson: String, socksPort: Int) {
         killSwitchEnabled = false
         VpnManager.setActiveKind(kind)
@@ -1467,6 +1528,8 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_SINGBOX -> "sing-box"
         VpnManager.KIND_IKEV2 -> "IKEv2"
         VpnManager.KIND_SNISPOOF -> "Xray · SNI"
+        VpnManager.KIND_PROTON -> "Proton VPN"
+        VpnManager.KIND_ARGO -> "Argo VPN"
 
         VpnManager.KIND_CROSS_CHAIN ->
             "${engineLabel(crossInnerKind)} → ${engineLabel(crossOuterKind)}"
@@ -1485,6 +1548,8 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_URNW -> "URnetwork"
         VpnManager.KIND_GEPH -> "Geph"
         VpnManager.KIND_WARP -> "Cloudflare WARP"
+        VpnManager.KIND_PROTON -> "Proton VPN"
+        VpnManager.KIND_ARGO -> "Argo VPN"
         else -> "Xray"
     }
 
@@ -1723,7 +1788,7 @@ private var bentoCard: Boolean = false
                     val spanMs = (now - lastSampleAt).coerceAtLeast(1L)
                     lastSampleAt = now
                     val (down, up) = if (FrontCore.isRunning) FrontCore.readTrafficDelta() else when (kind) {
-                        VpnManager.KIND_XRAY, VpnManager.KIND_SNISPOOF -> XrayController.readTrafficDelta()
+                        VpnManager.KIND_XRAY, VpnManager.KIND_SNISPOOF, VpnManager.KIND_PROTON, VpnManager.KIND_ARGO -> XrayController.readTrafficDelta()
 
                         // The core and its carriers are processes of this app, so their sockets are the tunnel's own traffic.
                         VpnManager.KIND_PSIPHON, VpnManager.KIND_AETHER, VpnManager.KIND_NARCISSUS, VpnManager.KIND_URNW, VpnManager.KIND_GEPH, VpnManager.KIND_WARP -> uidTrafficDelta()
@@ -1889,7 +1954,7 @@ private var bentoCard: Boolean = false
             VpnBypassLan.Bypass -> true
             VpnBypassLan.NotBypass -> false
             VpnBypassLan.FollowConfig ->
-                if (kind == VpnManager.KIND_XRAY || kind == VpnManager.KIND_SNISPOOF) {
+                if (kind == VpnManager.KIND_XRAY || kind == VpnManager.KIND_SNISPOOF || kind == VpnManager.KIND_PROTON || kind == VpnManager.KIND_ARGO) {
                     configRoutesPrivateDirect(configJson)
                 } else {
                     RoutingMigration.effectiveRulesets(settings).any { rule ->
@@ -1963,6 +2028,9 @@ private var bentoCard: Boolean = false
         geph?.stop(); geph = null
         warp?.stop(); warp = null
         runCatching { tunnelBearRelay?.close() }; tunnelBearRelay = null
+        runCatching { protonRelay?.close() }; protonRelay = null
+        argoKeepaliveJob?.cancel(); argoKeepaliveJob = null
+        dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.setActiveSession(null)
         singBox?.stop(); singBox = null
         socksShim?.stop(); socksShim = null
         outerPsiphon?.stop(); outerPsiphon = null

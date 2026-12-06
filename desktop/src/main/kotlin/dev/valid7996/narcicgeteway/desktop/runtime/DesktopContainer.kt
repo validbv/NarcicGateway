@@ -18,6 +18,7 @@ import dev.valid7996.narcicgeteway.domain.ai.AppAiBridge
 import dev.valid7996.narcicgeteway.domain.config.ConfigParser
 import dev.valid7996.narcicgeteway.domain.config.ProfileSource
 import dev.valid7996.narcicgeteway.domain.config.RoutingMigration
+import dev.valid7996.narcicgeteway.domain.config.effectiveLocalProxyPort
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.platform.AppInfo
 import dev.valid7996.narcicgeteway.platform.DesktopLogSink
@@ -107,9 +108,33 @@ class DesktopContainer {
         }
         DeviceIdentity.id = id
 
-        // Shipped subscriptions (when enabled for this build) and ready-to-use Firefox VPN + TunnelBear + Windscribe servers load cleanly on startup
+        // Shipped subscriptions (when enabled for this build) and ready-to-use Firefox VPN + TunnelBear + Windscribe + Outline servers load cleanly on startup
         dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.install(store)
         dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.install(store)
+        dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.install(store)
+        dev.valid7996.narcicgeteway.domain.outline.JvmOutlineActions(
+            repository = configRepository,
+            socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+        ).installHooks()
+        dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.install(store)
+        dev.valid7996.narcicgeteway.domain.proton.JvmProtonActions(
+            repository = configRepository,
+            socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+        ).installHooks()
+        dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.install(store)
+        dev.valid7996.narcicgeteway.domain.argo.JvmArgoActions(
+            repository = configRepository,
+            socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+        ).installHooks()
+        dev.valid7996.narcicgeteway.domain.cloud.CloudRuntime.install(store)
+        dev.valid7996.narcicgeteway.domain.cloud.JvmCloudActions(
+            socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+        ).installHooks()
+        dev.valid7996.narcicgeteway.domain.tgproxy.TgProxyRuntime.install(store)
+        dev.valid7996.narcicgeteway.domain.tgproxy.JvmTgProxyManager(
+            scope = scope,
+            socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+        ).installHooks()
         gephDriver.installHost()
         dev.valid7996.narcicgeteway.domain.geph.GephRuntime.attachStore(
             kv = store,
@@ -122,6 +147,8 @@ class DesktopContainer {
         configRepository.ensureBuiltInWindscribeServers()
         configRepository.ensureBuiltInGephServers()
         configRepository.ensureBuiltInWarpServers()
+        configRepository.ensureBuiltInOutlineServers()
+        configRepository.ensureBuiltInArgoServers()
         if (DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             configRepository.ensureDefaultSubscriptions(autoFetch = true)
         }

@@ -615,6 +615,9 @@ object PingService {
         if (effective.isWindscribe) return windscribeDelay(effective, url)
         if (effective.isGeph) return gephDelay(effective, url)
         if (effective.isWarp) return warpDelay(effective, url)
+        if (effective.isOutline) return outlineDelay(effective, url)
+        if (effective.isProton) return protonDelay(effective, url)
+        if (effective.isArgo) return argoDelay(effective)
         if (effective.isOpenVpn) {
             val config = runCatching { effective.toXrayConfigJson(forSpeedtest = true) }.getOrNull()
             // A request through the real core is the answer; a port that happens to be open is not.
@@ -671,6 +674,9 @@ object PingService {
         if (effective.isUrnetwork) return false
         if (effective.isGeph) return false
         if (effective.isWarp) return false
+        if (effective.isOutline) return false
+        if (effective.isProton) return false
+        if (effective.isArgo) return false
         if (effective.isProxyChain) return false
         if (effective.isSniSpoof || effective.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(effective.address, effective.port)) return false
         if (effective.address.isBlank() || effective.address == "-") return false
@@ -912,5 +918,81 @@ object PingService {
             if (ms > 0) return ms
         }
         return -1L
+    }
+
+    private suspend fun outlineDelay(profile: VpnProfile, url: String): Long {
+        val outline = profile.outlineSettings() ?: return -1L
+        val mode = dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.settings.value.carrierMode
+        val tryDirectFirst = mode != dev.valid7996.narcicgeteway.domain.outline.OutlineCarrierMode.ALWAYS_WARP && !outline.viaCf
+        if (tryDirectFirst) {
+            val tcpMs = tcpConnectMillis(outline.host, outline.port, timeoutMs = TCP_TIMEOUT_MS)
+            if (tcpMs > 0) {
+                val directCfg = runCatching {
+                    dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.buildXrayConfigJson(
+                        outline = outline,
+                        forSpeedtest = true,
+                        forceCarrier = false,
+                    )
+                }.getOrNull()
+                if (directCfg != null) {
+                    val directMs = probeWithTimeout(profile, directCfg, url)
+                    if (directMs > 0) {
+                        dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.viaCfUpdater?.invoke(profile.id, false, directMs.toInt())
+                        return directMs
+                    }
+                }
+            }
+        }
+        if (mode != dev.valid7996.narcicgeteway.domain.outline.OutlineCarrierMode.DIRECT_ONLY) {
+            if (dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.carrierServerConfig() == null) {
+                dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.ensureCarrierAction?.invoke()
+            }
+            if (dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.carrierServerConfig() != null) {
+                val warpCfg = runCatching {
+                    dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.buildXrayConfigJson(
+                        outline = outline,
+                        forSpeedtest = true,
+                        forceCarrier = true,
+                    )
+                }.getOrNull()
+                if (warpCfg != null) {
+                    val warpMs = probeWithTimeout(profile, warpCfg, url)
+                    if (warpMs > 0) {
+                        dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.viaCfUpdater?.invoke(profile.id, true, warpMs.toInt())
+                        return warpMs
+                    }
+                }
+            }
+        }
+        dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.viaCfUpdater?.invoke(profile.id, outline.viaCf, FAILED_PING)
+        return -1L
+    }
+
+    private suspend fun protonDelay(profile: VpnProfile, url: String): Long {
+        val proton = profile.protonSettings() ?: return -1L
+        val relay = runCatching {
+            dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.startRelayAction?.invoke(proton)
+        }.getOrNull()
+        return try {
+            val host = if (relay != null) "127.0.0.1" else proton.entryIp
+            val port = relay?.localUdpPort ?: proton.wgPort
+            val cfg = runCatching {
+                dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.buildWireGuardXrayJson(
+                    proton = proton,
+                    endpointHost = host,
+                    endpointPort = port,
+                    forSpeedtest = true,
+                )
+            }.getOrNull() ?: return -1L
+            probeWithTimeout(profile, cfg, url)
+        } finally {
+            runCatching { relay?.close() }
+        }
+    }
+
+    private suspend fun argoDelay(profile: VpnProfile): Long {
+        val argo = profile.argoSettings() ?: return -1L
+        val probe = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.probeProfileAction ?: return -1L
+        return runCatching { probe(argo) }.getOrDefault(-1L)
     }
 }

@@ -9,6 +9,7 @@ import dev.valid7996.narcicgeteway.core.XrayController
 import dev.valid7996.narcicgeteway.data.assets.GeoAssetsRepository
 import dev.valid7996.narcicgeteway.data.config.ConfigRepository
 import dev.valid7996.narcicgeteway.data.settings.SettingsRepository
+import dev.valid7996.narcicgeteway.domain.config.effectiveLocalProxyPort
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.platform.AndroidKeyValueStore
 import dev.valid7996.narcicgeteway.platform.AppInfo
@@ -33,6 +34,21 @@ class AppContainer(context: Context) {
     val windscribeStore = AndroidKeyValueStore(context, "nrg_windscribe").also {
         dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.install(it)
     }
+    val outlineStore = AndroidKeyValueStore(context, "nrg_outline").also {
+        dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.install(it)
+    }
+    val protonStore = AndroidKeyValueStore(context, "nrg_proton").also {
+        dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.install(it)
+    }
+    val cloudStore = AndroidKeyValueStore(context, "nrg_cloud").also {
+        dev.valid7996.narcicgeteway.domain.cloud.CloudRuntime.install(it)
+    }
+    val tgProxyStore = AndroidKeyValueStore(context, "nrg_tgproxy").also {
+        dev.valid7996.narcicgeteway.domain.tgproxy.TgProxyRuntime.install(it)
+    }
+    val argoStore = AndroidKeyValueStore(context, "nrg_argo").also {
+        dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.install(it)
+    }
     val configRepository: ConfigRepository = ConfigRepository(AndroidKeyValueStore(context, "nrg_configs")).apply {
         ensureBuiltInNarcissusServers()
         ensureBuiltInUrnetworkServers()
@@ -40,6 +56,8 @@ class AppContainer(context: Context) {
         ensureBuiltInWindscribeServers()
         ensureBuiltInGephServers()
         ensureBuiltInWarpServers()
+        ensureBuiltInOutlineServers()
+        ensureBuiltInArgoServers()
         // The shipped subscriptions land on the first start and fetch their servers once.
         if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             dev.valid7996.narcicgeteway.data.config.VaultSyncBridge.fetcher = {
@@ -51,6 +69,18 @@ class AppContainer(context: Context) {
     val windscribeActions = dev.valid7996.narcicgeteway.domain.windscribe.JvmWindscribeActions(configRepository)
     val gephActions = dev.valid7996.narcicgeteway.domain.geph.JvmGephActions(configRepository)
     val warpActions = dev.valid7996.narcicgeteway.domain.warp.JvmWarpActions(configRepository)
+    val outlineActions = dev.valid7996.narcicgeteway.domain.outline.JvmOutlineActions(
+        repository = configRepository,
+        socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+    ).apply { installHooks() }
+    val protonActions = dev.valid7996.narcicgeteway.domain.proton.JvmProtonActions(
+        repository = configRepository,
+        socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+    ).apply { installHooks() }
+    val argoActions = dev.valid7996.narcicgeteway.domain.argo.JvmArgoActions(
+        repository = configRepository,
+        socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+    ).apply { installHooks() }
     val narcissusControlHost: dev.valid7996.narcicgeteway.core.NarcissusControlHost =
         dev.valid7996.narcicgeteway.core.NarcissusControlHost(context)
 
@@ -59,6 +89,15 @@ class AppContainer(context: Context) {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + scopeExceptionHandler)
+
+    val cloudActions = dev.valid7996.narcicgeteway.domain.cloud.JvmCloudActions(
+        socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+    ).apply { installHooks() }
+
+    val tgProxyManager = dev.valid7996.narcicgeteway.domain.tgproxy.JvmTgProxyManager(
+        scope = scope,
+        socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+    ).apply { installHooks() }
 
     init {
         val appContext = context.applicationContext

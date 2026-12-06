@@ -28,6 +28,7 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.valid7996.narcicgeteway.core.VpnManager
 import dev.valid7996.narcicgeteway.data.config.ConfigRepository
+import dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime
 import dev.valid7996.narcicgeteway.domain.config.WarpProfile
 import dev.valid7996.narcicgeteway.domain.geph.GephActions
 import dev.valid7996.narcicgeteway.domain.geph.LocalGephActions
@@ -178,6 +179,7 @@ class EnginesUiBlackdeyTest {
     @AfterTest
     fun tearDown() {
         VpnManager.onDisconnected()
+        ArgoRuntime.install(MemKvStore())
     }
 
     private fun allNodes(scene: ImageComposeScene): List<SemanticsNode> {
@@ -233,6 +235,7 @@ class EnginesUiBlackdeyTest {
     @Test
     fun `engines screen matches blackdey structure, switches engines, opens auto and detail pages cleanly`() {
         val store = MemKvStore()
+        ArgoRuntime.install(store)
         val repo = ConfigRepository(store)
         repo.ensureBuiltInWarpServers()
         repo.ensureBuiltInWindscribeServers()
@@ -240,6 +243,8 @@ class EnginesUiBlackdeyTest {
         repo.ensureBuiltInGephServers()
         repo.ensureBuiltInUrnetworkServers()
         repo.ensureBuiltInTunnelBearServers()
+        repo.ensureBuiltInOutlineServers()
+        repo.ensureBuiltInArgoServers()
 
         runBlocking { withContext(MainUIDispatcher) {
         val platform = StubPlatform()
@@ -299,16 +304,20 @@ class EnginesUiBlackdeyTest {
             assertTrue(rootText.contains("Windscribe"))
             assertTrue(rootText.contains("URnetwork"))
             assertTrue(rootText.contains("TunnelBear"))
+            assertTrue(rootText.contains("Outline"))
+            assertTrue(rootText.contains("Proton VPN"))
+            assertTrue(rootText.contains("Argo VPN"))
 
             // Scroll LazyColumn down to verify Tools section below the manual engines card
             val scrollable = allNodes(scene).firstOrNull { it.config.getOrNull(SemanticsActions.ScrollBy) != null }
             assertNotNull(scrollable)
-            scrollable.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, 900f)
+            scrollable.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, 1300f)
             renderFrame(scene, File(outDir, "engines_scrolled_dark.png"))
             val bottomText = allNodes(scene).joinToString(" ") { it.allText() }
             assertTrue(bottomText.contains("هوشمندی و ابزارها"))
             assertTrue(bottomText.contains("اسکنر آی‌پی تمیز"))
-            scrollable.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, -900f)
+            assertTrue(bottomText.contains("ساخت پروکسی تلگرام روی کلادفلر"))
+            scrollable.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, -1300f)
             renderFrame(scene)
 
             dark = false
@@ -348,6 +357,14 @@ class EnginesUiBlackdeyTest {
             assertTrue(DesktopBackDispatcher.dispatchBack())
             renderFrame(scene)
             assertFalse(allNodes(scene).any { it.allText().contains("سرورهای Cloudflare WARP") })
+
+            // Open Argo VPN gear subpage & verify bundled counts + tabs, then return
+            assertTrue(clickNode(scene, "تنظیمات Argo VPN"))
+            renderFrame(scene, File(outDir, "engines_argo_detail.png"))
+            val argoText = allNodes(scene).joinToString(" ") { it.allText() }
+            assertTrue(argoText.contains("Argo") || argoText.contains("آرگو"))
+            assertTrue(DesktopBackDispatcher.dispatchBack())
+            renderFrame(scene)
 
             // Motion Off and Medium modes render cleanly without error
             motion = MotionPolicy(AnimationMode.Medium)

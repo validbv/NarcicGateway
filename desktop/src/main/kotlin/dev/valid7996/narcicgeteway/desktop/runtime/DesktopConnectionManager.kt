@@ -69,6 +69,8 @@ class DesktopConnectionManager(
     private val outerSingBoxDriver = SingBoxDriver()
     private var sshController: SshController? = null
     @Volatile private var tunnelBearRelay: dev.valid7996.narcicgeteway.domain.tunnelbear.OpenVpnSplitRelay? = null
+    @Volatile private var protonRelay: dev.valid7996.narcicgeteway.domain.proton.ProtonRelayHandle? = null
+    @Volatile private var argoKeepaliveJob: Job? = null
 
     private val tunController = TunController()
     private var monitorJob: Job? = null
@@ -483,6 +485,86 @@ class DesktopConnectionManager(
                 VpnManager.setActiveKind(VpnManager.KIND_CROSS_CHAIN)
                 executeCrossChain(plan, settings)
             }
+
+            is DesktopPlanner.Plan.Proton -> {
+                VpnManager.setActiveKind(VpnManager.KIND_PROTON)
+                val relay = runCatching {
+                    dev.valid7996.narcicgeteway.domain.proton.ProtonStealthRelay(
+                        proton = plan.profile,
+                        mode = dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.settings.value.transportMode,
+                        socksProxyPort = null,
+                    )
+                }.getOrElse { err ->
+                    return Result.failure(IllegalStateException("Proton Stealth relay failed: ${err.message}", err))
+                }
+                protonRelay = relay
+                val sentinel = "127.0.0.1:${DesktopPlanner.PROTON_RELAY_SENTINEL_PORT}"
+                val rewritten = plan.xrayTemplateJson.replace(sentinel, "127.0.0.1:${relay.localUdpPort}")
+                val prepared = xrayDriver.prepareConfig(
+                    rawConfigJson = rewritten,
+                    preferredSocksPort = plan.socksPort,
+                    preferredHttpPort = plan.httpPort,
+                    allowLan = settings.proxySharing,
+                )
+                val bypass = buildSet {
+                    plan.profile.entryIp.trim().takeIf { it.isNotEmpty() }?.let(::add)
+                    plan.profile.entryIpv6?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+                }
+                xrayDriver.start(prepared).map {
+                    EndpointResult(
+                        remark = plan.remark,
+                        socksPort = prepared.socksPort,
+                        httpPort = prepared.httpPort,
+                        bypassHosts = bypass,
+                    )
+                }
+            }
+
+            is DesktopPlanner.Plan.Argo -> {
+                VpnManager.setActiveKind(VpnManager.KIND_ARGO)
+                val rawConfigJson = runCatching {
+                    val prep = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.prepareXrayConfigAction
+                    if (prep != null) {
+                        kotlinx.coroutines.runBlocking {
+                            prep(plan.profile, plan.options, plan.fallbackProfiles)
+                        }
+                    } else {
+                        dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.buildXrayConfigJson(
+                            profile = plan.profile,
+                            options = plan.options,
+                        )
+                    }
+                }.getOrElse { err ->
+                    return Result.failure(IllegalStateException(err.message ?: "Argo session startup failed", err))
+                }
+                val prepared = xrayDriver.prepareConfig(
+                    rawConfigJson = rawConfigJson,
+                    preferredSocksPort = plan.socksPort,
+                    preferredHttpPort = plan.httpPort,
+                    allowLan = settings.proxySharing,
+                )
+                xrayDriver.start(prepared).map {
+                    startArgoKeepaliveLoop(prepared.socksPort)
+                    EndpointResult(
+                        remark = plan.remark,
+                        socksPort = prepared.socksPort,
+                        httpPort = prepared.httpPort,
+                        bypassHosts = ServerEndpointExtractor.extractHosts(rawConfigJson),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun startArgoKeepaliveLoop(socksPort: Int) {
+        argoKeepaliveJob?.cancel()
+        argoKeepaliveJob = scope.launch(Dispatchers.IO) {
+            while (true) {
+                delay(10L * 60_000L)
+                runCatching {
+                    dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.sendKeepaliveAction?.invoke(socksPort)
+                }
+            }
         }
     }
 
@@ -631,7 +713,7 @@ class DesktopConnectionManager(
 
                 // Check unexpected process / OS tunnel drop
                 val died = when (kind) {
-                    VpnManager.KIND_XRAY, VpnManager.KIND_MHRV -> !xrayDriver.isAlive()
+                    VpnManager.KIND_XRAY, VpnManager.KIND_MHRV, VpnManager.KIND_PROTON, VpnManager.KIND_ARGO -> !xrayDriver.isAlive()
                     VpnManager.KIND_SNISPOOF -> !xrayDriver.isAlive() || !sniSpoofDriver.isAlive()
                     VpnManager.KIND_SINGBOX, VpnManager.KIND_OPENCONNECT -> !singBoxDriver.isAlive()
                     VpnManager.KIND_PSIPHON -> !psiphonDriver.isAlive()
@@ -686,6 +768,11 @@ class DesktopConnectionManager(
         sshController = null
         runCatching { tunnelBearRelay?.close() }
         tunnelBearRelay = null
+        runCatching { protonRelay?.close() }
+        protonRelay = null
+        argoKeepaliveJob?.cancel()
+        argoKeepaliveJob = null
+        dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.setActiveSession(null)
         runCatching { outerTorDriver.stop() }
         runCatching { outerXrayDriver.stop() }
         runCatching { outerSingBoxDriver.stop() }

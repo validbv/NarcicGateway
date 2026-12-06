@@ -389,6 +389,7 @@ class MainActivity : ComponentActivity() {
                     dev.valid7996.narcicgeteway.ui.OpenConnectSsoDialog()
                     dev.valid7996.narcicgeteway.ui.NarcissusWebSignInDialog()
                     dev.valid7996.narcicgeteway.ui.TunnelBearWebSignUpDialog()
+                    dev.valid7996.narcicgeteway.ui.ProtonWebAuthDialog()
                 }
             }
         }

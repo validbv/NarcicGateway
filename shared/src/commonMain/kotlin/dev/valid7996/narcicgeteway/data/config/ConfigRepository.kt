@@ -119,6 +119,14 @@ class ConfigRepository(private val store: KeyValueStore) {
         }
 
         val sshLines = trimmed.lines().map { it.trim() }.filter { SshLink.isSshLink(it) }
+        if (dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.isArgoBridgeText(trimmed)) {
+            val action = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.importCustomTextAction
+            if (action != null) {
+                val res = kotlinx.coroutines.runBlocking { action(trimmed, dev.valid7996.narcicgeteway.domain.argo.ArgoProfile.KIND_BRIDGE) }
+                val count = res.getOrNull()?.let { it.bridges + it.falcons } ?: 0
+                if (count > 0) return@runCatching count
+            }
+        }
         if (sshLines.isNotEmpty()) {
             var added = 0
             sshLines.forEach { line ->
@@ -1102,7 +1110,7 @@ class ConfigRepository(private val store: KeyValueStore) {
     }
 
     fun shareLinkOf(profile: VpnProfile): String? {
-        if (profile.isLocked || isDefaultSubscription(profile.subscriptionId)) return null
+        if (profile.isLocked || (isDefaultSubscription(profile.subscriptionId) && !profile.isOutline)) return null
         val src = profile.source
         val memberIds = when (src) {
             is ProfileSource.ProxyChain -> src.memberIds
@@ -1139,6 +1147,8 @@ class ConfigRepository(private val store: KeyValueStore) {
             is ProfileSource.Windscribe -> { addWindscribe(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.Geph -> { addGeph(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.Warp -> { addWarp(src.settings, name, subscriptionId = subscriptionId); 1 }
+            is ProfileSource.Proton -> { upsertProtonServers(listOf(src.settings)); 1 }
+            is ProfileSource.Argo -> { upsertArgoServers(listOf(src.settings)); 1 }
             is ProfileSource.ProxyChain, is ProfileSource.CrossChain -> {
                 val ids = payload.members.map { link ->
                     val before = _profiles.value.map { it.id }.toSet()
@@ -1357,6 +1367,17 @@ class ConfigRepository(private val store: KeyValueStore) {
     }
 
     fun remove(id: String) {
+        val removed = profile(id)
+        if (removed?.isOutline == true) {
+            dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.addTombstones(listOf(id))
+        }
+        if (removed?.isArgo == true) {
+            removed.argoSettings()?.endpointId?.let { epId ->
+                dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.updateSettings { st ->
+                    st.copy(removedIds = st.removedIds + epId)
+                }
+            }
+        }
         _profiles.value = _profiles.value.filterNot { it.id == id }
 
         scrubChainMember(id)
@@ -2617,6 +2638,361 @@ class ConfigRepository(private val store: KeyValueStore) {
         return count
     }
 
+    /** Seeds curated Shadowmere Outline servers (idempotent, respects tombstones). */
+    fun ensureBuiltInOutlineServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_OUTLINE }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_OUTLINE }
+        val now = currentTimeMillis()
+        val tombstones = dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.settings.value.tombstones
+        val desired = if (existingServers.isEmpty()) {
+            dev.valid7996.narcicgeteway.domain.outline.OutlineBuiltInServers
+                .defaultProfiles(addedAt = now, subscriptionId = DEFAULT_SUB_OUTLINE)
+                .filterNot { it.id in tombstones }
+        } else {
+            emptyList()
+        }
+        if (desired.isNotEmpty()) {
+            val ids = desired.map { it.id }.toHashSet()
+            _profiles.value = _profiles.value.filterNot { it.id in ids } + desired
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_OUTLINE }
+        val sub = Subscription(
+            id = DEFAULT_SUB_OUTLINE,
+            name = dev.valid7996.narcicgeteway.domain.outline.OutlineBuiltInServers.SUBSCRIPTION_NAME,
+            url = "outline://shadowmere.xyz",
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_OUTLINE) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return desired.size
+    }
+
+    /** Merges newly fetched Outline servers into the built-in Outline group, respecting tombstones & favorites. */
+    fun mergeOutlineServers(
+        incoming: List<dev.valid7996.narcicgeteway.domain.outline.OutlineParsedServer>,
+        now: Long = currentTimeMillis(),
+    ): Triple<Int, Int, Int> {
+        val prevIds = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_OUTLINE }.map { it.id }.toHashSet()
+        val settings = dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.settings.value
+        val merged = dev.valid7996.narcicgeteway.domain.outline.OutlineBuiltInServers.mergeProfiles(
+            existingAll = _profiles.value,
+            incoming = incoming,
+            tombstones = settings.tombstones,
+            favorites = settings.favorites,
+            now = now,
+            subscriptionId = DEFAULT_SUB_OUTLINE,
+        )
+        _profiles.value = merged
+        persistProfiles()
+        val outlineAfter = merged.filter { it.subscriptionId == DEFAULT_SUB_OUTLINE }
+        val addedCount = outlineAfter.count { it.id !in prevIds }
+        val updatedCount = incoming.size.coerceAtMost(outlineAfter.size)
+        updateOutlineSubscriptionMeta(now, outlineAfter.size)
+        return Triple(addedCount, updatedCount, outlineAfter.size)
+    }
+
+    /** Adds or updates user-pasted `ss://` or `ssconf://` Outline keys and keeps them across list refreshes. */
+    fun upsertUserOutlineServers(
+        items: List<dev.valid7996.narcicgeteway.domain.outline.OutlineParsedServer>,
+        now: Long = currentTimeMillis(),
+    ): List<String> {
+        if (items.isEmpty()) return emptyList()
+        val existingById = _profiles.value.associateBy { it.id }
+        val newProfiles = items.map { item ->
+            val pid = dev.valid7996.narcicgeteway.domain.outline.OutlineBuiltInServers.profileIdFor(item.serverId)
+            val old = existingById[pid]
+            dev.valid7996.narcicgeteway.domain.outline.OutlineBuiltInServers.toProfile(
+                parsed = item,
+                addedAt = now,
+                subscriptionId = DEFAULT_SUB_OUTLINE,
+                existing = old,
+            )
+        }
+        val replaceIds = newProfiles.map { it.id }.toHashSet()
+        _profiles.value = newProfiles + _profiles.value.filterNot { it.id in replaceIds }
+        persistProfiles()
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_OUTLINE }
+        updateOutlineSubscriptionMeta(now, count)
+        return newProfiles.map { it.id }
+    }
+
+    /** Updates direct/WARP-carrier status and consecutive failure count after testing an Outline server. */
+    fun updateOutlineViaCf(profileId: String, viaCf: Boolean, latencyMs: Int?) {
+        var changed = false
+        _profiles.value = _profiles.value.map { p ->
+            if (p.id != profileId) return@map p
+            val o = p.outlineSettings() ?: return@map p
+            val ok = latencyMs != null && latencyMs > 0
+            val nextFails = if (ok) 0 else o.fails + 1
+            val nextViaCf = if (ok) viaCf else o.viaCf
+            val nextLabel = buildString {
+                append(o.method)
+                if (nextViaCf) append(" · WARP")
+                else if (o.prefix) append(" · prefix")
+            }
+            changed = true
+            p.copy(
+                transportLabel = nextLabel,
+                source = ProfileSource.Outline(o.copy(viaCf = nextViaCf, fails = nextFails)),
+                lastPingMs = latencyMs ?: p.lastPingMs,
+            )
+        }
+        if (changed) persistProfiles()
+    }
+
+    /** Removes non-favorite failed Outline servers, recording tombstones, and returns removed profiles for undo. */
+    fun removeDeadOutlineServers(): List<VpnProfile> {
+        val favorites = dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.settings.value.favorites
+        val dead = _profiles.value.filter { p ->
+            p.subscriptionId == DEFAULT_SUB_OUTLINE &&
+                p.id !in favorites &&
+                p.lastPingMs != null &&
+                p.lastPingMs <= 0 &&
+                p.outlineSettings()?.userAdded != true
+        }
+        if (dead.isEmpty()) return emptyList()
+        val deadIds = dead.map { it.id }.toHashSet()
+        dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.addTombstones(deadIds)
+        _profiles.value = _profiles.value.filterNot { it.id in deadIds }
+        if (_activeId.value in deadIds) setActive(_profiles.value.firstOrNull { it.isOutline }?.id ?: _profiles.value.firstOrNull()?.id)
+        persistProfiles()
+        updateOutlineSubscriptionMeta(currentTimeMillis(), _profiles.value.count { it.subscriptionId == DEFAULT_SUB_OUTLINE })
+        return dead
+    }
+
+    /** Restores Outline profiles after an undo action and clears their tombstones. */
+    fun restoreOutlineServers(profiles: List<VpnProfile>) {
+        if (profiles.isEmpty()) return
+        val ids = profiles.map { it.id }.toHashSet()
+        dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.removeTombstones(ids)
+        _profiles.value = _profiles.value.filterNot { it.id in ids } + profiles
+        persistProfiles()
+        updateOutlineSubscriptionMeta(currentTimeMillis(), _profiles.value.count { it.subscriptionId == DEFAULT_SUB_OUTLINE })
+    }
+
+    private fun updateOutlineSubscriptionMeta(now: Long, count: Int) {
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_OUTLINE }
+        val sub = Subscription(
+            id = DEFAULT_SUB_OUTLINE,
+            name = dev.valid7996.narcicgeteway.domain.outline.OutlineBuiltInServers.SUBSCRIPTION_NAME,
+            url = "outline://shadowmere.xyz",
+            enabled = true,
+            lastUpdated = now,
+            serverCount = count,
+        )
+        _subscriptions.value = if (!hasSub) {
+            listOf(sub) + subs
+        } else {
+            subs.map { if (it.id == DEFAULT_SUB_OUTLINE) it.copy(lastUpdated = now, serverCount = count) else it }
+        }
+        persistSubscriptions()
+    }
+
+    /** Inserts or refreshes Proton VPN profiles under [DEFAULT_SUB_PROTON], preserving pings & stats. */
+    fun upsertProtonServers(
+        servers: List<dev.valid7996.narcicgeteway.domain.proton.ProtonProfile>,
+        replaceExisting: Boolean = false,
+    ): Int {
+        if (servers.isEmpty() && !replaceExisting) return 0
+        val now = currentTimeMillis()
+        val existing = _profiles.value
+        val existingProtonById = existing.filter { it.subscriptionId == DEFAULT_SUB_PROTON }.associateBy { it.id }
+        val nonProton = existing.filterNot { it.subscriptionId == DEFAULT_SUB_PROTON }
+        val incomingProfiles = servers.map { s ->
+            val id = dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.profileIdFor(s.entryIp, s.logicalName)
+            dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.toProfile(
+                settings = s,
+                addedAt = now,
+                subscriptionId = DEFAULT_SUB_PROTON,
+                existing = existingProtonById[id],
+            )
+        }
+        val incomingIds = incomingProfiles.map { it.id }.toHashSet()
+        val keptProton = if (replaceExisting) {
+            emptyList()
+        } else {
+            existing.filter { it.subscriptionId == DEFAULT_SUB_PROTON && it.id !in incomingIds }
+        }
+        _profiles.value = nonProton.filterNot { it.id in incomingIds } + keptProton + incomingProfiles
+        persistProfiles()
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_PROTON }
+        updateProtonSubscriptionMeta(now, count)
+        if (_activeId.value == null || profile(_activeId.value!!) == null) {
+            setActive(_profiles.value.firstOrNull { it.isProton }?.id ?: _profiles.value.firstOrNull()?.id)
+        }
+        return incomingProfiles.size
+    }
+
+    /** Clears all Proton VPN profiles and the built-in Proton group on sign-out. */
+    fun clearProtonServers() {
+        val currentActive = _activeId.value
+        _profiles.value = _profiles.value.filterNot { it.subscriptionId == DEFAULT_SUB_PROTON || it.isProton }
+        persistProfiles()
+        _subscriptions.value = loadSubscriptions().filterNot { it.id == DEFAULT_SUB_PROTON }
+        persistSubscriptions()
+        if (currentActive != null && profile(currentActive) == null) {
+            setActive(_profiles.value.firstOrNull()?.id)
+        }
+    }
+
+    private fun updateProtonSubscriptionMeta(now: Long, count: Int) {
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_PROTON }
+        val sub = Subscription(
+            id = DEFAULT_SUB_PROTON,
+            name = dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.SIGN_IN_URL,
+            enabled = true,
+            lastUpdated = now,
+            serverCount = count,
+        )
+        _subscriptions.value = if (!hasSub) {
+            listOf(sub) + subs
+        } else {
+            subs.map { if (it.id == DEFAULT_SUB_PROTON) it.copy(lastUpdated = now, serverCount = count) else it }
+        }
+        persistSubscriptions()
+    }
+
+    /** Seeds the bundled ArgoVPN bridges, falcons, and public servers once if missing. */
+    fun ensureBuiltInArgoServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_ARGO }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_ARGO }
+        if (existingServers.isNotEmpty() && hasSub) return 0
+
+        val st = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.settings.value
+        val customArgo = existingServers.mapNotNull { it.argoSettings() }.filter { it.userAdded }
+        val seeded = if (existingServers.isEmpty()) {
+            dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.buildVpnProfiles(
+                settings = st,
+                existingCustom = customArgo,
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            val ids = seeded.map { it.id }.toHashSet()
+            _profiles.value = _profiles.value.filterNot { it.id in ids } + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_ARGO }
+        if (!hasSub) {
+            val now = currentTimeMillis()
+            val sub = Subscription(
+                id = DEFAULT_SUB_ARGO,
+                name = dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.SUBSCRIPTION_TITLE,
+                url = dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.SUBSCRIPTION_URL,
+                enabled = true,
+                lastUpdated = now,
+                serverCount = count,
+            )
+            _subscriptions.value = listOf(sub) + existingSubs
+            persistSubscriptions()
+        } else if (seeded.isNotEmpty()) {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_ARGO) it.copy(serverCount = count) else it
+            }
+            persistSubscriptions()
+        }
+        return seeded.size
+    }
+
+    /** Merges newly harvested or manually imported ArgoVPN endpoints under [DEFAULT_SUB_ARGO]. */
+    fun upsertArgoServers(
+        servers: List<dev.valid7996.narcicgeteway.domain.argo.ArgoProfile>,
+        replaceExisting: Boolean = false,
+    ): Int {
+        if (servers.isEmpty() && !replaceExisting) return 0
+        val now = currentTimeMillis()
+        val existing = _profiles.value
+        val existingByEpId = existing
+            .filter { it.subscriptionId == DEFAULT_SUB_ARGO }
+            .mapNotNull { vp -> vp.argoSettings()?.let { it.endpointId to vp } }
+            .toMap()
+        val nonArgo = existing.filterNot { it.subscriptionId == DEFAULT_SUB_ARGO }
+        val argoSettings = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.settings.value
+
+        val incomingMerged = LinkedHashMap<String, VpnProfile>()
+        if (!replaceExisting) {
+            existing.filter { it.subscriptionId == DEFAULT_SUB_ARGO }.forEach { vp ->
+                vp.argoSettings()?.let { incomingMerged[it.endpointId] = vp }
+            }
+        }
+        for (rawEp in servers) {
+            val ep = rawEp.normalized()
+            if (ep.endpointId in argoSettings.removedIds) continue
+            val prevVp = existingByEpId[ep.endpointId]
+            val prevEp = prevVp?.argoSettings()
+            val combinedEp = if (prevEp == null) {
+                ep
+            } else {
+                ep.copy(
+                    v0 = maxOf(ep.v0, prevEp.v0),
+                    cc0 = ep.cc0.ifBlank { prevEp.cc0 },
+                    ip0 = ep.ip0.ifBlank { prevEp.ip0 },
+                    seen = maxOf(ep.seen, prevEp.seen),
+                    userAdded = ep.userAdded || prevEp.userAdded,
+                    headers = ep.headers.ifEmpty { prevEp.headers },
+                )
+            }
+            incomingMerged[combinedEp.endpointId] =
+                dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.toVpnProfile(
+                    argo = combinedEp,
+                    probe = argoSettings.results[combinedEp.endpointId],
+                    existing = prevVp,
+                )
+        }
+        val finalArgo = incomingMerged.values.sortedWith(
+            compareByDescending<VpnProfile> { (it.lastPingMs ?: -1) > 0 }
+                .thenBy { val p = it.lastPingMs ?: -1; if (p > 0) p else Int.MAX_VALUE }
+                .thenByDescending { (it.argoSettings()?.v0 ?: 0L) > 0L }
+                .thenByDescending { it.argoSettings()?.seen ?: 0L },
+        )
+        val finalIds = finalArgo.map { it.id }.toHashSet()
+        _profiles.value = nonArgo.filterNot { it.id in finalIds } + finalArgo
+        persistProfiles()
+        updateArgoSubscriptionMeta(now, finalArgo.size)
+        return servers.size
+    }
+
+    /** Updates ping/country fields for already-stored Argo profiles without replacing non-Argo items. */
+    fun updateArgoProbeStates(updatedArgoProfiles: List<VpnProfile>) {
+        if (updatedArgoProfiles.isEmpty()) return
+        val byId = updatedArgoProfiles.associateBy { it.id }
+        _profiles.value = _profiles.value.map { vp -> byId[vp.id] ?: vp }
+        persistProfiles()
+    }
+
+    private fun updateArgoSubscriptionMeta(now: Long, count: Int) {
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_ARGO }
+        val sub = Subscription(
+            id = DEFAULT_SUB_ARGO,
+            name = dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.SUBSCRIPTION_TITLE,
+            url = dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.SUBSCRIPTION_URL,
+            enabled = true,
+            lastUpdated = now,
+            serverCount = count,
+        )
+        _subscriptions.value = if (!hasSub) {
+            listOf(sub) + subs
+        } else {
+            subs.map { if (it.id == DEFAULT_SUB_ARGO) it.copy(lastUpdated = now, serverCount = count) else it }
+        }
+        persistSubscriptions()
+    }
+
     /** Seeds the default Geph auto-select entry so Geph shows immediately inside the Engines tab. */
     fun ensureBuiltInGephServers(): Int {
         val existingSubs = loadSubscriptions().toMutableList()
@@ -2993,6 +3369,12 @@ class ConfigRepository(private val store: KeyValueStore) {
 
         const val DEFAULT_SUB_WARP = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.SUBSCRIPTION_ID
 
+        const val DEFAULT_SUB_OUTLINE = dev.valid7996.narcicgeteway.domain.outline.OutlineBuiltInServers.SUBSCRIPTION_ID
+
+        const val DEFAULT_SUB_PROTON = dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.SUBSCRIPTION_ID
+
+        const val DEFAULT_SUB_ARGO = dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.SUBSCRIPTION_ID
+
         val ENGINE_SUBSCRIPTION_IDS: Set<String> = setOf(
             DEFAULT_SUB_FIREFOX_VPN,
             DEFAULT_SUB_URNW,
@@ -3000,10 +3382,13 @@ class ConfigRepository(private val store: KeyValueStore) {
             DEFAULT_SUB_WINDSCRIBE,
             DEFAULT_SUB_GEPH,
             DEFAULT_SUB_WARP,
+            DEFAULT_SUB_OUTLINE,
+            DEFAULT_SUB_PROTON,
+            DEFAULT_SUB_ARGO,
         )
 
         val DEFAULT_SUB_IDS: Set<String> by lazy {
-            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH + DEFAULT_SUB_WARP
+            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH + DEFAULT_SUB_WARP + DEFAULT_SUB_OUTLINE + DEFAULT_SUB_PROTON + DEFAULT_SUB_ARGO
         }
 
         fun isEngineSubscription(id: String?): Boolean {
@@ -3018,6 +3403,9 @@ class ConfigRepository(private val store: KeyValueStore) {
                 profile.isWindscribe ||
                 profile.isGeph ||
                 profile.isWarp ||
+                profile.isOutline ||
+                profile.isProton ||
+                profile.isArgo ||
                 isEngineSubscription(profile.subscriptionId)
 
         const val VAULT_SUB_ID_PREFIX = "vault:"

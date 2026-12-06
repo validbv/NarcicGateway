@@ -87,6 +87,21 @@ class DesktopPlanner(
         data class Narcissus(val remark: String, val profile: NarcissusProfile, val socksPort: Int) : Plan
         data class Geph(val remark: String, val profile: dev.valid7996.narcicgeteway.domain.config.GephProfile, val socksPort: Int) : Plan
         data class Warp(val remark: String, val profile: dev.valid7996.narcicgeteway.domain.config.WarpProfile, val socksPort: Int) : Plan
+        data class Proton(
+            val remark: String,
+            val profile: dev.valid7996.narcicgeteway.domain.proton.ProtonProfile,
+            val xrayTemplateJson: String,
+            val socksPort: Int,
+            val httpPort: Int,
+        ) : Plan
+        data class Argo(
+            val remark: String,
+            val profile: dev.valid7996.narcicgeteway.domain.argo.ArgoProfile,
+            val options: dev.valid7996.narcicgeteway.domain.config.XrayJsonBuilder.BuildOptions,
+            val fallbackProfiles: List<dev.valid7996.narcicgeteway.domain.argo.ArgoProfile>,
+            val socksPort: Int,
+            val httpPort: Int,
+        ) : Plan
         data class NeedsNarcissusAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
         data class NeedsTunnelBearAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
         data class NeedsWindscribeAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
@@ -244,6 +259,32 @@ class DesktopPlanner(
         }
 
         val geoReady = geoAssets.allPresent()
+        profile.protonSettings()?.let { proton ->
+            val options = settings.buildOptions(geoReady, isCarrier, profile)
+            val xrayTemplate = dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.buildWireGuardXrayJson(
+                proton = proton,
+                endpointHost = "127.0.0.1",
+                endpointPort = PROTON_RELAY_SENTINEL_PORT,
+                options = options,
+            )
+            return Plan.Proton(displayName, proton, xrayTemplate, socksPort, httpPort)
+        }
+        profile.argoSettings()?.let { argo ->
+            val options = settings.buildOptions(geoReady, isCarrier, profile)
+            val fallback = if (isCarrier) {
+                emptyList()
+            } else {
+                configRepository.profiles.value
+                    .filter { it.isArgo }
+                    .sortedWith(
+                        compareByDescending<VpnProfile> { (it.lastPingMs ?: -1) > 0 }
+                            .thenBy { val p = it.lastPingMs ?: -1; if (p > 0) p else Int.MAX_VALUE }
+                            .thenByDescending { (it.argoSettings()?.v0 ?: 0L) > 0L },
+                    )
+                    .mapNotNull { it.argoSettings() }
+            }
+            return Plan.Argo(displayName, argo, options, fallback, socksPort, httpPort)
+        }
         profile.sniSpoofSettings()?.let { sni ->
             val options = settings.buildOptions(geoReady, isCarrier, profile)
             val xrayConfigJson = profile.toXrayConfigJson(options, forSpeedtest = false)
@@ -408,5 +449,9 @@ class DesktopPlanner(
         is ServerlessHopException -> e.message ?: "Invalid serverless hop"
         is AutoSelectNoMembersException -> "No eligible servers in Auto-Select group"
         else -> e.message ?: "Invalid configuration"
+    }
+
+    companion object {
+        const val PROTON_RELAY_SENTINEL_PORT = 51829
     }
 }

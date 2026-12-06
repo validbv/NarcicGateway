@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -105,18 +108,33 @@ internal fun Modifier.blackdeyCard(
 @Composable
 internal fun Modifier.tactilePressClick(
     motion: MotionPolicy,
-    pressedScale: Float = 0.985f,
+    pressedScale: Float = 0.97f,
     enabled: Boolean = true,
     role: Role? = null,
+    hapticOnClick: Boolean = false,
     onClick: () -> Unit,
 ): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val overlayAlpha by animateFloatAsState(
-        targetValue = if (pressed && enabled && !motion.isOff) {
-            if (pressedScale <= 0.92f) 0.12f else 0.05f
+    val hovered by interaction.collectIsHoveredAsState()
+    val haptics = LocalHapticFeedback.current
+    val clampedPressed = pressedScale.coerceIn(0.94f, 0.995f)
+    val targetScale = if (pressed && enabled && !motion.isOff) clampedPressed else 1f
+    val scale by animateFloatAsState(
+        targetValue = targetScale,
+        animationSpec = if (motion.isOff) {
+            snap()
         } else {
-            0f
+            tween(durationMillis = motion.pressDurationMs, easing = MotionPolicy.EaseOutExpo)
+        },
+        label = "pressScale",
+    )
+    val overlayAlpha by animateFloatAsState(
+        targetValue = when {
+            !enabled || motion.isOff -> 0f
+            pressed -> if (pressedScale <= 0.92f) 0.11f else 0.05f
+            hovered -> 0.03f
+            else -> 0f
         },
         animationSpec = if (motion.isOff) {
             snap()
@@ -126,12 +144,21 @@ internal fun Modifier.tactilePressClick(
         label = "pressOverlay",
     )
     return this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
         .clickable(
             interactionSource = interaction,
             indication = ripple(),
             enabled = enabled,
             role = role,
-            onClick = onClick,
+            onClick = {
+                if (hapticOnClick) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                onClick()
+            },
         )
         .background(Color.Gray.copy(alpha = overlayAlpha))
 }

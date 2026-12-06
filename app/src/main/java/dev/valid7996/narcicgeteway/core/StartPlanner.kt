@@ -187,6 +187,7 @@ class StartPlanner(context: Context) {
         )
         is dev.valid7996.narcicgeteway.domain.config.AutoSelectNoMembersException ->
             appContext.getString(R.string.auto_no_members)
+        is IllegalStateException -> e.message?.takeIf { it.isNotBlank() } ?: appContext.getString(R.string.config_invalid)
         else -> appContext.getString(R.string.config_invalid)
     }
 
@@ -205,6 +206,8 @@ class StartPlanner(context: Context) {
         profile.urNetworkSettings() != null -> VpnManager.KIND_URNW
         profile.gephSettings() != null -> VpnManager.KIND_GEPH
         profile.warpSettings() != null -> VpnManager.KIND_WARP
+        profile.protonSettings() != null -> VpnManager.KIND_PROTON
+        profile.argoSettings() != null -> VpnManager.KIND_ARGO
         profile.isTor -> VpnManager.KIND_TOR
         profile.sshSettings() != null -> VpnManager.KIND_SSH
         profile.sniSpoofSettings() != null -> VpnManager.KIND_SNISPOOF
@@ -344,6 +347,22 @@ class StartPlanner(context: Context) {
         }
         val geoReady = GeoAssetsRepository(appContext).allPresent()
         val settings = settingsRepository.settings.value
+        profile.protonSettings()?.let { proton ->
+            val options = settings.buildOptions(geoReady, carrier)
+            val xray = dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.buildWireGuardXrayJson(
+                proton = proton,
+                endpointHost = "127.0.0.1",
+                endpointPort = PROTON_RELAY_SENTINEL_PORT,
+                options = options,
+            )
+            val protonJson = kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.proton.ProtonProfile.serializer(), proton,
+            )
+            return org.json.JSONObject().apply {
+                put("proton", org.json.JSONObject(protonJson))
+                put("xray", org.json.JSONObject(xray))
+            }.toString()
+        }
         profile.windscribeSettings()?.let { ws ->
             return try {
                 kotlinx.coroutines.runBlocking {
@@ -358,6 +377,27 @@ class StartPlanner(context: Context) {
                 }
             } catch (e: dev.valid7996.narcicgeteway.domain.windscribe.WindscribeException) {
                 throw IllegalStateException(e.message, e)
+            }
+        }
+        profile.argoSettings()?.let { argo ->
+            val options = settings.buildOptions(geoReady, carrier, profile)
+            val fallback = if (carrier) {
+                emptyList()
+            } else {
+                configRepository.profiles.value
+                    .filter { it.isArgo }
+                    .sortedWith(
+                        compareByDescending<VpnProfile> { (it.lastPingMs ?: -1) > 0 }
+                            .thenBy { val p = it.lastPingMs ?: -1; if (p > 0) p else Int.MAX_VALUE }
+                            .thenByDescending { (it.argoSettings()?.v0 ?: 0L) > 0L },
+                    )
+                    .mapNotNull { it.argoSettings() }
+            }
+            val prep = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.prepareXrayConfigAction
+            return if (prep != null) {
+                kotlinx.coroutines.runBlocking { prep(argo, options, fallback) }
+            } else {
+                dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.buildXrayConfigJson(argo, options = options)
             }
         }
         if (profile.isAutoSelect) {
@@ -493,6 +533,7 @@ class StartPlanner(context: Context) {
 
     companion object {
         private const val RESOLVE_BUDGET_MS = 2_500L
+        const val PROTON_RELAY_SENTINEL_PORT = 51829
 
         val PROXY_ENGINES = setOf(
             VpnManager.KIND_PSIPHON,

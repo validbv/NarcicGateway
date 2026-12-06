@@ -112,6 +112,18 @@ sealed interface ProfileSource {
     @Serializable
     @SerialName("warp")
     data class Warp(val settings: WarpProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("outline")
+    data class Outline(val settings: dev.valid7996.narcicgeteway.domain.outline.OutlineProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("proton")
+    data class Proton(val settings: dev.valid7996.narcicgeteway.domain.proton.ProtonProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("argo")
+    data class Argo(val settings: dev.valid7996.narcicgeteway.domain.argo.ArgoProfile) : ProfileSource
 }
 
 @Serializable
@@ -192,6 +204,12 @@ data class VpnProfile(
 
     val isWarp: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Warp)
 
+    val isOutline: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Outline)
+
+    val isProton: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Proton)
+
+    val isArgo: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Argo)
+
     val isTunnelBear: Boolean
         get() = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.isTunnelBearProfile(this)
 
@@ -247,7 +265,7 @@ data class VpnProfile(
 
     val isManagedTunnel: Boolean
         get() = isPsiphon || isDnsTunnel || isMasterDns || isWhiteDns || isMhrvRelay || isTor || isSsh || isSniSpoof ||
-            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork || isWindscribe || isGeph || isWarp
+            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork || isWindscribe || isGeph || isWarp || isProton || isArgo
 
     val isDnsBasedTunnel: Boolean get() = isDnsTunnel || isMasterDns || isWhiteDns
 
@@ -279,6 +297,15 @@ data class VpnProfile(
 
     fun warpSettings(): WarpProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Warp)?.settings
 
+    fun outlineSettings(): dev.valid7996.narcicgeteway.domain.outline.OutlineProfile? =
+        ((resolveUnsealed() ?: this).source as? ProfileSource.Outline)?.settings
+
+    fun protonSettings(): dev.valid7996.narcicgeteway.domain.proton.ProtonProfile? =
+        ((resolveUnsealed() ?: this).source as? ProfileSource.Proton)?.settings
+
+    fun argoSettings(): dev.valid7996.narcicgeteway.domain.argo.ArgoProfile? =
+        ((resolveUnsealed() ?: this).source as? ProfileSource.Argo)?.settings
+
     fun proxyChainSettings(): List<String>? = (source as? ProfileSource.ProxyChain)?.memberIds
 
     val isCrossChain: Boolean get() = source is ProfileSource.CrossChain
@@ -287,7 +314,8 @@ data class VpnProfile(
         get() = when (source) {
             is ProfileSource.Link, is ProfileSource.RawJson, is ProfileSource.Sealed,
             is ProfileSource.ProxyChain, is ProfileSource.SingBox,
-            is ProfileSource.Psiphon, is ProfileSource.Tor -> true
+            is ProfileSource.Psiphon, is ProfileSource.Tor,
+            is ProfileSource.Outline -> true
             else -> false
         }
 
@@ -295,14 +323,16 @@ data class VpnProfile(
         get() = when (source) {
             is ProfileSource.Tor, is ProfileSource.Psiphon -> true
             is ProfileSource.Link, is ProfileSource.RawJson, is ProfileSource.Sealed,
-            is ProfileSource.ProxyChain, is ProfileSource.SingBox -> true
+            is ProfileSource.ProxyChain, is ProfileSource.SingBox,
+            is ProfileSource.Outline -> true
             else -> false
         }
 
     val carrierRelaysUdp: Boolean
         get() = when (source) {
             is ProfileSource.Link, is ProfileSource.RawJson, is ProfileSource.Sealed,
-            is ProfileSource.ProxyChain, is ProfileSource.SingBox, is ProfileSource.Psiphon -> true
+            is ProfileSource.ProxyChain, is ProfileSource.SingBox, is ProfileSource.Psiphon,
+            is ProfileSource.Outline -> true
             else -> false
         }
 
@@ -530,6 +560,9 @@ data class VpnProfile(
         is ProfileSource.Windscribe -> NrgLink.build(name, src)
         is ProfileSource.Geph -> NrgLink.build(name, src)
         is ProfileSource.Warp -> NrgLink.build(name, src)
+        is ProfileSource.Outline -> src.settings.uri
+        is ProfileSource.Proton -> NrgLink.build(name, src)
+        is ProfileSource.Argo -> NrgLink.build(name, src)
 
         is ProfileSource.ProxyChain -> null
         is ProfileSource.CrossChain -> null
@@ -643,6 +676,30 @@ data class VpnProfile(
         is ProfileSource.Windscribe -> throw IllegalStateException("Windscribe profiles require active account session preparation")
         is ProfileSource.Geph -> throw IllegalStateException("Geph profiles do not build Xray config")
         is ProfileSource.Warp -> throw IllegalStateException("Cloudflare WARP profiles do not build Xray config")
+        is ProfileSource.Outline -> dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.buildXrayConfigJson(
+            outline = src.settings,
+            options = options,
+            forSpeedtest = forSpeedtest,
+        )
+        is ProfileSource.Proton -> dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.buildWireGuardXrayJson(
+            proton = src.settings,
+            endpointHost = src.settings.entryIp,
+            endpointPort = src.settings.wgPort,
+            options = options,
+            forSpeedtest = forSpeedtest,
+        )
+        is ProfileSource.Argo -> {
+            val action = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.prepareXrayConfigAction
+            if (action != null) {
+                kotlinx.coroutines.runBlocking { action(src.settings, options, emptyList()) }
+            } else {
+                dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.buildXrayConfigJson(
+                    profile = src.settings,
+                    options = options,
+                    forSpeedtest = forSpeedtest,
+                )
+            }
+        }
         is ProfileSource.Tor -> throw IllegalStateException("Tor profiles do not build Xray config")
         is ProfileSource.Ssh -> throw IllegalStateException("SSH profiles do not build Xray config")
 
@@ -728,6 +785,9 @@ data class VpnProfile(
             is ProfileSource.Windscribe -> "Windscribe"
             is ProfileSource.Geph -> "Geph"
             is ProfileSource.Warp -> "Cloudflare WARP"
+            is ProfileSource.Outline -> "Outline"
+            is ProfileSource.Proton -> "Proton VPN"
+            is ProfileSource.Argo -> "Argo VPN"
             is ProfileSource.MhrvRelay -> "MHRV"
             is ProfileSource.CrossChain -> ENGINE_CHAIN
             is ProfileSource.AutoSelect -> ENGINE_AUTO

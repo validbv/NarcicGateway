@@ -62,6 +62,8 @@ import dev.valid7996.narcicgeteway.domain.geph.GephRuntime
 import dev.valid7996.narcicgeteway.domain.geph.LocalGephActions
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
+import dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime
+import dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime
 import dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime
 import dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime
 import dev.valid7996.narcicgeteway.domain.warp.LocalWarpActions
@@ -76,12 +78,16 @@ import dev.valid7996.narcicgeteway.ui.narcissus.NarcissusBannerBox
 import dev.valid7996.narcicgeteway.ui.narcissus.NarcissusCoreSettingsSection
 import dev.valid7996.narcicgeteway.ui.narcissus.NarcissusStatusBanners
 import dev.valid7996.narcicgeteway.ui.narcissus.rememberNarcissusManagementState
+import dev.valid7996.narcicgeteway.ui.outline.OutlineManagementPanel
+import dev.valid7996.narcicgeteway.ui.proton.PROTON_ACCENT
+import dev.valid7996.narcicgeteway.ui.proton.ProtonManagementPanel
 import dev.valid7996.narcicgeteway.ui.platform.BackHandler
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
 import dev.valid7996.narcicgeteway.ui.servers.LocalNarcissusActions
 import dev.valid7996.narcicgeteway.ui.servers.LocalUrnetworkActions
 import dev.valid7996.narcicgeteway.ui.servers.UrnetworkLocationUi
 import dev.valid7996.narcicgeteway.ui.settings.IpScannerSheet
+import dev.valid7996.narcicgeteway.ui.settings.TelegramProxySheet
 import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.MotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.NaturalPalette
@@ -99,6 +105,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private val OUTLINE_ACCENT = Color(0xFF10B981)
+
 enum class BuiltInEngineKind(
     val title: String,
     val subtitle: String,
@@ -110,6 +118,9 @@ enum class BuiltInEngineKind(
     Firefox("Firefox VPN", "HTTP/3 · Fastly MASQUE", NARCISSUS_ACCENT),
     Urnetwork("URnetwork", "۳۰ گیگ روزانه رایگان", URNETWORK_ACCENT),
     TunnelBear("TunnelBear", "OpenVPN TCP 7011 Split", TUNNELBEAR_ACCENT),
+    Outline("Outline", "Shadowmere · ss:// · WARP", OUTLINE_ACCENT),
+    Proton("Proton VPN", "Stealth TLS 443 · WireGuard", PROTON_ACCENT),
+    Argo("Argo VPN", "Bridges · Falcons · Clean IP", dev.valid7996.narcicgeteway.ui.argo.ARGO_ACCENT),
 }
 
 fun engineKindForProfile(profile: VpnProfile?): BuiltInEngineKind? = when {
@@ -120,6 +131,9 @@ fun engineKindForProfile(profile: VpnProfile?): BuiltInEngineKind? = when {
     profile.isNarcissus || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_FIREFOX_VPN -> BuiltInEngineKind.Firefox
     profile.isUrnetwork || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_URNW -> BuiltInEngineKind.Urnetwork
     profile.isTunnelBear || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_TUNNELBEAR -> BuiltInEngineKind.TunnelBear
+    profile.isOutline || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_OUTLINE -> BuiltInEngineKind.Outline
+    profile.isProton || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_PROTON -> BuiltInEngineKind.Proton
+    profile.isArgo || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_ARGO -> BuiltInEngineKind.Argo
     else -> null
 }
 
@@ -133,6 +147,9 @@ private fun EngineChoiceKind.icon(): ImageVector = when (this) {
     EngineChoiceKind.Windscribe -> EngineIcons.VpnKey
     EngineChoiceKind.Urnetwork -> EngineIcons.PublicGlobe
     EngineChoiceKind.TunnelBear -> EngineIcons.Shield
+    EngineChoiceKind.Outline -> EngineIcons.Layers
+    EngineChoiceKind.Proton -> EngineIcons.VpnKey
+    EngineChoiceKind.Argo -> EngineIcons.Shield
 }
 
 private fun EngineChoiceKind.accentFor(palette: NaturalPalette): Color = when (this) {
@@ -142,6 +159,9 @@ private fun EngineChoiceKind.accentFor(palette: NaturalPalette): Color = when (t
     EngineChoiceKind.Firefox -> NARCISSUS_ACCENT
     EngineChoiceKind.Urnetwork -> URNETWORK_ACCENT
     EngineChoiceKind.TunnelBear -> TUNNELBEAR_ACCENT
+    EngineChoiceKind.Outline -> OUTLINE_ACCENT
+    EngineChoiceKind.Proton -> PROTON_ACCENT
+    EngineChoiceKind.Argo -> dev.valid7996.narcicgeteway.ui.argo.ARGO_ACCENT
     else -> palette.accent
 }
 
@@ -200,8 +220,17 @@ fun EnginesScreen(
     val xrayHasConfigs = remember(profiles) {
         profiles.any { choiceKindForProfile(it) == EngineChoiceKind.Xray }
     }
+    val outlineHasServers = remember(profiles) {
+        profiles.any { it.isOutline }
+    }
+    val protonHasServers = remember(profiles) {
+        profiles.any { it.isProton }
+    }
+    val argoHasServers = remember(profiles) {
+        profiles.any { it.isArgo }
+    }
 
-    val readiness = remember(xrayHasConfigs, warpReady, fxHasUsable, gephHasAccount, wsHasUsable, urnHasAccount, tbHasAccount) {
+    val readiness = remember(xrayHasConfigs, warpReady, fxHasUsable, gephHasAccount, wsHasUsable, urnHasAccount, tbHasAccount, outlineHasServers, protonHasServers, argoHasServers) {
         EngineReadiness(
             xrayReady = xrayHasConfigs,
             warpReady = warpReady,
@@ -210,6 +239,9 @@ fun EnginesScreen(
             windscribeReady = wsHasUsable,
             urnetworkReady = urnHasAccount,
             tunnelBearReady = tbHasAccount,
+            outlineReady = outlineHasServers,
+            protonReady = protonHasServers,
+            argoReady = argoHasServers,
         )
     }
 
@@ -235,6 +267,7 @@ fun EnginesScreen(
     }
 
     var showIpScanner by rememberSaveable { mutableStateOf(false) }
+    var showTgProxySheet by rememberSaveable { mutableStateOf(false) }
     var testingAllEngines by remember { mutableStateOf(false) }
 
     fun openSubPage(key: String?) {
@@ -507,6 +540,19 @@ fun EnginesScreen(
                                     busy = testingAllEngines,
                                     onClick = ::onMeasureFastestAndSelect,
                                 )
+                                EngineRowDivider(palette = palette, inset = 64.dp)
+                                BlackdeyToolRow(
+                                    icon = EngineIcons.Cloud,
+                                    title = if (rtl) "ساخت پروکسی تلگرام روی کلادفلر" else "Build Telegram Proxy on Cloudflare",
+                                    subtitle = if (rtl) {
+                                        "ساخت و تست واقعی پروکسی WEB تلگرام با Workers / Pages و دامنه اختصاصی"
+                                    } else {
+                                        "Deploy & verify personal Telegram WEB proxy on Workers / Pages"
+                                    },
+                                    palette = palette,
+                                    motion = motion,
+                                    onClick = { showTgProxySheet = true },
+                                )
                             }
                         }
                     }
@@ -592,6 +638,9 @@ fun EnginesScreen(
 
     if (showIpScanner) {
         IpScannerSheet(onDismiss = { showIpScanner = false })
+    }
+    if (showTgProxySheet) {
+        TelegramProxySheet(onDismiss = { showTgProxySheet = false }, initialBuilderTab = true)
     }
 }
 
@@ -1016,6 +1065,54 @@ private fun EngineDetailSubPage(
                 }
             }
         })
+        EngineChoiceKind.Outline -> ({
+            if (!syncing) {
+                syncing = true
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        val action = OutlineRuntime.syncAction
+                        if (action != null) {
+                            action(true)
+                                .onSuccess { res ->
+                                    platform.toast("${res.addedCount} سرور جدید Outline · مجموع ${res.totalCount}")
+                                }
+                                .onFailure {
+                                    repository.ensureBuiltInOutlineServers()
+                                    platform.toast("فهرست Shadowmere همگام شد")
+                                }
+                        } else {
+                            val c = repository.ensureBuiltInOutlineServers()
+                            platform.toast("$c سرور پایه Shadowmere همگام شد")
+                        }
+                    } finally {
+                        syncing = false
+                    }
+                }
+            }
+        })
+        EngineChoiceKind.Argo -> ({
+            if (!syncing) {
+                syncing = true
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        val action = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.refreshSourcesAction
+                        if (action != null) {
+                            action(null)
+                                .onSuccess { msg -> platform.toast(msg) }
+                                .onFailure { err ->
+                                    repository.ensureBuiltInArgoServers()
+                                    platform.toast(err.message ?: "فهرست پایه آرگو همگام شد")
+                                }
+                        } else {
+                            val c = repository.ensureBuiltInArgoServers()
+                            platform.toast("$c سرور پایه آرگو همگام شد")
+                        }
+                    } finally {
+                        syncing = false
+                    }
+                }
+            }
+        })
         else -> null
     }
 
@@ -1128,6 +1225,26 @@ private fun EngineDetailSubPage(
                             cardColor = cardColor,
                             repository = repository,
                             showConnectionOptionsExpanded = false,
+                        )
+                        EngineChoiceKind.Outline -> OutlineManagementPanel(
+                            repository = repository,
+                            cardColor = cardColor,
+                            palette = palette,
+                            onActivateProfile = { onServerActivated() },
+                        )
+                        EngineChoiceKind.Proton -> ProtonManagementPanel(
+                            repository = repository,
+                            cardColor = cardColor,
+                            palette = palette,
+                        )
+                        EngineChoiceKind.Argo -> dev.valid7996.narcicgeteway.ui.argo.ArgoManagementPanel(
+                            repository = repository,
+                            cardColor = cardColor,
+                            palette = palette,
+                            onActivateProfile = { vp ->
+                                repository.setActive(vp.id)
+                                onServerActivated()
+                            },
                         )
                         EngineChoiceKind.Xray, EngineChoiceKind.Psiphon, EngineChoiceKind.Tor -> {
                             Surface(

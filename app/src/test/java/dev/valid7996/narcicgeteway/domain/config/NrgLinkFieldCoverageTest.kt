@@ -169,4 +169,53 @@ class NrgLinkFieldCoverageTest {
         val back = NrgLink.parse(NrgLink.build("Germany · URnetwork", ProfileSource.Urnetwork(p))!!)!!
         assertTrue("every urnetwork field must survive", (back.source as ProfileSource.Urnetwork).settings == p)
     }
+
+    @Test
+    fun `proton carries every field`() =
+        assertAllFieldsPresent(
+            "../proton/ProtonProfile.kt",
+            "ProtonProfile",
+            ProfileSource.Proton(
+                dev.valid7996.narcicgeteway.domain.proton.ProtonProfile(
+                    logicalName = "NL-FREE#1",
+                    countryCode = "NL",
+                    entryIp = "185.159.157.1",
+                    entryIpv6 = "2a07:b944::1",
+                    wgPublicKey = "WgPubKeyBase64Value=",
+                    privateKey = "WgPrivKeyBase64Value=",
+                    localAddress = "10.2.0.2/32",
+                    dns = "10.2.0.1",
+                    wgPort = 51820,
+                    label = "0",
+                    score = 1.25,
+                    load = 42,
+                    transportMode = dev.valid7996.narcicgeteway.domain.proton.ProtonTransportMode.AUTO,
+                    preferredVia = "stealth-v4",
+                ),
+            ),
+        )
+
+    @Test
+    fun `argo carries every field`() =
+        assertAllFieldsPresent(
+            "../argo/ArgoModels.kt",
+            "ArgoProfile",
+            ProfileSource.Argo(
+                dev.valid7996.narcicgeteway.domain.argo.ArgoProfile(
+                    host = "ssam.lybsijm.com",
+                    port = 443,
+                    kind = dev.valid7996.narcicgeteway.domain.argo.ArgoProfile.KIND_PUBLIC,
+                    protocol = "B",
+                    src = "bundled",
+                    from = "lib.br",
+                    seen = 1_700_000_000L,
+                    userAdded = true,
+                    profileScope = "global",
+                    cc0 = "DE",
+                    v0 = 206L,
+                    ip0 = "104.21.1.2",
+                    headers = mapOf("x-custom" to "1"),
+                ),
+            ),
+        )
 }
