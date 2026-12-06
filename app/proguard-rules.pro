@@ -68,6 +68,11 @@
     native <methods>;
 }
 
+-keepclasseswithmembers,includedescriptorclasses class dev.valid7996.narcicgeteway.vault.NarcicVaultBridge {
+    native <methods>;
+    *;
+}
+
 -keep class com.therealaleph.mhrv.Native { *; }
 
 -keepclassmembers class * {

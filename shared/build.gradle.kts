@@ -33,11 +33,11 @@ abstract class GenerateDefaultSubscriptionCatalogTask : DefaultTask() {
 
                 import dev.valid7996.narcicgeteway.domain.config.Subscription
 
-                internal object DefaultSubscriptionCatalog {
-                    const val ENABLED: Boolean = false
-                    val ids: Set<String> = emptySet()
-                    val obsoleteIds: Set<String> = emptySet()
-                    fun subscriptions(): List<Subscription> = emptyList()
+                internal actual object DefaultSubscriptionCatalog {
+                    actual val ENABLED: Boolean = false
+                    actual val ids: Set<String> = emptySet()
+                    actual val obsoleteIds: Set<String> = emptySet()
+                    actual fun subscriptions(): List<Subscription> = emptyList()
                 }
                 """.trimIndent() + "\n",
                 Charsets.UTF_8,
@@ -119,8 +119,8 @@ abstract class GenerateDefaultSubscriptionCatalogTask : DefaultTask() {
 
             import dev.valid7996.narcicgeteway.domain.config.Subscription
 
-            internal object DefaultSubscriptionCatalog {
-                const val ENABLED: Boolean = true
+            internal actual object DefaultSubscriptionCatalog {
+                actual val ENABLED: Boolean = true
 
                 private val MASK: ByteArray = byteArrayOf($maskLiteral)
 
@@ -133,19 +133,19 @@ abstract class GenerateDefaultSubscriptionCatalogTask : DefaultTask() {
                     return out.decodeToString()
                 }
 
-                val ids: Set<String> by lazy {
+                actual val ids: Set<String> by lazy {
                     setOf(
             $idsBlock
                     )
                 }
 
-                val obsoleteIds: Set<String> by lazy {
+                actual val obsoleteIds: Set<String> by lazy {
                     setOf(
             $obsoleteBlock
                     )
                 }
 
-                fun subscriptions(): List<Subscription> = listOf(
+                actual fun subscriptions(): List<Subscription> = listOf(
             $entriesBlock
                 )
             }
@@ -161,7 +161,7 @@ val generateDefaultSubscriptionCatalog = tasks.register<GenerateDefaultSubscript
     "generateDefaultSubscriptionCatalog",
 ) {
     includeDefaultSubs.set(includeDefaultSubsProp)
-    outputDir.set(layout.buildDirectory.dir("generated/source/defaultSubs/commonMain/kotlin"))
+    outputDir.set(layout.buildDirectory.dir("generated/source/defaultSubs/desktopMain/kotlin"))
 }
 
 kotlin {
@@ -189,7 +189,6 @@ kotlin {
             }
         }
         getByName("commonMain") {
-            kotlin.srcDir(generateDefaultSubscriptionCatalog.flatMap { it.outputDir })
             dependencies {
                 implementation(libs.compose.runtime)
                 implementation(libs.compose.foundation)
@@ -217,6 +216,7 @@ kotlin {
         }
         getByName("desktopMain") {
             dependsOn(jvmMain)
+            kotlin.srcDir(generateDefaultSubscriptionCatalog.flatMap { it.outputDir })
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation(libs.kotlinx.coroutines.swing)

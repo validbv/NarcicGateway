@@ -1488,7 +1488,7 @@ class ConfigRepository(private val store: KeyValueStore) {
     }
 
     fun isDefaultSubscription(subscriptionId: String): Boolean =
-        subscriptionId in DEFAULT_SUB_IDS
+        isDefaultSubscription(subscriptionId as String?)
 
     fun exportAllPayloads(): String =
         _profiles.value
@@ -1768,6 +1768,10 @@ class ConfigRepository(private val store: KeyValueStore) {
         runCatching {
             val sub = _subscriptions.value.firstOrNull { it.id == id }
                 ?: throw IllegalArgumentException("unknown subscription")
+
+            if (isVaultSubscription(id)) {
+                return@runCatching refreshVaultSubscriptions(targetSubId = id).getOrThrow()
+            }
 
             if (id == DEFAULT_SUB_URNW) {
                 val fetcher = dev.valid7996.narcicgeteway.data.net.PingService.urnetworkLocations
@@ -2716,13 +2720,196 @@ class ConfigRepository(private val store: KeyValueStore) {
      * servers once, quietly. Also syncs updated default subscription names/URLs and prunes retired
      * built-in subscriptions on app updates.
      */
+    fun purgeExpiredVaultSubscriptions(now: Long = currentTimeMillis()): Int {
+        val expiredIds = _subscriptions.value
+            .filter { isVaultSubscription(it.id) && it.expireAt != null && it.expireAt <= now }
+            .map { it.id }
+            .toSet()
+        if (expiredIds.isEmpty()) return 0
+        val previousActive = _activeId.value
+        _profiles.value = _profiles.value.filterNot { it.subscriptionId in expiredIds }
+        persistProfiles()
+        _subscriptions.value = _subscriptions.value.filterNot { it.id in expiredIds }
+        persistSubscriptions()
+        if (previousActive != null && profile(previousActive) == null) {
+            setActive(_profiles.value.firstOrNull()?.id)
+        }
+        return expiredIds.size
+    }
+
+    suspend fun refreshVaultSubscriptions(targetSubId: String? = null): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val fetcher = VaultSyncBridge.fetcher
+                ?: throw IllegalStateException("vault sync unavailable")
+            val rawJson = fetcher()?.takeIf { it.isNotBlank() }
+                ?: throw SubscriptionUnreachableException(IllegalStateException("empty vault response"))
+            val counts = syncVaultSubscriptions(rawJson).getOrThrow()
+            if (targetSubId != null) counts[targetSubId] ?: 0 else counts.values.sum()
+        }
+    }
+
+    fun syncVaultSubscriptions(rawJson: String): Result<Map<String, Int>> = runCatching {
+        val payload = VaultPayloadCodec.parse(rawJson)
+            ?: throw IllegalArgumentException("invalid vault payload")
+        val now = currentTimeMillis()
+        val previousActive = _activeId.value
+        val existingSubs = _subscriptions.value
+        val existingById = existingSubs.associateBy { it.id }
+
+        val activeItems = payload.subscriptions.mapNotNull { item ->
+            val rawId = item.id.trim()
+            if (rawId.isEmpty()) return@mapNotNull null
+            val expireAtMs = VaultPayloadCodec.normalizeExpireAtMs(item.expireAt)
+            if (expireAtMs != null && expireAtMs <= now) return@mapNotNull null
+            Triple("$VAULT_SUB_ID_PREFIX$rawId", item.copy(id = rawId), expireAtMs)
+        }
+        val activeIds = activeItems.mapTo(LinkedHashSet()) { it.first }
+
+        // Remove stale or expired vault subscriptions first so their old profiles don't linger.
+        val staleVaultIds = existingSubs
+            .filter { isVaultSubscription(it.id) && it.id !in activeIds }
+            .map { it.id }
+            .toSet()
+        if (staleVaultIds.isNotEmpty()) {
+            _profiles.value = _profiles.value.filterNot { it.subscriptionId in staleVaultIds }
+            persistProfiles()
+        }
+
+        val counts = LinkedHashMap<String, Int>(activeItems.size)
+        val syncedSubs = LinkedHashMap<String, Subscription>(activeItems.size)
+
+        activeItems.forEach { (subId, item, expireAtMs) ->
+            val previousProfiles = _profiles.value.filter { it.subscriptionId == subId }
+            _profiles.value = _profiles.value.filterNot { it.subscriptionId == subId }
+
+            val uriBatch = mutableListOf<String>()
+            val specialPayloads = mutableListOf<String>()
+            item.configs.forEach { rawCfg ->
+                val cfg = rawCfg.trim()
+                if (cfg.isEmpty()) return@forEach
+                val lower = cfg.lowercase()
+                val looksSpecial = cfg.contains('\n') ||
+                    cfg.contains('\r') ||
+                    cfg.startsWith("{") ||
+                    cfg.startsWith("[") ||
+                    lower.startsWith("nrg://") ||
+                    lower.startsWith("zsx://") ||
+                    lower.startsWith("vpn://") ||
+                    lower.startsWith("ssd://") ||
+                    lower.startsWith("ssh://") ||
+                    lower.startsWith("aether://") ||
+                    lower.startsWith("sstp://") ||
+                    lower.startsWith("ikev2://") ||
+                    lower.startsWith("stormdns://") ||
+                    lower.startsWith("cottendns://") ||
+                    lower.startsWith("snispoof://") ||
+                    lower.startsWith("mhrv://")
+                if (looksSpecial) specialPayloads += cfg else uriBatch += cfg
+            }
+            if (uriBatch.isNotEmpty()) {
+                runCatching { importText(uriBatch.joinToString("\n"), subscriptionId = subId) }
+            }
+            specialPayloads.forEach { entry ->
+                runCatching { importText(entry, subscriptionId = subId) }
+            }
+
+            _profiles.update { list ->
+                list.map { p ->
+                    if (p.subscriptionId != subId) {
+                        p
+                    } else {
+                        val effectiveExp = listOfNotNull(p.expiresAt, expireAtMs).minOrNull()
+                        val rawPayload = p.rawPayload()
+                        val sealedBytes = if (rawPayload != null && p.source !is ProfileSource.Sealed) {
+                            runCatching {
+                                ZsxCrypto.seal(
+                                    ZsxSealRequest(
+                                        configPayload = rawPayload,
+                                        nameEn = p.name,
+                                        nameFa = "",
+                                        note = p.note.orEmpty(),
+                                        expiresAt = effectiveExp,
+                                        password = null,
+                                    ),
+                                )
+                            }.getOrNull()
+                        } else {
+                            null
+                        }
+                        if (sealedBytes != null) {
+                            p.copy(
+                                source = ProfileSource.Sealed(Base64.encode(sealedBytes)),
+                                address = "•••",
+                                port = 0,
+                                transportLabel = "Locked · ${p.protocol}",
+                                isLocked = true,
+                                expiresAt = effectiveExp,
+                            )
+                        } else {
+                            p.copy(isLocked = true, expiresAt = effectiveExp)
+                        }
+                    }
+                }
+            }
+            reuseIdentities(subId, previousProfiles)
+
+            val serverCount = _profiles.value.count { it.subscriptionId == subId }
+            counts[subId] = serverCount
+            val prevSub = existingById[subId]
+            syncedSubs[subId] = (prevSub ?: Subscription(
+                id = subId,
+                name = "",
+                url = VAULT_OPAQUE_URL,
+            )).copy(
+                name = item.name.trim().ifBlank { prevSub?.name?.ifBlank { null } ?: "Narcic" },
+                url = VAULT_OPAQUE_URL,
+                lastUpdated = now,
+                serverCount = serverCount,
+                expireAt = expireAtMs,
+            )
+        }
+
+        val updatedList = mutableListOf<Subscription>()
+        val placedVaultIds = mutableSetOf<String>()
+        existingSubs.forEach { sub ->
+            if (isVaultSubscription(sub.id)) {
+                val updated = syncedSubs[sub.id]
+                if (updated != null && placedVaultIds.add(sub.id)) {
+                    updatedList += updated
+                }
+            } else {
+                updatedList += sub
+            }
+        }
+        val firstManualIdx = updatedList.indexOfFirst { !isDefaultSubscription(it.id) }.let {
+            if (it >= 0) it else updatedList.size
+        }
+        val newlyAdded = syncedSubs.values.filter { it.id !in placedVaultIds }
+        if (newlyAdded.isNotEmpty()) {
+            updatedList.addAll(firstManualIdx, newlyAdded)
+        }
+        _subscriptions.value = updatedList
+        persistSubscriptions()
+        persistProfiles()
+
+        if (previousActive != null && profile(previousActive) != null) {
+            setActive(previousActive)
+        } else if (_activeId.value == null || _activeId.value?.let { profile(it) } == null) {
+            setActive(_profiles.value.firstOrNull()?.id)
+        }
+        counts.toMap()
+    }
+
     fun ensureDefaultSubscriptions(autoFetch: Boolean) {
         val defaults = defaultSubscriptions()
-        if (defaults.isEmpty()) return
+        val vaultEnabled = VaultSyncBridge.fetcher != null
+        val obsolete = DefaultSubscriptionCatalog.obsoleteIds
+        if (defaults.isEmpty() && obsolete.isEmpty() && !vaultEnabled) return
+
+        purgeExpiredVaultSubscriptions()
 
         val existing = loadSubscriptions().toMutableList()
-        val obsolete = DefaultSubscriptionCatalog.obsoleteIds
-        val removedObsolete = existing.removeAll { it.id in obsolete }
+        val removedObsolete = if (obsolete.isEmpty()) false else existing.removeAll { it.id in obsolete }
         var modified = removedObsolete
 
         if (obsolete.isNotEmpty() && _profiles.value.any { it.subscriptionId in obsolete }) {
@@ -2734,48 +2921,44 @@ class ConfigRepository(private val store: KeyValueStore) {
             }
         }
 
-        if (existing.isEmpty()) {
-            _subscriptions.value = defaults
-            persistSubscriptions()
-            if (!autoFetch) return
-            defaultSubFetchJob?.cancel()
-            defaultSubFetchJob = repoScope.launch {
-                defaults.forEach { def ->
-                    runCatching { updateSubscription(def.id) }
-                }
-            }
-            return
-        }
-
         val toFetch = mutableListOf<String>()
 
-        defaults.forEach { def ->
-            val idx = existing.indexOfFirst { it.id == def.id }
-            if (idx >= 0) {
-                val current = existing[idx]
-                val urlChanged = current.url != def.url
-                if (current.name != def.name || urlChanged) {
-                    existing[idx] = current.copy(name = def.name, url = def.url)
+        if (existing.isEmpty() && defaults.isNotEmpty()) {
+            _subscriptions.value = defaults
+            persistSubscriptions()
+            toFetch.addAll(defaults.map { it.id })
+        } else {
+            defaults.forEach { def ->
+                val idx = existing.indexOfFirst { it.id == def.id }
+                if (idx >= 0) {
+                    val current = existing[idx]
+                    val urlChanged = current.url != def.url
+                    if (current.name != def.name || urlChanged) {
+                        existing[idx] = current.copy(name = def.name, url = def.url)
+                        modified = true
+                    }
+                    if (urlChanged || _profiles.value.none { it.subscriptionId == def.id }) {
+                        toFetch.add(def.id)
+                    }
+                } else {
+                    existing.add(def)
                     modified = true
-                }
-                if (urlChanged || _profiles.value.none { it.subscriptionId == def.id }) {
                     toFetch.add(def.id)
                 }
-            } else {
-                existing.add(def)
-                modified = true
-                toFetch.add(def.id)
+            }
+
+            if (modified) {
+                _subscriptions.value = existing
+                persistSubscriptions()
             }
         }
 
-        if (modified) {
-            _subscriptions.value = existing
-            persistSubscriptions()
-        }
-
-        if (autoFetch && toFetch.isNotEmpty()) {
+        if (autoFetch && (toFetch.isNotEmpty() || vaultEnabled)) {
             defaultSubFetchJob?.cancel()
             defaultSubFetchJob = repoScope.launch {
+                if (vaultEnabled) {
+                    runCatching { refreshVaultSubscriptions() }
+                }
                 toFetch.distinct().forEach { id ->
                     runCatching { updateSubscription(id) }
                 }
@@ -2837,9 +3020,16 @@ class ConfigRepository(private val store: KeyValueStore) {
                 profile.isWarp ||
                 isEngineSubscription(profile.subscriptionId)
 
+        const val VAULT_SUB_ID_PREFIX = "vault:"
+
+        const val VAULT_OPAQUE_URL = "narcic-vault://"
+
+        fun isVaultSubscription(id: String?): Boolean =
+            id?.startsWith(VAULT_SUB_ID_PREFIX) == true
+
         fun isDefaultSubscription(id: String?): Boolean {
             if (id.isNullOrBlank()) return false
-            return id in DEFAULT_SUB_IDS
+            return id in DEFAULT_SUB_IDS || isVaultSubscription(id)
         }
 
         val DEFAULT_UA = "v2rayNG/${AppInfo.versionName}"

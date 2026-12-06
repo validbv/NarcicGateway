@@ -55,4 +55,22 @@ class GitHubUpdateTest {
         assertTrue(UpdateChecker.compareVersions("3.1.3", "3.1.2") > 0)
         assertNull(UpdateChecker.parseGitHubRelease("""{"message":"Not Found"}""", emptyList()))
     }
+
+    @Test
+    fun `targets valid7996 repo and falls back to clean apk assets when only clean exists`() {
+        assertEquals("valid7996/Narcic-Getway", GitHubReleases.REPO)
+        val cleanOnly = """
+        {
+          "tag_name": "v4.3.5",
+          "html_url": "https://github.com/valid7996/Narcic-Getway/releases/tag/v4.3.5",
+          "body": "",
+          "assets": [
+            { "name": "NarcicGetway-4.3.5-arm64-v8a-clean.apk", "browser_download_url": "https://dl/arm64-clean.apk" },
+            { "name": "NarcicGetway-4.3.5-universal-clean.apk", "browser_download_url": "https://dl/universal-clean.apk" }
+          ]
+        }
+        """.trimIndent()
+        val parsed = UpdateChecker.parseGitHubRelease(cleanOnly, listOf("arm64-v8a", "armeabi-v7a"))
+        assertEquals("https://dl/arm64-clean.apk", parsed?.downloadUrl)
+    }
 }

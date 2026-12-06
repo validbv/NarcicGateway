@@ -22,7 +22,7 @@ object PlayStore {
 enum class Distribution { PlayStore, GitHub }
 
 object GitHubReleases {
-    const val REPO = "validbv/NarcicGateway"
+    const val REPO = "valid7996/Narcic-Getway"
 
     const val PROJECT_URL = "https://github.com/$REPO"
 
@@ -90,8 +90,12 @@ object UpdateChecker {
             name to url
         }.toMap()
         val apk = if (abis.isEmpty()) null else {
-            (abis.map { "NarcicGetway-$version-$it.apk" } + "NarcicGetway-$version-universal.apk")
-                .firstNotNullOfOrNull { assets[it] }
+            (
+                abis.map { "NarcicGetway-$version-$it.apk" } +
+                    abis.map { "NarcicGetway-$version-$it-clean.apk" } +
+                    "NarcicGetway-$version-universal.apk" +
+                    "NarcicGetway-$version-universal-clean.apk"
+                ).firstNotNullOfOrNull { assets[it] }
         }
         return UpdateInfo(
             versionName = version,

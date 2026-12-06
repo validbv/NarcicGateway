@@ -242,7 +242,8 @@ fun SubscriptionsSheet(
                                 }
                                 Text(
                                     when {
-                                        sub.serverCount > 0 -> stringResource(Res.string.servers_count, sub.serverCount)
+                                        sub.serverCount > 0 || ConfigRepository.isVaultSubscription(sub.id) ->
+                                            stringResource(Res.string.servers_count, sub.serverCount)
 
                                         sub.url.isBlank() -> stringResource(Res.string.groups_add)
                                         else -> sub.url
@@ -746,7 +747,11 @@ fun SubscriptionActionSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (serverCount > 0) stringResource(Res.string.servers_count, serverCount) else sub.url,
+                        text = if (serverCount > 0 || ConfigRepository.isVaultSubscription(sub.id)) {
+                            stringResource(Res.string.servers_count, serverCount)
+                        } else {
+                            sub.url
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

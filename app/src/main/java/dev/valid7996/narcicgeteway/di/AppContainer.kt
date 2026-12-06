@@ -42,6 +42,9 @@ class AppContainer(context: Context) {
         ensureBuiltInWarpServers()
         // The shipped subscriptions land on the first start and fetch their servers once.
         if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
+            dev.valid7996.narcicgeteway.data.config.VaultSyncBridge.fetcher = {
+                dev.valid7996.narcicgeteway.vault.NarcicVaultBridge.fetchVaultJson(context.applicationContext)
+            }
             ensureDefaultSubscriptions(autoFetch = true)
         }
     }
