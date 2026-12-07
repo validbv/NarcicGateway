@@ -38,6 +38,9 @@ out/
 /vendor/
 /reference/
 
+# Rust build output of the WARP core (cargo target dir)
+/tools/warp-core/aether/target/
+
 *.iml
 .idea/
 .vscode/

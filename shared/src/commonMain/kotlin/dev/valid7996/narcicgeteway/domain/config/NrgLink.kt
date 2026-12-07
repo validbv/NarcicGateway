@@ -73,6 +73,7 @@ object NrgLink {
         is ProfileSource.Warp,
         is ProfileSource.Proton,
         is ProfileSource.Argo,
+        is ProfileSource.GoleNarges,
         is ProfileSource.Aether,
         is ProfileSource.ProxyChain,
         is ProfileSource.CrossChain,

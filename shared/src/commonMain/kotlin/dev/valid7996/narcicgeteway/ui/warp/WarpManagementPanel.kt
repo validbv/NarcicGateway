@@ -21,6 +21,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -482,11 +483,47 @@ fun WarpManagementPanel(
                             }
                         },
                     )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    val sniTitle = tr("MASQUE SNI", "نام SNI برای MASQUE", "اسم SNI لـ MASQUE", "SNI de MASQUE", "SNI для MASQUE", "MASQUE 的 SNI")
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = settings.masqueSni,
+                            onValueChange = { raw ->
+                                // The core reads this value once per process, so it only needs to be
+                                // sanitised here; validated() normalises it again before the start JSON.
+                                update { it.copy(masqueSni = raw) }
+                            },
+                            label = { Text(sniTitle) },
+                            placeholder = {
+                                Text(tr("www.cloudflare.com", "www.cloudflare.com", "www.cloudflare.com", "www.cloudflare.com", "www.cloudflare.com", "www.cloudflare.com"))
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = tr(
+                                "Filtered on some carriers: try chatgpt.com. Empty keeps the built-in name. IPv6 still works with any SNI.",
+                                "روی بعضی اپراتورها بسته شده؛ chatgpt.com را امتحان کنید. خالی یعنی نام پیش‌فرض. روی IPv6 هر SNI جواب می‌دهد.",
+                                "محجوب على بعض المشغلين: جرّب chatgpt.com. تركه فارغًا يعني الاسم الافتراضي. IPv6 يعمل مع أي SNI.",
+                                "Bloqueado en algunos operadores: prueba chatgpt.com. Vacío usa el nombre integrado. IPv6 funciona con cualquier SNI.",
+                                "На части операторов закрыт: попробуйте chatgpt.com. Пусто = встроенное имя. В IPv6 работает любой SNI.",
+                                "部分运营商会封锁：可尝试 chatgpt.com；留空使用内置域名。IPv6 下任意 SNI 均可。",
+                            ),
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            WarpProfile.MASQUE_SNI_SUGGESTIONS.forEach { suggestion ->
+                                OutlinedButton(onClick = { update { it.copy(masqueSni = suggestion) } }) {
+                                    Text(suggestion, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        // Identity & Key Provisioning + Path Memory Card
         Surface(
             color = cardColor,
             shape = RoundedCornerShape(14.dp),

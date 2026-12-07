@@ -410,3 +410,34 @@ jobs:
           ls -lh out
       - uses: actions/upload-artifact@v4
         with: { name: "warp-${{ matrix.name }}", path: "out/*", retention-days: 30 }
+
+  gole-narges:
+    # Gole Narges = Opera's free SurfEasy proxy, driven by Snawoot's MIT-licensed opera-proxy core.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, name: linux, bin: gole-narges, goos: linux, goarch: amd64 }
+          - { runner: ubuntu-22.04, name: linux-arm64, bin: gole-narges, goos: linux, goarch: arm64 }
+          - { runner: windows-latest, name: windows, bin: gole-narges.exe, goos: windows, goarch: amd64 }
+          - { runner: macos-latest, name: macos-arm64, bin: gole-narges, goos: darwin, goarch: arm64 }
+          - { runner: macos-15-intel, name: macos-x86_64, bin: gole-narges, goos: darwin, goarch: amd64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.27" }
+      - name: Build opera-proxy as the Gole Narges core
+        shell: bash
+        run: |
+          set -e
+          git clone --depth 1 https://github.com/Snawoot/opera-proxy.git "$RUNNER_TEMP/opera-proxy"
+          cd "$RUNNER_TEMP/opera-proxy"
+          mkdir -p out
+          CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} \
+            go build -trimpath -ldflags="-s -w" -o "out/${{ matrix.bin }}" .
+          chmod +x "out/${{ matrix.bin }}" 2>/dev/null || true
+          ls -lh out
+      - uses: actions/upload-artifact@v4
+        with: { name: "gole-narges-${{ matrix.name }}", path: "${{ runner.temp }}/opera-proxy/out/*", retention-days: 30 }

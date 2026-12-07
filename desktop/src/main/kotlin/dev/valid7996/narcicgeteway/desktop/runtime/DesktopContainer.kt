@@ -43,6 +43,7 @@ class DesktopContainer {
     val gephDriver = dev.valid7996.narcicgeteway.desktop.engines.GephDriver()
     val gephActions = dev.valid7996.narcicgeteway.domain.geph.JvmGephActions(configRepository)
     val warpDriver = dev.valid7996.narcicgeteway.desktop.engines.WarpDriver()
+    val goleNargesDriver = dev.valid7996.narcicgeteway.desktop.engines.GoleNargesDriver()
     val warpActions = dev.valid7996.narcicgeteway.domain.warp.JvmWarpActions(configRepository)
     val narcissusDriver = dev.valid7996.narcicgeteway.desktop.engines.NarcissusDriver()
     val narcissusActions: dev.valid7996.narcicgeteway.domain.narcissus.NarcissusActions =
@@ -60,6 +61,7 @@ class DesktopContainer {
         narcissusHasAccount = { narcissusDriver.hasUsableAccount() },
         gephAvailable = { gephDriver.isAvailable() },
         warpAvailable = { warpDriver.isAvailable() },
+        goleNargesAvailable = { goleNargesDriver.isAvailable() },
     )
     val connectionManager = DesktopConnectionManager(
         configRepository = configRepository,
@@ -70,6 +72,7 @@ class DesktopContainer {
         narcissusDriver = narcissusDriver,
         gephDriver = gephDriver,
         warpDriver = warpDriver,
+        goleNargesDriver = goleNargesDriver,
     )
 
     val aiBridge: AiAppBridge = AppAiBridge(
@@ -149,11 +152,13 @@ class DesktopContainer {
         configRepository.ensureBuiltInWarpServers()
         configRepository.ensureBuiltInOutlineServers()
         configRepository.ensureBuiltInArgoServers()
+        configRepository.ensureBuiltInGoleNargesServers()
         configRepository.ensureBuiltInTorServers()
         if (DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             configRepository.ensureDefaultSubscriptions(autoFetch = true)
         }
         dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.setCoreAvailable(narcissusDriver.isAvailable())
+        dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRuntime.setCoreAvailable(goleNargesDriver.isAvailable())
         scope.launch(Dispatchers.IO) {
             narcissusDriver.syncAccountsQuietly()
             if (gephDriver.isAvailable()) {

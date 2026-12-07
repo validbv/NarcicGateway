@@ -109,6 +109,8 @@ import kotlinx.coroutines.launch
 
 private val OUTLINE_ACCENT = Color(0xFF10B981)
 
+private val GOLE_NARGES_ACCENT = Color(0xFFE4573D)
+
 enum class BuiltInEngineKind(
     val title: String,
     val subtitle: String,
@@ -152,6 +154,7 @@ private fun EngineChoiceKind.icon(): ImageVector = when (this) {
     EngineChoiceKind.Outline -> EngineIcons.Layers
     EngineChoiceKind.Proton -> EngineIcons.VpnKey
     EngineChoiceKind.Argo -> EngineIcons.Shield
+    EngineChoiceKind.GoleNarges -> EngineIcons.PublicGlobe
 }
 
 private fun EngineChoiceKind.accentFor(palette: NaturalPalette): Color = when (this) {
@@ -164,6 +167,7 @@ private fun EngineChoiceKind.accentFor(palette: NaturalPalette): Color = when (t
     EngineChoiceKind.Outline -> OUTLINE_ACCENT
     EngineChoiceKind.Proton -> PROTON_ACCENT
     EngineChoiceKind.Argo -> dev.valid7996.narcicgeteway.ui.argo.ARGO_ACCENT
+    EngineChoiceKind.GoleNarges -> GOLE_NARGES_ACCENT
     else -> palette.accent
 }
 
@@ -1593,6 +1597,59 @@ private fun EngineDetailSubPage(
                                 onServerActivated()
                             },
                         )
+                        EngineChoiceKind.GoleNarges -> {
+                            val coreAvailable by dev.valid7996.narcicgeteway.domain.golenarges
+                                .GoleNargesRuntime.coreAvailable.collectAsStateWithLifecycle()
+                            Surface(
+                                color = palette.cardSurface,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = tr(
+                                            "Opera's free proxy, no account needed",
+                                            "پروکسی رایگان اپرا، بدون نیاز به حساب",
+                                            "بروكسي Opera المجاني، دون حساب",
+                                            "El proxy gratuito de Opera, sin cuenta",
+                                            "Бесплатный прокси Opera, без аккаунта",
+                                            "Opera 免费代理，无需账户",
+                                        ),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.textPrimary,
+                                    )
+                                    Text(
+                                        text = if (coreAvailable) {
+                                            tr(
+                                                "Pick a region below: Europe, Americas, Asia or Auto.",
+                                                "از لیست زیر منطقه را انتخاب کنید: اروپا، آمریکا، آسیا یا خودکار.",
+                                                "اختر منطقة من القائمة أدناه: أوروبا أو الأمريكتان أو آسيا أو تلقائي.",
+                                                "Elige una región abajo: Europa, América, Asia o Auto.",
+                                                "Выберите регион ниже: Европа, Америка, Азия или Авто.",
+                                                "在下方选择区域：欧洲、美洲、亚洲或自动。",
+                                            )
+                                        } else {
+                                            tr(
+                                                "The Gole Narges core (Opera proxy) is not bundled in this build.",
+                                                "هسته گل نرگس (پروکسی اپرا) در این نسخه موجود نیست.",
+                                                "نواة Gole Narges (بروكسي Opera) غير مضمنة في هذا الإصدار.",
+                                                "El núcleo de Gole Narges (proxy de Opera) no está incluido en esta compilación.",
+                                                "Ядро Gole Narges (прокси Opera) не входит в эту сборку.",
+                                                "此版本未内置 Gole Narges（Opera 代理）核心。",
+                                            )
+                                        },
+                                        fontSize = 12.5.sp,
+                                        color = if (coreAvailable) palette.textSecondary else palette.warning,
+                                    )
+                                }
+                            }
+                        }
                         EngineChoiceKind.Xray, EngineChoiceKind.Psiphon -> {
                             Surface(
                                 color = palette.cardSurface,

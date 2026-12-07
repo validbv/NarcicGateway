@@ -80,6 +80,10 @@ internal enum class EngineChoiceKind(
         title = "Argo VPN",
         builtIn = BuiltInEngineKind.Argo,
     ),
+    GoleNarges(
+        id = "golenarges",
+        title = "Gole Narges",
+    ),
     ;
 
     @androidx.compose.runtime.Composable
@@ -91,6 +95,14 @@ internal enum class EngineChoiceKind(
             es = "Tor + WebTunnel",
             ru = "Tor + WebTunnel",
             zh = "Tor + WebTunnel",
+        )
+        GoleNarges -> dev.valid7996.narcicgeteway.domain.i18n.tr(
+            en = "Gole Narges",
+            fa = "گل نرگس",
+            ar = "Gole Narges",
+            es = "Gole Narges",
+            ru = "Gole Narges",
+            zh = "Gole Narges",
         )
         else -> title
     }
@@ -192,6 +204,14 @@ internal enum class EngineChoiceKind(
             ru = "Мосты, falcons и чистый IP ArgoVPN · VMess TLS",
             zh = "ArgoVPN 网桥、Falcon 与干净 IP · VMess TLS",
         )
+        GoleNarges -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "Opera's free proxy · Europe, Americas & Asia exits, no account",
+            fa = "پروکسی رایگان اپرا · خروجی اروپا، آمریکا و آسیا، بدون حساب",
+            ar = "بروكسي Opera المجاني · مخارج أوروبا والأمريكتين وآسيا، بدون حساب",
+            es = "Proxy gratuito de Opera · salidas de Europa, América y Asia, sin cuenta",
+            ru = "Бесплатный прокси Opera · выходы в Европе, Америке и Азии, без аккаунта",
+            zh = "Opera 免费代理 · 欧洲、美洲与亚洲出口，无需账户",
+        )
     }
 }
 
@@ -273,6 +293,7 @@ internal fun choiceKindForProfile(profile: VpnProfile?): EngineChoiceKind? = whe
     profile.isOutline || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_OUTLINE -> EngineChoiceKind.Outline
     profile.isProton || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_PROTON -> EngineChoiceKind.Proton
     profile.isArgo || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_ARGO -> EngineChoiceKind.Argo
+    profile.isGoleNarges || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_GOLE_NARGES -> EngineChoiceKind.GoleNarges
     profile.isPsiphon -> EngineChoiceKind.Psiphon
     profile.isTor -> EngineChoiceKind.Tor
     else -> EngineChoiceKind.Xray
@@ -291,6 +312,8 @@ internal fun profilesForChoice(kind: EngineChoiceKind, profiles: List<VpnProfile
     EngineChoiceKind.Outline -> profiles.filter { it.isOutline || it.subscriptionId == ConfigRepository.DEFAULT_SUB_OUTLINE }
     EngineChoiceKind.Proton -> profiles.filter { it.isProton || it.subscriptionId == ConfigRepository.DEFAULT_SUB_PROTON }
     EngineChoiceKind.Argo -> profiles.filter { it.isArgo || it.subscriptionId == ConfigRepository.DEFAULT_SUB_ARGO }
+    EngineChoiceKind.GoleNarges ->
+        profiles.filter { it.isGoleNarges || it.subscriptionId == ConfigRepository.DEFAULT_SUB_GOLE_NARGES }
 }
 
 internal data class EngineReadiness(
@@ -319,6 +342,8 @@ internal data class EngineReadiness(
         EngineChoiceKind.Outline -> outlineReady
         EngineChoiceKind.Proton -> protonReady
         EngineChoiceKind.Argo -> argoReady
+        EngineChoiceKind.GoleNarges ->
+            dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRuntime.isCoreAvailable()
     }
 }
 
@@ -414,6 +439,10 @@ internal fun activateChoiceProfile(
             repository.addPsiphon(PsiphonProfile(), "Psiphon")
         }
         EngineChoiceKind.Tor -> repository.ensureBuiltInTorServers()
+        EngineChoiceKind.GoleNarges ->
+            if (dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRuntime.isCoreAvailable()) {
+                repository.ensureBuiltInGoleNargesServers()
+            }
         EngineChoiceKind.Proton -> Unit
         EngineChoiceKind.Xray -> Unit
     }

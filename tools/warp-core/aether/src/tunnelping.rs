@@ -182,7 +182,7 @@ pub async fn masque_http_ping(p: &MasquePingParams, timeout: Duration) -> Result
                 key_pem: p.key_pem.clone(),
                 local_ipv4: p.local_ipv4,
                 quiet: true,
-                pin_endpoint: true,
+                pin_endpoint: crate::consts::masque_sni_is_default(),
                 expected_pins: crate::consts::MASQUE_PINS
                     .iter()
                     .map(|p| p.to_vec())

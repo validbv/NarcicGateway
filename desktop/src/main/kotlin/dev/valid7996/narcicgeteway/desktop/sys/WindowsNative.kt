@@ -509,6 +509,54 @@ internal object WindowsNative {
         )
     }
 
+    /**
+     * IKEv2 hands out an adapter whose DNS is whatever the server pushed, and when the server pushes
+     * nothing the adapter keeps `IpDnsAddress=0.0.0.0`. Windows then has no resolver on the tunnel, so
+     * the IP changes while every hostname (YouTube, Telegram, Discord) fails to resolve. Ask the tunnel
+     * for the pushed resolvers first and fall back to well-known public ones.
+     */
+    fun applyIkev2Dns(interfaceName: String, fallback: List<String> = listOf("1.1.1.1", "9.9.9.9")): Boolean {
+        if (HostOs.current != HostOs.WINDOWS) return false
+        val viaDhcp = runQuietCommand(
+            listOf("netsh", "interface", "ipv4", "set", "dnsservers", "name=$interfaceName", "source=dhcp"),
+            timeoutSec = 4,
+        )
+        if (viaDhcp && hasUsableDnsOn(interfaceName)) {
+            flushDnsCache()
+            return true
+        }
+        val primary = fallback.firstOrNull() ?: return false
+        val applied = runQuietCommand(
+            listOf(
+                "netsh", "interface", "ipv4", "set", "dnsservers",
+                "name=$interfaceName", "source=static", "address=$primary", "register=primary",
+            ),
+            timeoutSec = 4,
+        )
+        fallback.drop(1).forEachIndexed { index, dns ->
+            runQuietCommand(
+                listOf(
+                    "netsh", "interface", "ipv4", "add", "dnsservers",
+                    "name=$interfaceName", "address=$dns", "index=${index + 2}",
+                ),
+                timeoutSec = 4,
+            )
+        }
+        flushDnsCache()
+        return applied
+    }
+
+    private fun hasUsableDnsOn(interfaceName: String): Boolean {
+        val dump = runCatching {
+            val p = ProcessBuilder("netsh", "interface", "ipv4", "show", "dnsservers", "name=$interfaceName")
+                .redirectErrorStream(true)
+                .start()
+            p.inputStream.bufferedReader().readText().also { p.waitFor(4, TimeUnit.SECONDS) }
+        }.getOrDefault("")
+        return Regex("""\b(?:\d{1,3}\.){3}\d{1,3}\b""").containsMatchIn(dump) &&
+            !dump.contains("0.0.0.0")
+    }
+
     private fun runQuietCommand(cmd: List<String>, timeoutSec: Long): Boolean = runCatching {
         val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
         p.inputStream.bufferedReader().readText()

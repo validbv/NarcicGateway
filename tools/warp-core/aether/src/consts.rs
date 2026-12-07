@@ -3,6 +3,60 @@ pub const API_VERSION: &str = "v0a4471";
 
 pub const CONNECT_SNI: &str = "www.cloudflare.com";
 pub const L4_CONNECT_SNI: &str = "www.cloudflare.com";
+
+/// White names that still answered on the MASQUE edge after the built-in name was
+/// filtered on IPv4 (2026-12): `chatgpt.com` kept completing HTTP/2 CONNECT while
+/// `www.cloudflare.com` was dropped. Kept here so the core documents the fallback.
+pub const MASQUE_SNI_ALTERNATES: &[&str] = &["chatgpt.com"];
+
+/// Name of the environment variable the app sets to override the MASQUE SNI.
+pub const MASQUE_SNI_ENV: &str = "AETHER_MASQUE_SNI";
+
+static MASQUE_SNI_OVERRIDE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+/// The override once read from the environment, `None` when unset or unusable.
+fn masque_sni_override() -> Option<&'static str> {
+    MASQUE_SNI_OVERRIDE
+        .get_or_init(|| {
+            std::env::var(MASQUE_SNI_ENV)
+                .ok()
+                .and_then(|raw| sanitize_sni(&raw))
+        })
+        .as_deref()
+}
+
+/// A ClientHello server name must be a bare lowercase host name: the MASQUE edge
+/// answers different certificates per SNI, so a malformed name would simply fail
+/// the handshake instead of falling back to the default.
+fn sanitize_sni(raw: &str) -> Option<String> {
+    let host = raw.trim().trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty()
+        || host.len() > 253
+        || !host.contains('.')
+        || host
+            .chars()
+            .any(|c| !(c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_'))
+    {
+        return None;
+    }
+    Some(host)
+}
+
+/// SNI for the QUIC/HTTP-3 MASQUE handshakes.
+pub fn masque_sni() -> String {
+    masque_sni_override().unwrap_or(CONNECT_SNI).to_string()
+}
+
+/// SNI for the HTTP/2 (TCP) MASQUE handshakes.
+pub fn l4_connect_sni() -> String {
+    masque_sni_override().unwrap_or(L4_CONNECT_SNI).to_string()
+}
+
+/// True while the process still uses the built-in SNI, so certificate pinning
+/// keeps working; a custom SNI gets a certificate the pins do not know.
+pub fn masque_sni_is_default() -> bool {
+    masque_sni_override().is_none()
+}
 pub const CONNECT_URI: &str = "https://cloudflareaccess.com";
 
 pub const ECH_PUBLIC_NAME: &str = "cloudflare-ech.com";

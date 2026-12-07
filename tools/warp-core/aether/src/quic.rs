@@ -317,7 +317,9 @@ pub(crate) async fn run_with_carrier(
         cert_pem: &cfg.cert_pem,
         key_pem: &cfg.key_pem,
         curve_preset: cfg.tls_curve_preset,
-        pin_endpoint: cfg.experimental_h3,
+        // The pins describe the certificate the edge serves for the built-in SNI; a
+        // user-chosen SNI gets a different certificate, so pinning would reject it.
+        pin_endpoint: cfg.experimental_h3 && consts::masque_sni_is_default(),
         expected_pins: consts::MASQUE_PINS,
     })?;
     if tuned {

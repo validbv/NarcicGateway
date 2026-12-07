@@ -994,7 +994,7 @@ async fn select_peer(
             log::info!("[*] hunting for a working MASQUE gateway (deep connect-ip verification)");
             crate::ffi::record_log("Finding a verified MASQUE gateway");
             let probe = prober::MasqueProbe {
-                sni: consts::CONNECT_SNI.to_string(),
+                sni: consts::masque_sni(),
                 authority: quic::default_authority().to_string(),
                 path: quic::default_path().to_string(),
                 cert_pem: std::sync::Arc::from(identity.cert_pem.clone()),
@@ -1458,7 +1458,7 @@ async fn quick_verify_masque_peer(
 ) -> Result<()> {
     let vp = quic::VerifyParams {
         peer,
-        sni: consts::CONNECT_SNI.to_string(),
+        sni: consts::masque_sni(),
         authority: quic::default_authority().to_string(),
         path: quic::default_path().to_string(),
         cert_pem: identity.cert_pem.clone(),
@@ -1473,7 +1473,7 @@ async fn quick_verify_masque_peer(
     if masque_h2::enabled() {
         let cfg = masque_h2::H2TunnelConfig {
             peer: masque_h2::h2_peer(peer),
-            sni: consts::L4_CONNECT_SNI.to_string(),
+            sni: consts::l4_connect_sni(),
             authority: quic::default_authority().to_string(),
             path: quic::default_path().to_string(),
             cert_pem: identity.cert_pem.clone(),
@@ -1647,7 +1647,7 @@ enum PassOutcome {
 fn saved_h2_config(identity: &account::Identity, peer: SocketAddr) -> masque_h2::H2TunnelConfig {
     masque_h2::H2TunnelConfig {
         peer,
-        sni: consts::L4_CONNECT_SNI.to_string(),
+        sni: consts::l4_connect_sni(),
         authority: quic::default_authority().to_string(),
         path: quic::default_path().to_string(),
         cert_pem: identity.cert_pem.clone(),
@@ -1768,7 +1768,7 @@ async fn dial_clean_edge_h2(identity: &account::Identity) -> Option<SocketAddr> 
         crate::ffi::record_log(format!("Trying clean edge {peer} via HTTP/2"));
         let cfg = masque_h2::H2TunnelConfig {
             peer,
-            sni: consts::L4_CONNECT_SNI.to_string(),
+            sni: consts::l4_connect_sni(),
             authority: quic::default_authority().to_string(),
             path: quic::default_path().to_string(),
             cert_pem: identity.cert_pem.clone(),
@@ -2028,7 +2028,7 @@ async fn hunt_masque_peer(
         mode.label()
     ));
     let probe = prober::MasqueProbe {
-        sni: consts::CONNECT_SNI.to_string(),
+        sni: consts::masque_sni(),
         authority: quic::default_authority().to_string(),
         path: quic::default_path().to_string(),
         cert_pem: std::sync::Arc::from(identity.cert_pem.clone()),
@@ -2646,8 +2646,14 @@ pub async fn open_scan_carrier(
     trace: Option<std::sync::Arc<masque_h2::CarrierStartupTrace>>,
 ) -> Result<ScanTunnel<crate::h3_carrier::Carrier>> {
     let mut cfg = saved_h2_config(identity, peer);
-    cfg.pin_endpoint = true;
-    cfg.expected_pins = consts::MASQUE_PINS.iter().map(|pin| pin.to_vec()).collect();
+    // Pin only while the built-in SNI is in use: the pins are the certificate that
+    // name gets, and a custom SNI would be rejected for a perfectly good tunnel.
+    cfg.pin_endpoint = consts::masque_sni_is_default();
+    cfg.expected_pins = if cfg.pin_endpoint {
+        consts::MASQUE_PINS.iter().map(|pin| pin.to_vec()).collect()
+    } else {
+        Vec::new()
+    };
     match tls::authenticate_h2_carrier(peer, &cfg.sni, &cfg.cert_pem, &cfg.key_pem).await {
         Ok(pin) => cfg.expected_pins.push(pin.to_vec()),
         Err(error) => log::debug!("H2 carrier {peer} Web PKI: {error}"),
@@ -2943,7 +2949,7 @@ fn masque_quic_config(
 ) -> quic::TunnelConfig {
     quic::TunnelConfig {
         peer,
-        sni: consts::CONNECT_SNI.to_string(),
+        sni: consts::masque_sni(),
         authority: quic::default_authority().to_string(),
         path: quic::default_path().to_string(),
         cert_pem: identity.cert_pem.clone(),
@@ -3025,7 +3031,7 @@ async fn run_masque_tunnel(
     let mut tunnel_task = if use_h2 {
         let h2cfg = masque_h2::H2TunnelConfig {
             peer: masque_h2::h2_peer(peer),
-            sni: consts::L4_CONNECT_SNI.to_string(),
+            sni: consts::l4_connect_sni(),
             authority: quic::default_authority().to_string(),
             path: quic::default_path().to_string(),
             cert_pem: identity.cert_pem.clone(),

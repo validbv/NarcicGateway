@@ -124,6 +124,10 @@ sealed interface ProfileSource {
     @Serializable
     @SerialName("argo")
     data class Argo(val settings: dev.valid7996.narcicgeteway.domain.argo.ArgoProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("gole_narges")
+    data class GoleNarges(val settings: dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesProfile) : ProfileSource
 }
 
 @Serializable
@@ -209,6 +213,8 @@ data class VpnProfile(
     val isProton: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Proton)
 
     val isArgo: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Argo)
+
+    val isGoleNarges: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.GoleNarges)
 
     val isTunnelBear: Boolean
         get() = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.isTunnelBearProfile(this)
@@ -305,6 +311,9 @@ data class VpnProfile(
 
     fun argoSettings(): dev.valid7996.narcicgeteway.domain.argo.ArgoProfile? =
         ((resolveUnsealed() ?: this).source as? ProfileSource.Argo)?.settings
+
+    fun goleNargesSettings(): dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesProfile? =
+        ((resolveUnsealed() ?: this).source as? ProfileSource.GoleNarges)?.settings
 
     fun proxyChainSettings(): List<String>? = (source as? ProfileSource.ProxyChain)?.memberIds
 
@@ -563,6 +572,7 @@ data class VpnProfile(
         is ProfileSource.Outline -> src.settings.uri
         is ProfileSource.Proton -> NrgLink.build(name, src)
         is ProfileSource.Argo -> NrgLink.build(name, src)
+        is ProfileSource.GoleNarges -> null
 
         is ProfileSource.ProxyChain -> null
         is ProfileSource.CrossChain -> null
@@ -701,6 +711,7 @@ data class VpnProfile(
             }
         }
         is ProfileSource.Tor -> throw IllegalStateException("Tor profiles do not build Xray config")
+        is ProfileSource.GoleNarges -> throw IllegalStateException("Gole Narges profiles do not build Xray config")
         is ProfileSource.Ssh -> throw IllegalStateException("SSH profiles do not build Xray config")
 
         is ProfileSource.ProxyChain ->
@@ -788,6 +799,7 @@ data class VpnProfile(
             is ProfileSource.Outline -> "Outline"
             is ProfileSource.Proton -> "Proton VPN"
             is ProfileSource.Argo -> "Argo VPN"
+            is ProfileSource.GoleNarges -> "Gole Narges"
             is ProfileSource.MhrvRelay -> "MHRV"
             is ProfileSource.CrossChain -> ENGINE_CHAIN
             is ProfileSource.AutoSelect -> ENGINE_AUTO
@@ -1230,6 +1242,27 @@ data class VpnProfile(
             transportLabel = "Tor",
             source = ProfileSource.Tor,
             addedAt = addedAt,
+        )
+
+        /** One entry per Gole Narges region; the region is the only per-server setting. */
+        fun fromGoleNarges(
+            id: String,
+            addedAt: Long,
+            name: String,
+            region: dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRegion,
+            subscriptionId: String = "",
+        ): VpnProfile = VpnProfile(
+            id = id,
+            name = name,
+            protocol = "GOLE-NARGES",
+            address = "opera-proxy",
+            port = 0,
+            transportLabel = "Opera proxy",
+            source = ProfileSource.GoleNarges(
+                dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesProfile(region = region),
+            ),
+            addedAt = addedAt,
+            subscriptionId = subscriptionId,
         )
 
         fun fromProxyChain(

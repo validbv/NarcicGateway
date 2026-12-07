@@ -3066,6 +3066,43 @@ class ConfigRepository(private val store: KeyValueStore) {
         return seeded.size
     }
 
+    /** Seeds the four Gole Narges region entries (idempotent). */
+    fun ensureBuiltInGoleNargesServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_GOLE_NARGES }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_GOLE_NARGES }
+        if (existingServers.isNotEmpty() && hasSub) return 0
+
+        val seeded = if (existingServers.isEmpty()) {
+            dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesBuiltInServers.defaultProfiles(
+                addedAt = currentTimeMillis(),
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            _profiles.value = _profiles.value + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_GOLE_NARGES }
+        val sub = Subscription(
+            id = DEFAULT_SUB_GOLE_NARGES,
+            name = dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesBuiltInServers.SUBSCRIPTION_NAME,
+            url = "opera-proxy://gole-narges",
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_GOLE_NARGES) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
     /** Replaces Geph exit country entries from broker `net_status` while preserving pinned Auto and user pings. */
     fun syncGephServers(groups: List<dev.valid7996.narcicgeteway.domain.geph.GephCountryGroup>): Int {
         val now = currentTimeMillis()
@@ -3409,6 +3446,9 @@ class ConfigRepository(private val store: KeyValueStore) {
 
         const val DEFAULT_SUB_ARGO = dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.SUBSCRIPTION_ID
 
+        const val DEFAULT_SUB_GOLE_NARGES =
+            dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesBuiltInServers.SUBSCRIPTION_ID
+
         const val BUILTIN_TOR_ID = "builtin-tor-webtunnel"
 
         const val BUILTIN_TOR_DEFAULT_NAME = "تور + وب تانل"
@@ -3426,7 +3466,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         )
 
         val DEFAULT_SUB_IDS: Set<String> by lazy {
-            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH + DEFAULT_SUB_WARP + DEFAULT_SUB_OUTLINE + DEFAULT_SUB_PROTON + DEFAULT_SUB_ARGO
+            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH + DEFAULT_SUB_WARP + DEFAULT_SUB_OUTLINE + DEFAULT_SUB_PROTON + DEFAULT_SUB_ARGO + DEFAULT_SUB_GOLE_NARGES
         }
 
         fun isEngineSubscription(id: String?): Boolean {
@@ -3444,6 +3484,7 @@ class ConfigRepository(private val store: KeyValueStore) {
                 profile.isOutline ||
                 profile.isProton ||
                 profile.isArgo ||
+                profile.isGoleNarges ||
                 isEngineSubscription(profile.subscriptionId)
 
         const val VAULT_SUB_ID_PREFIX = "vault:"

@@ -1,8 +1,6 @@
 package dev.valid7996.narcicgeteway.data.update
 
-import dev.valid7996.narcicgeteway.platform.AppInfo
 import dev.valid7996.narcicgeteway.platform.httpGetViaSocks
-import dev.valid7996.narcicgeteway.platform.httpJson
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -20,16 +18,6 @@ object PlayStore {
 }
 
 enum class Distribution { PlayStore, GitHub }
-
-object GitHubReleases {
-    const val REPO = "valid7996/Narcic-Getway"
-
-    const val PROJECT_URL = "https://github.com/$REPO"
-
-    const val LATEST_URL = "$PROJECT_URL/releases/latest"
-
-    const val LATEST_API = "https://api.github.com/repos/$REPO/releases/latest"
-}
 
 data class UpdateInfo(
     val versionName: String,
@@ -55,26 +43,10 @@ object UpdateChecker {
         lang: String,
     ): UpdateInfo? = when (distribution) {
         Distribution.PlayStore -> fetchFromPlay(socksPort, lang)
-        Distribution.GitHub -> fetchFromGitHub(abis, socksPort)
+        // Direct builds must not reveal or contact a project repository: the app ships no
+        // repository URL, so there is nothing to query and nothing to leak.
+        Distribution.GitHub -> null
     }
-
-    private suspend fun fetchFromGitHub(abis: List<String>, socksPort: Int?): UpdateInfo? = runCatching {
-        val response = httpJson(
-            method = "GET",
-            url = GitHubReleases.LATEST_API,
-            headers = mapOf(
-                "Accept" to "application/vnd.github+json",
-                "User-Agent" to AppInfo.userAgent,
-                "X-GitHub-Api-Version" to "2022-11-28",
-            ),
-            body = null,
-            connectTimeoutMs = 12_000,
-            readTimeoutMs = 15_000,
-            socksPort = socksPort,
-        )
-        if (response.code !in 200..299) return@runCatching null
-        parseGitHubRelease(response.body, abis)
-    }.getOrNull()
 
     private val releaseJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -100,7 +72,7 @@ object UpdateChecker {
         return UpdateInfo(
             versionName = version,
             releaseNotes = releaseNotesFrom(root.text("body").orEmpty()),
-            downloadUrl = apk ?: root.text("html_url") ?: GitHubReleases.LATEST_URL,
+            downloadUrl = apk ?: root.text("html_url"),
         )
     }
 

@@ -224,6 +224,7 @@ data class DeepLinkPreview(
             is ProfileSource.Outline -> "Outline"
             is ProfileSource.Proton -> "Proton VPN"
             is ProfileSource.Argo -> "Argo VPN"
+            is ProfileSource.GoleNarges -> "Gole Narges"
             is ProfileSource.ProxyChain -> "Proxy chain"
             is ProfileSource.CrossChain -> "Cross chain"
             is ProfileSource.SniSpoof -> "SNI spoof"

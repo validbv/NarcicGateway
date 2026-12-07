@@ -185,6 +185,7 @@ object WarpEngineHost {
                     .directory(dir)
                     .redirectErrorStream(true)
                 envProvider().forEach { (k, v) -> pb.environment()[k] = v }
+                applyMasqueSniEnv(pb, clean)
                 val proc = pb.start()
                 val lines = mutableListOf<String>()
                 val reader = Thread({
@@ -339,6 +340,7 @@ object WarpEngineHost {
                 .directory(dir)
                 .redirectErrorStream(true)
             envProvider().forEach { (k, v) -> pb.environment()[k] = v }
+            applyMasqueSniEnv(pb, effective)
 
             val process = pb.start()
             val session = RunningSession(process, socksPort, protocol, transport, cfgFile)
@@ -426,8 +428,16 @@ object WarpEngineHost {
         }
     }
 
-    private fun handleRawLine(
-        raw: String,
+    /**
+     * The core reads the MASQUE SNI from `AETHER_MASQUE_SNI`; it is a process
+     * environment variable, so it has to be set on the child, not in the JSON.
+     */
+    private fun applyMasqueSniEnv(builder: ProcessBuilder, profile: WarpProfile) {
+        val sni = WarpProfile.normalizeMasqueSni(profile.masqueSni)
+        if (sni.isNotEmpty()) builder.environment()["AETHER_MASQUE_SNI"] = sni
+    }
+
+    private fun handleRawLine(raw: String,
         session: RunningSession?,
         coreReady: AtomicBoolean?,
     ): Boolean {

@@ -20,6 +20,12 @@ data class WarpProfile(
     val h2FragmentMode: String = H2_FRAG_AUTO,
     val h2Fingerprint: String = H2_FP_DEFAULT,
     val masqueIpVersion: String = MASQUE_IP_AUTO,
+    /**
+     * Server name the MASQUE ClientHello carries. Empty keeps the built-in
+     * `www.cloudflare.com`; a carrier that started dropping that name accepts
+     * a white one such as `chatgpt.com` instead.
+     */
+    val masqueSni: String = "",
     val optimizedMode: Boolean = true,
     val quicTuned: Boolean = false,
     val h2LargeWindows: Boolean = true,
@@ -38,6 +44,7 @@ data class WarpProfile(
         h2FragmentMode = normalizeH2Fragment(h2FragmentMode),
         h2Fingerprint = normalizeH2Fingerprint(h2Fingerprint),
         masqueIpVersion = normalizeIpVersion(masqueIpVersion),
+        masqueSni = normalizeMasqueSni(masqueSni),
     )
 
     val isChainExit: Boolean
@@ -195,6 +202,23 @@ data class WarpProfile(
 
         const val MASQUE_IP_AUTO = "auto"
         val MASQUE_IP_VERSIONS = setOf(MASQUE_IP_AUTO, "v4", "v6", "both")
+
+        /** Names that still answered after `www.cloudflare.com` was filtered (2026-12). */
+        val MASQUE_SNI_SUGGESTIONS = listOf("chatgpt.com", "cloudflareaccess.com")
+
+        /**
+         * A bare host name, lowercase, or empty for the built-in name. The MASQUE
+         * edge answers a different certificate per SNI, so anything that is not a
+         * plausible host name would only break the handshake.
+         */
+        fun normalizeMasqueSni(raw: String?): String {
+            val host = raw?.trim()?.trimEnd('.')?.lowercase().orEmpty()
+            val valid = host.length in 3..253 &&
+                '.' in host &&
+                host.all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' || it == '_' }
+            return if (valid) host else ""
+        }
+
 
         fun normalizeRecipe(raw: String?): String =
             raw?.trim()?.lowercase()?.takeIf { it in RECIPES } ?: RECIPE_MASQUE_H2

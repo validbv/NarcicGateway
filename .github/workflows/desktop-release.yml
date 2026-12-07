@@ -136,6 +136,13 @@ jobs:
               cp tools/warp-core/aether/target/release/aether "$dest/warp"
             ) || echo "::warning::warp Linux fallback build failed"
           fi
+          rm -rf "/tmp/nat/gole-narges-linux"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "gole-narges-linux" --dir "/tmp/nat/gole-narges-linux" \
+             && src=$(find "/tmp/nat/gole-narges-linux" -type f -name "gole-narges*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/gole-narges"
+          else
+            echo "::warning::the Gole Narges core (gole-narges-linux) is not in the natives run"
+          fi
           ( cd tools/narcissus-core && go test -mod=readonly ./internal/proxy ./internal/service && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
             go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
             -o "$GITHUB_WORKSPACE/$dest/narcissus" ./cmd/arman-vpn-core )
@@ -373,6 +380,13 @@ jobs:
               cp tools/warp-core/aether/target/release/aether.exe "$dest/warp.exe"
             ) || echo "::warning::warp Windows fallback build failed"
           fi
+          rm -rf "/tmp/nat/gole-narges-windows"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "gole-narges-windows" --dir "/tmp/nat/gole-narges-windows" \
+             && src=$(find "/tmp/nat/gole-narges-windows" -type f -name "gole-narges*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/gole-narges.exe"
+          else
+            echo "::warning::the Gole Narges core (gole-narges-windows) is not in the natives run"
+          fi
           ( cd tools/narcissus-core && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
             go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
             -o "$GITHUB_WORKSPACE/$dest/narcissus.exe" ./cmd/arman-vpn-core )
@@ -557,6 +571,13 @@ jobs:
               ( cd tools/warp-core/aether && cargo build --release --locked --target "$RUST_TARGET" --bin aether ) &&
               cp "tools/warp-core/aether/target/$RUST_TARGET/release/aether" "$dest/warp"
             ) || echo "::warning::warp macOS fallback build failed"
+          fi
+          rm -rf "/tmp/nat/gole-narges-macos-$ARCH"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "gole-narges-macos-$ARCH" --dir "/tmp/nat/gole-narges-macos-$ARCH" \
+             && src=$(find "/tmp/nat/gole-narges-macos-$ARCH" -type f -name "gole-narges*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/gole-narges"
+          else
+            echo "::warning::the Gole Narges core (gole-narges-macos-$ARCH) is not in the natives run"
           fi
           GO_ARCH="$ARCH"
           if [ "$GO_ARCH" = "x86_64" ]; then

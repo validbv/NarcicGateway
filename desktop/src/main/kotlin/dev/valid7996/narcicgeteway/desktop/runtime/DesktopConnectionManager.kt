@@ -52,6 +52,8 @@ class DesktopConnectionManager(
         dev.valid7996.narcicgeteway.desktop.engines.GephDriver(),
     private val warpDriver: dev.valid7996.narcicgeteway.desktop.engines.WarpDriver =
         dev.valid7996.narcicgeteway.desktop.engines.WarpDriver(),
+    private val goleNargesDriver: dev.valid7996.narcicgeteway.desktop.engines.GoleNargesDriver =
+        dev.valid7996.narcicgeteway.desktop.engines.GoleNargesDriver(),
 ) {
     private val busy = AtomicBoolean(false)
 
@@ -217,7 +219,8 @@ class DesktopConnectionManager(
         if (!VpnManager.status.value.state.isActive) return
         scope.launch {
             disconnectBlocking()
-            delay(300)
+            // disconnectBlocking already waits until the previous session is fully gone, so
+            // a fixed sleep here only made switching servers slower.
             toggleConnection()
         }
     }
@@ -475,6 +478,18 @@ class DesktopConnectionManager(
                         preferredFrontPort = plan.socksPort,
                         settings = settings,
                         bypassHosts = warpDriver.currentBypassHosts(),
+                    )
+                }
+            }
+
+            is DesktopPlanner.Plan.GoleNarges -> {
+                VpnManager.setActiveKind(VpnManager.KIND_GOLE_NARGES)
+                goleNargesDriver.start(plan.profile, plan.socksPort).flatMap { socks ->
+                    wrapWithHttpAndStatsBridge(
+                        remark = plan.remark,
+                        backendSocksPort = socks,
+                        preferredFrontPort = plan.socksPort,
+                        settings = settings,
                     )
                 }
             }
@@ -752,6 +767,7 @@ class DesktopConnectionManager(
                     VpnManager.KIND_NARCISSUS -> !narcissusDriver.isAlive() || !bridgeXrayDriver.isAlive()
                     VpnManager.KIND_GEPH -> !gephDriver.isAlive() || !bridgeXrayDriver.isAlive()
                     VpnManager.KIND_WARP -> !warpDriver.isAlive() || !bridgeXrayDriver.isAlive()
+                    VpnManager.KIND_GOLE_NARGES -> !goleNargesDriver.isAlive()
                     VpnManager.KIND_IKEV2 -> {
                         systemMissCount = if (ikev2Driver.isConnected()) 0 else systemMissCount + 1
                         systemMissCount >= 2
@@ -795,6 +811,7 @@ class DesktopConnectionManager(
         runCatching { narcissusDriver.stopTunnel() }
         runCatching { gephDriver.stopTunnel() }
         runCatching { warpDriver.stop() }
+        runCatching { goleNargesDriver.stop() }
         runCatching { sniSpoofDriver.stop() }
         runCatching { sshController?.stop() }
         sshController = null

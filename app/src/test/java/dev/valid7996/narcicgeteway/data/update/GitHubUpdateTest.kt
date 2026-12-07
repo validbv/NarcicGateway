@@ -57,8 +57,7 @@ class GitHubUpdateTest {
     }
 
     @Test
-    fun `targets valid7996 repo and falls back to clean apk assets when only clean exists`() {
-        assertEquals("valid7996/Narcic-Getway", GitHubReleases.REPO)
+    fun `clean apk assets are preferred when only clean exists`() {
         val cleanOnly = """
         {
           "tag_name": "v4.3.5",

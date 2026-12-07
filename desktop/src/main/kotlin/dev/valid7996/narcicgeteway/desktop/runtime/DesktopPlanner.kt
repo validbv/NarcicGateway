@@ -59,6 +59,7 @@ class DesktopPlanner(
     private val narcissusHasAccount: () -> Boolean = { true },
     private val gephAvailable: () -> Boolean = { true },
     private val warpAvailable: () -> Boolean = { true },
+    private val goleNargesAvailable: () -> Boolean = { true },
 ) {
     sealed interface Plan {
         data class Xray(
@@ -88,6 +89,12 @@ class DesktopPlanner(
         data class Narcissus(val remark: String, val profile: NarcissusProfile, val socksPort: Int) : Plan
         data class Geph(val remark: String, val profile: dev.valid7996.narcicgeteway.domain.config.GephProfile, val socksPort: Int) : Plan
         data class Warp(val remark: String, val profile: dev.valid7996.narcicgeteway.domain.config.WarpProfile, val socksPort: Int) : Plan
+        data class GoleNarges(
+            val remark: String,
+            val profile: dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesProfile,
+            val socksPort: Int,
+            val httpPort: Int,
+        ) : Plan
         data class Proton(
             val remark: String,
             val profile: dev.valid7996.narcicgeteway.domain.proton.ProtonProfile,
@@ -179,7 +186,16 @@ class DesktopPlanner(
             return Plan.DnsTunnel(displayName, effective, socksPort)
         }
         profile.whiteDnsSettings()?.let {
-            return Plan.Failure("WhiteDNS requires Android native engines and is not supported on desktop")
+            return Plan.Failure(
+                trRuntime(
+                    "WhiteDNS needs the Android native DNS cores and cannot run in the desktop build",
+                    "WhiteDNS به هسته‌های بومی DNS اندروید نیاز دارد و در نسخه دسکتاپ اجرا نمی‌شود",
+                    "يحتاج WhiteDNS إلى نوى DNS الأصلية في أندرويد ولا يعمل في إصدار المكتب",
+                    "WhiteDNS necesita los núcleos DNS nativos de Android y no funciona en escritorio",
+                    "WhiteDNS требует нативные DNS-ядра Android и не работает в сборке для ПК",
+                    "WhiteDNS 需要 Android 原生 DNS 内核，桌面版无法运行",
+                ),
+            )
         }
 
         profile.mhrvRelaySettings()?.let { mhrv ->
@@ -271,6 +287,22 @@ class DesktopPlanner(
                 )
             }
             return Plan.Xray(displayName, json, socksPort, httpPort, VpnManager.KIND_XRAY)
+        }
+
+        profile.goleNargesSettings()?.let { gn ->
+            if (!isCarrier && !goleNargesAvailable()) {
+                return Plan.Failure(
+                    trRuntime(
+                        "Gole Narges core (Opera free proxy) is not available in this desktop build",
+                        "هسته گل نرگس (پروکسی رایگان اپرا) در این نسخه دسکتاپ موجود نیست",
+                        "نواة Gole Narges (بروكسي Opera المجاني) غير متوفرة في هذا الإصدار المكتبي",
+                        "El núcleo de Gole Narges (proxy gratuito de Opera) no está disponible en escritorio",
+                        "Ядро Gole Narges (бесплатный прокси Opera) недоступно в этой сборке для ПК",
+                        "此桌面版不包含 Gole Narges（Opera 免费代理）核心",
+                    ),
+                )
+            }
+            return Plan.GoleNarges(displayName, gn, socksPort, httpPort)
         }
 
         (profile.source as? ProfileSource.SingBoxConfig)?.let { src ->
