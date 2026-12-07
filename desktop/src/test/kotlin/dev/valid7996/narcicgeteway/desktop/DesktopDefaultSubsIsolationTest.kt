@@ -39,7 +39,7 @@ class DesktopDefaultSubsIsolationTest {
         assertTrue(subs.any { it.id == ConfigRepository.DEFAULT_SUB_FIREFOX_VPN })
         if (!DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             assertEquals(1, subs.size, "clean desktop build must seed only Firefox VPN")
-            assertFalse(ConfigRepository.isDefaultSubscription("default-surfshark-ikev2"))
+            assertFalse(ConfigRepository.isDefaultSubscription("surfshark-ikev2"))
             repo.ensureDefaultSubscriptions(autoFetch = false)
             assertEquals(1, repo.subscriptions.value.size)
         } else {
@@ -57,15 +57,16 @@ class DesktopDefaultSubsIsolationTest {
             Subscription(id = "default-mci", name = "همراه اول", url = "https://old/mci"),
             Subscription(id = "default-windscribe-openvpn", name = "Windscribe OpenVPN", url = "https://old/ws"),
             Subscription(id = "default-surfshark-ikev2", name = "Surfshark IKEv2", url = "https://old/ss-ikev2"),
+            Subscription(id = "surfshark-ikev2", name = "Surfshark IKEv2", url = "https://old/new-ss-ikev2"),
             Subscription(id = "custom-user-sub", name = "My Custom Sub", url = "https://example.com/sub.txt"),
         )
         store.putString("subscriptions", Json.encodeToString(legacySubs))
         val repo = ConfigRepository(store)
         repo.ensureDefaultSubscriptions(autoFetch = false)
         val subs = repo.subscriptions.value
-        assertTrue(subs.none { it.id == "default-narcic-irancell" || it.id == "default-windscribe-openvpn" })
+        assertTrue(subs.none { it.id == "default-narcic-irancell" || it.id == "default-windscribe-openvpn" || it.id == "default-surfshark-ikev2" })
         assertTrue(subs.any { it.id == "custom-user-sub" && it.url == "https://example.com/sub.txt" })
-        val updatedSurfshark = subs.first { it.id == "default-surfshark-ikev2" }
+        val updatedSurfshark = subs.first { it.id == "surfshark-ikev2" }
         assertTrue(updatedSurfshark.url.startsWith("https://raw.githubusercontent.com/nargesbv/hew/"))
     }
 }

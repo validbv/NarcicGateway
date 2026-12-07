@@ -18,7 +18,7 @@ class NarcicSubscriptionCryptoTest {
 
         if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             assertEquals(18, subs.size)
-            assertTrue(ConfigRepository.isDefaultSubscription("default-surfshark-ikev2"))
+            assertTrue(ConfigRepository.isDefaultSubscription("surfshark-ikev2"))
         } else {
             assertTrue(subs.isEmpty())
             assertFalse(ConfigRepository.isDefaultSubscription("default-surfshark-ikev2"))

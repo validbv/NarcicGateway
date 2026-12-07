@@ -62,10 +62,10 @@ abstract class GenerateDefaultSubscriptionCatalogTask : DefaultTask() {
         }
 
         val specs = listOf(
-            Triple("default-surfshark-ikev2", "Surfshark IKEv2", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_ikev2_locked.txt"),
-            Triple("default-surfshark-ovpn-tcp", "Surfshark OpenVPN TCP", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_openvpn_tcp_locked.json"),
-            Triple("default-surfshark-ovpn-udp", "Surfshark OpenVPN UDP", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_openvpn_udp_locked.json"),
-            Triple("default-surfshark-wireguard", "Surfshark WireGuard", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_wireguard_locked.json"),
+            Triple("surfshark-ikev2", "Surfshark IKEv2", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_ikev2_locked.txt"),
+            Triple("surfshark-ovpn-tcp", "Surfshark OpenVPN TCP", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_openvpn_tcp_locked.json"),
+            Triple("surfshark-ovpn-udp", "Surfshark OpenVPN UDP", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_openvpn_udp_locked.json"),
+            Triple("surfshark-wireguard", "Surfshark WireGuard", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_wireguard_locked.json"),
             Triple("default-windscribe-ikev2", "Windscribe IKEv2", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_ikev2_locked.txt"),
             Triple("default-windscribe-wg-443", "Windscribe WG (443)", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribewg_443_locked.txt"),
             Triple("default-windscribe-wg-80", "Windscribe WG (80)", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribewg_80_locked.txt"),
@@ -91,6 +91,11 @@ abstract class GenerateDefaultSubscriptionCatalogTask : DefaultTask() {
             "default-spoof",
             "default-hamedvpns",
             "default-windscribe",
+            // Rotated to a fresh Surfshark account; the old entries shipped dead credentials.
+            "default-surfshark-ikev2",
+            "default-surfshark-ovpn-tcp",
+            "default-surfshark-ovpn-udp",
+            "default-surfshark-wireguard",
         )
 
         val entriesBlock = specs.mapIndexed { idx, (id, name, url) ->

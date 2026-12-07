@@ -161,7 +161,7 @@ class VaultSubscriptionsSyncTest {
         upgraded.ensureDefaultSubscriptions(autoFetch = false)
         if (dev.valid7996.narcicgeteway.BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             assertTrue(upgraded.subscriptions.value.none { it.id == "default-narcic-irancell" })
-            assertTrue(upgraded.subscriptions.value.any { it.id == "default-surfshark-ikev2" })
+            assertTrue(upgraded.subscriptions.value.any { it.id == "surfshark-ikev2" })
             assertTrue(upgraded.subscriptions.value.any { it.id == "default-windscribe-wg-443" })
         } else {
             assertTrue(upgraded.subscriptions.value.none { ConfigRepository.isDefaultSubscription(it.id) })

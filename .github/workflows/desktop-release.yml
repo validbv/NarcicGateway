@@ -290,6 +290,12 @@ jobs:
           V: ${{ needs.prepare-release.outputs.version }}
         run: |
           set -e
+          # The release can be missing (tag pushed before the release existed), which
+          # used to fail every OS job at the very last step. Create it on demand.
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Narcic Getway Desktop $TAG" \
+              --notes "Release $TAG for Desktop (Windows, Linux, macOS)."
           for i in 1 2 3; do
             gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber && break || {
               if [ "$i" -eq 3 ]; then exit 1; fi
@@ -481,6 +487,12 @@ jobs:
           V: ${{ needs.prepare-release.outputs.version }}
         run: |
           set -e
+          # The release can be missing (tag pushed before the release existed), which
+          # used to fail every OS job at the very last step. Create it on demand.
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Narcic Getway Desktop $TAG" \
+              --notes "Release $TAG for Desktop (Windows, Linux, macOS)."
           for i in 1 2 3; do
             gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber && break || {
               if [ "$i" -eq 3 ]; then exit 1; fi
@@ -654,6 +666,12 @@ jobs:
           V: ${{ needs.prepare-release.outputs.version }}
         run: |
           set -e
+          # The release can be missing (tag pushed before the release existed), which
+          # used to fail every OS job at the very last step. Create it on demand.
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Narcic Getway Desktop $TAG" \
+              --notes "Release $TAG for Desktop (Windows, Linux, macOS)."
           for i in 1 2 3; do
             gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber && break || {
               if [ "$i" -eq 3 ]; then exit 1; fi
