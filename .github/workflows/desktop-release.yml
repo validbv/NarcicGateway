@@ -120,21 +120,29 @@ jobs:
               cp "$RUNNER_TEMP/geph5/target/release/geph5-client" "$dest/geph"
             ) || echo "::warning::geph Linux fallback build failed"
           fi
-          rm -rf "/tmp/nat/warp-linux"
-          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "warp-linux" --dir "/tmp/nat/warp-linux" \
-             && src=$(find "/tmp/nat/warp-linux" -type f -name "warp*" | head -1) && [ -n "$src" ]; then
-            cp "$src" "$dest/warp"
+          # The WARP core is built from tools/warp-core first: the release must carry the
+          # core from this commit (SNI handling changes there), and the cached artifact of an
+          # older desktop-natives run would silently ship the old behaviour.
+          rm -rf tools/warp-core/aether/target/release/aether
+          if (
+            set +e
+            export PATH="$HOME/.cargo/bin:$PATH"
+            sudo apt-get update -qq && sudo apt-get install -y -qq clang libclang-dev cmake ninja-build pkg-config
+            export LIBCLANG_PATH="$(dirname "$(find /usr/lib /usr/lib/llvm-* -name 'libclang.so*' 2>/dev/null | head -1)")"
+            rustup toolchain install stable --profile minimal && rustup default stable
+            ( cd tools/warp-core/aether && cargo build --release --locked --bin aether ) &&
+            cp tools/warp-core/aether/target/release/aether "$dest/warp"
+          ); then
+            echo "warp core built from source"
           else
-            echo "::warning::warp-linux not in natives run; building fallback"
-            (
-              set +e
-              export PATH="$HOME/.cargo/bin:$PATH"
-              sudo apt-get update -qq && sudo apt-get install -y -qq clang libclang-dev cmake ninja-build pkg-config
-              export LIBCLANG_PATH="$(dirname "$(find /usr/lib /usr/lib/llvm-* -name 'libclang.so*' 2>/dev/null | head -1)")"
-              rustup toolchain install stable --profile minimal && rustup default stable
-              ( cd tools/warp-core/aether && cargo build --release --locked --bin aether ) &&
-              cp tools/warp-core/aether/target/release/aether "$dest/warp"
-            ) || echo "::warning::warp Linux fallback build failed"
+            echo "::warning::warp source build failed; falling back to the natives artifact"
+            rm -rf "/tmp/nat/warp-linux"
+            if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "warp-linux" --dir "/tmp/nat/warp-linux" \
+               && src=$(find "/tmp/nat/warp-linux" -type f -name "warp*" | head -1) && [ -n "$src" ]; then
+              cp "$src" "$dest/warp"
+            else
+              echo "::warning::no WARP core for linux (source build and artifact both failed)"
+            fi
           fi
           rm -rf "/tmp/nat/gole-narges-linux"
           if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "gole-narges-linux" --dir "/tmp/nat/gole-narges-linux" \
@@ -364,21 +372,28 @@ jobs:
               cp "$RUNNER_TEMP/geph5/target/release/geph5-client.exe" "$dest/geph.exe"
             ) || echo "::warning::geph Windows fallback build failed"
           fi
-          rm -rf "/tmp/nat/warp-windows"
-          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "warp-windows" --dir "/tmp/nat/warp-windows" \
-             && src=$(find "/tmp/nat/warp-windows" -type f -name "warp*" | head -1) && [ -n "$src" ]; then
-            cp "$src" "$dest/warp.exe"
+          # Built from source first so the release carries this commit's WARP core; the
+          # natives artifact is only a fallback (see the Linux job for why).
+          rm -rf tools/warp-core/aether/target/release/aether.exe
+          if (
+            set +e
+            export PATH="$HOME/.cargo/bin:$PATH"
+            if [ ! -f "/c/Program Files/LLVM/bin/libclang.dll" ] && command -v choco >/dev/null 2>&1; then choco install -y llvm >/dev/null 2>&1 || true; fi
+            if [ -d "/c/Program Files/LLVM/bin" ]; then export LIBCLANG_PATH="C:/Program Files/LLVM/bin"; fi
+            rustup toolchain install stable --profile minimal && rustup default stable
+            ( cd tools/warp-core/aether && cargo build --release --locked --bin aether ) &&
+            cp tools/warp-core/aether/target/release/aether.exe "$dest/warp.exe"
+          ); then
+            echo "warp core built from source"
           else
-            echo "::warning::warp-windows not in natives run; building fallback"
-            (
-              set +e
-              export PATH="$HOME/.cargo/bin:$PATH"
-              if [ ! -f "/c/Program Files/LLVM/bin/libclang.dll" ] && command -v choco >/dev/null 2>&1; then choco install -y llvm >/dev/null 2>&1 || true; fi
-              if [ -d "/c/Program Files/LLVM/bin" ]; then export LIBCLANG_PATH="C:/Program Files/LLVM/bin"; fi
-              rustup toolchain install stable --profile minimal && rustup default stable
-              ( cd tools/warp-core/aether && cargo build --release --locked --bin aether ) &&
-              cp tools/warp-core/aether/target/release/aether.exe "$dest/warp.exe"
-            ) || echo "::warning::warp Windows fallback build failed"
+            echo "::warning::warp source build failed; falling back to the natives artifact"
+            rm -rf "/tmp/nat/warp-windows"
+            if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "warp-windows" --dir "/tmp/nat/warp-windows" \
+               && src=$(find "/tmp/nat/warp-windows" -type f -name "warp*" | head -1) && [ -n "$src" ]; then
+              cp "$src" "$dest/warp.exe"
+            else
+              echo "::warning::no WARP core for windows (source build and artifact both failed)"
+            fi
           fi
           rm -rf "/tmp/nat/gole-narges-windows"
           if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "gole-narges-windows" --dir "/tmp/nat/gole-narges-windows" \
@@ -553,24 +568,30 @@ jobs:
               cp "$RUNNER_TEMP/geph5/target/$RUST_TARGET/release/geph5-client" "$dest/geph"
             ) || echo "::warning::geph macOS fallback build failed"
           fi
-          rm -rf "/tmp/nat/warp-macos-$ARCH"
-          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "warp-macos-$ARCH" --dir "/tmp/nat/warp-macos-$ARCH" \
-             && src=$(find "/tmp/nat/warp-macos-$ARCH" -type f -name "warp*" | head -1) && [ -n "$src" ]; then
-            cp "$src" "$dest/warp"
+          # Built from source first so the release carries this commit's WARP core (see Linux).
+          rm -rf "tools/warp-core/aether/target/$ARCH-release"
+          if (
+            set +e
+            export PATH="$HOME/.cargo/bin:$PATH"
+            export MACOSX_DEPLOYMENT_TARGET="12.0"
+            export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+            rustup toolchain install stable --profile minimal && rustup default stable
+            RUST_TARGET="aarch64-apple-darwin"
+            [ "$ARCH" = "x86_64" ] && RUST_TARGET="x86_64-apple-darwin"
+            rustup target add "$RUST_TARGET" &&
+            ( cd tools/warp-core/aether && cargo build --release --locked --target "$RUST_TARGET" --bin aether ) &&
+            cp "tools/warp-core/aether/target/$RUST_TARGET/release/aether" "$dest/warp"
+          ); then
+            echo "warp core built from source"
           else
-            echo "::warning::warp-macos-$ARCH not in natives run; building fallback"
-            (
-              set +e
-              export PATH="$HOME/.cargo/bin:$PATH"
-              export MACOSX_DEPLOYMENT_TARGET="12.0"
-              export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
-              rustup toolchain install stable --profile minimal && rustup default stable
-              RUST_TARGET="aarch64-apple-darwin"
-              [ "$ARCH" = "x86_64" ] && RUST_TARGET="x86_64-apple-darwin"
-              rustup target add "$RUST_TARGET" &&
-              ( cd tools/warp-core/aether && cargo build --release --locked --target "$RUST_TARGET" --bin aether ) &&
-              cp "tools/warp-core/aether/target/$RUST_TARGET/release/aether" "$dest/warp"
-            ) || echo "::warning::warp macOS fallback build failed"
+            echo "::warning::warp source build failed; falling back to the natives artifact"
+            rm -rf "/tmp/nat/warp-macos-$ARCH"
+            if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "warp-macos-$ARCH" --dir "/tmp/nat/warp-macos-$ARCH" \
+               && src=$(find "/tmp/nat/warp-macos-$ARCH" -type f -name "warp*" | head -1) && [ -n "$src" ]; then
+              cp "$src" "$dest/warp"
+            else
+              echo "::warning::no WARP core for macOS $ARCH (source build and artifact both failed)"
+            fi
           fi
           rm -rf "/tmp/nat/gole-narges-macos-$ARCH"
           if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "gole-narges-macos-$ARCH" --dir "/tmp/nat/gole-narges-macos-$ARCH" \
