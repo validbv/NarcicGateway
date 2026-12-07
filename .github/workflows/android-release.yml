@@ -93,7 +93,15 @@ jobs:
           set -e
           df -h / | tail -1
           mkdir -p "$NRGCORE_TMPDIR"
-          bash tools/build-nrgcore.sh
+          # Engine cloning and Go module downloads hit many upstream hosts; a single
+          # transient failure used to kill the whole release, so retry once cleanly.
+          if ! bash tools/build-nrgcore.sh; then
+            echo "::warning::nrgcore build failed; clearing caches and retrying once"
+            rm -rf "$NRGCORE_TMPDIR" "$HOME/.cache/go-build"
+            go clean -cache || true
+            mkdir -p "$NRGCORE_TMPDIR"
+            bash tools/build-nrgcore.sh
+          fi
           ls -lh app/libs/nrgcore.aar
           rm -rf "$NRGCORE_TMPDIR" reference vendor "$HOME/.cache/go-build"
           go clean -modcache
