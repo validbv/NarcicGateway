@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.valid7996.narcicgeteway.domain.config.VpnProfile
+import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.ic_bolt
 import dev.valid7996.narcicgeteway.shared.resources.ic_check
@@ -72,7 +73,11 @@ internal fun LazyListScope.engineServerListItems(
     onPingSingle: (VpnProfile) -> Unit,
     onSelectServer: (VpnProfile) -> Unit,
     onDeleteServer: ((VpnProfile) -> Unit)? = null,
+    manualSectionTitle: String? = null,
+    isManualItem: ((VpnProfile) -> Boolean)? = null,
 ) {
+    val manualServers = if (isManualItem != null) servers.filter(isManualItem) else emptyList()
+    val poolServers = if (isManualItem != null) servers.filterNot(isManualItem) else servers
     item(key = "engine-servers-header") {
         Column(
             modifier = Modifier
@@ -192,7 +197,14 @@ internal fun LazyListScope.engineServerListItems(
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = "جستجوی سرور، کشور یا پروتکل…",
+                                text = tr(
+                                    en = "Search server, country or protocol…",
+                                    fa = "جستجوی سرور، کشور یا پروتکل…",
+                                    ar = "ابحث عن خادم أو دولة أو بروتوكول…",
+                                    es = "Buscar servidor, país o protocolo…",
+                                    ru = "Поиск сервера, страны или протокола…",
+                                    zh = "搜索服务器、国家或协议…",
+                                ),
                                 color = palette.textSecondary,
                                 fontSize = 13.sp,
                                 maxLines = 1,
@@ -231,7 +243,25 @@ internal fun LazyListScope.engineServerListItems(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = if (searchQuery.isNotBlank()) "سروری با این فیلتر پیدا نشد." else "سروری برای این موتور ثبت نشده است.",
+                    text = if (searchQuery.isNotBlank()) {
+                        tr(
+                            en = "No server matched this filter.",
+                            fa = "سروری با این فیلتر پیدا نشد.",
+                            ar = "لم يتم العثور على خادم مطابق.",
+                            es = "No se encontró ningún servidor con este filtro.",
+                            ru = "Серверы по фильтру не найдены.",
+                            zh = "未找到匹配此筛选的服务器。",
+                        )
+                    } else {
+                        tr(
+                            en = "No servers configured for this engine yet.",
+                            fa = "سروری برای این موتور ثبت نشده است.",
+                            ar = "لم يتم تسجيل خوادم لهذا المحرك بعد.",
+                            es = "Aún no hay servidores registrados para este motor.",
+                            ru = "Для этого движка ещё нет серверов.",
+                            zh = "此引擎尚未配置任何服务器。",
+                        )
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textSecondary,
                     modifier = Modifier.padding(14.dp),
@@ -241,7 +271,59 @@ internal fun LazyListScope.engineServerListItems(
         return
     }
 
-    items(servers, key = { it.id }) { profile ->
+    if (manualServers.isNotEmpty()) {
+        item(key = "engine-servers-manual-header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = manualSectionTitle ?: tr(
+                        en = "My Custom Additions",
+                        fa = "شخصی / افزودهٔ من",
+                        ar = "إضافاتي المخصصة",
+                        es = "Mis añadidos",
+                        ru = "Мои добавленные",
+                        zh = "我的自定义添加",
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                )
+                Surface(shape = CircleShape, color = accent.copy(alpha = 0.14f)) {
+                    Text(
+                        text = "${manualServers.size}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+        items(manualServers, key = { "manual-${it.id}" }) { profile ->
+            EngineServerItemRow(
+                profile = profile,
+                active = profile.id == activeId,
+                pinging = pingingServerId == profile.id,
+                accent = accent,
+                palette = palette,
+                onPing = { onPingSingle(profile) },
+                onClick = { onSelectServer(profile) },
+                onDelete = onDeleteServer?.let { del -> { del(profile) } },
+            )
+        }
+        if (poolServers.isNotEmpty()) {
+            item(key = "engine-servers-pool-divider") {
+                HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(vertical = 4.dp))
+            }
+        }
+    }
+
+    items(poolServers, key = { it.id }) { profile ->
         EngineServerItemRow(
             profile = profile,
             active = profile.id == activeId,
@@ -250,7 +332,9 @@ internal fun LazyListScope.engineServerListItems(
             palette = palette,
             onPing = { onPingSingle(profile) },
             onClick = { onSelectServer(profile) },
-            onDelete = if (onDeleteServer != null && profile.windscribeSettings()?.isManualImport == true) {
+            onDelete = if (onDeleteServer != null &&
+                (profile.windscribeSettings()?.isManualImport == true || profile.argoSettings()?.userAdded == true)
+            ) {
                 { onDeleteServer(profile) }
             } else {
                 null
@@ -310,7 +394,7 @@ private fun EngineServerItemRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = profile.name,
+                        text = dev.valid7996.narcicgeteway.ui.format.localizedProfileName(profile),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                         color = palette.textPrimary,
@@ -358,7 +442,7 @@ private fun EngineServerItemRow(
                     }
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(
-                            text = if (ms > 0) "$ms ms" else "Timeout",
+                            text = if (ms > 0) "$ms ms" else tr("Timeout", "تایم‌اوت", "انتهت المهلة", "Agotado", "Тайм-аут", "超时"),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = pingColor,

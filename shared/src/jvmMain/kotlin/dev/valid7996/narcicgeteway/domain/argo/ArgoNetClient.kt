@@ -72,7 +72,18 @@ object ArgoNetClient {
         val req = try {
             ArgoProtocol.authRequest(protocol = protocol, clockOffsetSec = clockOffsetSec)
         } catch (e: Throwable) {
-            return AuthResult(ok = false, ms = 0L, error = "ساخت درخواست ناموفق بود: ${e.message}")
+            return AuthResult(
+                ok = false,
+                ms = 0L,
+                error = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "Request failed: ${e.message}",
+                    fa = "ساخت درخواست ناموفق بود: ${e.message}",
+                    ar = "فشل إنشاء الطلب: ${e.message}",
+                    es = "Error al crear la solicitud: ${e.message}",
+                    ru = "Ошибка создания запроса: ${e.message}",
+                    zh = "请求构建失败：${e.message}",
+                ),
+            )
         }
         val started = System.currentTimeMillis()
         val url = if (port != 443) "https://$host:$port/" else "https://$host/"
@@ -113,23 +124,58 @@ object ArgoNetClient {
                         ms = elapsed,
                         code = code,
                         dead = true,
-                        error = "پاسخ سرور باز نشد — این دامنه سرور آرگو نیست",
+                        error = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = "Unreadable response — not an Argo server",
+                            fa = "پاسخ سرور باز نشد — این دامنه سرور آرگو نیست",
+                            ar = "تعذّر قراءة رد الخادم — هذا النطاق ليس خادم Argo",
+                            es = "Respuesta ilegible — este dominio no es un servidor Argo",
+                            ru = "Не удалось прочитать ответ — это не сервер Argo",
+                            zh = "无法解析服务器响应 — 该域名不是 Argo 服务器",
+                        ),
                     )
                 }
             } else {
                 val cfDead = code == 521 || code == 522 || code == 523 || code == 530
                 val reason = when {
-                    cfDead -> "سرور پشت این دامنه خاموش است یا دامنه دیگر به آرگو اشاره نمی‌کند"
-                    code == 401 || code == 403 -> "سرور درخواست را نپذیرفت"
-                    code == 404 -> "این دامنه سرور آرگو نیست"
-                    else -> "پاسخ نامعتبر"
+                    cfDead -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Origin server is down or domain no longer points to Argo",
+                        fa = "سرور پشت این دامنه خاموش است یا دامنه دیگر به آرگو اشاره نمی‌کند",
+                        ar = "الخادم الخلفي متوقف أو لم يعد النطاق يشير إلى Argo",
+                        es = "El servidor está caído o el dominio ya no apunta a Argo",
+                        ru = "Сервер недоступен или домен больше не указывает на Argo",
+                        zh = "源服务器已关闭或该域名不再指向 Argo",
+                    )
+                    code == 401 || code == 403 -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Server rejected the request",
+                        fa = "سرور درخواست را نپذیرفت",
+                        ar = "رفض الخادم الطلب",
+                        es = "El servidor rechazó la solicitud",
+                        ru = "Сервер отклонил запрос",
+                        zh = "服务器拒绝了请求",
+                    )
+                    code == 404 -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Not an Argo server",
+                        fa = "این دامنه سرور آرگو نیست",
+                        ar = "هذا النطاق ليس خادم Argo",
+                        es = "No es un servidor Argo",
+                        ru = "Это не сервер Argo",
+                        zh = "不是 Argo 服务器",
+                    )
+                    else -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Invalid response",
+                        fa = "پاسخ نامعتبر",
+                        ar = "استجابة غير صالحة",
+                        es = "Respuesta no válida",
+                        ru = "Неверный ответ",
+                        zh = "响应无效",
+                    )
                 }
                 AuthResult(
                     ok = false,
                     ms = elapsed,
                     code = code,
                     dead = cfDead || code == 404,
-                    error = "$reason (کد $code)",
+                    error = "$reason (HTTP $code)",
                 )
             }
         } catch (t: Throwable) {
@@ -144,33 +190,77 @@ object ArgoNetClient {
                     ok = false,
                     ms = elapsed,
                     dead = true,
-                    error = "این دامنه دیگر پشت کلادفلر نیست",
+                    error = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Domain is no longer behind Cloudflare",
+                        fa = "این دامنه دیگر پشت کلادفلر نیست",
+                        ar = "لم يعد النطاق خلف Cloudflare",
+                        es = "El dominio ya no está detrás de Cloudflare",
+                        ru = "Домен больше не за Cloudflare",
+                        zh = "该域名已不在 Cloudflare 后面",
+                    ),
                 )
                 t is UnknownHostException -> AuthResult(
                     ok = false,
                     ms = elapsed,
                     dead = true,
-                    error = "دامنه دیگر وجود ندارد",
+                    error = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Domain does not exist",
+                        fa = "دامنه دیگر وجود ندارد",
+                        ar = "النطاق لم يعد موجوداً",
+                        es = "El dominio ya no existe",
+                        ru = "Домен больше не существует",
+                        zh = "域名已不存在",
+                    ),
                 )
                 t is ConnectException -> AuthResult(
                     ok = false,
                     ms = elapsed,
-                    error = "اتصال رد شد",
+                    error = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Connection refused",
+                        fa = "اتصال رد شد",
+                        ar = "تم رفض الاتصال",
+                        es = "Conexión rechazada",
+                        ru = "Соединение отклонено",
+                        zh = "连接被拒绝",
+                    ),
                 )
                 t is InterruptedIOException -> AuthResult(
                     ok = false,
                     ms = elapsed,
-                    error = "بی‌پاسخ (مهلت تمام شد)",
+                    error = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Timed out (no response)",
+                        fa = "بی‌پاسخ (مهلت تمام شد)",
+                        ar = "انتهت مهلة الاستجابة",
+                        es = "Tiempo de espera agotado",
+                        ru = "Истекло время ожидания",
+                        zh = "超时无响应",
+                    ),
                 )
                 t is IOException && msg.contains("reset", ignoreCase = true) -> AuthResult(
                     ok = false,
                     ms = elapsed,
-                    error = "اتصال در میانه قطع شد (احتمالاً فیلتر)",
+                    error = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Connection reset (likely blocked)",
+                        fa = "اتصال در میانه قطع شد (احتمالاً فیلتر)",
+                        ar = "انقطع الاتصال في المنتصف (حجب محتمل)",
+                        es = "Conexión reiniciada (posible bloqueo)",
+                        ru = "Соединение сброшено (вероятна блокировка)",
+                        zh = "连接被重置（可能被屏蔽）",
+                    ),
                 )
                 else -> AuthResult(
                     ok = false,
                     ms = elapsed,
-                    error = msg.ifBlank { "خطای شبکه" },
+                    error = msg.ifBlank {
+                        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = "Network error",
+                            fa = "خطای شبکه",
+                            ar = "خطأ في الشبكة",
+                            es = "Error de red",
+                            ru = "Ошибка сети",
+                            zh = "网络错误",
+                        )
+                    },
                 )
             }
         }

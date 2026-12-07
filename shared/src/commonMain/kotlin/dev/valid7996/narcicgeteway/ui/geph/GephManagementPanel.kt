@@ -49,6 +49,8 @@ import dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers
 import dev.valid7996.narcicgeteway.domain.geph.GephLevel
 import dev.valid7996.narcicgeteway.domain.geph.GephRuntime
 import dev.valid7996.narcicgeteway.domain.geph.LocalGephActions
+import dev.valid7996.narcicgeteway.domain.i18n.tr
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -104,7 +106,14 @@ fun GephManagementPanel(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "موتور Geph در این بیلد محلی موجود نیست؛ در بیلد کامل گیتهاب (اندروید و دسکتاپ) به‌صورت خودکار فعال است.",
+                    text = tr(
+                        "Geph binary is not included in this local build; it is automatically enabled in full GitHub CI builds (Android & Desktop).",
+                        "موتور Geph در این بیلد محلی موجود نیست؛ در بیلد کامل گیتهاب (اندروید و دسکتاپ) به‌صورت خودکار فعال است.",
+                        "محرك Geph غير متوفر في هذا البناء المحلي؛ يتفعل تلقائيًا في بناء GitHub الكامل.",
+                        "El motor Geph no está en esta compilación local; se incluye en la build completa de GitHub.",
+                        "Движок Geph отсутствует в локальной сборке; он включён в полной сборке GitHub.",
+                        "此本地构建不含 Geph 引擎；完整 GitHub CI 构建（Android 与桌面端）会自动包含。",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(12.dp),
@@ -128,7 +137,11 @@ fun GephManagementPanel(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (hasAccount) "حساب فعال Geph" else "حساب رایگان بدون ایمیل",
+                        text = if (hasAccount) {
+                            tr("Active Geph Account", "حساب فعال Geph", "حساب Geph نشط", "Cuenta Geph activa", "Активный аккаунт Geph", "已启用 Geph 账户")
+                        } else {
+                            tr("Free Account (No Email)", "حساب رایگان بدون ایمیل", "حساب مجاني بلا بريد", "Cuenta gratuita sin correo", "Бесплатный аккаунт без email", "免邮箱免费账户")
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                     )
@@ -138,7 +151,7 @@ fun GephManagementPanel(
                             shape = RoundedCornerShape(8.dp),
                         ) {
                             Text(
-                                text = if (level == GephLevel.PLUS) "Geph Plus" else "رایگان",
+                                text = if (level == GephLevel.PLUS) "Geph Plus" else tr("Free", "رایگان", "مجاني", "Gratis", "Бесплатно", "免费版"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (level == GephLevel.PLUS) Color(0xFFD97706) else GEPH_ACCENT,
@@ -150,19 +163,51 @@ fun GephManagementPanel(
 
                 if (!hasAccount) {
                     Text(
-                        text = "بدون نیاز به ایمیل یا رمز؛ با زدن «ساخت حساب رایگان» (یا هنگام اولین اتصال) یک کد حساب اختصاصی روی دستگاه ساخته می‌شود.",
+                        text = tr(
+                            "No email or password needed; tap \"Create free account\" (or connect once) to generate a private account code on your device.",
+                            "بدون نیاز به ایمیل یا رمز؛ با زدن «ساخت حساب رایگان» (یا هنگام اولین اتصال) یک کد حساب اختصاصی روی دستگاه ساخته می‌شود.",
+                            "لا حاجة لبريد أو كلمة مرور؛ اضغط «إنشاء حساب مجاني» لإنشاء رمز حساب خاص على جهازك.",
+                            "Sin correo ni contraseña; toca «Crear cuenta gratis» para generar un código privado.",
+                            "Без почты и пароля; нажмите «Создать бесплатный аккаунт» для генерации кода.",
+                            "无需邮箱或密码；点击“创建免费账户”（或首次连接时）将在本地生成专属账户代码。",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Button(
                         onClick = {
                             if (actions == null || busy) return@Button
-                            message = "در حال ساخت حساب رایگان Geph... (فقط بار اول، حدود یک دقیقه)"
+                            message = trRuntime(
+                                "Creating free Geph account... (first time only, ~1 minute)",
+                                "در حال ساخت حساب رایگان Geph... (فقط بار اول، حدود یک دقیقه)",
+                                "جارٍ إنشاء حساب Geph مجاني... (للمرة الأولى، نحو دقيقة)",
+                                "Creando cuenta gratuita de Geph... (solo la primera vez, ~1 min)",
+                                "Создание аккаунта Geph... (только первый раз, ~1 мин)",
+                                "正在创建免费 Geph 账户... (仅首次，约 1 分钟)",
+                            )
                             scope.launch {
                                 val res = actions.registerFreeAccount()
                                 message = res.fold(
-                                    onSuccess = { "حساب رایگان Geph با موفقیت ساخته شد." },
-                                    onFailure = { "ساخت حساب ناموفق بود: ${it.message.orEmpty().take(120)}" },
+                                    onSuccess = {
+                                        trRuntime(
+                                            "Free Geph account created successfully.",
+                                            "حساب رایگان Geph با موفقیت ساخته شد.",
+                                            "تم إنشاء حساب Geph المجاني بنجاح.",
+                                            "Cuenta gratuita de Geph creada con éxito.",
+                                            "Бесплатный аккаунт Geph успешно создан.",
+                                            "免费 Geph 账户创建成功。",
+                                        )
+                                    },
+                                    onFailure = {
+                                        trRuntime(
+                                            "Registration failed: ${it.message.orEmpty().take(120)}",
+                                            "ساخت حساب ناموفق بود: ${it.message.orEmpty().take(120)}",
+                                            "فشل إنشاء الحساب: ${it.message.orEmpty().take(120)}",
+                                            "Error al crear cuenta: ${it.message.orEmpty().take(120)}",
+                                            "Ошибка регистрации: ${it.message.orEmpty().take(120)}",
+                                            "创建账户失败: ${it.message.orEmpty().take(120)}",
+                                        )
+                                    },
                                 )
                             }
                         },
@@ -177,9 +222,15 @@ fun GephManagementPanel(
                                 color = Color.White,
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("در حال ساخت... ${regProgress}%", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                tr("Creating... ${regProgress}%", "در حال ساخت... ${regProgress}%", "جارٍ الإنشاء... ${regProgress}%", "Creando... ${regProgress}%", "Создание... ${regProgress}%", "创建中... ${regProgress}%"),
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         } else {
-                            Text("ساخت حساب رایگان", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                tr("Create free account", "ساخت حساب رایگان", "إنشاء حساب مجاني", "Crear cuenta gratis", "Создать бесплатный аккаунт", "创建免费账户"),
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
                     }
 
@@ -195,7 +246,14 @@ fun GephManagementPanel(
                     HorizontalDivider()
 
                     Text(
-                        text = "یا ورود با کد حساب Geph (۱۶ تا ۴۰ رقم):",
+                        text = tr(
+                            "Or sign in with Geph account code (16–40 digits):",
+                            "یا ورود با کد حساب Geph (۱۶ تا ۴۰ رقم):",
+                            "أو سجّل الدخول برمز حساب Geph (16–40 رقمًا):",
+                            "O inicia sesión con código Geph (16–40 dígitos):",
+                            "Или войдите по коду аккаунта Geph (16–40 цифр):",
+                            "或使用 Geph 账户代码登录 (16–40 位数字):",
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -220,10 +278,10 @@ fun GephManagementPanel(
                                     actions.signInWithSecret(secretInput)
                                         .onSuccess {
                                             secretInput = ""
-                                            message = "وارد حساب Geph شدید."
+                                            message = trRuntime("Signed in to Geph.", "وارد حساب Geph شدید.", "تم تسجيل الدخول إلى Geph.", "Sesión iniciada en Geph.", "Вход в Geph выполнен.", "已登录 Geph。")
                                         }
                                         .onFailure { err ->
-                                            message = err.message ?: "ورود ناموفق بود"
+                                            message = err.message ?: trRuntime("Sign in failed", "ورود ناموفق بود", "فشل تسجيل الدخول", "Error al iniciar sesión", "Ошибка входа", "登录失败")
                                         }
                                 }
                             },
@@ -231,27 +289,29 @@ fun GephManagementPanel(
                             colors = ButtonDefaults.buttonColors(containerColor = GEPH_ACCENT, contentColor = Color.White),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("ورود با کد")
+                            Text(tr("Sign in with code", "ورود با کد", "دخول بالرمز", "Entrar con código", "Войти по коду", "代码登录"))
                         }
                         TextButton(onClick = { showLegacy = !showLegacy }) {
-                            Text(if (showLegacy) "بستن Geph 4" else "حساب Geph 4")
+                            Text(if (showLegacy) tr("Hide Geph 4", "بستن Geph 4", "إغلاق Geph 4", "Cerrar Geph 4", "Скрыть Geph 4", "收起 Geph 4") else tr("Geph 4 account", "حساب Geph 4", "حساب Geph 4", "Cuenta Geph 4", "Аккаунт Geph 4", "Geph 4 账户"))
                         }
                     }
 
                     if (showLegacy) {
+                        val userLabel = tr("Username", "نام کاربری", "اسم المستخدم", "Usuario", "Логин", "用户名")
+                        val passLabel = tr("Password", "رمز عبور", "كلمة المرور", "Contraseña", "Пароль", "密码")
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = legacyUser,
                                     onValueChange = { legacyUser = it },
-                                    label = { Text("Username") },
+                                    label = { Text(userLabel) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 OutlinedTextField(
                                     value = legacyPass,
                                     onValueChange = { legacyPass = it },
-                                    label = { Text("Password") },
+                                    label = { Text(passLabel) },
                                     singleLine = true,
                                     visualTransformation = PasswordVisualTransformation(),
                                     modifier = Modifier.fillMaxWidth(),
@@ -266,27 +326,26 @@ fun GephManagementPanel(
                                     actions.signInLegacy(legacyUser, legacyPass)
                                         .onSuccess {
                                             legacyPass = ""
-                                            message = "وارد حساب Geph شدید."
+                                            message = trRuntime("Signed in to Geph.", "وارد حساب Geph شدید.", "تم تسجيل الدخول إلى Geph.", "Sesión iniciada en Geph.", "Вход в Geph выполнен.", "已登录 Geph。")
                                         }
                                         .onFailure { err ->
-                                            message = err.message ?: "ورود ناموفق بود"
+                                            message = err.message ?: trRuntime("Sign in failed", "ورود ناموفق بود", "فشل تسجيل الدخول", "Error al iniciar sesión", "Ошибка входа", "登录失败")
                                         }
                                 }
                             },
                             enabled = binaryAvailable && !busy && legacyUser.isNotBlank() && legacyPass.isNotBlank(),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("ورود با نام کاربری Geph 4")
+                            Text(tr("Sign in with Geph 4 username", "ورود با نام کاربری Geph 4", "الدخول باسم مستخدم Geph 4", "Entrar con usuario Geph 4", "Войти с логином Geph 4", "使用 Geph 4 用户名登录"))
                         }
                     }
                 } else {
                     val uid = info?.userId?.takeIf { it > 0L }
                     val quota = info?.usageSummaryText()
-                    val subtitle = buildList {
-                        if (uid != null) add("شناسه $uid")
-                        if (quota != null) add("مصرف: $quota")
-                        else if (level == GephLevel.FREE) add("حساب رایگان · کشورهای پایه")
-                    }.joinToString(" · ")
+                    val uidStr = if (uid != null) tr("ID $uid", "شناسه $uid", "المعرّف $uid", "ID $uid", "ID $uid", "ID $uid") else null
+                    val quotaStr = if (quota != null) tr("Usage: $quota", "مصرف: $quota", "الاستهلاك: $quota", "Uso: $quota", "Расход: $quota", "用量: $quota") else null
+                    val freeStr = if (quota == null && level == GephLevel.FREE) tr("Free tier · basic countries", "حساب رایگان · کشورهای پایه", "خطة مجانية · الدول الأساسية", "Plan gratis · países básicos", "Бесплатный · базовые страны", "免费版 · 基础国家") else null
+                    val subtitle = listOfNotNull(uidStr, quotaStr, freeStr).joinToString(" · ")
                     if (subtitle.isNotBlank()) {
                         Text(
                             text = subtitle,
@@ -324,7 +383,7 @@ fun GephManagementPanel(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "کد حساب",
+                                        text = tr("Account code", "کد حساب", "رمز الحساب", "Código de cuenta", "Код аккаунта", "账户代码"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = GEPH_ACCENT,
                                         fontWeight = FontWeight.SemiBold,
@@ -340,15 +399,15 @@ fun GephManagementPanel(
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     TextButton(onClick = { showSecret = !showSecret }) {
-                                        Text(if (showSecret) "پنهان" else "نمایش", fontSize = 12.sp)
+                                        Text(if (showSecret) tr("Hide", "پنهان", "إخفاء", "Ocultar", "Скрыть", "隐藏") else tr("Show", "نمایش", "عرض", "Mostrar", "Показать", "显示"), fontSize = 12.sp)
                                     }
                                     TextButton(
                                         onClick = {
                                             platform.copyToClipboard(secretPreview)
-                                            platform.toast("کد حساب Geph کپی شد")
+                                            platform.toast(trRuntime("Geph account code copied", "کد حساب Geph کپی شد", "تم نسخ رمز حساب Geph", "Código de Geph copiado", "Код Geph скопирован", "已复制 Geph 账户代码"))
                                         },
                                     ) {
-                                        Text("کپی", fontSize = 12.sp, color = GEPH_ACCENT)
+                                        Text(tr("Copy", "کپی", "نسخ", "Copiar", "Копир.", "复制"), fontSize = 12.sp, color = GEPH_ACCENT)
                                     }
                                 }
                             }
@@ -364,27 +423,27 @@ fun GephManagementPanel(
                                 if (actions == null || busy) return@OutlinedButton
                                 scope.launch {
                                     actions.refreshAccountInfo()
-                                        .onSuccess { message = "وضعیت حساب به‌روزرسانی شد" }
-                                        .onFailure { err -> message = err.message ?: "خطا در بررسی حساب" }
+                                        .onSuccess { message = trRuntime("Account status updated", "وضعیت حساب به‌روزرسانی شد", "تم تحديث حالة الحساب", "Estado de cuenta actualizado", "Статус аккаунта обновлён", "账户状态已更新") }
+                                        .onFailure { err -> message = err.message ?: trRuntime("Failed to check account", "خطا در بررسی حساب", "تعذر فحص الحساب", "Error al verificar cuenta", "Ошибка проверки аккаунта", "查询账户失败") }
                                 }
                             },
                             enabled = binaryAvailable && !busy,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("بررسی حساب")
+                            Text(tr("Check account", "بررسی حساب", "فحص الحساب", "Comprobar cuenta", "Проверить аккаунт", "检查账户"))
                         }
                         OutlinedButton(
                             onClick = {
                                 if (actions == null || busy) return@OutlinedButton
                                 scope.launch {
                                     actions.logoutAccount()
-                                    message = "حساب Geph از این دستگاه حذف شد"
+                                    message = trRuntime("Geph account removed from this device", "حساب Geph از این دستگاه حذف شد", "تم حذف حساب Geph من هذا الجهاز", "Cuenta Geph eliminada de este dispositivo", "Аккаунт Geph удалён с устройства", "已从此设备移除 Geph 账户")
                                 }
                             },
                             enabled = !busy,
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEF4444)),
                         ) {
-                            Text("حذف حساب")
+                            Text(tr("Sign out", "حذف حساب", "حذف الحساب", "Cerrar sesión", "Удалить аккаунт", "移除账户"))
                         }
                     }
                 }
@@ -409,12 +468,18 @@ fun GephManagementPanel(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "تنظیمات اتصال Geph5",
+                        text = tr("Geph5 Connection Settings", "تنظیمات اتصال Geph5", "إعدادات اتصال Geph5", "Ajustes de conexión Geph5", "Настройки подключения Geph5", "Geph5 连接设置"),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = if (optionsExpanded) "بستن" else if (allowDirect) "اتصال مستقیم روشن" else "فقط پل‌ها",
+                        text = if (optionsExpanded) {
+                            tr("Close", "بستن", "إغلاق", "Cerrar", "Закрыть", "收起")
+                        } else if (allowDirect) {
+                            tr("Direct on", "اتصال مستقیم روشن", "الاتصال المباشر مفعل", "Directo activo", "Прямой вкл", "直连已开启")
+                        } else {
+                            tr("Bridges only", "فقط پل‌ها", "الجسور فقط", "Solo puentes", "Только мосты", "仅用网桥")
+                        },
                         color = GEPH_ACCENT,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -428,9 +493,20 @@ fun GephManagementPanel(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("اتصال مستقیم به سرور (سریع‌تر)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             Text(
-                                "هم‌زمان با پل‌ها امتحان می‌شود و سریع‌ترین مسیر انتخاب می‌گردد. در صورت مسدودیت، پل‌ها به‌صورت خودکار جایگزین می‌شوند.",
+                                tr("Direct server connect (faster)", "اتصال مستقیم به سرور (سریع‌تر)", "الاتصال المباشر بالخادم (أسرع)", "Conexión directa al servidor (más rápida)", "Прямое подключение (быстрее)", "直连服务器 (更快)"),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                            )
+                            Text(
+                                tr(
+                                    "Tried alongside bridges to pick the fastest path; bridges take over automatically if blocked.",
+                                    "هم‌زمان با پل‌ها امتحان می‌شود و سریع‌ترین مسیر انتخاب می‌گردد. در صورت مسدودیت، پل‌ها به‌صورت خودکار جایگزین می‌شوند.",
+                                    "يُجرّب مع الجسور لاختيار المسار الأسرع؛ وتحل الجسور محله تلقائيًا عند الحجب.",
+                                    "Se prueba junto con los puentes; los puentes toman el relevo si hay bloqueo.",
+                                    "Пробуется вместе с мостами; при блокировке мосты подхватывают автоматически.",
+                                    "与网桥同时尝试以选择最快路径；若被封锁则自动切换至网桥。",
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

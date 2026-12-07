@@ -14,7 +14,15 @@ import kotlinx.serialization.json.longOrNull
 
 object ArgoBuiltInServers {
     const val SUBSCRIPTION_ID = "default-argo"
-    const val SUBSCRIPTION_TITLE = "آرگو VPN (پل‌ها و فالکن‌ها)"
+    val SUBSCRIPTION_TITLE: String
+        get() = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "Argo VPN (Bridges & Falcons)",
+            fa = "آرگو VPN (پل‌ها و فالکن‌ها)",
+            ar = "Argo VPN (الجسور و Falcon)",
+            es = "Argo VPN (Puentes y Falcons)",
+            ru = "Argo VPN (Мосты и Falcons)",
+            zh = "Argo VPN（网桥与 Falcon）",
+        )
     const val SUBSCRIPTION_URL = "https://narcic.local/argo"
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -99,7 +107,14 @@ object ArgoBuiltInServers {
                     "https://akeptumbesnow.com/repo6",
                     "https://s3.amazonaws.com/argovpn/browse/data6.br",
                 ),
-                label = "فهرست رسمی سرورهای عمومی آرگو",
+                label = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "Official Argo public server list",
+                    fa = "فهرست رسمی سرورهای عمومی آرگو",
+                    ar = "القائمة الرسمية لخوادم Argo العامة",
+                    es = "Lista oficial de servidores públicos de Argo",
+                    ru = "Официальный список публичных серверов Argo",
+                    zh = "Argo 官方公共服务器列表",
+                ),
                 builtin = true,
             ),
             ArgoSource(
@@ -108,14 +123,28 @@ object ArgoBuiltInServers {
                 value = listOf(
                     "https://raw.githubusercontent.com/ArgoConfBot/ARG/master/lib.br",
                 ),
-                label = "فهرست رسمی سرورهای فالکن (برای ساخت فالکن شخصی)",
+                label = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "Official Falcon server list (for custom Falcon)",
+                    fa = "فهرست رسمی سرورهای فالکن (برای ساخت فالکن شخصی)",
+                    ar = "القائمة الرسمية لخوادم Falcon (لإنشاء Falcon خاص)",
+                    es = "Lista oficial de servidores Falcon (para Falcon personal)",
+                    ru = "Официальный список серверов Falcon (для своего Falcon)",
+                    zh = "官方 Falcon 服务器列表（用于自建 Falcon）",
+                ),
                 builtin = true,
             ),
             ArgoSource(
                 id = "gh:bannedbook-ssvpn",
                 type = "url",
                 value = listOf("https://github.com/bannedbook/ssvpn/issues"),
-                label = "گیت‌هاب — ایشوهای bannedbook/ssvpn",
+                label = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "GitHub — bannedbook/ssvpn issues",
+                    fa = "گیت‌هاب — ایشوهای bannedbook/ssvpn",
+                    ar = "GitHub — إصدارات bannedbook/ssvpn",
+                    es = "GitHub — issues de bannedbook/ssvpn",
+                    ru = "GitHub — задачи bannedbook/ssvpn",
+                    zh = "GitHub — bannedbook/ssvpn Issues",
+                ),
                 builtin = true,
             ),
         )
@@ -210,7 +239,7 @@ object ArgoBuiltInServers {
         }
         return VpnProfile(
             id = existing?.id ?: argo.profileId,
-            name = "${argo.displayName} · ${argo.kindLabelFa}",
+            name = "${argo.displayName} · ${argo.kindLabelEn}",
             protocol = dev.valid7996.narcicgeteway.domain.config.Protocol.VMESS.name,
             address = argo.host,
             port = argo.port,

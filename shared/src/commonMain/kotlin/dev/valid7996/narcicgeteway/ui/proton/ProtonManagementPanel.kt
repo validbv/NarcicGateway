@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.valid7996.narcicgeteway.data.config.ConfigRepository
 import dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers
+import dev.valid7996.narcicgeteway.domain.i18n.tr
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime
 import dev.valid7996.narcicgeteway.domain.proton.ProtonTransportMode
 import dev.valid7996.narcicgeteway.ui.engines.tactilePressClick
@@ -108,16 +110,37 @@ fun ProtonManagementPanel(
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "حساب Proton VPN · Stealth TLS",
+                            text = tr(
+                                en = "Proton VPN Account · Stealth TLS",
+                                fa = "حساب Proton VPN · Stealth TLS",
+                                ar = "حساب Proton VPN · Stealth TLS",
+                                es = "Cuenta Proton VPN · Stealth TLS",
+                                ru = "Аккаунт Proton VPN · Stealth TLS",
+                                zh = "Proton VPN 账户 · Stealth TLS",
+                            ),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = palette.textPrimary,
                         )
                         Text(
                             text = if (protonServers.isNotEmpty()) {
-                                "${protonServers.size} سرور آماده ($aliveCount پینگ سالم)"
+                                tr(
+                                    en = "${protonServers.size} servers ready ($aliveCount healthy ping)",
+                                    fa = "${protonServers.size} سرور آماده ($aliveCount پینگ سالم)",
+                                    ar = "${protonServers.size} خوادم جاهزة ($aliveCount استجابة سليمة)",
+                                    es = "${protonServers.size} servidores listos ($aliveCount ping saludable)",
+                                    ru = "${protonServers.size} серверов готово ($aliveCount с хорошим пингом)",
+                                    zh = "${protonServers.size} 台服务器就绪（$aliveCount 台延迟正常）",
+                                )
                             } else {
-                                "برای دریافت سرورهای رایگان وارد حساب Proton شوید یا فایل .conf وارد کنید"
+                                tr(
+                                    en = "Sign in to Proton or import a .conf file to load free servers",
+                                    fa = "برای دریافت سرورهای رایگان وارد حساب Proton شوید یا فایل .conf وارد کنید",
+                                    ar = "سجّل الدخول إلى Proton أو استورد ملف .conf للحصول على الخوادم المجانية",
+                                    es = "Inicia sesión en Proton o importa un archivo .conf para obtener servidores gratuitos",
+                                    ru = "Войдите в Proton или импортируйте файл .conf для бесплатных серверов",
+                                    zh = "登录 Proton 或导入 .conf 文件以获取免费服务器",
+                                )
                             },
                             fontSize = 12.sp,
                             color = palette.textSecondary,
@@ -135,7 +158,14 @@ fun ProtonManagementPanel(
                 // Transport mode chips
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "حالت انتقال WireGuard / Stealth:",
+                        text = tr(
+                            en = "WireGuard / Stealth transport mode:",
+                            fa = "حالت انتقال WireGuard / Stealth:",
+                            ar = "وضع نقل WireGuard / Stealth:",
+                            es = "Modo de transporte WireGuard / Stealth:",
+                            ru = "Режим транспорта WireGuard / Stealth:",
+                            zh = "WireGuard / Stealth 传输模式：",
+                        ),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.textSecondary,
@@ -185,7 +215,7 @@ fun ProtonManagementPanel(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1.2f),
                         ) {
-                            Text("ورود به Proton در برنامه", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("Sign in to Proton in app", "ورود به Proton در برنامه", "تسجيل الدخول إلى Proton", "Iniciar sesión en Proton", "Войти в Proton", "应用内登录 Proton"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         }
                     } else {
                         Button(
@@ -194,7 +224,7 @@ fun ProtonManagementPanel(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1.2f),
                         ) {
-                            Text("دریافت .conf از Proton", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("Get .conf from Proton", "دریافت .conf از Proton", "جلب .conf من Proton", "Obtener .conf de Proton", "Получить .conf из Proton", "从 Proton 获取 .conf"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -203,7 +233,14 @@ fun ProtonManagementPanel(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text(if (showManualImport) "بستن پنل" else "واردکردن .conf / کوکی", fontSize = 11.5.sp)
+                        Text(
+                            if (showManualImport) {
+                                tr("Close panel", "بستن پنل", "إغلاق اللوحة", "Cerrar panel", "Закрыть панель", "关闭面板")
+                            } else {
+                                tr("Import .conf / Cookie", "واردکردن .conf / کوکی", "استيراد .conf / Cookie", "Importar .conf / Cookie", "Импорт .conf / Cookie", "导入 .conf / Cookie")
+                            },
+                            fontSize = 11.5.sp,
+                        )
                     }
                 }
 
@@ -216,10 +253,30 @@ fun ProtonManagementPanel(
                             onClick = {
                                 ProtonRuntime.signOutAction?.invoke()
                                     ?: repository.clearProtonServers()
-                                platform.toast("سرورهای و کلید نشست Proton پاک شدند")
+                                platform.toast(
+                                    trRuntime(
+                                        en = "Proton servers and session key cleared",
+                                        fa = "سرورهای و کلید نشست Proton پاک شدند",
+                                        ar = "تم مسح خوادم ومفتاح جلسة Proton",
+                                        es = "Servidores y clave de sesión de Proton borrados",
+                                        ru = "Серверы и ключ сессии Proton очищены",
+                                        zh = "已清除 Proton 服务器与会话密钥",
+                                    ),
+                                )
                             },
                         ) {
-                            Text("خروج و پاک‌سازی حساب Proton", fontSize = 12.sp, color = Color(0xFFEF4444))
+                            Text(
+                                tr(
+                                    en = "Sign out & clear Proton account",
+                                    fa = "خروج و پاک‌سازی حساب Proton",
+                                    ar = "تسجيل الخروج ومسح حساب Proton",
+                                    es = "Cerrar sesión y borrar cuenta Proton",
+                                    ru = "Выйти и очистить аккаунт Proton",
+                                    zh = "退出并清除 Proton 账户",
+                                ),
+                                fontSize = 12.sp,
+                                color = Color(0xFFEF4444),
+                            )
                         }
                     }
                 }
@@ -243,7 +300,14 @@ fun ProtonManagementPanel(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "ورود دستی فایل .conf وایرگارد یا کوکی نشست Proton",
+                        text = tr(
+                            en = "Manual WireGuard .conf or Proton session cookie import",
+                            fa = "ورود دستی فایل .conf وایرگارد یا کوکی نشست Proton",
+                            ar = "استيراد يدوي لملف .conf أو ملف تعريف ارتباط جلسة Proton",
+                            es = "Importación manual de .conf WireGuard o cookie de Proton",
+                            ru = "Ручной импорт .conf WireGuard или cookie сессии Proton",
+                            zh = "手动导入 WireGuard .conf 或 Proton 会话 Cookie",
+                        ),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = palette.textPrimary,
@@ -251,7 +315,19 @@ fun ProtonManagementPanel(
                     OutlinedTextField(
                         value = confOrCookieInput,
                         onValueChange = { confOrCookieInput = it },
-                        placeholder = { Text("[Interface] PrivateKey=... یا رشته Cookie شامل AUTH-...", fontSize = 11.5.sp) },
+                        placeholder = {
+                            Text(
+                                tr(
+                                    en = "[Interface] PrivateKey=... or Cookie containing AUTH-...",
+                                    fa = "[Interface] PrivateKey=... یا رشته Cookie شامل AUTH-...",
+                                    ar = "[Interface] PrivateKey=... أو نص Cookie يحتوي AUTH-...",
+                                    es = "[Interface] PrivateKey=... o Cookie con AUTH-...",
+                                    ru = "[Interface] PrivateKey=... или строка Cookie с AUTH-...",
+                                    zh = "[Interface] PrivateKey=... 或包含 AUTH-... 的 Cookie 字符串",
+                                ),
+                                fontSize = 11.5.sp,
+                            )
+                        },
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -259,7 +335,19 @@ fun ProtonManagementPanel(
                         OutlinedTextField(
                             value = uidInput,
                             onValueChange = { uidInput = it },
-                            label = { Text("x-pm-uid (اختیاری؛ خودکار از AUTH-* خوانده می‌شود)", fontSize = 11.5.sp) },
+                            label = {
+                                Text(
+                                    tr(
+                                        en = "x-pm-uid (optional; auto-detected from AUTH-*)",
+                                        fa = "x-pm-uid (اختیاری؛ خودکار از AUTH-* خوانده می‌شود)",
+                                        ar = "x-pm-uid (اختياري؛ يُستخرج تلقائياً من AUTH-*)",
+                                        es = "x-pm-uid (opcional; autodetectado desde AUTH-*)",
+                                        ru = "x-pm-uid (необяз.; определяется из AUTH-*)",
+                                        zh = "x-pm-uid（可选；自动从 AUTH-* 解析）",
+                                    ),
+                                    fontSize = 11.5.sp,
+                                )
+                            },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -271,11 +359,13 @@ fun ProtonManagementPanel(
                         OutlinedButton(
                             onClick = {
                                 val clip = platform.readClipboard()?.trim().orEmpty()
-                                if (clip.isBlank()) platform.toast("کلیپ‌بورد خالی است") else confOrCookieInput = clip
+                                if (clip.isBlank()) {
+                                    platform.toast(trRuntime("Clipboard is empty", "کلیپ‌بورد خالی است", "الحافظة فارغة", "El portapapeles está vacío", "Буфер обмена пуст", "剪贴板为空"))
+                                } else confOrCookieInput = clip
                             },
                             shape = RoundedCornerShape(10.dp),
                         ) {
-                            Text("چسباندن از کلیپ‌بورد", fontSize = 12.sp)
+                            Text(tr("Paste from clipboard", "چسباندن از کلیپ‌بورد", "لصق من الحافظة", "Pegar del portapapeles", "Вставить", "从剪贴板粘贴"), fontSize = 12.sp)
                         }
                         Button(
                             enabled = !busyImport && confOrCookieInput.isNotBlank(),
@@ -288,23 +378,36 @@ fun ProtonManagementPanel(
                                             val imp = ProtonRuntime.importConfAction
                                             val res = imp?.invoke(raw, null) ?: runCatching {
                                                 val p = ProtonBuiltInServers.parseWireGuardConf(raw)
-                                                    ?: throw IllegalArgumentException("فایل .conf معتبر نیست")
+                                                    ?: throw IllegalArgumentException(
+                                                        trRuntime("Invalid .conf file", "فایل .conf معتبر نیست", "ملف .conf غير صالح", "Archivo .conf no válido", "Недопустимый .conf файл", "无效的 .conf 文件"),
+                                                    )
                                                 repository.upsertProtonServers(listOf(p))
                                                 p
                                             }
                                             withContext(Dispatchers.Main) {
                                                 res.onSuccess {
                                                     confOrCookieInput = ""
-                                                    platform.toast("پروفایل ${it.logicalName} اضافه شد")
+                                                    platform.toast(
+                                                        trRuntime(
+                                                            en = "Profile ${it.logicalName} added",
+                                                            fa = "پروفایل ${it.logicalName} اضافه شد",
+                                                            ar = "تمت إضافة ملف ${it.logicalName}",
+                                                            es = "Perfil ${it.logicalName} añadido",
+                                                            ru = "Профиль ${it.logicalName} добавлен",
+                                                            zh = "已添加配置文件 ${it.logicalName}",
+                                                        ),
+                                                    )
                                                 }.onFailure { err ->
-                                                    platform.toast(err.message ?: "خطا در خواندن فایل .conf")
+                                                    platform.toast(
+                                                        err.message ?: trRuntime("Failed to parse .conf", "خطا در خواندن فایل .conf", "فشل قراءة ملف .conf", "Error al leer el .conf", "Ошибка чтения .conf", "读取 .conf 失败"),
+                                                    )
                                                 }
                                             }
                                         } else {
                                             val take = ProtonRuntime.takeFromCookiesAction
                                             if (take == null) {
                                                 withContext(Dispatchers.Main) {
-                                                    platform.toast("ماژول همگام‌سازی Proton آماده نیست")
+                                                    platform.toast(trRuntime("Proton sync module not ready", "ماژول همگام‌سازی Proton آماده نیست", "وحدة مزامنة Proton غير جاهزة", "El módulo de Proton no está listo", "Модуль Proton не готов", "Proton 同步模块未就绪"))
                                                 }
                                             } else {
                                                 take(
@@ -319,7 +422,7 @@ fun ProtonManagementPanel(
                                                     }
                                                 }.onFailure { err ->
                                                     withContext(Dispatchers.Main) {
-                                                        platform.toast(err.message ?: "خطا در دریافت سرورهای Proton")
+                                                        platform.toast(err.message ?: trRuntime("Failed to sync Proton servers", "خطا در دریافت سرورهای Proton", "فشل جلب خوادم Proton", "Error al obtener servidores de Proton", "Ошибка получения серверов Proton", "获取 Proton 服务器失败"))
                                                     }
                                                 }
                                             }
@@ -333,7 +436,11 @@ fun ProtonManagementPanel(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text(if (busyImport) "در حال پردازش…" else "ثبت و همگام‌سازی", fontSize = 12.5.sp)
+                            Text(
+                                if (busyImport) tr("Processing…", "در حال پردازش…", "جارٍ المعالجة…", "Procesando…", "Обработка…", "正在处理…")
+                                else tr("Import & Sync", "ثبت و همگام‌سازی", "حفظ ومزامنة", "Importar y sincronizar", "Импорт и синхр.", "导入并同步"),
+                                fontSize = 12.5.sp,
+                            )
                         }
                     }
                 }

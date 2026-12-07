@@ -1,7 +1,10 @@
 package dev.valid7996.narcicgeteway.domain.tor
 
+import dev.valid7996.narcicgeteway.domain.i18n.AppI18n
+import dev.valid7996.narcicgeteway.domain.i18n.AppLang
+
 expect fun isoCountryCodes(): Set<String>
-expect fun isoCountryDisplayName(code: String, persian: Boolean): String
+expect fun isoCountryDisplayName(code: String, langCode: String): String
 
 object TorExitCountry {
     const val AUTOMATIC = ""
@@ -25,17 +28,24 @@ object TorExitCountry {
     fun isAutomatic(code: String?): Boolean = normalize(code).isEmpty()
 
     fun displayName(code: String, persian: Boolean): String {
+        val lang = if (persian) AppLang.FA else AppLang.EN
+        return displayName(code, lang)
+    }
+
+    fun displayName(code: String, lang: AppLang = AppI18n.current()): String {
         val normalized = normalize(code)
         if (normalized.isEmpty()) return ""
-        return isoCountryDisplayName(normalized, persian).ifBlank { normalized.uppercase() }
+        return isoCountryDisplayName(normalized, lang.code).ifBlank { normalized.uppercase() }
     }
 
     fun matches(code: String, query: String): Boolean {
         val needle = query.trim()
         if (needle.isBlank()) return true
         if (code.contains(needle, ignoreCase = true)) return true
-        return displayName(code, persian = false).contains(needle, ignoreCase = true) ||
-            displayName(code, persian = true).contains(needle, ignoreCase = true)
+        val current = AppI18n.current()
+        return displayName(code, AppLang.EN).contains(needle, ignoreCase = true) ||
+            displayName(code, AppLang.FA).contains(needle, ignoreCase = true) ||
+            (current != AppLang.EN && current != AppLang.FA && displayName(code, current).contains(needle, ignoreCase = true))
     }
 
     fun controlCommands(countryCode: String, strict: Boolean, fastExit: Boolean = false): List<String> {

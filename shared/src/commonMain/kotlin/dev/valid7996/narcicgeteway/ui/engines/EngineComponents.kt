@@ -383,23 +383,40 @@ internal fun BlackdeyAutoCard(
                     )
                     Spacer(Modifier.width(8.dp))
                     EngineTag(
-                        text = if (rtl) "پیشنهادی" else "Recommended",
+                        text = dev.valid7996.narcicgeteway.domain.i18n.tr(
+                            en = "Recommended",
+                            fa = "پیشنهادی",
+                            ar = "موصى به",
+                            es = "Recomendado",
+                            ru = "Рекомендуемый",
+                            zh = "推荐",
+                        ),
                         color = palette.accent,
                     )
                     if (running) {
                         Spacer(Modifier.width(6.dp))
                         EngineTag(
-                            text = if (rtl) "متصل" else "Connected",
+                            text = dev.valid7996.narcicgeteway.domain.i18n.tr(
+                                en = "Connected",
+                                fa = "متصل",
+                                ar = "متصل",
+                                es = "Conectado",
+                                ru = "Подключено",
+                                zh = "已连接",
+                            ),
                             color = palette.connectBeamGreen,
                         )
                     }
                 }
                 Text(
-                    text = if (rtl) {
-                        "موتورها را به ترتیب امتحان می‌کند و بهترین را برای هر شبکه به خاطر می‌سپارد"
-                    } else {
-                        "Tries engines in order and remembers the best route per network"
-                    },
+                    text = dev.valid7996.narcicgeteway.domain.i18n.tr(
+                        en = "Tries engines in order and remembers the best route per network",
+                        fa = "موتورها را به ترتیب امتحان می‌کند و بهترین را برای هر شبکه به خاطر می‌سپارد",
+                        ar = "يجرب المحركات بالترتيب ويحفظ أفضل مسار لكل شبكة",
+                        es = "Prueba los motores en orden y recuerda la mejor ruta por red",
+                        ru = "Пробует движки по порядку и запоминает лучший для каждой сети",
+                        zh = "按顺序尝试引擎并记住每个网络的最佳路由",
+                    ),
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp,
                     color = palette.textSecondary,
@@ -411,7 +428,14 @@ internal fun BlackdeyAutoCard(
 
         EngineDividerLine(palette)
 
-        val settingsTitle = if (rtl) "ترتیب و گزینه‌های Auto" else "Auto order & options"
+        val settingsTitle = dev.valid7996.narcicgeteway.domain.i18n.tr(
+            en = "Auto order & options",
+            fa = "ترتیب و گزینه‌های Auto",
+            ar = "ترتيب وخيارات التلقائي",
+            es = "Orden y opciones Auto",
+            ru = "Порядок и настройки Авто",
+            zh = "自动顺序与选项",
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -436,7 +460,16 @@ internal fun BlackdeyAutoCard(
                     maxLines = 1,
                 )
                 Text(
-                    text = chain.ifEmpty { if (rtl) "هیچ موتوری در Auto نیست" else "No engines enabled in Auto" },
+                    text = chain.ifEmpty {
+                        dev.valid7996.narcicgeteway.domain.i18n.tr(
+                            en = "No engines enabled in Auto",
+                            fa = "هیچ موتوری در Auto نیست",
+                            ar = "لا يوجد محرك مفعل في التلقائي",
+                            es = "No hay motores activos en Auto",
+                            ru = "В Авто нет активных движков",
+                            zh = "自动模式下未启用引擎",
+                        )
+                    },
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                     color = palette.textSecondary,
@@ -495,7 +528,7 @@ internal fun BlackdeyChoiceRow(
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = choice.title,
+                    text = choice.localizedTitle(),
                     fontSize = 15.5.sp,
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.Bold,
@@ -507,7 +540,14 @@ internal fun BlackdeyChoiceRow(
                 if (running) {
                     Spacer(Modifier.width(8.dp))
                     EngineTag(
-                        text = if (rtl) "متصل" else "Connected",
+                        text = dev.valid7996.narcicgeteway.domain.i18n.tr(
+                            en = "Connected",
+                            fa = "متصل",
+                            ar = "متصل",
+                            es = "Conectado",
+                            ru = "Подключено",
+                            zh = "已连接",
+                        ),
                         color = palette.connectBeamGreen,
                     )
                 }
@@ -535,7 +575,14 @@ internal fun BlackdeyChoiceRow(
         ) {
             Icon(
                 painter = painterResource(Res.drawable.ic_settings),
-                contentDescription = if (rtl) "تنظیمات ${choice.title}" else "${choice.title} settings",
+                contentDescription = dev.valid7996.narcicgeteway.domain.i18n.tr(
+                    en = "${choice.title} settings",
+                    fa = "تنظیمات ${choice.title}",
+                    ar = "إعدادات ${choice.title}",
+                    es = "Ajustes de ${choice.title}",
+                    ru = "Настройки ${choice.title}",
+                    zh = "${choice.title} 设置",
+                ),
                 tint = palette.textSecondary,
                 modifier = Modifier.size(22.dp),
             )
@@ -660,7 +707,7 @@ internal fun BlackdeySubPageHeader(
         ) {
             Icon(
                 painter = painterResource(Res.drawable.ic_arrow_back),
-                contentDescription = if (rtl) "بازگشت" else "Back",
+                contentDescription = dev.valid7996.narcicgeteway.domain.i18n.tr("Back", "بازگشت", "رجوع", "Atrás", "Назад", "返回"),
                 tint = palette.textPrimary,
                 modifier = Modifier
                     .size(22.dp)

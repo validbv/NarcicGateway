@@ -2,6 +2,7 @@ package dev.valid7996.narcicgeteway.domain.warp
 
 import dev.valid7996.narcicgeteway.core.LogBus
 import dev.valid7996.narcicgeteway.domain.config.WarpProfile
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -26,8 +27,15 @@ import java.util.concurrent.atomic.AtomicReference
  * compiled as `libwarp.so` on Android and `warp(.exe)` on Desktop).
  */
 object WarpEngineHost {
-    const val MSG_MISSING_BINARY =
-        "موتور Cloudflare WARP در این بیلد موجود نیست؛ از Workflow مربوطه بیلد بگیرید."
+    val MSG_MISSING_BINARY: String
+        get() = trRuntime(
+            "Cloudflare WARP engine is missing from this build; build via the native workflow.",
+            "موتور Cloudflare WARP در این بیلد موجود نیست؛ از Workflow مربوطه بیلد بگیرید.",
+            "محرك Cloudflare WARP غير متوفر في هذا الإصدار؛ قم بالبناء عبر سير العمل المخصص.",
+            "El motor Cloudflare WARP falta en esta compilación; compila con el workflow nativo.",
+            "Движок Cloudflare WARP отсутствует в этой сборке; соберите через нативный workflow.",
+            "此版本缺少 Cloudflare WARP 引擎；请通过原生构建工作流编译。",
+        )
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val prepareLock = Mutex()
@@ -135,7 +143,16 @@ object WarpEngineHost {
                 (!identityFile.isFile || renewCert)
             if (tryJavaOob && !renewCert) {
                 oobFetcher?.let { fetch ->
-                    WarpRuntime.setStatusDetail("در حال دریافت کلید از مسیر OOB…")
+                    WarpRuntime.setStatusDetail(
+                        trRuntime(
+                            "Fetching WARP key via OOB…",
+                            "در حال دریافت کلید از مسیر OOB…",
+                            "جارٍ جلب مفتاح WARP عبر OOB…",
+                            "Obteniendo clave WARP vía OOB…",
+                            "Получение ключа WARP через OOB…",
+                            "正在通过 OOB 获取 WARP 密钥…",
+                        ),
+                    )
                     val fetched = runCatching { fetch(identityFile) }.getOrDefault(false)
                     if (fetched && identityFile.isFile) {
                         refreshSnapshots()
@@ -186,7 +203,18 @@ object WarpEngineHost {
                 val finished = proc.waitFor(75L, TimeUnit.SECONDS)
                 if (!finished) {
                     proc.destroyForcibly()
-                    return@withContext Result.failure(IllegalStateException("زمان دریافت کلید WARP به پایان رسید"))
+                    return@withContext Result.failure(
+                        IllegalStateException(
+                            trRuntime(
+                                "Timed out fetching WARP key",
+                                "زمان دریافت کلید WARP به پایان رسید",
+                                "انتهت مهلة جلب مفتاح WARP",
+                                "Tiempo agotado al obtener clave WARP",
+                                "Превышено время ожидания ключа WARP",
+                                "获取 WARP 密钥超时",
+                            ),
+                        ),
+                    )
                 }
                 reader.join(2_000L)
                 refreshSnapshots()
@@ -196,13 +224,32 @@ object WarpEngineHost {
                     Result.success(st)
                 } else {
                     val err = lines.lastOrNull { it.isNotBlank() && !it.startsWith("NRG_EVENT:") }
-                        ?: "دریافت کلید Cloudflare WARP با خطا مواجه شد"
+                        ?: trRuntime(
+                            "Failed to fetch Cloudflare WARP key",
+                            "دریافت کلید Cloudflare WARP با خطا مواجه شد",
+                            "تعذر جلب مفتاح Cloudflare WARP",
+                            "Error al obtener la clave Cloudflare WARP",
+                            "Ошибка получения ключа Cloudflare WARP",
+                            "获取 Cloudflare WARP 密钥失败",
+                        )
                     Result.failure(IllegalStateException(err))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                Result.failure(IllegalStateException(t.message ?: "خطا در آماده‌سازی WARP", t))
+                Result.failure(
+                    IllegalStateException(
+                        t.message ?: trRuntime(
+                            "Error preparing WARP",
+                            "خطا در آماده‌سازی WARP",
+                            "خطأ في تجهيز WARP",
+                            "Error al preparar WARP",
+                            "Ошибка подготовки WARP",
+                            "准备 WARP 时出错",
+                        ),
+                        t,
+                    ),
+                )
             } finally {
                 runCatching { tmpFile.delete() }
                 WarpRuntime.setStatusDetail(null)
@@ -238,20 +285,45 @@ object WarpEngineHost {
         val identityFile = WarpCoreConfig.identityFile(dir)
         if (!identityFile.isFile && (effective.keyFetch == WarpProfile.KEY_AUTO || effective.keyFetch == WarpProfile.KEY_OOB)) {
             oobFetcher?.let { fetch ->
-                WarpRuntime.setStatusDetail("در حال دریافت کلید اولیه WARP…")
+                WarpRuntime.setStatusDetail(
+                    trRuntime(
+                        "Fetching initial WARP key…",
+                        "در حال دریافت کلید اولیه WARP…",
+                        "جارٍ جلب مفتاح WARP الأولي…",
+                        "Obteniendo clave inicial WARP…",
+                        "Получение начального ключа WARP…",
+                        "正在获取初始 WARP 密钥…",
+                    ),
+                )
                 runCatching { fetch(identityFile) }
                 refreshSnapshots()
             }
         }
 
-        var lastError = "Cloudflare WARP متصل نشد"
+        var lastError = trRuntime(
+            "Cloudflare WARP could not connect",
+            "Cloudflare WARP متصل نشد",
+            "تعذر اتصال Cloudflare WARP",
+            "No se pudo conectar Cloudflare WARP",
+            "Cloudflare WARP не подключился",
+            "Cloudflare WARP 无法连接",
+        )
         for ((idx, protocol) in ladder.withIndex()) {
             if (stopSignal()) {
                 return@withContext Result.failure(CancellationException("cancelled"))
             }
             val label = WarpProfile.outerLabel(protocol)
             val transport = if (protocol == WarpProfile.PROTO_MASQUE) plan.masqueTransport else ""
-            WarpRuntime.setStatusDetail("تلاش ${idx + 1}/${ladder.size}: اتصال $label…")
+            WarpRuntime.setStatusDetail(
+                trRuntime(
+                    "Attempt ${idx + 1}/${ladder.size}: connecting $label…",
+                    "تلاش ${idx + 1}/${ladder.size}: اتصال $label…",
+                    "المحاولة ${idx + 1}/${ladder.size}: اتصال $label…",
+                    "Intento ${idx + 1}/${ladder.size}: conectando $label…",
+                    "Попытка ${idx + 1}/${ladder.size}: подключение $label…",
+                    "尝试 ${idx + 1}/${ladder.size}: 正在连接 $label…",
+                ),
+            )
 
             val startJson = WarpCoreConfig.buildStartJson(
                 workDir = dir,

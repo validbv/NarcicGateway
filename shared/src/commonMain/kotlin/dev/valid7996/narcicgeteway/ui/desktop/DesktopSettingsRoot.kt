@@ -129,6 +129,7 @@ import dev.valid7996.narcicgeteway.shared.resources.update_check_summary
 import dev.valid7996.narcicgeteway.shared.resources.update_check_summary_direct
 import dev.valid7996.narcicgeteway.shared.resources.update_check_title
 import dev.valid7996.narcicgeteway.shared.resources.update_checking
+import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
 import dev.valid7996.narcicgeteway.ui.platform.appVerticalScroll
 import dev.valid7996.narcicgeteway.ui.settings.SettingsPage
@@ -386,7 +387,14 @@ fun DesktopSettingsRoot(
         ),
         DesktopSettingTileItem(
             title = stringResource(Res.string.support_title),
-            subtitle = "حمایت مالی از پروژه نرسیس برای بقای سرورها و توسعه برنامه",
+            subtitle = tr(
+                "Support Narcic to keep servers alive and fund development",
+                "حمایت مالی از پروژه نرسیس برای بقای سرورها و توسعه برنامه",
+                "ادعم مشروع Narcic للحفاظ على الخوادم واستمرار التطوير",
+                "Apoya el proyecto Narcic para mantener servidores y desarrollo",
+                "Поддержите проект Narcic для работы серверов и развития",
+                "支持 Narcic 项目，助力服务器维护与开发",
+            ),
             icon = Res.drawable.ic_favorite,
             accent = Color(0xFFE11D48),
             onClick = { onOpen(SettingsPage.Support) },
@@ -428,7 +436,14 @@ fun DesktopSettingsRoot(
                         color = palette.ink,
                     )
                     Text(
-                        text = "مدیریت ظاهر، پروتکل‌ها، ابزارهای شبکه و پیکربندی هسته",
+                        text = tr(
+                            "Manage appearance, protocols, network tools, and core configuration",
+                            "مدیریت ظاهر، پروتکل‌ها، ابزارهای شبکه و پیکربندی هسته",
+                            "إدارة المظهر والبروتوكولات وأدوات الشبكة وإعدادات النواة",
+                            "Gestiona apariencia, protocolos, herramientas de red y núcleo",
+                            "Управление внешним видом, протоколами, сетью и ядром",
+                            "管理外观、协议、网络工具与核心配置",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.subInk,
                     )
@@ -457,7 +472,11 @@ fun DesktopSettingsRoot(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = if (isDark) "حالت شب" else "حالت روز",
+                                text = if (isDark) {
+                                    tr("Dark mode", "حالت شب", "الوضع الداكن", "Modo oscuro", "Тёмная тема", "深色模式")
+                                } else {
+                                    tr("Light mode", "حالت روز", "الوضع الفاتح", "Modo claro", "Светлая тема", "浅色模式")
+                                },
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = palette.ink,
                             )
@@ -513,7 +532,14 @@ fun DesktopSettingsRoot(
             )
 
             DesktopSettingsSection(
-                title = "پشتیبان‌گیری، سیستم و درباره برنامه",
+                title = tr(
+                    "Backup, System & About",
+                    "پشتیبان‌گیری، سیستم و درباره برنامه",
+                    "النسخ الاحتياطي والنظام وحول التطبيق",
+                    "Copia de seguridad, sistema y acerca de",
+                    "Резервная копия, система и о программе",
+                    "备份、系统与关于",
+                ),
                 items = systemAndBackup,
                 palette = palette,
                 isDark = isDark,

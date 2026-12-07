@@ -5,6 +5,7 @@ import dev.valid7996.narcicgeteway.R
 import dev.valid7996.narcicgeteway.NrgSecureApp
 import dev.valid7996.narcicgeteway.data.assets.GeoAssetsRepository
 import dev.valid7996.narcicgeteway.domain.config.ConfigParser
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.config.Ikev2Profile
 import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.LocalProxy
@@ -88,7 +89,16 @@ class StartPlanner(context: Context) {
         effective.ikev2Settings()?.let { return Plan.Ikev2(profile.name, it) }
         effective.narcissusSettings()?.let {
             if (!NarcissusSupport.isBinaryAvailable(appContext)) {
-                return Plan.Failure("هسته Firefox VPN (libnarcissus.so) در این نسخه موجود نیست")
+                return Plan.Failure(
+                    trRuntime(
+                        en = "Firefox VPN core (libnarcissus.so) is not available in this build",
+                        fa = "هسته Firefox VPN (libnarcissus.so) در این نسخه موجود نیست",
+                        ar = "نواة Firefox VPN (libnarcissus.so) غير متوفرة في هذا الإصدار",
+                        es = "El núcleo Firefox VPN (libnarcissus.so) no está disponible en esta compilación",
+                        ru = "Ядро Firefox VPN (libnarcissus.so) отсутствует в этой сборке",
+                        zh = "此版本未包含 Firefox VPN 内核（libnarcissus.so）",
+                    ),
+                )
             }
             if (!NarcissusSupport.hasUsableAccount(appContext)) {
                 return Plan.NeedsNarcissusAuth(profile.id, profile.name)
@@ -96,7 +106,16 @@ class StartPlanner(context: Context) {
         }
         effective.urNetworkSettings()?.let {
             if (!UrnetworkSupport.isBinaryAvailable(appContext)) {
-                return Plan.Failure("هسته URnetwork (liburnetwork.so) در این نسخه موجود نیست")
+                return Plan.Failure(
+                    trRuntime(
+                        en = "URnetwork core (liburnetwork.so) is not available in this build",
+                        fa = "هسته URnetwork (liburnetwork.so) در این نسخه موجود نیست",
+                        ar = "نواة URnetwork (liburnetwork.so) غير متوفرة في هذا الإصدار",
+                        es = "El núcleo URnetwork (liburnetwork.so) no está disponible en esta compilación",
+                        ru = "Ядро URnetwork (liburnetwork.so) отсутствует в этой сборке",
+                        zh = "此版本未包含 URnetwork 内核（liburnetwork.so）",
+                    ),
+                )
             }
             if (!UrnetworkSupport.hasAccount(appContext)) {
                 return Plan.NeedsUrnetworkAuth(profile.id, profile.name)

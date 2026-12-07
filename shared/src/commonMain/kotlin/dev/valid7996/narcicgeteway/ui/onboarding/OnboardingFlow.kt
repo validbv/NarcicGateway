@@ -360,6 +360,7 @@ private fun LanguageStep(
             Triple(AppLanguage.System, stringResource(Res.string.settings_language_system) to "System Default", "🌐"),
             Triple(AppLanguage.Chinese, "中文" to "Chinese", "🇨🇳"),
             Triple(AppLanguage.Russian, "Русский" to "Russian", "🇷🇺"),
+            Triple(AppLanguage.Spanish, "Español" to "Spanish", "🇪🇸"),
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

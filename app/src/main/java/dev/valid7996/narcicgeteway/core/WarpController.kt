@@ -6,6 +6,7 @@ import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.PsiphonConfigBuilder
 import dev.valid7996.narcicgeteway.domain.config.PsiphonProfile
 import dev.valid7996.narcicgeteway.domain.config.WarpProfile
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost
 import dev.valid7996.narcicgeteway.domain.warp.WarpRuntime
 import kotlinx.coroutines.CoroutineScope
@@ -53,7 +54,16 @@ class WarpController(
             json.decodeFromString(WarpProfile.serializer(), profileJson)
         }.getOrElse {
             Log.e(TAG, "invalid WARP profile JSON", it)
-            onStopped("تنظیمات Cloudflare WARP معتبر نیست")
+            onStopped(
+                trRuntime(
+                    "Invalid Cloudflare WARP configuration",
+                    "تنظیمات Cloudflare WARP معتبر نیست",
+                    "إعدادات Cloudflare WARP غير صالحة",
+                    "Configuración de Cloudflare WARP inválida",
+                    "Неверные настройки Cloudflare WARP",
+                    "Cloudflare WARP 配置无效",
+                ),
+            )
             return false
         }
         val profile = WarpRuntime.effectiveProfile(rawProfile)
@@ -67,7 +77,16 @@ class WarpController(
 
         watchJob?.cancel()
         watchJob = scope.launch {
-            WarpRuntime.setStatusDetail("در حال راه‌اندازی Cloudflare WARP…")
+            WarpRuntime.setStatusDetail(
+                trRuntime(
+                    "Starting Cloudflare WARP…",
+                    "در حال راه‌اندازی Cloudflare WARP…",
+                    "جارٍ تشغيل Cloudflare WARP…",
+                    "Iniciando Cloudflare WARP…",
+                    "Запуск Cloudflare WARP…",
+                    "正在启动 Cloudflare WARP…",
+                ),
+            )
             val started = WarpEngineHost.startSession(
                 profileSettings = profile,
                 socksPort = warpPort,
@@ -77,7 +96,16 @@ class WarpController(
             val running = started.getOrElse { err ->
                 if (!stopping.get()) {
                     Log.e(TAG, "WARP start failed", err)
-                    onStopped(err.message ?: "Cloudflare WARP متصل نشد")
+                    onStopped(
+                        err.message ?: trRuntime(
+                            "Cloudflare WARP could not connect",
+                            "Cloudflare WARP متصل نشد",
+                            "تعذر اتصال Cloudflare WARP",
+                            "No se pudo conectar Cloudflare WARP",
+                            "Cloudflare WARP не подключился",
+                            "Cloudflare WARP 无法连接",
+                        ),
+                    )
                 }
                 return@launch
             }
@@ -121,12 +149,30 @@ class WarpController(
                 },
                 onStopped = { reason ->
                     if (!stopping.get()) {
-                        onStopped(reason ?: "Psiphon روی WARP متوقف شد")
+                        onStopped(
+                            reason ?: trRuntime(
+                                "Psiphon over WARP stopped",
+                                "Psiphon روی WARP متوقف شد",
+                                "توقف Psiphon عبر WARP",
+                                "Psiphon sobre WARP detenido",
+                                "Psiphon через WARP остановлен",
+                                "WARP 上的 Psiphon 已停止",
+                            ),
+                        )
                     }
                 },
             )
             psiphon = psi
-            WarpRuntime.setStatusDetail("در حال اتصال Psiphon از روی WARP…")
+            WarpRuntime.setStatusDetail(
+                trRuntime(
+                    "Connecting Psiphon through WARP…",
+                    "در حال اتصال Psiphon از روی WARP…",
+                    "جارٍ توصيل Psiphon عبر WARP…",
+                    "Conectando Psiphon vía WARP…",
+                    "Подключение Psiphon через WARP…",
+                    "正在通过 WARP 连接 Psiphon…",
+                ),
+            )
             if (!psi.start()) {
                 return@launch
             }
@@ -139,9 +185,27 @@ class WarpController(
         val code = runCatching { running.process.waitFor() }.getOrDefault(-1)
         if (!stopping.get()) {
             Log.w(TAG, "WARP process exited ($code)")
-            WarpRuntime.setStatusDetail("تونل WARP متوقف شد")
+            WarpRuntime.setStatusDetail(
+                trRuntime(
+                    "WARP tunnel stopped",
+                    "تونل WARP متوقف شد",
+                    "توقف نفق WARP",
+                    "Túnel WARP detenido",
+                    "Туннель WARP остановлен",
+                    "WARP 隧道已停止",
+                ),
+            )
             psiphon?.stop()
-            onStopped("اتصال Cloudflare WARP قطع شد ($code)")
+            onStopped(
+                trRuntime(
+                    "Cloudflare WARP disconnected ($code)",
+                    "اتصال Cloudflare WARP قطع شد ($code)",
+                    "انقطع اتصال Cloudflare WARP ($code)",
+                    "Cloudflare WARP desconectado ($code)",
+                    "Cloudflare WARP отключился ($code)",
+                    "Cloudflare WARP 已断开 ($code)",
+                ),
+            )
         }
     }
 

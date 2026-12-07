@@ -1,5 +1,6 @@
 package dev.valid7996.narcicgeteway.domain.outline
 
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import kotlinx.serialization.Serializable
 
 /**
@@ -29,10 +30,16 @@ data class OutlineProfile(
 
 @Serializable
 enum class OutlineCarrierMode(val id: String, val labelFa: String) {
-    AUTO("auto", "خودکار (مستقیم سپس WARP)"),
-    DIRECT_ONLY("direct", "فقط مستقیم"),
-    ALWAYS_WARP("warp", "عبور از داخل WARP"),
+    AUTO("auto", "Auto (Direct then WARP)"),
+    DIRECT_ONLY("direct", "Direct only"),
+    ALWAYS_WARP("warp", "Via WARP"),
     ;
+
+    fun localizedLabel(): String = when (this) {
+        AUTO -> trRuntime("Auto (Direct then WARP)", "خودکار (مستقیم سپس WARP)", "تلقائي (مباشر ثم WARP)", "Auto (Directo luego WARP)", "Авто (напрямую, затем WARP)", "自动 (直连后 WARP)")
+        DIRECT_ONLY -> trRuntime("Direct only", "فقط مستقیم", "مباشر فقط", "Solo directo", "Только напрямую", "仅直连")
+        ALWAYS_WARP -> trRuntime("Via WARP", "عبور از داخل WARP", "عبر WARP", "Vía WARP", "Через WARP", "经由 WARP")
+    }
 
     companion object {
         fun fromId(raw: String?): OutlineCarrierMode =

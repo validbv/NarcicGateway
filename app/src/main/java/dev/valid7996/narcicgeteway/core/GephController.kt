@@ -14,6 +14,7 @@ import dev.valid7996.narcicgeteway.domain.geph.GephEngineHost
 import dev.valid7996.narcicgeteway.domain.geph.GephExitChoice
 import dev.valid7996.narcicgeteway.domain.geph.GephRun
 import dev.valid7996.narcicgeteway.domain.geph.GephRuntime
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeLatencyProbe
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -78,14 +79,43 @@ class GephController(
     private fun runSession(profile: GephProfile) {
         try {
             val cred = GephEngineHost.credential() ?: run {
-                GephRuntime.setStatusDetail("در حال ساخت حساب رایگان Geph (فقط بار اول)...")
+                GephRuntime.setStatusDetail(
+                    trRuntime(
+                        "Creating free Geph account (first time only)...",
+                        "در حال ساخت حساب رایگان Geph (فقط بار اول)...",
+                        "جارٍ إنشاء حساب Geph مجاني (للمرة الأولى فقط)...",
+                        "Creando cuenta gratuita de Geph (solo la primera vez)...",
+                        "Создание бесплатного аккаунта Geph (только первый раз)...",
+                        "正在创建免费 Geph 账户 (仅首次)...",
+                    ),
+                )
                 GephEngineHost.registerFree(
                     onProgress = { pct ->
-                        GephRuntime.setStatusDetail("در حال ساخت حساب رایگان Geph... $pct٪")
+                        GephRuntime.setStatusDetail(
+                            trRuntime(
+                                "Creating free Geph account... $pct%",
+                                "در حال ساخت حساب رایگان Geph... $pct٪",
+                                "جارٍ إنشاء حساب Geph مجاني... $pct%",
+                                "Creando cuenta gratuita de Geph... $pct%",
+                                "Создание аккаунта Geph... $pct%",
+                                "正在创建免费 Geph 账户... $pct%",
+                            ),
+                        )
                     },
                     cancelled = { stopped.get() },
                 ).getOrElse { err ->
-                    if (!stopped.get()) onStopped("ساخت حساب Geph ناموفق بود: ${err.message}")
+                    if (!stopped.get()) {
+                        onStopped(
+                            trRuntime(
+                                "Failed to create Geph account: ${err.message}",
+                                "ساخت حساب Geph ناموفق بود: ${err.message}",
+                                "تعذر إنشاء حساب Geph: ${err.message}",
+                                "Error al crear cuenta Geph: ${err.message}",
+                                "Не удалось создать аккаунт Geph: ${err.message}",
+                                "创建 Geph 账户失败: ${err.message}",
+                            ),
+                        )
+                    }
                     return
                 }
             }
@@ -95,8 +125,17 @@ class GephController(
             var lastError: String? = null
             for (exit in attempts) {
                 if (stopped.get()) return
-                val label = exit.country ?: "خودکار"
-                GephRuntime.setStatusDetail("اتصال به Geph · $label")
+                val label = exit.country ?: trRuntime("Auto", "خودکار", "تلقائي", "Auto", "Авто", "自动")
+                GephRuntime.setStatusDetail(
+                    trRuntime(
+                        "Connecting to Geph · $label",
+                        "اتصال به Geph · $label",
+                        "جارٍ الاتصال بـ Geph · $label",
+                        "Conectando a Geph · $label",
+                        "Подключение к Geph · $label",
+                        "正在连接 Geph · $label",
+                    ),
+                )
                 val socksPort = if (LocalPortPicker.isFree(LocalPorts.GEPH_SOCKS)) {
                     LocalPorts.GEPH_SOCKS
                 } else {
@@ -143,7 +182,14 @@ class GephController(
                     if (country.length == 2) GephRuntime.recordPing(country, true, latency)
                     GephEngineHost.liveControl = ctrl
                     GephRuntime.setStatusDetail(
-                        "متصل به Geph · ${country.ifBlank { "auto" }} (${latency}ms)",
+                        trRuntime(
+                            "Connected to Geph · ${country.ifBlank { "auto" }} (${latency}ms)",
+                            "متصل به Geph · ${country.ifBlank { "auto" }} (${latency}ms)",
+                            "متصل بـ Geph · ${country.ifBlank { "auto" }} (${latency}ms)",
+                            "Conectado a Geph · ${country.ifBlank { "auto" }} (${latency}ms)",
+                            "Подключено к Geph · ${country.ifBlank { "auto" }} (${latency}мс)",
+                            "已连接 Geph · ${country.ifBlank { "auto" }} (${latency}ms)",
+                        ),
                     )
                     LogBus.append("I/GEPH connected exit=$country ${latency}ms port=$socksPort")
                     onEstablished(socksPort)
@@ -151,22 +197,32 @@ class GephController(
                 }
                 lastError = when {
                     stopped.get() -> return
-                    !proc.isAlive -> "موتور Geph بسته شد"
-                    info == null -> "Geph در زمان مقرر به خروجی متصل نشد"
-                    else -> "ترافیک از تونل Geph عبور نکرد"
+                    !proc.isAlive -> trRuntime("Geph engine stopped", "موتور Geph بسته شد", "توقف محرك Geph", "El motor Geph se cerró", "Движок Geph остановлен", "Geph 引擎已退出")
+                    info == null -> trRuntime("Geph did not connect to exit in time", "Geph در زمان مقرر به خروجی متصل نشد", "لم يتصل Geph بالمخرج في الوقت المحدد", "Geph no se conectó a tiempo", "Geph не подключился к выходу вовремя", "Geph 未能在超时前连接出口")
+                    else -> trRuntime("No traffic passed through Geph tunnel", "ترافیک از تونل Geph عبور نکرد", "لم تمر حركة المرور عبر نفق Geph", "No pasó tráfico por el túnel Geph", "Трафик не пошёл через туннель Geph", "流量未通过 Geph 隧道")
                 }
                 exit.country?.let { GephRuntime.recordPing(it, false, null) }
                 stopEngine()
             }
             if (!stopped.get()) {
-                GephRuntime.setStatusDetail("Geph متصل نشد")
-                onStopped(lastError ?: "Geph متصل نشد")
+                val failedMsg = trRuntime("Geph failed to connect", "Geph متصل نشد", "تعذر اتصال Geph", "Geph no pudo conectarse", "Geph не подключился", "Geph 连接失败")
+                GephRuntime.setStatusDetail(failedMsg)
+                onStopped(lastError ?: failedMsg)
             }
         } catch (t: Throwable) {
             if (!stopped.get()) {
                 LogBus.append("E/Geph session error: ${t.message}")
                 GephRuntime.setStatusDetail(null)
-                onStopped(t.message ?: "خطا در اجرای Geph")
+                onStopped(
+                    t.message ?: trRuntime(
+                        "Error running Geph",
+                        "خطا در اجرای Geph",
+                        "خطأ في تشغيل Geph",
+                        "Error al ejecutar Geph",
+                        "Ошибка запуска Geph",
+                        "运行 Geph 出错",
+                    ),
+                )
             }
         }
     }

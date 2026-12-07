@@ -3,6 +3,8 @@ package dev.valid7996.narcicgeteway.domain.geph
 import dev.valid7996.narcicgeteway.domain.config.GephProfile
 import dev.valid7996.narcicgeteway.domain.config.ProfileSource
 import dev.valid7996.narcicgeteway.domain.config.VpnProfile
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
+import dev.valid7996.narcicgeteway.domain.tor.TorExitCountry
 import dev.valid7996.narcicgeteway.platform.currentTimeMillis
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -115,13 +117,20 @@ object GephBuiltInServers {
     ): VpnProfile {
         val settings = GephProfile(
             countryCode = GephProfile.CODE_AUTO,
-            countryName = "Auto (سریع‌ترین)",
+            countryName = trRuntime("Auto (Fastest)", "خودکار (سریع‌ترین)", "تلقائي (الأسرع)", "Auto (Más rápido)", "Авто (Быстрейший)", "自动 (最快)"),
             cityName = "",
             allowDirect = allowDirect,
         )
         return VpnProfile(
             id = AUTO_PROFILE_ID,
-            name = "خودکار (سریع‌ترین) · Geph",
+            name = trRuntime(
+                "Auto (Fastest) · Geph",
+                "خودکار (سریع‌ترین) · Geph",
+                "تلقائي (الأسرع) · Geph",
+                "Auto (Más rápido) · Geph",
+                "Авто (Быстрейший) · Geph",
+                "自动 (最快) · Geph",
+            ),
             protocol = "GEPH",
             address = "auto.geph.io",
             port = 443,
@@ -139,7 +148,7 @@ object GephBuiltInServers {
         subscriptionId: String = SUBSCRIPTION_ID,
         allowDirect: Boolean = true,
     ): VpnProfile {
-        val citiesLabel = group.cities.take(3).joinToString("، ")
+        val citiesLabel = group.cities.take(3).joinToString(", ")
         val loadPct = (group.lightestLoad * 100.0).toInt().coerceIn(0, 100)
         val settings = GephProfile(
             countryCode = group.code,
@@ -151,7 +160,16 @@ object GephBuiltInServers {
         val detail = buildString {
             append("Geph5")
             if (citiesLabel.isNotBlank()) append(" · ").append(citiesLabel)
-            append(" · بار ").append(loadPct).append("٪")
+            append(
+                trRuntime(
+                    " · load $loadPct%",
+                    " · بار $loadPct٪",
+                    " · الحمل $loadPct%",
+                    " · carga $loadPct%",
+                    " · нагрузка $loadPct%",
+                    " · 负载 $loadPct%",
+                ),
+            )
         }
         return VpnProfile(
             id = profileIdFor(group.code),
@@ -167,7 +185,11 @@ object GephBuiltInServers {
         )
     }
 
-    fun countryDisplayName(code: String): String = COUNTRY_NAMES[code.trim().uppercase()] ?: code.uppercase()
+    fun countryDisplayName(code: String): String {
+        val clean = code.trim().uppercase()
+        val iso = if (clean == "UK") "GB" else clean
+        return TorExitCountry.displayName(iso).ifBlank { COUNTRY_NAMES[clean] ?: clean }
+    }
 
     private fun JsonElement.jsonObjectOrNull(): JsonObject? = this as? JsonObject
     private fun JsonElement.jsonArrayOrNull(): JsonArray? = this as? JsonArray

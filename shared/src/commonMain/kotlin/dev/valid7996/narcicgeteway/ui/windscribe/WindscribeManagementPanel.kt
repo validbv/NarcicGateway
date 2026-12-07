@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valid7996.narcicgeteway.data.config.ConfigRepository
 import dev.valid7996.narcicgeteway.domain.config.WindscribePreset
+import dev.valid7996.narcicgeteway.domain.i18n.tr
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.windscribe.LocalWindscribeActions
 import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeAccount
 import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers
@@ -125,7 +127,14 @@ fun WindscribeManagementPanel(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                text = "کنترلر حساب Windscribe در این حالت متصل نیست.",
+                text = tr(
+                    "Windscribe account controller is unavailable in this mode.",
+                    "کنترلر حساب Windscribe در این حالت متصل نیست.",
+                    "وحدة تحكم حساب Windscribe غير متوفرة في هذا الوضع.",
+                    "El controlador de cuenta Windscribe no está conectado en este modo.",
+                    "Контроллер аккаунта Windscribe не подключён в этом режиме.",
+                    "当前模式下 Windscribe 账户控制器不可用。",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = WINDSCRIBE_ACCENT,
                 modifier = Modifier.padding(12.dp),
@@ -178,7 +187,14 @@ fun WindscribeManagementPanel(
                         password = ""
                         twoFa = ""
                         showAddForm = false
-                        infoBanner = "ورود به حساب ${acc.username} انجام و مکان‌ها همگام‌سازی شدند"
+                        infoBanner = trRuntime(
+                            "Signed in as ${acc.username} and synced locations",
+                            "ورود به حساب ${acc.username} انجام و مکان‌ها همگام‌سازی شدند",
+                            "تم تسجيل الدخول إلى ${acc.username} ومزامنة المواقع",
+                            "Sesión iniciada en ${acc.username} y ubicaciones sincronizadas",
+                            "Вход в ${acc.username} выполнен, локации синхронизированы",
+                            "已登录 ${acc.username} 并同步节点",
+                        )
                         onAuthenticated(acc)
                     }
                 }
@@ -213,7 +229,14 @@ fun WindscribeManagementPanel(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "حساب‌های Windscribe (${accounts.size})",
+                        text = tr(
+                            "Windscribe Accounts (${accounts.size})",
+                            "حساب‌های Windscribe (${accounts.size})",
+                            "حسابات Windscribe (${accounts.size})",
+                            "Cuentas Windscribe (${accounts.size})",
+                            "Аккаунты Windscribe (${accounts.size})",
+                            "Windscribe 账户 (${accounts.size})",
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                     )
@@ -223,15 +246,22 @@ fun WindscribeManagementPanel(
                             onClick = {
                                 scope.launch {
                                     actions.refreshActiveAccountAndServers().onSuccess { count ->
-                                        infoBanner = "$count مکان Windscribe آماده شد"
+                                        infoBanner = trRuntime(
+                                            "$count Windscribe location(s) ready",
+                                            "$count مکان Windscribe آماده شد",
+                                            "تم تجهيز $count موقع Windscribe",
+                                            "$count ubicaciones Windscribe listas",
+                                            "Готово локаций Windscribe: $count",
+                                            "已就绪 $count 个 Windscribe 节点",
+                                        )
                                     }
                                 }
                             },
                         ) {
-                            Text(if (busy) "..." else "به‌روزرسانی مکان‌ها")
+                            Text(if (busy) "..." else tr("Refresh locations", "به‌روزرسانی مکان‌ها", "تحديث المواقع", "Actualizar ubicaciones", "Обновить локации", "刷新节点"))
                         }
                         TextButton(onClick = { showAddForm = !showAddForm }) {
-                            Text(if (showAddForm) "بستن" else "+ حساب")
+                            Text(if (showAddForm) tr("Close", "بستن", "إغلاق", "Cerrar", "Закрыть", "关闭") else tr("+ Account", "+ حساب", "+ حساب", "+ Cuenta", "+ Аккаунт", "+ 账户"))
                         }
                     }
                 }
@@ -289,7 +319,11 @@ fun WindscribeManagementPanel(
                                         color = if (acc.premium) Color(0xFFF59E0B).copy(alpha = 0.18f) else WINDSCRIBE_ACCENT.copy(alpha = 0.14f),
                                     ) {
                                         Text(
-                                            text = if (acc.premium) "حساب Pro" else "حساب رایگان",
+                                            text = if (acc.premium) {
+                                                tr("Pro", "حساب Pro", "حساب Pro", "Pro", "Pro", "高级版")
+                                            } else {
+                                                tr("Free", "حساب رایگان", "حساب مجاني", "Gratis", "Бесплатный", "免费版")
+                                            },
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = if (acc.premium) Color(0xFFD97706) else WINDSCRIBE_ACCENT,
@@ -301,13 +335,20 @@ fun WindscribeManagementPanel(
                                     enabled = !busy,
                                     onClick = { scope.launch { actions.logoutAccount(acc.id) } },
                                 ) {
-                                    Text("خروج", color = Color(0xFFEF4444))
+                                    Text(tr("Sign out", "خروج", "خروج", "Salir", "Выйти", "退出"), color = Color(0xFFEF4444))
                                 }
                             }
 
                             if (!acc.sessionValid) {
                                 Text(
-                                    text = "نشست Windscribe منقضی شده؛ دوباره وارد شوید.",
+                                    text = tr(
+                                        "Windscribe session expired; sign in again.",
+                                        "نشست Windscribe منقضی شده؛ دوباره وارد شوید.",
+                                        "انتهت جلسة Windscribe؛ أعد تسجيل الدخول.",
+                                        "La sesión de Windscribe expiró; inicia sesión de nuevo.",
+                                        "Сессия Windscribe истекла; войдите заново.",
+                                        "Windscribe 会话已过期；请重新登录。",
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFEF4444),
                                 )
@@ -338,7 +379,11 @@ fun WindscribeManagementPanel(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            text = if (emailSent) "ایمیل تأیید ارسال شد (${acc.email})" else "ایمیل تأیید نشده (${acc.email})",
+                                            text = if (emailSent) {
+                                                tr("Verification sent (${acc.email})", "ایمیل تأیید ارسال شد (${acc.email})", "تم إرسال التحقق (${acc.email})", "Verificación enviada (${acc.email})", "Письмо отправлено (${acc.email})", "验证邮件已发送 (${acc.email})")
+                                            } else {
+                                                tr("Email unverified (${acc.email})", "ایمیل تأیید نشده (${acc.email})", "البريد غير مؤكد (${acc.email})", "Correo sin verificar (${acc.email})", "Почта не подтверждена (${acc.email})", "邮箱未验证 (${acc.email})")
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Color(0xFFD97706),
                                             modifier = Modifier.weight(1f),
@@ -346,7 +391,7 @@ fun WindscribeManagementPanel(
                                         TextButton(
                                             enabled = !busy && !emailSent,
                                             onClick = { scope.launch { actions.resendVerificationEmail() } },
-                                        ) { Text("ارسال تأیید") }
+                                        ) { Text(tr("Resend verification", "ارسال تأیید", "إعادة الإرسال", "Reenviar", "Отправить", "发送验证")) }
                                     }
                                 } else if (!acc.premium) {
                                     Row(
@@ -357,7 +402,7 @@ fun WindscribeManagementPanel(
                                         OutlinedTextField(
                                             value = addEmailText,
                                             onValueChange = { addEmailText = it },
-                                            label = { Text("افزودن ایمیل (۱۰ گیگ هدیه)") },
+                                            label = { Text(tr("Add email (+10 GB bonus)", "افزودن ایمیل (۱۰ گیگ هدیه)", "أضف بريدًا (+10 GB مجانًا)", "Añadir correo (+10 GB gratis)", "Добавить email (+10 ГБ)", "添加邮箱 (+10 GB 奖励)")) },
                                             singleLine = true,
                                             modifier = Modifier.weight(1f),
                                         )
@@ -367,11 +412,18 @@ fun WindscribeManagementPanel(
                                                 scope.launch {
                                                     actions.addEmailAddress(addEmailText).onSuccess {
                                                         addEmailText = ""
-                                                        infoBanner = "ایمیل ثبت شد و لینک تأیید ارسال گردید"
+                                                        infoBanner = trRuntime(
+                                                            "Email saved and verification link sent",
+                                                            "ایمیل ثبت شد و لینک تأیید ارسال گردید",
+                                                            "تم حفظ البريد وإرسال رابط التأكيد",
+                                                            "Correo guardado y enlace de verificación enviado",
+                                                            "Email сохранён, ссылка отправлена",
+                                                            "邮箱已保存，验证链接已发送",
+                                                        )
                                                     }
                                                 }
                                             },
-                                        ) { Text("ثبت") }
+                                        ) { Text(tr("Save", "ثبت", "حفظ", "Guardar", "Сохранить", "提交")) }
                                     }
                                 }
                             }
@@ -394,19 +446,26 @@ fun WindscribeManagementPanel(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "ورود به حساب Windscribe",
+                    text = tr("Sign in to Windscribe", "ورود به حساب Windscribe", "تسجيل الدخول إلى Windscribe", "Iniciar sesión en Windscribe", "Вход в Windscribe", "登录 Windscribe 账户"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = "نام کاربری و رمز مستقیم به سرور Windscribe فرستاده می‌شود؛ رمز در برنامه ذخیره نمی‌شود و فقط نشست ورود نگه داشته می‌شود.",
+                    text = tr(
+                        "Credentials are sent directly to Windscribe; your password is never stored and only the login session is kept.",
+                        "نام کاربری و رمز مستقیم به سرور Windscribe فرستاده می‌شود؛ رمز در برنامه ذخیره نمی‌شود و فقط نشست ورود نگه داشته می‌شود.",
+                        "تُرسل بيانات الاعتماد مباشرة إلى Windscribe؛ لا يتم حفظ كلمة المرور بل الجلسة فقط.",
+                        "Tus credenciales se envían directo a Windscribe; la contraseña nunca se guarda.",
+                        "Данные отправляются напрямую в Windscribe; пароль не сохраняется.",
+                        "账号密码直接发送至 Windscribe 服务器；应用仅保留登录会话，不会保存密码。",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it; WindscribeRuntime.setError(null) },
-                    label = { Text("نام کاربری") },
+                    label = { Text(tr("Username", "نام کاربری", "اسم المستخدم", "Usuario", "Имя пользователя", "用户名")) },
                     singleLine = true,
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
@@ -414,14 +473,14 @@ fun WindscribeManagementPanel(
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it; WindscribeRuntime.setError(null) },
-                    label = { Text("رمز عبور") },
+                    label = { Text(tr("Password", "رمز عبور", "كلمة المرور", "Contraseña", "Пароль", "密码")) },
                     singleLine = true,
                     enabled = !busy,
                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     trailingIcon = {
                         TextButton(onClick = { showPassword = !showPassword }) {
-                            Text(if (showPassword) "مخفی" else "نمایش")
+                            Text(if (showPassword) tr("Hide", "مخفی", "إخفاء", "Ocultar", "Скрыть", "隐藏") else tr("Show", "نمایش", "عرض", "Mostrar", "Показать", "显示"))
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -429,7 +488,7 @@ fun WindscribeManagementPanel(
                 OutlinedTextField(
                     value = twoFa,
                     onValueChange = { twoFa = it.filter(Char::isDigit).take(8) },
-                    label = { Text("کد تأیید دومرحله‌ای (در صورت نیاز)") },
+                    label = { Text(tr("2FA code (if enabled)", "کد تأیید دومرحله‌ای (در صورت نیاز)", "رمز التحقق بخطوتين (إن وُجد)", "Código 2FA (opcional)", "Код 2FA (если включён)", "两步验证码 (如有)")) },
                     singleLine = true,
                     enabled = !busy,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -450,7 +509,14 @@ fun WindscribeManagementPanel(
                                     password = ""
                                     twoFa = ""
                                     showAddForm = false
-                                    infoBanner = "ورود موفق (${acc.username}) و ساخت کانفیگ‌های WireGuard انجام شد"
+                                    infoBanner = trRuntime(
+                                        "Signed in (${acc.username}) and WireGuard configs generated",
+                                        "ورود موفق (${acc.username}) و ساخت کانفیگ‌های WireGuard انجام شد",
+                                        "تم الدخول (${acc.username}) وإنشاء إعدادات WireGuard",
+                                        "Sesión iniciada (${acc.username}) y configs WireGuard creadas",
+                                        "Успешный вход (${acc.username}), конфиги WireGuard созданы",
+                                        "登录成功 (${acc.username})，已生成 WireGuard 配置",
+                                    )
                                     onAuthenticated(acc)
                                 }
                             }
@@ -464,7 +530,7 @@ fun WindscribeManagementPanel(
                                 strokeWidth = 2.dp,
                             )
                         } else {
-                            Text("ورود و همگام‌سازی")
+                            Text(tr("Sign in & Sync", "ورود و همگام‌سازی", "دخول ومزامنة", "Entrar y sincronizar", "Войти и синхр.", "登录并同步"))
                         }
                     }
 
@@ -472,10 +538,17 @@ fun WindscribeManagementPanel(
                         enabled = !busy,
                         onClick = {
                             platform.openUri(WindscribeBuiltInServers.SIGNUP_URL)
-                            infoBanner = "صفحه ساخت حساب رایگان Windscribe در مرورگر باز شد."
+                            infoBanner = trRuntime(
+                                "Windscribe signup page opened in browser.",
+                                "صفحه ساخت حساب رایگان Windscribe در مرورگر باز شد.",
+                                "تم فتح صفحة إنشاء حساب Windscribe المجاني في المتصفح.",
+                                "Se abrió el registro gratuito de Windscribe en el navegador.",
+                                "Страница регистрации Windscribe открыта в браузере.",
+                                "已在浏览器中打开 Windscribe 免费注册页面。",
+                            )
                         },
                     ) {
-                        Text("ساخت حساب")
+                        Text(tr("Create account", "ساخت حساب", "إنشاء حساب", "Crear cuenta", "Создать", "注册账号"))
                     }
                 }
             }
@@ -499,15 +572,29 @@ fun WindscribeManagementPanel(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "Protocol Tweaks (ضد سانسور WireGuard)",
+                        text = tr("Protocol Tweaks (Anti-Censorship WireGuard)", "Protocol Tweaks (ضد سانسور WireGuard)", "Protocol Tweaks (مضاد لحجب WireGuard)", "Protocol Tweaks (WireGuard anti-censura)", "Protocol Tweaks (Обход для WireGuard)", "Protocol Tweaks (WireGuard 抗封锁)"),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = if (useTweaks && preset == WindscribePreset.IRAN_JUNK) {
-                            "فعال · J - Iran Junk Packets (Jc=4 · Jmin=40 · Jmax=70)"
+                            tr(
+                                "Active · J - Iran Junk Packets (Jc=4 · Jmin=40 · Jmax=70)",
+                                "فعال · J - Iran Junk Packets (Jc=4 · Jmin=40 · Jmax=70)",
+                                "نشط · J - Iran Junk Packets (Jc=4 · Jmin=40 · Jmax=70)",
+                                "Activo · J - Iran Junk Packets (Jc=4 · Jmin=40 · Jmax=70)",
+                                "Активно · J - Iran Junk Packets (Jc=4 · Jmin=40 · Jmax=70)",
+                                "已启用 · J - 干扰数据包 (Jc=4 · Jmin=40 · Jmax=70)",
+                            )
                         } else {
-                            "غیرفعال (پیش‌فرض · WireGuard خالص)"
+                            tr(
+                                "Off (default · pure WireGuard)",
+                                "غیرفعال (پیش‌فرض · WireGuard خالص)",
+                                "متوقف (افتراضي · WireGuard خالص)",
+                                "Desactivado (WireGuard puro)",
+                                "Выключено (чистый WireGuard)",
+                                "已关闭 (默认 · 纯净 WireGuard)",
+                            )
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -534,12 +621,19 @@ fun WindscribeManagementPanel(
                                 WindscribeRuntime.setPreset(entry)
                                 actions.refreshProtocolLabels()
                             },
-                            label = { Text(entry.displayLabel, fontSize = 12.sp) },
+                            label = { Text(entry.localizedLabel(), fontSize = 12.sp) },
                         )
                     }
                 }
                 Text(
-                    text = "قبل از دست‌دادن WireGuard چند بسته‌ی تصادفی می‌فرستد؛ اگر اتصال برقرار نشد خاموشش کنید.",
+                    text = tr(
+                        "Sends a few random packets before the WireGuard handshake; turn off if connection fails.",
+                        "قبل از دست‌دادن WireGuard چند بسته‌ی تصادفی می‌فرستد؛ اگر اتصال برقرار نشد خاموشش کنید.",
+                        "يرسل حزمًا عشوائية قبل مصافحة WireGuard؛ أوقفه إذا تعذر الاتصال.",
+                        "Envía paquetes aleatorios antes del handshake WireGuard; desactívalo si falla.",
+                        "Отправляет случайные пакеты перед рукопожатием WireGuard; отключите при сбоях.",
+                        "在 WireGuard 握手前发送随机填充包；若无法连接请关闭。",
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -553,7 +647,11 @@ fun WindscribeManagementPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("مسیریابی و تنظیمات پیشرفته", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        tr("Routing & Advanced Settings", "مسیریابی و تنظیمات پیشرفته", "التوجيه والإعدادات المتقدمة", "Enrutamiento y ajustes avanzados", "Маршрутизация и дополнительно", "路由与高级设置"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                     Text(
                         text = "Routing: Auto · Port $preferredWgPort",
                         style = MaterialTheme.typography.bodySmall,
@@ -561,7 +659,7 @@ fun WindscribeManagementPanel(
                     )
                 }
                 TextButton(onClick = { showAdvanced = !showAdvanced }) {
-                    Text(if (showAdvanced) "بستن" else "تنظیم")
+                    Text(if (showAdvanced) tr("Close", "بستن", "إغلاق", "Cerrar", "Закрыть", "收起") else tr("Configure", "تنظیم", "ضبط", "Ajustar", "Настроить", "配置"))
                 }
             }
 
@@ -569,7 +667,7 @@ fun WindscribeManagementPanel(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     val wgPorts = portMap.wgPorts.ifEmpty { listOf(443, 80, 53, 1194, 65142) }
                     Text(
-                        text = "پورت WireGuard",
+                        text = tr("WireGuard Port", "پورت WireGuard", "منفذ WireGuard", "Puerto WireGuard", "Порт WireGuard", "WireGuard 端口"),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -592,8 +690,8 @@ fun WindscribeManagementPanel(
                     OutlinedTextField(
                         value = relayDraft,
                         onValueChange = { relayDraft = it },
-                        label = { Text("رله یا پروکسی اختصاصی API (اختیاری)") },
-                        placeholder = { Text("socks5://127.0.0.1:1080 یا https://worker.dev") },
+                        label = { Text(tr("Custom API relay or proxy (optional)", "رله یا پروکسی اختصاصی API (اختیاری)", "مرحل أو وكيل API مخصص (اختياري)", "Relé o proxy API (opcional)", "Свой прокси API (необяз.)", "自定义 API 中继/代理 (可选)")) },
+                        placeholder = { Text(tr("socks5://127.0.0.1:1080 or https://worker.dev", "socks5://127.0.0.1:1080 یا https://worker.dev", "socks5://127.0.0.1:1080 أو https://worker.dev", "socks5://127.0.0.1:1080 o https://worker.dev", "socks5://127.0.0.1:1080 или https://worker.dev", "socks5://127.0.0.1:1080 或 https://worker.dev")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -601,19 +699,32 @@ fun WindscribeManagementPanel(
                         OutlinedButton(
                             onClick = {
                                 WindscribeRuntime.setApiRelayUrl(relayDraft)
-                                infoBanner = if (relayDraft.isBlank()) "رله API پاک شد" else "رله API ذخیره شد"
+                                infoBanner = if (relayDraft.isBlank()) {
+                                    trRuntime("API relay cleared", "رله API پاک شد", "تم مسح مرحل API", "Relé API borrado", "Реле API очищено", "API 中继已清除")
+                                } else {
+                                    trRuntime("API relay saved", "رله API ذخیره شد", "تم حفظ مرحل API", "Relé API guardado", "Реле API сохранено", "API 中继已保存")
+                                }
                             },
-                        ) { Text("ذخیره رله API") }
+                        ) { Text(tr("Save API relay", "ذخیره رله API", "حفظ مرحل API", "Guardar relé API", "Сохранить реле", "保存中继")) }
                         if (repository != null) {
                             OutlinedButton(
                                 enabled = !busy,
                                 onClick = {
                                     scope.launch {
                                         actions.refreshActiveAccountAndServers()
-                                            .onSuccess { count -> infoBanner = "$count مکان Windscribe دریافت شد" }
+                                            .onSuccess { count ->
+                                                infoBanner = trRuntime(
+                                                    "$count Windscribe location(s) loaded",
+                                                    "$count مکان Windscribe دریافت شد",
+                                                    "تم جلب $count موقع Windscribe",
+                                                    "$count ubicaciones Windscribe obtenidas",
+                                                    "Получено локаций Windscribe: $count",
+                                                    "已获取 $count 个 Windscribe 节点",
+                                                )
+                                            }
                                     }
                                 },
-                            ) { Text("همگام‌سازی مکان‌ها") }
+                            ) { Text(tr("Sync locations", "همگام‌سازی مکان‌ها", "مزامنة المواقع", "Sincronizar ubicaciones", "Синхронизировать", "同步节点")) }
                         }
                     }
                 }
@@ -632,12 +743,19 @@ fun WindscribeManagementPanel(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "وارد کردن فایل .conf یا لینک WireGuard",
+                text = tr("Import .conf file or WireGuard link", "وارد کردن فایل .conf یا لینک WireGuard", "استيراد ملف .conf أو رابط WireGuard", "Importar archivo .conf o enlace WireGuard", "Импорт .conf или ссылки WireGuard", "导入 .conf 文件或 WireGuard 链接"),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "اگر سرور احراز هویت Windscribe در دسترس نبود، فایل .conf ساخته‌شده از پنل وب را مستقیم وارد کنید.",
+                text = tr(
+                    "If Windscribe auth servers are unreachable, import a .conf downloaded from the web dashboard directly.",
+                    "اگر سرور احراز هویت Windscribe در دسترس نبود، فایل .conf ساخته‌شده از پنل وب را مستقیم وارد کنید.",
+                    "إذا تعذر الوصول لخوادم Windscribe، استورد ملف .conf من لوحة الويب مباشرة.",
+                    "Si Windscribe no responde, importa directamente el .conf generado en su web.",
+                    "Если серверы входа недоступны, импортируйте .conf с веб-панели напрямую.",
+                    "如果 Windscribe 登录服务器不可达，可直接导入从网页后台下载的 .conf 文件。",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -658,16 +776,25 @@ fun WindscribeManagementPanel(
                                 .trim()
                                 .takeIf { it.isNotBlank() }
                             actions.importWireGuardConf(text, cleanHint)
-                                .onSuccess { count -> infoBanner = "$count کانفیگ Windscribe اضافه شد" }
+                                .onSuccess { count ->
+                                    infoBanner = trRuntime(
+                                        "$count Windscribe config(s) added",
+                                        "$count کانفیگ Windscribe اضافه شد",
+                                        "تمت إضافة $count إعداد Windscribe",
+                                        "$count config(s) Windscribe añadida(s)",
+                                        "Добавлено конфигов Windscribe: $count",
+                                        "已添加 $count 个 Windscribe 配置",
+                                    )
+                                }
                                 .onFailure { err -> WindscribeRuntime.setError(err.message) }
                         }
                     },
-                ) { Text("انتخاب فایل .conf") }
+                ) { Text(tr("Choose .conf file", "انتخاب فایل .conf", "اختيار ملف .conf", "Elegir archivo .conf", "Выбрать .conf", "选择 .conf 文件")) }
 
                 OutlinedButton(
                     modifier = Modifier.weight(1f),
                     onClick = { showImportDialog = true },
-                ) { Text("چسباندن متن / لینک") }
+                ) { Text(tr("Paste text / link", "چسباندن متن / لینک", "لصق نص / رابط", "Pegar texto / enlace", "Вставить текст / ссылку", "粘贴文本/链接")) }
             }
         }
     }
@@ -675,7 +802,7 @@ fun WindscribeManagementPanel(
     if (showImportDialog) {
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
-            title = { Text("وارد کردن کانفیگ WireGuard") },
+            title = { Text(tr("Import WireGuard Config", "وارد کردن کانفیگ WireGuard", "استيراد إعداد WireGuard", "Importar config WireGuard", "Импорт конфига WireGuard", "导入 WireGuard 配置")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -692,7 +819,7 @@ fun WindscribeManagementPanel(
                         onClick = {
                             platform.readClipboard()?.let { clip -> importText = clip }
                         },
-                    ) { Text("خواندن از کلیپ‌بورد") }
+                    ) { Text(tr("Paste from clipboard", "خواندن از کلیپ‌بورد", "لصق من الحافظة", "Pegar del portapapeles", "Вставить из буфера", "从剪贴板粘贴")) }
                 }
             },
             confirmButton = {
@@ -704,14 +831,23 @@ fun WindscribeManagementPanel(
                         importText = ""
                         scope.launch {
                             actions.importWireGuardConf(payload)
-                                .onSuccess { count -> infoBanner = "$count کانفیگ Windscribe اضافه شد" }
+                                .onSuccess { count ->
+                                    infoBanner = trRuntime(
+                                        "$count Windscribe config(s) added",
+                                        "$count کانفیگ Windscribe اضافه شد",
+                                        "تمت إضافة $count إعداد Windscribe",
+                                        "$count config(s) Windscribe añadida(s)",
+                                        "Добавлено конфигов Windscribe: $count",
+                                        "已添加 $count 个 Windscribe 配置",
+                                    )
+                                }
                                 .onFailure { err -> WindscribeRuntime.setError(err.message) }
                         }
                     },
-                ) { Text("افزودن") }
+                ) { Text(tr("Add", "افزودن", "إضافة", "Añadir", "Добавить", "添加")) }
             },
             dismissButton = {
-                TextButton(onClick = { showImportDialog = false }) { Text("انصراف") }
+                TextButton(onClick = { showImportDialog = false }) { Text(tr("Cancel", "انصراف", "إلغاء", "Cancelar", "Отмена", "取消")) }
             },
         )
     }
@@ -738,14 +874,21 @@ private fun WindscribeCaptchaCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "کپچای امنیتی Windscribe",
+                text = tr("Windscribe Security CAPTCHA", "کپچای امنیتی Windscribe", "تحقق أمان Windscribe", "CAPTCHA de seguridad Windscribe", "Капча безопасности Windscribe", "Windscribe 安全验证码"),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = WINDSCRIBE_ACCENT,
             )
             if (challenge.wrongPreviousAnswer) {
                 Text(
-                    text = "پاسخ کپچا درست نبود؛ کپچای تازه را حل کنید.",
+                    text = tr(
+                        "Incorrect CAPTCHA answer; solve the fresh challenge.",
+                        "پاسخ کپچا درست نبود؛ کپچای تازه را حل کنید.",
+                        "إجابة الكابتشا غير صحيحة؛ حل التحدي الجديد.",
+                        "CAPTCHA incorrecto; resuelve el nuevo.",
+                        "Неверная капча; решите новую.",
+                        "验证码错误；请完成新挑战。",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFFEF4444),
                 )
@@ -771,7 +914,7 @@ private fun WindscribeCaptchaCard(
             OutlinedTextField(
                 value = answer,
                 onValueChange = { onAnswerChange(it.take(16)) },
-                label = { Text("پاسخ کپچا") },
+                label = { Text(tr("CAPTCHA answer", "پاسخ کپچا", "إجابة الكابتشا", "Respuesta del CAPTCHA", "Ответ на капчу", "验证码结果")) },
                 singleLine = true,
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
@@ -785,9 +928,9 @@ private fun WindscribeCaptchaCard(
                     colors = ButtonDefaults.buttonColors(containerColor = WINDSCRIBE_ACCENT),
                     onClick = onSubmit,
                     modifier = Modifier.weight(1f),
-                ) { Text("تأیید و ورود") }
-                OutlinedButton(enabled = !busy, onClick = onRefresh) { Text("تازه") }
-                TextButton(enabled = !busy, onClick = onCancel) { Text("لغو") }
+                ) { Text(tr("Verify & Sign in", "تأیید و ورود", "تأكيد ودخول", "Verificar y entrar", "Войти", "验证并登录")) }
+                OutlinedButton(enabled = !busy, onClick = onRefresh) { Text(tr("Refresh", "تازه", "تحديث", "Nuevo", "Обновить", "刷新")) }
+                TextButton(enabled = !busy, onClick = onCancel) { Text(tr("Cancel", "لغو", "إلغاء", "Cancelar", "Отмена", "取消")) }
             }
         }
     }

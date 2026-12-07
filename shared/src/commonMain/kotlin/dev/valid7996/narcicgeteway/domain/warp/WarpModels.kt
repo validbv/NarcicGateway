@@ -4,6 +4,8 @@ import androidx.compose.runtime.compositionLocalOf
 import dev.valid7996.narcicgeteway.domain.config.ProfileSource
 import dev.valid7996.narcicgeteway.domain.config.VpnProfile
 import dev.valid7996.narcicgeteway.domain.config.WarpProfile
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
+import dev.valid7996.narcicgeteway.domain.tor.TorExitCountry
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -84,24 +86,24 @@ object WarpBuiltInServers {
     const val AUTO_PROFILE_ID = "warp-auto"
 
     val CHAIN_COUNTRIES: List<Pair<String, String>> = listOf(
-        "DE" to "آلمان",
-        "NL" to "هلند",
-        "US" to "آمریکا",
-        "GB" to "بریتانیا",
-        "FR" to "فرانسه",
-        "CA" to "کانادا",
-        "SE" to "سوئد",
-        "SG" to "سنگاپور",
-        "JP" to "ژاپن",
-        "AU" to "استرالیا",
-        "AT" to "اتریش",
-        "CH" to "سوئیس",
-        "FI" to "فنلاند",
-        "NO" to "نروژ",
-        "IT" to "ایتالیا",
-        "ES" to "اسپانیا",
-        "PL" to "لهستان",
-        "IE" to "ایرلند",
+        "DE" to "Germany",
+        "NL" to "Netherlands",
+        "US" to "United States",
+        "GB" to "United Kingdom",
+        "FR" to "France",
+        "CA" to "Canada",
+        "SE" to "Sweden",
+        "SG" to "Singapore",
+        "JP" to "Japan",
+        "AU" to "Australia",
+        "AT" to "Austria",
+        "CH" to "Switzerland",
+        "FI" to "Finland",
+        "NO" to "Norway",
+        "IT" to "Italy",
+        "ES" to "Spain",
+        "PL" to "Poland",
+        "IE" to "Ireland",
     )
 
     fun profileIdFor(countryCode: String?): String {
@@ -111,8 +113,10 @@ object WarpBuiltInServers {
 
     fun countryDisplayName(code: String): String {
         val iso = WarpProfile.normalizeCountryCode(code)
-        if (iso.isEmpty()) return "خودکار"
-        return CHAIN_COUNTRIES.firstOrNull { it.first == iso }?.second ?: iso
+        if (iso.isEmpty()) return trRuntime("Automatic", "خودکار", "تلقائي", "Automático", "Авто", "自动")
+        return TorExitCountry.displayName(iso).ifBlank {
+            CHAIN_COUNTRIES.firstOrNull { it.first == iso }?.second ?: iso
+        }
     }
 
     fun toDirectProfile(
@@ -123,7 +127,14 @@ object WarpBuiltInServers {
         val clean = settings.validated().copy(exitMode = WarpProfile.EXIT_WARP, exitCountryCode = "")
         return VpnProfile(
             id = AUTO_PROFILE_ID,
-            name = "Cloudflare WARP · مستقیم",
+            name = trRuntime(
+                "Cloudflare WARP · Direct",
+                "Cloudflare WARP · مستقیم",
+                "Cloudflare WARP · مباشر",
+                "Cloudflare WARP · Directo",
+                "Cloudflare WARP · Напрямую",
+                "Cloudflare WARP · 直连",
+            ),
             protocol = "WARP",
             address = "engage.cloudflareclient.com",
             port = 443,

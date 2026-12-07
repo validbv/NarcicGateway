@@ -14,6 +14,7 @@ import dev.valid7996.narcicgeteway.domain.config.AetherProfile
 import dev.amirzr.flutter_v2ray_client.v2ray.core.HevTunCore
 import dev.valid7996.narcicgeteway.R
 import dev.valid7996.narcicgeteway.data.settings.SettingsRepository
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.SniSpoofConfig
 import dev.valid7996.narcicgeteway.domain.config.SniSpoofProfile
@@ -234,7 +235,16 @@ private var bentoCard: Boolean = false
                         autoConnectAfterAuth = true,
                         reason = plan.reason,
                     )
-                    VpnManager.onError("ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید")
+                    VpnManager.onError(
+                        trRuntime(
+                            en = "Create and authenticate a Firefox VPN profile first",
+                            fa = "ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید",
+                            ar = "أنشئ ملف Firefox VPN وصادق عليه أولًا",
+                            es = "Crea y autentica un perfil de Firefox VPN primero",
+                            ru = "Сначала создайте и авторизуйте профиль Firefox VPN",
+                            zh = "请先创建并认证 Firefox VPN 配置",
+                        ),
+                    )
                     stopEverything()
                 }
                 is StartPlanner.Plan.NeedsUrnetworkAuth -> {
@@ -244,7 +254,16 @@ private var bentoCard: Boolean = false
                         autoConnectAfterAuth = true,
                         reason = plan.reason,
                     )
-                    VpnManager.onError("ابتدا حساب URnetwork را بسازید و وارد شوید")
+                    VpnManager.onError(
+                        trRuntime(
+                            en = "Create or sign in to a URnetwork account first",
+                            fa = "ابتدا حساب URnetwork را بسازید و وارد شوید",
+                            ar = "أنشئ حساب URnetwork أو سجّل الدخول أولًا",
+                            es = "Crea o inicia sesión en una cuenta URnetwork primero",
+                            ru = "Сначала создайте или войдите в аккаунт URnetwork",
+                            zh = "请先创建并登录 URnetwork 账号",
+                        ),
+                    )
                     stopEverything()
                 }
                 is StartPlanner.Plan.NeedsTunnelBearAuth -> {
@@ -254,7 +273,16 @@ private var bentoCard: Boolean = false
                         autoConnectAfterAuth = true,
                         reason = plan.reason,
                     )
-                    VpnManager.onError("ابتدا نام کاربری و رمز TunnelBear را وارد کنید")
+                    VpnManager.onError(
+                        trRuntime(
+                            en = "Enter your TunnelBear username and password first",
+                            fa = "ابتدا نام کاربری و رمز TunnelBear را وارد کنید",
+                            ar = "أدخل اسم مستخدم TunnelBear وكلمة المرور أولًا",
+                            es = "Ingresa primero tu usuario y contraseña de TunnelBear",
+                            ru = "Сначала введите логин и пароль TunnelBear",
+                            zh = "请先输入 TunnelBear 用户名和密码",
+                        ),
+                    )
                     stopEverything()
                 }
                 is StartPlanner.Plan.NeedsWindscribeAuth -> {
@@ -264,7 +292,16 @@ private var bentoCard: Boolean = false
                         autoConnectAfterAuth = true,
                         reason = plan.reason,
                     )
-                    VpnManager.onError("ابتدا وارد حساب Windscribe شوید")
+                    VpnManager.onError(
+                        trRuntime(
+                            en = "Sign in to your Windscribe account first",
+                            fa = "ابتدا وارد حساب Windscribe شوید",
+                            ar = "سجّل الدخول إلى حساب Windscribe أولًا",
+                            es = "Inicia sesión en tu cuenta de Windscribe primero",
+                            ru = "Сначала войдите в аккаунт Windscribe",
+                            zh = "请先登录 Windscribe 账号",
+                        ),
+                    )
                     stopEverything()
                 }
                 is StartPlanner.Plan.Failure -> {
@@ -1076,7 +1113,24 @@ private var bentoCard: Boolean = false
             xrayRaw.replace(sentinel, "127.0.0.1:${relay.localUdpPort}")
         } catch (e: Exception) {
             Log.e(TAG, "Proton Stealth relay startup failed", e)
-            VpnManager.onError("راه‌اندازی تونل Stealth Proton ناموفق بود: ${e.message ?: "خطای داخلی"}")
+            val internalErr = trRuntime(
+                en = "internal error",
+                fa = "خطای داخلی",
+                ar = "خطأ داخلي",
+                es = "error interno",
+                ru = "внутренняя ошибка",
+                zh = "内部错误",
+            )
+            VpnManager.onError(
+                trRuntime(
+                    en = "Failed to start Proton Stealth tunnel: ${e.message ?: internalErr}",
+                    fa = "راه‌اندازی تونل Stealth Proton ناموفق بود: ${e.message ?: internalErr}",
+                    ar = "فشل تشغيل نفق Stealth Proton: ${e.message ?: internalErr}",
+                    es = "No se pudo iniciar el túnel Stealth de Proton: ${e.message ?: internalErr}",
+                    ru = "Не удалось запустить туннель Proton Stealth: ${e.message ?: internalErr}",
+                    zh = "启动 Proton Stealth 隧道失败：${e.message ?: internalErr}",
+                ),
+            )
             stopEverything()
             null
         }

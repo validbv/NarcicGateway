@@ -84,6 +84,9 @@ object ArgoRuntime {
     var probeProfileAction: (suspend (ArgoProfile) -> Long)? = null
 
     @kotlin.concurrent.Volatile
+    var probeBatchAction: (suspend (profiles: List<ArgoProfile>, onEach: suspend (endpointId: String, ms: Long, cc: String) -> Unit) -> Unit)? = null
+
+    @kotlin.concurrent.Volatile
     var prepareXrayConfigAction: (
         suspend (
             profile: ArgoProfile,
@@ -244,11 +247,11 @@ object ArgoRuntime {
     }
 
     fun normalizeStateLabel(state: ConnectionState): String = when (state) {
-        ConnectionState.Connected -> "وصل است"
-        ConnectionState.Connecting -> "در حال اتصال"
-        ConnectionState.Reconnecting -> "در حال اتصال مجدد"
-        ConnectionState.Disconnecting -> "در حال قطع"
-        ConnectionState.Error -> "ناموفق"
-        ConnectionState.Idle -> "آفلاین"
+        ConnectionState.Connected -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime("Connected", "وصل است", "متصل", "Conectado", "Подключено", "已连接")
+        ConnectionState.Connecting -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime("Connecting", "در حال اتصال", "جارٍ الاتصال", "Conectando", "Подключение", "连接中")
+        ConnectionState.Reconnecting -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime("Reconnecting", "در حال اتصال مجدد", "إعادة الاتصال", "Reconectando", "Переподключение", "重新连接")
+        ConnectionState.Disconnecting -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime("Disconnecting", "در حال قطع", "جارٍ قطع الاتصال", "Desconectando", "Отключение", "断开中")
+        ConnectionState.Error -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime("Failed", "ناموفق", "فشل", "Fallido", "Ошибка", "失败")
+        ConnectionState.Idle -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime("Offline", "آفلاین", "غير متصل", "Desconectado", "Не в сети", "离线")
     }
 }

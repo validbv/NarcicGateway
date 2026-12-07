@@ -149,6 +149,7 @@ class DesktopContainer {
         configRepository.ensureBuiltInWarpServers()
         configRepository.ensureBuiltInOutlineServers()
         configRepository.ensureBuiltInArgoServers()
+        configRepository.ensureBuiltInTorServers()
         if (DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             configRepository.ensureDefaultSubscriptions(autoFetch = true)
         }

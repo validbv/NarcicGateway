@@ -1,5 +1,6 @@
 package dev.valid7996.narcicgeteway.domain.config
 
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -117,7 +118,14 @@ object UrnetworkBuiltInServers {
             settings = UrnetworkProfile(),
             id = BEST_PROFILE_ID,
             addedAt = addedAt,
-            name = "URnetwork · خودکار",
+            name = trRuntime(
+                "URnetwork · Auto",
+                "URnetwork · خودکار",
+                "URnetwork · تلقائي",
+                "URnetwork · Auto",
+                "URnetwork · Авто",
+                "URnetwork · 自动",
+            ),
             subscriptionId = subscriptionId,
         )
         val countries = locations.map { loc ->

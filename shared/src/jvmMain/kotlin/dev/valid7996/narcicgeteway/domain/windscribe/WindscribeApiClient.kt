@@ -5,6 +5,7 @@ package dev.valid7996.narcicgeteway.domain.windscribe
 import dev.valid7996.narcicgeteway.core.LogBus
 import dev.valid7996.narcicgeteway.core.VpnManager
 import dev.valid7996.narcicgeteway.domain.config.WindscribeProfile
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.platform.VpnNet
 import dev.valid7996.narcicgeteway.platform.currentTimeMillis
 import kotlinx.coroutines.CancellationException
@@ -306,7 +307,14 @@ object WindscribeApiClient {
                 if (puzzle) {
                     throw WindscribeException(
                         WindscribeError.CAPTCHA,
-                        "Windscribe کپچای تصویری خواست که این برنامه پشتیبانی نمی‌کند؛ چند دقیقه بعد دوباره امتحان کنید.",
+                        trRuntime(
+                            "Windscribe requested a puzzle CAPTCHA that is unsupported here; retry in a few minutes.",
+                            "Windscribe کپچای تصویری خواست که این برنامه پشتیبانی نمی‌کند؛ چند دقیقه بعد دوباره امتحان کنید.",
+                            "طلب Windscribe كابتشا صورية غير مدعومة؛ حاول بعد بضع دقائق.",
+                            "Windscribe pidió un CAPTCHA gráfico no soportado; intenta más tarde.",
+                            "Windscribe запросил графическую капчу; попробуйте через несколько минут.",
+                            "Windscribe 要求图形验证码（暂不支持）；请几分钟后重试。",
+                        ),
                     )
                 }
                 AuthTokenResponse(token = obj.str("token").orEmpty(), asciiCaptcha = ascii, puzzleCaptcha = false)
@@ -586,7 +594,18 @@ object WindscribeApiClient {
                 out += parseWgIni(block, hint)
             }
         }
-        if (out.isEmpty()) throw IllegalArgumentException("هیچ کانفیگ WireGuard پیدا نشد")
+        if (out.isEmpty()) {
+            throw IllegalArgumentException(
+                trRuntime(
+                    "No WireGuard config found",
+                    "هیچ کانفیگ WireGuard پیدا نشد",
+                    "لم يُعثر على أي إعداد WireGuard",
+                    "No se encontró configuración WireGuard",
+                    "Конфиг WireGuard не найден",
+                    "未找到 WireGuard 配置",
+                ),
+            )
+        }
         return out
     }
 
@@ -620,16 +639,16 @@ object WindscribeApiClient {
         }
         rejectAmnezia(iface)
         val priv = iface["privatekey"]?.trim()?.takeIf { isWgKey(it) }
-            ?: throw IllegalArgumentException("PrivateKey در بخش [Interface] معتبر نیست")
+            ?: throw IllegalArgumentException(trRuntime("Invalid PrivateKey in [Interface]", "PrivateKey در بخش [Interface] معتبر نیست", "مفتاح PrivateKey غير صالح في [Interface]", "PrivateKey inválido en [Interface]", "Неверный PrivateKey в [Interface]", "[Interface] 中的 PrivateKey 无效"))
         val addrs = splitCsv(iface["address"]).map(::withCidrPrefix)
-        require(addrs.isNotEmpty()) { "Address در بخش [Interface] نیست" }
-        val peer = peers.firstOrNull() ?: throw IllegalArgumentException("بخش [Peer] پیدا نشد")
+        require(addrs.isNotEmpty()) { trRuntime("Missing Address in [Interface]", "Address در بخش [Interface] نیست", "حقل Address مفقود في [Interface]", "Falta Address en [Interface]", "Отсутствует Address в [Interface]", "[Interface] 中缺少 Address") }
+        val peer = peers.firstOrNull() ?: throw IllegalArgumentException(trRuntime("Missing [Peer] section", "بخش [Peer] پیدا نشد", "قسم [Peer] مفقود", "Falta la sección [Peer]", "Секция [Peer] не найдена", "未找到 [Peer] 部分"))
         val peerPub = peer["publickey"]?.trim()?.takeIf { isWgKey(it) }
-            ?: throw IllegalArgumentException("PublicKey برای Peer معتبر نیست")
+            ?: throw IllegalArgumentException(trRuntime("Invalid Peer PublicKey", "PublicKey برای Peer معتبر نیست", "مفتاح PublicKey لـ Peer غير صالح", "PublicKey del Peer inválido", "Неверный PublicKey в [Peer]", "Peer PublicKey 无效"))
         val psk = peer["presharedkey"]?.trim().orEmpty().also {
-            if (it.isNotEmpty() && !isWgKey(it)) throw IllegalArgumentException("PresharedKey نامعتبر است")
+            if (it.isNotEmpty() && !isWgKey(it)) throw IllegalArgumentException(trRuntime("Invalid PresharedKey", "PresharedKey نامعتبر است", "مفتاح PresharedKey غير صالح", "PresharedKey inválido", "Неверный PresharedKey", "PresharedKey 无效"))
         }
-        val (host, port) = splitEndpoint(peer["endpoint"] ?: throw IllegalArgumentException("Endpoint برای Peer نیست"))
+        val (host, port) = splitEndpoint(peer["endpoint"] ?: throw IllegalArgumentException(trRuntime("Missing Peer Endpoint", "Endpoint برای Peer نیست", "حقل Endpoint مفقود لـ Peer", "Falta Endpoint en Peer", "Отсутствует Endpoint у Peer", "Peer 缺少 Endpoint")))
         val allowed = splitCsv(peer["allowedips"]).ifEmpty { listOf("0.0.0.0/0", "::/0") }.joinToString(",")
         val dns = splitCsv(iface["dns"]).joinToString(",")
         val mtu = iface["mtu"]?.toIntOrNull()?.coerceIn(576, 1500) ?: WindscribeProfile.DEFAULT_WG_MTU
@@ -657,23 +676,23 @@ object WindscribeApiClient {
 
     private fun parseWgLink(link: String, nameHint: String?): WindscribeProfile {
         val normalized = link.trim().replaceFirst(Regex("(?i)^wg://"), "wireguard://")
-        val uri = runCatching { URI(normalized) }.getOrElse { throw IllegalArgumentException("لینک WireGuard خراب است") }
+        val uri = runCatching { URI(normalized) }.getOrElse { throw IllegalArgumentException(trRuntime("Malformed WireGuard link", "لینک WireGuard خراب است", "رابط WireGuard تالف", "Enlace WireGuard inválido", "Некорректная ссылка WireGuard", "WireGuard 链接格式错误")) }
         val query = (uri.rawQuery ?: "").split('&').filter { it.contains('=') }.associate {
             urlDecode(it.substringBefore('=')).lowercase() to urlDecode(it.substringAfter('='))
         }
         rejectAmnezia(query)
         val priv = urlDecode(uri.rawUserInfo ?: query["privatekey"] ?: query["secretkey"] ?: "")
-            .trim().takeIf { isWgKey(it) } ?: throw IllegalArgumentException("کلید خصوصی در لینک معتبر نیست")
+            .trim().takeIf { isWgKey(it) } ?: throw IllegalArgumentException(trRuntime("Invalid private key in link", "کلید خصوصی در لینک معتبر نیست", "المفتاح الخاص في الرابط غير صالح", "Clave privada inválida en el enlace", "Неверный приватный ключ в ссылке", "链接中的私钥无效"))
         val host = uri.host?.removeSurrounding("[", "]").orEmpty().ifBlank {
-            throw IllegalArgumentException("آدرس سرور در لینک نیست")
+            throw IllegalArgumentException(trRuntime("Missing server host in link", "آدرس سرور در لینک نیست", "عنوان الخادم مفقود في الرابط", "Falta el servidor en el enlace", "В ссылке нет адреса сервера", "链接中缺少服务器地址"))
         }
-        val port = uri.port.takeIf { it in 1..65535 } ?: throw IllegalArgumentException("پورت سرور در لینک نیست")
+        val port = uri.port.takeIf { it in 1..65535 } ?: throw IllegalArgumentException(trRuntime("Missing server port in link", "پورت سرور در لینک نیست", "منفذ الخادم مفقود في الرابط", "Falta el puerto en el enlace", "В ссылке нет порта сервера", "链接中缺少端口"))
         val peerPub = (query["publickey"] ?: query["peerpublickey"]).orEmpty().trim().takeIf { isWgKey(it) }
-            ?: throw IllegalArgumentException("PublicKey در لینک معتبر نیست")
+            ?: throw IllegalArgumentException(trRuntime("Invalid PublicKey in link", "PublicKey در لینک معتبر نیست", "مفتاح PublicKey في الرابط غير صالح", "PublicKey inválido en el enlace", "Неверный PublicKey в ссылке", "链接中的 PublicKey 无效"))
         val psk = (query["presharedkey"] ?: query["psk"]).orEmpty().trim().also {
-            if (it.isNotEmpty() && !isWgKey(it)) throw IllegalArgumentException("PresharedKey نامعتبر است")
+            if (it.isNotEmpty() && !isWgKey(it)) throw IllegalArgumentException(trRuntime("Invalid PresharedKey", "PresharedKey نامعتبر است", "مفتاح PresharedKey غير صالح", "PresharedKey inválido", "Неверный PresharedKey", "PresharedKey 无效"))
         }
-        val addrs = splitCsv(query["address"] ?: query["ip"] ?: throw IllegalArgumentException("Address در لینک نیست"))
+        val addrs = splitCsv(query["address"] ?: query["ip"] ?: throw IllegalArgumentException(trRuntime("Missing Address in link", "Address در لینک نیست", "حقل Address مفقود في الرابط", "Falta Address en el enlace", "В ссылке нет Address", "链接中缺少 Address")))
             .map(::withCidrPrefix)
         val label = (uri.rawFragment?.let(::urlDecode)?.takeIf { it.isNotBlank() } ?: nameHint ?: host).take(60)
         val idHash = md5Hex("$priv|$peerPub|$host:$port").take(12)
@@ -713,7 +732,14 @@ object WindscribeApiClient {
         }
         if (!neutral) {
             throw IllegalArgumentException(
-                "این کانفیگ AmneziaWG است (Jc/S1/H1…). هسته‌ی Xray فقط WireGuard استاندارد را اجرا می‌کند.",
+                trRuntime(
+                    "This is an AmneziaWG config (Jc/S1/H1…). Xray core supports standard WireGuard only.",
+                    "این کانفیگ AmneziaWG است (Jc/S1/H1…). هسته‌ی Xray فقط WireGuard استاندارد را اجرا می‌کند.",
+                    "هذا إعداد AmneziaWG (Jc/S1/H1…). نواة Xray تدعم WireGuard القياسي فقط.",
+                    "Es una config AmneziaWG (Jc/S1/H1…). Xray solo admite WireGuard estándar.",
+                    "Это конфиг AmneziaWG (Jc/S1/H1…). Ядро Xray поддерживает только стандартный WireGuard.",
+                    "这是 AmneziaWG 配置（含 Jc/S1/H1 等）；Xray 核心仅支持标准 WireGuard。",
+                ),
             )
         }
     }
@@ -728,7 +754,17 @@ object WindscribeApiClient {
     ): WindscribeAccount {
         val hash = data.str("session_auth_hash") ?: existingToken.orEmpty()
         if (hash.isBlank()) {
-            throw WindscribeException(WindscribeError.CONFIG, "Windscribe پاسخ ناقص داد؛ دوباره امتحان کنید.")
+            throw WindscribeException(
+                WindscribeError.CONFIG,
+                trRuntime(
+                    "Windscribe returned an incomplete response; please retry.",
+                    "Windscribe پاسخ ناقص داد؛ دوباره امتحان کنید.",
+                    "أرجع Windscribe استجابة غير مكتملة؛ حاول مجددًا.",
+                    "Windscribe devolvió una respuesta incompleta; reintenta.",
+                    "Windscribe вернул неполный ответ; повторите попытку.",
+                    "Windscribe 返回了不完整的响应；请重试。",
+                ),
+            )
         }
         val username = data.str("username").orEmpty().ifBlank { fallbackUsername }
         val id = data.str("user_id").orEmpty().ifBlank { username.ifBlank { hash.take(12) } }
@@ -840,10 +876,30 @@ object WindscribeApiClient {
 
         val cause = lastErr
         if (cause is java.net.UnknownHostException) {
-            throw WindscribeException(WindscribeError.NETWORK, "نام سرور Windscribe پیدا نشد (DNS)؛ اینترنت را بررسی کنید.")
+            throw WindscribeException(
+                WindscribeError.NETWORK,
+                trRuntime(
+                    "Could not resolve Windscribe host (DNS); check your internet.",
+                    "نام سرور Windscribe پیدا نشد (DNS)؛ اینترنت را بررسی کنید.",
+                    "تعذر حل عنوان خادم Windscribe (DNS)؛ تحقق من الإنترنت.",
+                    "No se resolvió el host de Windscribe (DNS); revisa tu conexión.",
+                    "Не удалось определить адрес Windscribe (DNS); проверьте интернет.",
+                    "无法解析 Windscribe 域名 (DNS)；请检查网络。",
+                ),
+            )
         }
         if (cause is java.net.SocketTimeoutException || cause is java.io.InterruptedIOException) {
-            throw WindscribeException(WindscribeError.NETWORK, "زمان پاسخ Windscribe تمام شد؛ شبکه کند است یا مسدود. دوباره امتحان کنید.")
+            throw WindscribeException(
+                WindscribeError.NETWORK,
+                trRuntime(
+                    "Windscribe timed out; network is slow or blocked. Retry again.",
+                    "زمان پاسخ Windscribe تمام شد؛ شبکه کند است یا مسدود. دوباره امتحان کنید.",
+                    "انتهت مهلة استجابة Windscribe؛ الشبكة بطيئة أو محجوبة. أعد المحاولة.",
+                    "Tiempo de espera agotado en Windscribe; red lenta o bloqueada.",
+                    "Таймаут Windscribe; сеть медленная или заблокирована.",
+                    "Windscribe 响应超时；网络较慢或受阻，请重试。",
+                ),
+            )
         }
         throw WindscribeException(WindscribeError.NETWORK, WindscribeErrorMessages.UNREACHABLE_FA)
     }
@@ -1107,17 +1163,17 @@ object WindscribeApiClient {
         val port: String
         if (s.startsWith("[")) {
             val close = s.indexOf(']')
-            require(close >= 0) { "Endpoint نامعتبر: $s" }
+            require(close >= 0) { trRuntime("Invalid Endpoint: $s", "Endpoint نامعتبر: $s", "نقطة نهاية غير صالحة: $s", "Endpoint inválido: $s", "Неверный Endpoint: $s", "无效的 Endpoint: $s") }
             host = s.substring(1, close)
             port = s.substring(close + 1).removePrefix(":")
         } else {
             val colon = s.lastIndexOf(':')
-            require(colon > 0 && s.count { it == ':' } == 1) { "Endpoint نامعتبر: $s" }
+            require(colon > 0 && s.count { it == ':' } == 1) { trRuntime("Invalid Endpoint: $s", "Endpoint نامعتبر: $s", "نقطة نهاية غير صالحة: $s", "Endpoint inválido: $s", "Неверный Endpoint: $s", "无效的 Endpoint: $s") }
             host = s.substring(0, colon)
             port = s.substring(colon + 1)
         }
-        val p = port.toIntOrNull()?.takeIf { it in 1..65535 } ?: throw IllegalArgumentException("پورت Endpoint نامعتبر است")
-        require(host.isNotBlank() && host.none { it.isWhitespace() }) { "Endpoint نامعتبر: $s" }
+        val p = port.toIntOrNull()?.takeIf { it in 1..65535 } ?: throw IllegalArgumentException(trRuntime("Invalid Endpoint port", "پورت Endpoint نامعتبر است", "منفذ Endpoint غير صالح", "Puerto de Endpoint inválido", "Неверный порт Endpoint", "Endpoint 端口无效"))
+        require(host.isNotBlank() && host.none { it.isWhitespace() }) { trRuntime("Invalid Endpoint: $s", "Endpoint نامعتبر: $s", "نقطة نهاية غير صالحة: $s", "Endpoint inválido: $s", "Неверный Endpoint: $s", "无效的 Endpoint: $s") }
         return host to p
     }
 

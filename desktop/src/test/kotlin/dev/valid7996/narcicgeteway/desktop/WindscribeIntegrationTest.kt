@@ -10,6 +10,7 @@ import dev.valid7996.narcicgeteway.domain.config.ProfileSource
 import dev.valid7996.narcicgeteway.domain.config.WindscribePreset
 import dev.valid7996.narcicgeteway.domain.config.WindscribeProfile
 import dev.valid7996.narcicgeteway.domain.config.XrayJsonBuilder
+import dev.valid7996.narcicgeteway.domain.i18n.AppI18n
 import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeAccount
 import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeApiClient
 import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers
@@ -173,11 +174,18 @@ class WindscribeIntegrationTest {
         assertEquals("a2.whiskergalaxy.com", free.single().hostname)
         assertEquals(3, WindscribeApiClient.parseServerList(serverList, premium = true).size)
 
-        // Quota Persian formatting
+        // Quota English & Persian formatting
         val freeAcc = WindscribeAccount("1", "alice", "tok", premium = false, quotaBytes = 10_737_418_240L, usedBytes = 1_073_741_824L)
-        assertEquals("1 GB از 10 GB مصرف شده · 9 GB مانده", freeAcc.usageSummaryText())
         val proAcc = WindscribeAccount("2", "bob", "tok", premium = true, quotaBytes = -1L, usedBytes = 2_684_354_560L)
-        assertEquals("مصرف: 2.5 GB · حجم نامحدود", proAcc.usageSummaryText())
+        try {
+            AppI18n.setLanguageTag("en")
+            assertEquals("1 GB / 10 GB used · 9 GB left", freeAcc.usageSummaryText())
+            AppI18n.setLanguageTag("fa")
+            assertEquals("1 GB از 10 GB مصرف شده · 9 GB مانده", freeAcc.usageSummaryText())
+            assertEquals("مصرف: 2.5 GB · حجم نامحدود", proAcc.usageSummaryText())
+        } finally {
+            AppI18n.setLanguageTag(null)
+        }
     }
 
     @Test

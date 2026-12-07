@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.valid7996.narcicgeteway.domain.cloud.CloudAccount
 import dev.valid7996.narcicgeteway.domain.cloud.CloudRuntime
+import dev.valid7996.narcicgeteway.domain.i18n.tr
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.tgproxy.TgLink
 import dev.valid7996.narcicgeteway.domain.tgproxy.TgMethod
 import dev.valid7996.narcicgeteway.domain.tgproxy.TgOp
@@ -129,7 +131,7 @@ fun TgProxyBuilderPanel() {
 
     LaunchedEffect(notice) {
         val n = notice ?: return@LaunchedEffect
-        platform.toast(noticeTextFa(n.code, n.arg))
+        platform.toast(noticeText(n.code, n.arg))
         TgProxyRuntime.consumeNotice()
     }
 
@@ -153,14 +155,34 @@ fun TgProxyBuilderPanel() {
     fun triggerBuild(method: TgMethod) {
         val acct = activeAccount ?: run {
             showAddAccount = true
-            platform.toast("ابتدا یک حساب Cloudflare اضافه کنید")
+            platform.toast(
+                trRuntime(
+                    en = "Add a Cloudflare account first",
+                    fa = "ابتدا یک حساب Cloudflare اضافه کنید",
+                    ar = "أضف حساب Cloudflare أولًا",
+                    es = "Añade primero una cuenta de Cloudflare",
+                    ru = "Сначала добавьте аккаунт Cloudflare",
+                    zh = "请先添加 Cloudflare 账号",
+                ),
+            )
             return
         }
         if (!warnedTerms) {
             pendingWarnMethod = method
         } else {
             val started = TgProxyRuntime.createAction?.invoke(method, acct.id) == true
-            if (!started) platform.toast("عملیات دیگری در حال اجرا است")
+            if (!started) {
+                platform.toast(
+                    trRuntime(
+                        en = "Another operation is already running",
+                        fa = "عملیات دیگری در حال اجرا است",
+                        ar = "توجد عملية أخرى قيد التنفيذ",
+                        es = "Ya hay otra operación en curso",
+                        ru = "Другая операция уже выполняется",
+                        zh = "已有另一项操作正在进行",
+                    ),
+                )
+            }
         }
     }
 
@@ -186,14 +208,28 @@ fun TgProxyBuilderPanel() {
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "حساب Cloudflare متصل",
+                            text = tr(
+                                en = "Connected Cloudflare Account",
+                                fa = "حساب Cloudflare متصل",
+                                ar = "حساب Cloudflare المتصل",
+                                es = "Cuenta de Cloudflare conectada",
+                                ru = "Подключённый аккаунт Cloudflare",
+                                zh = "已连接的 Cloudflare 账号",
+                            ),
                             fontSize = 14.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = palette.textPrimary,
                         )
                         Text(
                             text = activeAccount?.let { "${it.name} · ${it.authScheme.uppercase()}" }
-                                ?: "برای ساخت Workers/Pages یک توکن یا کلید Global وارد کنید",
+                                ?: tr(
+                                    en = "Enter an API token or Global Key to deploy Workers/Pages",
+                                    fa = "برای ساخت Workers/Pages یک توکن یا کلید Global وارد کنید",
+                                    ar = "أدخل رمز API أو Global Key لإنشاء Workers/Pages",
+                                    es = "Ingresa un token API o Global Key para desplegar Workers/Pages",
+                                    ru = "Введите API-токен или Global Key для развёртывания Workers/Pages",
+                                    zh = "输入 API Token 或 Global Key 以部署 Workers/Pages",
+                                ),
                             fontSize = 12.sp,
                             color = palette.textSecondary,
                         )
@@ -202,7 +238,18 @@ fun TgProxyBuilderPanel() {
                         onClick = { showAddAccount = !showAddAccount },
                     ) {
                         Text(
-                            text = if (showAddAccount) "بستن" else "+ افزودن حساب",
+                            text = if (showAddAccount) {
+                                tr(en = "Close", fa = "بستن", ar = "إغلاق", es = "Cerrar", ru = "Закрыть", zh = "关闭")
+                            } else {
+                                tr(
+                                    en = "+ Add Account",
+                                    fa = "+ افزودن حساب",
+                                    ar = "+ إضافة حساب",
+                                    es = "+ Añadir cuenta",
+                                    ru = "+ Добавить аккаунт",
+                                    zh = "+ 添加账号",
+                                )
+                            },
                             color = CF_ORANGE,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.5.sp,
@@ -265,7 +312,19 @@ fun TgProxyBuilderPanel() {
                         OutlinedTextField(
                             value = cfToken,
                             onValueChange = { cfToken = it },
-                            label = { Text("API Token یا Global API Key", fontSize = 12.sp) },
+                            label = {
+                                Text(
+                                    tr(
+                                        en = "API Token or Global API Key",
+                                        fa = "API Token یا Global API Key",
+                                        ar = "رمز API أو Global API Key",
+                                        es = "API Token o Global API Key",
+                                        ru = "API Token или Global API Key",
+                                        zh = "API Token 或 Global API Key",
+                                    ),
+                                    fontSize = 12.sp,
+                                )
+                            },
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -273,14 +332,38 @@ fun TgProxyBuilderPanel() {
                         OutlinedTextField(
                             value = cfEmail,
                             onValueChange = { cfEmail = it },
-                            label = { Text("ایمیل Cloudflare (فقط برای Global API Key)", fontSize = 12.sp) },
+                            label = {
+                                Text(
+                                    tr(
+                                        en = "Cloudflare Email (Global API Key only)",
+                                        fa = "ایمیل Cloudflare (فقط برای Global API Key)",
+                                        ar = "بريد Cloudflare (لـ Global API Key فقط)",
+                                        es = "Correo de Cloudflare (solo para Global API Key)",
+                                        ru = "Email Cloudflare (только для Global API Key)",
+                                        zh = "Cloudflare 邮箱（仅用于 Global API Key）",
+                                    ),
+                                    fontSize = 12.sp,
+                                )
+                            },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OutlinedTextField(
                             value = cfLabel,
                             onValueChange = { cfLabel = it },
-                            label = { Text("نام دلخواه (اختیاری)", fontSize = 12.sp) },
+                            label = {
+                                Text(
+                                    tr(
+                                        en = "Custom Name (optional)",
+                                        fa = "نام دلخواه (اختیاری)",
+                                        ar = "اسم مخصص (اختياري)",
+                                        es = "Nombre personalizado (opcional)",
+                                        ru = "Название (необязательно)",
+                                        zh = "自定义名称（可选）",
+                                    ),
+                                    fontSize = 12.sp,
+                                )
+                            },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -292,16 +375,45 @@ fun TgProxyBuilderPanel() {
                                     try {
                                         val action = CloudRuntime.verifyAndSaveAction
                                         val res = action?.invoke(cfToken, cfEmail, cfLabel)
-                                            ?: Result.failure(IllegalStateException("ماژول Cloudflare آماده نیست"))
+                                            ?: Result.failure(
+                                                IllegalStateException(
+                                                    trRuntime(
+                                                        en = "Cloudflare module is not ready",
+                                                        fa = "ماژول Cloudflare آماده نیست",
+                                                        ar = "وحدة Cloudflare غير جاهزة",
+                                                        es = "El módulo de Cloudflare no está listo",
+                                                        ru = "Модуль Cloudflare не готов",
+                                                        zh = "Cloudflare 模块尚未就绪",
+                                                    ),
+                                                ),
+                                            )
                                         withContext(Dispatchers.Main) {
                                             res.onSuccess { saved ->
                                                 cfToken = ""
                                                 cfEmail = ""
                                                 cfLabel = ""
                                                 showAddAccount = false
-                                                platform.toast("حساب ${saved.name} با موفقیت متصل شد")
+                                                platform.toast(
+                                                    trRuntime(
+                                                        en = "Connected account ${saved.name}",
+                                                        fa = "حساب ${saved.name} با موفقیت متصل شد",
+                                                        ar = "تم توصيل الحساب ${saved.name} بنجاح",
+                                                        es = "Cuenta ${saved.name} conectada correctamente",
+                                                        ru = "Аккаунт ${saved.name} успешно подключён",
+                                                        zh = "已成功连接账号 ${saved.name}",
+                                                    ),
+                                                )
                                             }.onFailure { err ->
-                                                platform.toast(err.message ?: "خطا در بررسی حساب Cloudflare")
+                                                platform.toast(
+                                                    err.message ?: trRuntime(
+                                                        en = "Failed to verify Cloudflare account",
+                                                        fa = "خطا در بررسی حساب Cloudflare",
+                                                        ar = "فشل التحقق من حساب Cloudflare",
+                                                        es = "Error al verificar la cuenta de Cloudflare",
+                                                        ru = "Ошибка проверки аккаунта Cloudflare",
+                                                        zh = "验证 Cloudflare 账号失败",
+                                                    ),
+                                                )
                                             }
                                         }
                                     } finally {
@@ -317,7 +429,14 @@ fun TgProxyBuilderPanel() {
                                 CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
                                 Spacer(Modifier.width(8.dp))
                             }
-                            Text(if (verifyingAccount) "در حال بررسی توکن…" else "تایید و ذخیره حساب", fontSize = 13.sp)
+                            Text(
+                                if (verifyingAccount) {
+                                    tr(en = "Verifying token…", fa = "در حال بررسی توکن…", ar = "جارٍ التحقق من الرمز…", es = "Verificando token…", ru = "Проверка токена…", zh = "正在验证 Token…")
+                                } else {
+                                    tr(en = "Verify & Save Account", fa = "تایید و ذخیره حساب", ar = "تحقق واحفظ الحساب", es = "Verificar y guardar cuenta", ru = "Проверить и сохранить", zh = "验证并保存账号")
+                                },
+                                fontSize = 13.sp,
+                            )
                         }
                     }
                 }
@@ -337,13 +456,27 @@ fun TgProxyBuilderPanel() {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "ساخت پروکسی جدید تلگرام (WEB Proxy)",
+                        text = tr(
+                            en = "Deploy New Telegram WEB Proxy",
+                            fa = "ساخت پروکسی جدید تلگرام (WEB Proxy)",
+                            ar = "إنشاء بروكسي تيليجرام جديد (WEB Proxy)",
+                            es = "Crear nuevo proxy Telegram (WEB Proxy)",
+                            ru = "Создать новый Telegram WEB Proxy",
+                            zh = "部署新的 Telegram WEB Proxy",
+                        ),
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = palette.textPrimary,
                     )
                     Text(
-                        text = "پروکسی رسمی WEB Proxy تلگرام (نسخه ۱۲.۱۰ به بالا) روی اکانت شخصی کلادفلر شما با تست واقعی دیتاسنتر تلگرام.",
+                        text = tr(
+                            en = "Official Telegram WEB Proxy (v12.10+) deployed on your personal Cloudflare account with live Telegram datacenter testing.",
+                            fa = "پروکسی رسمی WEB Proxy تلگرام (نسخه ۱۲.۱۰ به بالا) روی اکانت شخصی کلادفلر شما با تست واقعی دیتاسنتر تلگرام.",
+                            ar = "بروكسي Telegram WEB الرسمي (الإصدار 12.10+) على حسابك الشخصي في Cloudflare مع اختبار فعلي لمراكز بيانات تيليجرام.",
+                            es = "Proxy WEB oficial de Telegram (v12.10+) en tu cuenta personal de Cloudflare con prueba real de centro de datos.",
+                            ru = "Официальный Telegram WEB Proxy (v12.10+) на вашем аккаунте Cloudflare с реальной проверкой дата-центра Telegram.",
+                            zh = "基于您个人 Cloudflare 账号的官方 Telegram WEB Proxy（v12.10+），带真实 Telegram 机房连通性测试。",
+                        ),
                         fontSize = 12.sp,
                         color = palette.textSecondary,
                         lineHeight = 18.sp,
@@ -359,7 +492,18 @@ fun TgProxyBuilderPanel() {
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("ساخت با Workers", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                tr(
+                                    en = "Build with Workers",
+                                    fa = "ساخت با Workers",
+                                    ar = "إنشاء بـ Workers",
+                                    es = "Crear con Workers",
+                                    ru = "Создать через Workers",
+                                    zh = "用 Workers 部署",
+                                ),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                         Button(
                             enabled = !busy,
@@ -368,20 +512,50 @@ fun TgProxyBuilderPanel() {
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("ساخت با Pages", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                tr(
+                                    en = "Build with Pages",
+                                    fa = "ساخت با Pages",
+                                    ar = "إنشاء بـ Pages",
+                                    es = "Crear con Pages",
+                                    ru = "Создать через Pages",
+                                    zh = "用 Pages 部署",
+                                ),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     }
                     OutlinedButton(
                         enabled = !busy,
                         onClick = {
                             if (TgProxyRuntime.scanAction?.invoke(activeAccount.id) != true) {
-                                platform.toast("عملیات دیگری در حال اجرا است")
+                                platform.toast(
+                                    trRuntime(
+                                        en = "Another operation is already running",
+                                        fa = "عملیات دیگری در حال اجرا است",
+                                        ar = "توجد عملية أخرى قيد التنفيذ",
+                                        es = "Ya hay otra operación en curso",
+                                        ru = "Другая операция уже выполняется",
+                                        zh = "已有另一项操作正在进行",
+                                    ),
+                                )
                             }
                         },
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("اسکن پروکسی‌های قدیمی (tgp-*) در این حساب", fontSize = 12.sp)
+                        Text(
+                            tr(
+                                en = "Scan legacy proxies (tgp-*) on this account",
+                                fa = "اسکن پروکسی‌های قدیمی (tgp-*) در این حساب",
+                                ar = "فحص البروكسيات القديمة (tgp-*) في هذا الحساب",
+                                es = "Escanear proxies antiguos (tgp-*) en esta cuenta",
+                                ru = "Сканировать старые прокси (tgp-*) в этом аккаунте",
+                                zh = "扫描此账号上的旧代理（tgp-*）",
+                            ),
+                            fontSize = 12.sp,
+                        )
                     }
                 }
             }
@@ -414,7 +588,14 @@ fun TgProxyBuilderPanel() {
             ) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "منابع باقی‌مانده در کلادفلر (${orphans.size})",
+                        text = tr(
+                            en = "Leftover Cloudflare Resources (${orphans.size})",
+                            fa = "منابع باقی‌مانده در کلادفلر (${orphans.size})",
+                            ar = "موارد متبقية في Cloudflare (${orphans.size})",
+                            es = "Recursos residuales en Cloudflare (${orphans.size})",
+                            ru = "Оставшиеся ресурсы в Cloudflare (${orphans.size})",
+                            zh = "Cloudflare 残留资源（${orphans.size}）",
+                        ),
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = palette.textPrimary,
@@ -434,7 +615,11 @@ fun TgProxyBuilderPanel() {
                                 enabled = !busy,
                                 onClick = { TgProxyRuntime.deleteOrphanAction?.invoke(orphan) },
                             ) {
-                                Text("پاک‌سازی", color = TG_RED, fontSize = 12.sp)
+                                Text(
+                                    tr(en = "Clean up", fa = "پاک‌سازی", ar = "تنظيف", es = "Limpiar", ru = "Очистить", zh = "清理"),
+                                    color = TG_RED,
+                                    fontSize = 12.sp,
+                                )
                             }
                         }
                     }
@@ -473,7 +658,7 @@ fun TgProxyBuilderPanel() {
                                 color = palette.textPrimary,
                             )
                             Text(
-                                text = "${s.method.titleFa} · ${stateDescriptionFa(s)}",
+                                text = "${s.method.titleFa} · ${stateDescription(s)}",
                                 fontSize = 11.5.sp,
                                 color = stateColor(s.state),
                             )
@@ -507,7 +692,18 @@ fun TgProxyBuilderPanel() {
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.weight(1.3f),
                             ) {
-                                Text("اتصال در تلگرام", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    tr(
+                                        en = "Connect in Telegram",
+                                        fa = "اتصال در تلگرام",
+                                        ar = "اتصال في تيليجرام",
+                                        es = "Conectar en Telegram",
+                                        ru = "Подключить в Telegram",
+                                        zh = "在 Telegram 中连接",
+                                    ),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
                             }
                         } else {
                             Button(
@@ -517,7 +713,18 @@ fun TgProxyBuilderPanel() {
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.weight(1.3f),
                             ) {
-                                Text("ادامه / بررسی ساخت", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    tr(
+                                        en = "Resume / Verify",
+                                        fa = "ادامه / بررسی ساخت",
+                                        ar = "متابعة / تحقق",
+                                        es = "Reanudar / Verificar",
+                                        ru = "Продолжить / Проверить",
+                                        zh = "继续 / 验证部署",
+                                    ),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
                             }
                         }
 
@@ -525,12 +732,24 @@ fun TgProxyBuilderPanel() {
                             OutlinedButton(
                                 onClick = {
                                     platform.copyToClipboard(webLink ?: link)
-                                    platform.toast("لینک WEB Proxy تلگرام کپی شد")
+                                    platform.toast(
+                                        trRuntime(
+                                            en = "Telegram WEB Proxy link copied",
+                                            fa = "لینک WEB Proxy تلگرام کپی شد",
+                                            ar = "تم نسخ رابط Telegram WEB Proxy",
+                                            es = "Enlace Telegram WEB Proxy copiado",
+                                            ru = "Ссылка Telegram WEB Proxy скопирована",
+                                            zh = "已复制 Telegram WEB Proxy 链接",
+                                        ),
+                                    )
                                 },
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text("کپی لینک", fontSize = 12.sp)
+                                Text(
+                                    tr(en = "Copy link", fa = "کپی لینک", ar = "نسخ الرابط", es = "Copiar enlace", ru = "Копировать", zh = "复制链接"),
+                                    fontSize = 12.sp,
+                                )
                             }
                         }
                     }
@@ -543,7 +762,11 @@ fun TgProxyBuilderPanel() {
                             enabled = !busy,
                             onClick = { TgProxyRuntime.checkAction?.invoke(s.id) },
                         ) {
-                            Text("تست مجدد", fontSize = 11.5.sp, color = TG_BLUE)
+                            Text(
+                                tr(en = "Re-test", fa = "تست مجدد", ar = "إعادة اختبار", es = "Reprobar", ru = "Повторить тест", zh = "重新测试"),
+                                fontSize = 11.5.sp,
+                                color = TG_BLUE,
+                            )
                         }
                         if (s.state == TgState.READY && host.isNotBlank()) {
                             TextButton(
@@ -557,7 +780,16 @@ fun TgProxyBuilderPanel() {
                                             withContext(Dispatchers.Main) {
                                                 cleanIpResults = cleanIpResults + (s.id to picks)
                                                 if (picks.isEmpty()) {
-                                                    platform.toast("آی‌پی تمیز پاسخگو پیدا نشد")
+                                                    platform.toast(
+                                                        trRuntime(
+                                                            en = "No responsive clean IP found",
+                                                            fa = "آی‌پی تمیز پاسخگو پیدا نشد",
+                                                            ar = "لم يتم العثور على IP نظيف مستجيب",
+                                                            es = "No se encontró ninguna IP limpia disponible",
+                                                            ru = "Не найдено рабочих чистых IP",
+                                                            zh = "未找到可用的优选 IP",
+                                                        ),
+                                                    )
                                                 }
                                             }
                                         } finally {
@@ -567,7 +799,11 @@ fun TgProxyBuilderPanel() {
                                 },
                             ) {
                                 Text(
-                                    if (scanningCleanIp && cleanIpServiceId == s.id) "اسکن آی‌پی…" else "آی‌پی تمیز",
+                                    if (scanningCleanIp && cleanIpServiceId == s.id) {
+                                        tr(en = "Scanning IP…", fa = "اسکن آی‌پی…", ar = "فحص IP…", es = "Escaneando IP…", ru = "Поиск IP…", zh = "正在扫描 IP…")
+                                    } else {
+                                        tr(en = "Clean IP", fa = "آی‌پی تمیز", ar = "IP نظيف", es = "IP limpia", ru = "Чистый IP", zh = "优选 IP")
+                                    },
                                     fontSize = 11.5.sp,
                                     color = TG_GREEN,
                                 )
@@ -581,7 +817,25 @@ fun TgProxyBuilderPanel() {
                                 },
                             ) {
                                 Text(
-                                    if (s.domain != null) "دامنه: ${s.domain.host}" else "دامنه اختصاصی",
+                                    if (s.domain != null) {
+                                        tr(
+                                            en = "Domain: ${s.domain.host}",
+                                            fa = "دامنه: ${s.domain.host}",
+                                            ar = "النطاق: ${s.domain.host}",
+                                            es = "Dominio: ${s.domain.host}",
+                                            ru = "Домен: ${s.domain.host}",
+                                            zh = "域名：${s.domain.host}",
+                                        )
+                                    } else {
+                                        tr(
+                                            en = "Custom domain",
+                                            fa = "دامنه اختصاصی",
+                                            ar = "نطاق مخصص",
+                                            es = "Dominio propio",
+                                            ru = "Свой домен",
+                                            zh = "自定义域名",
+                                        )
+                                    },
                                     fontSize = 11.5.sp,
                                     color = palette.textSecondary,
                                 )
@@ -592,7 +846,11 @@ fun TgProxyBuilderPanel() {
                             enabled = !busy,
                             onClick = { deleteTarget = s },
                         ) {
-                            Text("حذف", fontSize = 11.5.sp, color = TG_RED)
+                            Text(
+                                tr(en = "Delete", fa = "حذف", ar = "حذف", es = "Eliminar", ru = "Удалить", zh = "删除"),
+                                fontSize = 11.5.sp,
+                                color = TG_RED,
+                            )
                         }
                     }
 
@@ -606,7 +864,14 @@ fun TgProxyBuilderPanel() {
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "آی‌پی‌های تمیز تاییدشده روی این شبکه:",
+                                text = tr(
+                                    en = "Verified Clean IPs on this network:",
+                                    fa = "آی‌پی‌های تمیز تاییدشده روی این شبکه:",
+                                    ar = "عناوين IP النظيفة المُتحقق منها على هذه الشبكة:",
+                                    es = "IPs limpias verificadas en esta red:",
+                                    ru = "Проверенные чистые IP в этой сети:",
+                                    zh = "当前网络已验证的优选 IP：",
+                                ),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = TG_GREEN,
@@ -621,7 +886,16 @@ fun TgProxyBuilderPanel() {
                                             hapticOnClick = true,
                                             onClick = {
                                                 platform.copyToClipboard(ip)
-                                                platform.toast("$ip کپی شد")
+                                                platform.toast(
+                                                    trRuntime(
+                                                        en = "Copied $ip",
+                                                        fa = "$ip کپی شد",
+                                                        ar = "تم نسخ $ip",
+                                                        es = "$ip copiada",
+                                                        ru = "Скопировано: $ip",
+                                                        zh = "已复制 $ip",
+                                                    ),
+                                                )
                                             },
                                         )
                                         .padding(vertical = 2.dp),
@@ -641,10 +915,29 @@ fun TgProxyBuilderPanel() {
     pendingWarnMethod?.let { method ->
         AlertDialog(
             onDismissRequest = { pendingWarnMethod = null },
-            title = { Text("قبل از ساخت پروکسی روی کلادفلر", fontWeight = FontWeight.Bold) },
+            title = {
+                Text(
+                    tr(
+                        en = "Before Deploying on Cloudflare",
+                        fa = "قبل از ساخت پروکسی روی کلادفلر",
+                        ar = "قبل إنشاء البروكسي على Cloudflare",
+                        es = "Antes de desplegar en Cloudflare",
+                        ru = "Перед созданием прокси на Cloudflare",
+                        zh = "在 Cloudflare 部署代理之前",
+                    ),
+                    fontWeight = FontWeight.Bold,
+                )
+            },
             text = {
                 Text(
-                    "قوانین Cloudflare اجرای سرویس‌های پروکسی را محدود می‌کند و ممکن است حساب رایگان را محدود کند؛ مسئولیت با خود کاربر است. حداکثر ${3} پروکسی در هر روش ساخته می‌شود.",
+                    tr(
+                        en = "Cloudflare terms restrict running proxy services and may limit free accounts; you proceed at your own responsibility. Maximum 3 proxies per method.",
+                        fa = "قوانین Cloudflare اجرای سرویس‌های پروکسی را محدود می‌کند و ممکن است حساب رایگان را محدود کند؛ مسئولیت با خود کاربر است. حداکثر 3 پروکسی در هر روش ساخته می‌شود.",
+                        ar = "تقيد شروط Cloudflare تشغيل خدمات البروكسي وقد تحد من الحسابات المجانية؛ الاستخدام على مسؤوليتك. الحد الأقصى 3 بروكسيات لكل طريقة.",
+                        es = "Las condiciones de Cloudflare restringen los proxies y pueden limitar cuentas gratuitas; procedes bajo tu responsabilidad. Máximo 3 proxies por método.",
+                        ru = "Правила Cloudflare ограничивают прокси-сервисы и могут ограничить бесплатный аккаунт; вы действуете на свой риск. Максимум 3 прокси на каждый метод.",
+                        zh = "Cloudflare 条款限制运行代理服务并可能限制免费账号；请自行承担风险。每种方式最多创建 3 个代理。",
+                    ),
                     fontSize = 13.sp,
                 )
             },
@@ -660,11 +953,13 @@ fun TgProxyBuilderPanel() {
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CF_ORANGE),
                 ) {
-                    Text("ادامه")
+                    Text(tr(en = "Continue", fa = "ادامه", ar = "متابعة", es = "Continuar", ru = "Продолжить", zh = "继续"))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingWarnMethod = null }) { Text("انصراف") }
+                TextButton(onClick = { pendingWarnMethod = null }) {
+                    Text(tr(en = "Cancel", fa = "انصراف", ar = "إلغاء", es = "Cancelar", ru = "Отмена", zh = "取消"))
+                }
             },
         )
     }
@@ -672,9 +967,30 @@ fun TgProxyBuilderPanel() {
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("حذف پروکسی از Cloudflare؟", fontWeight = FontWeight.Bold) },
+            title = {
+                Text(
+                    tr(
+                        en = "Delete Proxy from Cloudflare?",
+                        fa = "حذف پروکسی از Cloudflare؟",
+                        ar = "حذف البروكسي من Cloudflare؟",
+                        es = "¿Eliminar proxy de Cloudflare?",
+                        ru = "Удалить прокси из Cloudflare?",
+                        zh = "从 Cloudflare 删除此代理？",
+                    ),
+                    fontWeight = FontWeight.Bold,
+                )
+            },
             text = {
-                Text("منبع «${target.resource}» از حساب کلادفلر حذف می‌شود و لینک تلگرام آن از کار می‌افتد.")
+                Text(
+                    tr(
+                        en = "Resource \"${target.resource}\" will be deleted from your Cloudflare account and its Telegram link will stop working.",
+                        fa = "منبع «${target.resource}» از حساب کلادفلر حذف می‌شود و لینک تلگرام آن از کار می‌افتد.",
+                        ar = "سيُحذف المورد «${target.resource}» من حساب Cloudflare وسيتوقف رابط تيليجرام الخاص به.",
+                        es = "El recurso «${target.resource}» se eliminará de tu cuenta Cloudflare y su enlace de Telegram dejará de funcionar.",
+                        ru = "Ресурс «${target.resource}» будет удалён из аккаунта Cloudflare, а ссылка Telegram перестанет работать.",
+                        zh = "资源“${target.resource}”将从 Cloudflare 账号中删除，其 Telegram 链接也将失效。",
+                    ),
+                )
             },
             confirmButton = {
                 Button(
@@ -689,11 +1005,13 @@ fun TgProxyBuilderPanel() {
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = TG_RED),
                 ) {
-                    Text("حذف")
+                    Text(tr(en = "Delete", fa = "حذف", ar = "حذف", es = "Eliminar", ru = "Удалить", zh = "删除"))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("انصراف") }
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text(tr(en = "Cancel", fa = "انصراف", ar = "إلغاء", es = "Cancelar", ru = "Отмена", zh = "取消"))
+                }
             },
         )
     }
@@ -701,12 +1019,36 @@ fun TgProxyBuilderPanel() {
     domainTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { domainTarget = null },
-            title = { Text("اتصال دامنه اختصاصی کلادفلر", fontWeight = FontWeight.Bold) },
+            title = {
+                Text(
+                    tr(
+                        en = "Attach Custom Cloudflare Domain",
+                        fa = "اتصال دامنه اختصاصی کلادفلر",
+                        ar = "ربط نطاق Cloudflare مخصص",
+                        es = "Conectar dominio propio de Cloudflare",
+                        ru = "Привязать свой домен Cloudflare",
+                        zh = "绑定 Cloudflare 自定义域名",
+                    ),
+                    fontWeight = FontWeight.Bold,
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (target.domain != null) {
+                        val domainStatus = if (target.domain.ready) {
+                            tr(en = "active", fa = "فعال", ar = "نشط", es = "activo", ru = "активен", zh = "已生效")
+                        } else {
+                            tr(en = "pending", fa = "در انتظار تایید", ar = "قيد التحقق", es = "pendiente", ru = "ожидание", zh = "等待验证")
+                        }
                         Text(
-                            text = "دامنه فعلی: ${target.domain.host} (${if (target.domain.ready) "فعال" else "در انتظار تایید"})",
+                            text = tr(
+                                en = "Current domain: ${target.domain.host} ($domainStatus)",
+                                fa = "دامنه فعلی: ${target.domain.host} ($domainStatus)",
+                                ar = "النطاق الحالي: ${target.domain.host} ($domainStatus)",
+                                es = "Dominio actual: ${target.domain.host} ($domainStatus)",
+                                ru = "Текущий домен: ${target.domain.host} ($domainStatus)",
+                                zh = "当前域名：${target.domain.host}（$domainStatus）",
+                            ),
                             fontSize = 12.5.sp,
                             color = palette.textPrimary,
                         )
@@ -718,11 +1060,28 @@ fun TgProxyBuilderPanel() {
                                 TgProxyRuntime.detachDomainAction?.invoke(id)
                             },
                         ) {
-                            Text("جداکردن دامنه", color = TG_RED)
+                            Text(
+                                tr(
+                                    en = "Detach domain",
+                                    fa = "جداکردن دامنه",
+                                    ar = "فصل النطاق",
+                                    es = "Desvincular dominio",
+                                    ru = "Отвязать домен",
+                                    zh = "解绑域名",
+                                ),
+                                color = TG_RED,
+                            )
                         }
                     } else if (zones.isEmpty()) {
                         Text(
-                            text = "دامنه (Zone) فعالی در این حساب کلادفلر یافت نشد یا در حال بارگذاری است.",
+                            text = tr(
+                                en = "No active DNS zone found in this Cloudflare account or still loading.",
+                                fa = "دامنه (Zone) فعالی در این حساب کلادفلر یافت نشد یا در حال بارگذاری است.",
+                                ar = "لم يتم العثور على نطاق (Zone) نشط في حساب Cloudflare أو لا يزال قيد التحميل.",
+                                es = "No se encontró ninguna zona DNS activa en esta cuenta o aún está cargando.",
+                                ru = "Активная DNS-зона не найдена в этом аккаунте или ещё загружается.",
+                                zh = "此 Cloudflare 账号下未找到有效域名区域或仍在加载中。",
+                            ),
                             fontSize = 12.5.sp,
                             color = palette.textSecondary,
                         )
@@ -748,7 +1107,19 @@ fun TgProxyBuilderPanel() {
                         OutlinedTextField(
                             value = domainLabel,
                             onValueChange = { domainLabel = it },
-                            label = { Text("زیردامنه (مثلاً tg)", fontSize = 12.sp) },
+                            label = {
+                                Text(
+                                    tr(
+                                        en = "Subdomain (e.g. tg)",
+                                        fa = "زیردامنه (مثلاً tg)",
+                                        ar = "النطاق الفرعي (مثل tg)",
+                                        es = "Subdominio (ej. tg)",
+                                        ru = "Поддомен (напр. tg)",
+                                        zh = "子域名（如 tg）",
+                                    ),
+                                    fontSize = 12.sp,
+                                )
+                            },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -767,12 +1138,23 @@ fun TgProxyBuilderPanel() {
                             TgProxyRuntime.attachDomainAction?.invoke(id, z, lbl)
                         },
                     ) {
-                        Text("اتصال دامنه")
+                        Text(
+                            tr(
+                                en = "Attach domain",
+                                fa = "اتصال دامنه",
+                                ar = "ربط النطاق",
+                                es = "Conectar dominio",
+                                ru = "Привязать домен",
+                                zh = "绑定域名",
+                            ),
+                        )
                     }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { domainTarget = null }) { Text("بستن") }
+                TextButton(onClick = { domainTarget = null }) {
+                    Text(tr(en = "Close", fa = "بستن", ar = "إغلاق", es = "Cerrar", ru = "Закрыть", zh = "关闭"))
+                }
             },
         )
     }
@@ -794,11 +1176,46 @@ private fun ProgressBannerCard(
         TgStep.CLEANUP -> 0.65f
     }
     val stepText = when (progress.step) {
-        TgStep.ACCOUNT -> "بررسی حساب کلادفلر…"
-        TgStep.BUILD -> "آپلود اسکریپت روی Cloudflare…"
-        TgStep.ACTIVATE -> "فعال‌سازی مسیر و انتظار استقرار…"
-        TgStep.TEST -> "آزمایش واقعی اتصال با دیتاسنتر تلگرام…"
-        TgStep.CLEANUP -> "پاک‌سازی منابع…"
+        TgStep.ACCOUNT -> tr(
+            en = "Checking Cloudflare account…",
+            fa = "بررسی حساب کلادفلر…",
+            ar = "جارٍ التحقق من حساب Cloudflare…",
+            es = "Verificando cuenta de Cloudflare…",
+            ru = "Проверка аккаунта Cloudflare…",
+            zh = "正在检查 Cloudflare 账号…",
+        )
+        TgStep.BUILD -> tr(
+            en = "Uploading script to Cloudflare…",
+            fa = "آپلود اسکریپت روی Cloudflare…",
+            ar = "جارٍ رفع السكربت على Cloudflare…",
+            es = "Subiendo script a Cloudflare…",
+            ru = "Загрузка скрипта в Cloudflare…",
+            zh = "正在上传脚本至 Cloudflare…",
+        )
+        TgStep.ACTIVATE -> tr(
+            en = "Activating route & waiting for deployment…",
+            fa = "فعال‌سازی مسیر و انتظار استقرار…",
+            ar = "تفعيل المسار وانتظار النشر…",
+            es = "Activando ruta y esperando despliegue…",
+            ru = "Активация маршрута и ожидание развёртывания…",
+            zh = "正在激活路由并等待部署…",
+        )
+        TgStep.TEST -> tr(
+            en = "Testing live Telegram datacenter connection…",
+            fa = "آزمایش واقعی اتصال با دیتاسنتر تلگرام…",
+            ar = "اختبار الاتصال الفعلي مع مركز بيانات تيليجرام…",
+            es = "Probando conexión real al centro de datos de Telegram…",
+            ru = "Проверка подключения к дата-центру Telegram…",
+            zh = "正在实测连接 Telegram 机房…",
+        )
+        TgStep.CLEANUP -> tr(
+            en = "Cleaning up resources…",
+            fa = "پاک‌سازی منابع…",
+            ar = "تنظيف الموارد…",
+            es = "Limpiando recursos…",
+            ru = "Очистка ресурсов…",
+            zh = "正在清理资源…",
+        )
     }
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -816,7 +1233,11 @@ private fun ProgressBannerCard(
             ) {
                 Text(stepText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = paletteTextPrimary)
                 TextButton(onClick = onCancel) {
-                    Text("لغو", color = TG_RED, fontSize = 12.sp)
+                    Text(
+                        tr(en = "Cancel", fa = "لغو", ar = "إلغاء", es = "Cancelar", ru = "Отмена", zh = "取消"),
+                        color = TG_RED,
+                        fontSize = 12.sp,
+                    )
                 }
             }
             LinearProgressIndicator(
@@ -825,7 +1246,18 @@ private fun ProgressBannerCard(
                 modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
             )
             if (progress.op == TgOp.DOMAIN) {
-                Text("اتصال دامنه و تست گواهی TLS…", fontSize = 11.5.sp, color = paletteTextSecondary)
+                Text(
+                    tr(
+                        en = "Attaching domain & verifying TLS certificate…",
+                        fa = "اتصال دامنه و تست گواهی TLS…",
+                        ar = "ربط النطاق واختبار شهادة TLS…",
+                        es = "Conectando dominio y probando certificado TLS…",
+                        ru = "Привязка домена и проверка TLS-сертификата…",
+                        zh = "正在绑定域名并测试 TLS 证书…",
+                    ),
+                    fontSize = 11.5.sp,
+                    color = paletteTextSecondary,
+                )
             }
         }
     }
@@ -837,44 +1269,257 @@ private fun stateColor(state: TgState): Color = when (state) {
     TgState.ACTION, TgState.FAILED, TgState.LOST -> TG_RED
 }
 
-private fun stateDescriptionFa(s: TgService): String = when (s.state) {
-    TgState.READY -> buildString {
-        append("آماده")
+@Composable
+private fun stateDescription(s: TgService): String = when (s.state) {
+    TgState.READY -> {
+        val readyLabel = tr(en = "Ready", fa = "آماده", ar = "جاهز", es = "Listo", ru = "Готов", zh = "就绪")
         when (s.probe?.direct) {
-            true -> append(" · مستقیم و VPN باز")
-            false -> append(" · نیازمند آی‌پی تمیز یا VPN (گام ${s.probe.step ?: "پروب"})")
-            null -> Unit
+            true -> readyLabel + tr(
+                en = " · direct & VPN open",
+                fa = " · مستقیم و VPN باز",
+                ar = " · مباشر وعبر VPN",
+                es = " · directo y VPN abierto",
+                ru = " · прямой и через VPN",
+                zh = " · 直连与 VPN 均可用",
+            )
+            false -> {
+                val step = s.probe.step ?: tr(en = "probe", fa = "پروب", ar = "فحص", es = "sondeo", ru = "тест", zh = "探测")
+                readyLabel + tr(
+                    en = " · requires clean IP or VPN (step $step)",
+                    fa = " · نیازمند آی‌پی تمیز یا VPN (گام $step)",
+                    ar = " · يتطلب IP نظيفًا أو VPN (خطوة $step)",
+                    es = " · requiere IP limpia o VPN (paso $step)",
+                    ru = " · нужен чистый IP или VPN (шаг $step)",
+                    zh = " · 需要优选 IP 或 VPN（步骤 $step）",
+                )
+            }
+            null -> readyLabel
         }
     }
-    TgState.BUILDING -> "در حال ساخت…"
-    TgState.PARTIAL -> "ناقص (${s.reason ?: "قابل ادامه"})"
-    TgState.ACTION -> when (s.reason) {
-        "no_subdomain" -> "ساب‌دامین workers.dev در حساب فعال نیست"
-        "rate_limited" -> "محدودیت موقت کلادفلر (کمی بعد امتحان کنید)"
-        "account_full" -> "ظرفیت منابع رایگان پر است"
-        else -> s.reason ?: "نیاز به اقدام"
+    TgState.BUILDING -> tr(en = "Building…", fa = "در حال ساخت…", ar = "قيد الإنشاء…", es = "Creando…", ru = "Создание…", zh = "正在部署…")
+    TgState.PARTIAL -> {
+        val tail = s.reason ?: tr(en = "resumable", fa = "قابل ادامه", ar = "قابل للاستئناف", es = "reanudable", ru = "можно продолжить", zh = "可恢复")
+        tr(
+            en = "Incomplete ($tail)",
+            fa = "ناقص ($tail)",
+            ar = "غير مكتمل ($tail)",
+            es = "Incompleto ($tail)",
+            ru = "Не завершено ($tail)",
+            zh = "未完成（$tail）",
+        )
     }
-    TgState.FAILED -> "ناموفق (${s.reason ?: "خطا"})"
-    TgState.LOST -> "حساب یا منبع یافت نشد (${s.reason ?: "از دست رفته"})"
+    TgState.ACTION -> when (s.reason) {
+        "no_subdomain" -> tr(
+            en = "workers.dev subdomain is not enabled on account",
+            fa = "ساب‌دامین workers.dev در حساب فعال نیست",
+            ar = "النطاق الفرعي workers.dev غير مفعّل في الحساب",
+            es = "El subdominio workers.dev no está habilitado en la cuenta",
+            ru = "Поддомен workers.dev не активирован в аккаунте",
+            zh = "此账号尚未启用 workers.dev 子域名",
+        )
+        "rate_limited" -> tr(
+            en = "Cloudflare rate limit reached (try again shortly)",
+            fa = "محدودیت موقت کلادفلر (کمی بعد امتحان کنید)",
+            ar = "تم الوصول إلى حد Cloudflare المؤقت (حاول بعد قليل)",
+            es = "Límite temporal de Cloudflare (reintenta en breve)",
+            ru = "Временное ограничение Cloudflare (попробуйте позже)",
+            zh = "Cloudflare 速率限制（请稍后再试）",
+        )
+        "account_full" -> tr(
+            en = "Free resource quota is full",
+            fa = "ظرفیت منابع رایگان پر است",
+            ar = "تم استنفاد حصة الموارد المجانية",
+            es = "Cuota de recursos gratuitos llena",
+            ru = "Лимит бесплатных ресурсов исчерпан",
+            zh = "免费资源配额已满",
+        )
+        else -> s.reason ?: tr(
+            en = "Action required",
+            fa = "نیاز به اقدام",
+            ar = "يلزم إجراء",
+            es = "Requiere acción",
+            ru = "Требуется действие",
+            zh = "需要处理",
+        )
+    }
+    TgState.FAILED -> {
+        val reason = s.reason ?: tr(en = "error", fa = "خطا", ar = "خطأ", es = "error", ru = "ошибка", zh = "错误")
+        tr(
+            en = "Failed ($reason)",
+            fa = "ناموفق ($reason)",
+            ar = "فشل ($reason)",
+            es = "Falló ($reason)",
+            ru = "Ошибка ($reason)",
+            zh = "失败（$reason）",
+        )
+    }
+    TgState.LOST -> {
+        val reason = s.reason ?: tr(en = "missing", fa = "از دست رفته", ar = "مفقود", es = "perdido", ru = "утерян", zh = "丢失")
+        tr(
+            en = "Account or resource not found ($reason)",
+            fa = "حساب یا منبع یافت نشد ($reason)",
+            ar = "لم يتم العثور على الحساب أو المورد ($reason)",
+            es = "Cuenta o recurso no encontrado ($reason)",
+            ru = "Аккаунт или ресурс не найден ($reason)",
+            zh = "未找到账号或资源（$reason）",
+        )
+    }
 }
 
-private fun noticeTextFa(code: String, arg: Long): String = when (code) {
-    "no_account" -> "ابتدا حساب کلادفلر معتبر را اضافه کنید"
-    "limit" -> "حداکثر $arg پروکسی در هر روش مجاز است"
-    "deleted" -> "پروکسی با موفقیت از کلادفلر حذف شد"
-    "cannot_delete" -> "برای حذف از کلادفلر باید حساب متصل باشد"
-    "delete_failed" -> "حذف ناموفق (HTTP $arg)"
-    "rate_limited" -> "کلادفلر موقتاً محدود کرده است (کمی بعد تلاش کنید)"
-    "no_permission" -> "توکن دسترسی کافی برای Workers/Pages/Domain ندارد"
-    "auth" -> "توکن یا کلید کلادفلر نامعتبر یا منقضی است"
-    "network" -> "خطای ارتباط با API کلادفلر"
-    "scanned" -> if (arg > 0) "$arg منبع قدیمی یافت شد" else "منبع رهاشده‌ای یافت نشد"
-    "domain_ok" -> "دامنه اختصاصی با موفقیت متصل و تایید شد"
-    "domain_pending" -> "دامنه ثبت شد ولی هنوز پاسخ نداد؛ چند لحظه بعد تست مجدد بزنید"
-    "domain_removed" -> "دامنه اختصاصی جدا شد"
-    "domain_taken" -> "روی این زیردامنه رکورد DNS دیگری وجود دارد"
-    "domain_permission" -> "توکن دسترسی DNS / Custom Domain ندارد"
-    "bad_label" -> "نام زیردامنه معتبر نیست"
-    "zone_pending" -> "نام‌سرورهای این دامنه هنوز روی کلادفلر فعال نشده است"
-    else -> "عملیات تکمیل نشد"
+private fun noticeText(code: String, arg: Long): String = when (code) {
+    "no_account" -> trRuntime(
+        en = "Add a valid Cloudflare account first",
+        fa = "ابتدا حساب کلادفلر معتبر را اضافه کنید",
+        ar = "أضف حساب Cloudflare صالحًا أولًا",
+        es = "Añade primero una cuenta válida de Cloudflare",
+        ru = "Сначала добавьте действительный аккаунт Cloudflare",
+        zh = "请先添加有效的 Cloudflare 账号",
+    )
+    "limit" -> trRuntime(
+        en = "Maximum $arg proxies allowed per method",
+        fa = "حداکثر $arg پروکسی در هر روش مجاز است",
+        ar = "يُسمح بحد أقصى $arg بروكسيات لكل طريقة",
+        es = "Máximo $arg proxies permitidos por método",
+        ru = "Максимум $arg прокси для каждого метода",
+        zh = "每种方式最多允许 $arg 个代理",
+    )
+    "deleted" -> trRuntime(
+        en = "Proxy deleted from Cloudflare",
+        fa = "پروکسی با موفقیت از کلادفلر حذف شد",
+        ar = "تم حذف البروكسي من Cloudflare",
+        es = "Proxy eliminado de Cloudflare",
+        ru = "Прокси удалён из Cloudflare",
+        zh = "已从 Cloudflare 删除代理",
+    )
+    "cannot_delete" -> trRuntime(
+        en = "Connect the account to delete from Cloudflare",
+        fa = "برای حذف از کلادفلر باید حساب متصل باشد",
+        ar = "يجب اتصال الحساب للحذف من Cloudflare",
+        es = "Conecta la cuenta para eliminar desde Cloudflare",
+        ru = "Для удаления из Cloudflare аккаунт должен быть подключён",
+        zh = "需要连接账号才能从 Cloudflare 删除",
+    )
+    "delete_failed" -> trRuntime(
+        en = "Delete failed (HTTP $arg)",
+        fa = "حذف ناموفق (HTTP $arg)",
+        ar = "فشل الحذف (HTTP $arg)",
+        es = "Error al eliminar (HTTP $arg)",
+        ru = "Не удалось удалить (HTTP $arg)",
+        zh = "删除失败（HTTP $arg）",
+    )
+    "rate_limited" -> trRuntime(
+        en = "Cloudflare rate limited temporarily (try again later)",
+        fa = "کلادفلر موقتاً محدود کرده است (کمی بعد تلاش کنید)",
+        ar = "قيّد Cloudflare الطلبات مؤقتًا (أعد المحاولة لاحقًا)",
+        es = "Cloudflare limitó las peticiones temporalmente",
+        ru = "Cloudflare временно ограничил запросы (попробуйте позже)",
+        zh = "Cloudflare 临时限流（请稍后再试）",
+    )
+    "no_permission" -> trRuntime(
+        en = "Token lacks permissions for Workers/Pages/Domain",
+        fa = "توکن دسترسی کافی برای Workers/Pages/Domain ندارد",
+        ar = "الرمز يفتقر لصلاحيات Workers/Pages/Domain",
+        es = "El token no tiene permisos suficientes para Workers/Pages/Dominios",
+        ru = "У токена недостаточно прав для Workers/Pages/Domain",
+        zh = "Token 缺少 Workers/Pages/Domain 权限",
+    )
+    "auth" -> trRuntime(
+        en = "Cloudflare token or key is invalid or expired",
+        fa = "توکن یا کلید کلادفلر نامعتبر یا منقضی است",
+        ar = "رمز أو مفتاح Cloudflare غير صالح أو منتهي الصلاحية",
+        es = "Token o clave de Cloudflare inválido o caducado",
+        ru = "Токен или ключ Cloudflare недействителен или истёк",
+        zh = "Cloudflare Token 或密钥无效或已过期",
+    )
+    "network" -> trRuntime(
+        en = "Cloudflare API connection error",
+        fa = "خطای ارتباط با API کلادفلر",
+        ar = "خطأ في الاتصال بواجهة Cloudflare API",
+        es = "Error de conexión con la API de Cloudflare",
+        ru = "Ошибка связи с API Cloudflare",
+        zh = "Cloudflare API 连接错误",
+    )
+    "scanned" -> if (arg > 0) {
+        trRuntime(
+            en = "Found $arg legacy resource(s)",
+            fa = "$arg منبع قدیمی یافت شد",
+            ar = "تم العثور على $arg موارد قديمة",
+            es = "Se encontraron $arg recursos antiguos",
+            ru = "Найдено старых ресурсов: $arg",
+            zh = "发现 $arg 个旧资源",
+        )
+    } else {
+        trRuntime(
+            en = "No orphaned resources found",
+            fa = "منبع رهاشده‌ای یافت نشد",
+            ar = "لم يتم العثور على موارد مهجورة",
+            es = "No se encontraron recursos huérfanos",
+            ru = "Осиротевшие ресурсы не найдены",
+            zh = "未发现残留资源",
+        )
+    }
+    "domain_ok" -> trRuntime(
+        en = "Custom domain attached and verified",
+        fa = "دامنه اختصاصی با موفقیت متصل و تایید شد",
+        ar = "تم ربط النطاق المخصص والتحقق منه بنجاح",
+        es = "Dominio propio conectado y verificado",
+        ru = "Свой домен привязан и подтверждён",
+        zh = "自定义域名已绑定并验证通过",
+    )
+    "domain_pending" -> trRuntime(
+        en = "Domain registered but not responding yet; re-test shortly",
+        fa = "دامنه ثبت شد ولی هنوز پاسخ نداد؛ چند لحظه بعد تست مجدد بزنید",
+        ar = "تم تسجيل النطاق لكنه لم يستجب بعد؛ أعد الاختبار قريبًا",
+        es = "Dominio registrado, sin respuesta aún; prueba en unos momentos",
+        ru = "Домен зарегистрирован, но ещё не отвечает; проверьте чуть позже",
+        zh = "域名已注册但尚未响应，请稍后重新测试",
+    )
+    "domain_removed" -> trRuntime(
+        en = "Custom domain detached",
+        fa = "دامنه اختصاصی جدا شد",
+        ar = "تم فصل النطاق المخصص",
+        es = "Dominio propio desvinculado",
+        ru = "Свой домен отвязан",
+        zh = "自定义域名已解绑",
+    )
+    "domain_taken" -> trRuntime(
+        en = "Another DNS record already exists on this subdomain",
+        fa = "روی این زیردامنه رکورد DNS دیگری وجود دارد",
+        ar = "يوجد سجل DNS آخر على هذا النطاق الفرعي",
+        es = "Ya existe otro registro DNS en este subdominio",
+        ru = "На этом поддомене уже существует другая DNS-запись",
+        zh = "此子域名上已存在其他 DNS 记录",
+    )
+    "domain_permission" -> trRuntime(
+        en = "Token lacks DNS / Custom Domain permissions",
+        fa = "توکن دسترسی DNS / Custom Domain ندارد",
+        ar = "الرمز يفتقر لصلاحية DNS / النطاق المخصص",
+        es = "El token no tiene permisos de DNS / Dominio propio",
+        ru = "У токена нет прав на DNS / Custom Domain",
+        zh = "Token 缺少 DNS / 自定义域名权限",
+    )
+    "bad_label" -> trRuntime(
+        en = "Invalid subdomain name",
+        fa = "نام زیردامنه معتبر نیست",
+        ar = "اسم النطاق الفرعي غير صالح",
+        es = "Nombre de subdominio no válido",
+        ru = "Недопустимое имя поддомена",
+        zh = "子域名名称无效",
+    )
+    "zone_pending" -> trRuntime(
+        en = "Domain nameservers are not active on Cloudflare yet",
+        fa = "نام‌سرورهای این دامنه هنوز روی کلادفلر فعال نشده است",
+        ar = "خوادم الأسماء لهذا النطاق غير مفعلة على Cloudflare بعد",
+        es = "Los servidores DNS de este dominio aún no están activos en Cloudflare",
+        ru = "Серверы имён домена ещё не активны в Cloudflare",
+        zh = "此域名的域名服务器尚未在 Cloudflare 生效",
+    )
+    else -> trRuntime(
+        en = "Operation did not complete",
+        fa = "عملیات تکمیل نشد",
+        ar = "لم تكتمل العملية",
+        es = "La operación no se completó",
+        ru = "Операция не завершена",
+        zh = "操作未完成",
+    )
 }

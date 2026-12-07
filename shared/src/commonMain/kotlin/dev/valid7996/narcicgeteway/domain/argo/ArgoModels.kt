@@ -49,9 +49,30 @@ data class ArgoProfile(
 
     val kindLabelFa: String
         get() = when (kind) {
-            KIND_BRIDGE -> "پل"
-            KIND_FALCON -> "فالکن"
-            else -> "سرور عمومی"
+            KIND_BRIDGE -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Bridge",
+                fa = "پل",
+                ar = "جسر",
+                es = "Puente",
+                ru = "Мост",
+                zh = "桥接",
+            )
+            KIND_FALCON -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Falcon",
+                fa = "فالکن",
+                ar = "فالكون",
+                es = "Falcon",
+                ru = "Falcon",
+                zh = "Falcon",
+            )
+            else -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Public server",
+                fa = "سرور عمومی",
+                ar = "خادم عام",
+                es = "Servidor público",
+                ru = "Публичный сервер",
+                zh = "公共服务器",
+            )
         }
 
     val kindLabelEn: String

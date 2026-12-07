@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.valid7996.narcicgeteway.data.config.ConfigRepository
+import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime
 
 @Composable
@@ -49,12 +50,19 @@ fun WindscribeAuthDialogHost(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "اتصال با حساب Windscribe",
+                    text = tr("Connect with Windscribe Account", "اتصال با حساب Windscribe", "الاتصال بحساب Windscribe", "Conectar con cuenta Windscribe", "Вход в аккаунт Windscribe", "使用 Windscribe 账户连接"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = prompt.reason ?: "برای اتصال به ${prompt.serverName} وارد حساب Windscribe شوید.",
+                    text = prompt.reason ?: tr(
+                        "Sign in to Windscribe to connect to ${prompt.serverName}.",
+                        "برای اتصال به ${prompt.serverName} وارد حساب Windscribe شوید.",
+                        "سجّل الدخول إلى Windscribe للاتصال بـ ${prompt.serverName}.",
+                        "Inicia sesión en Windscribe para conectar a ${prompt.serverName}.",
+                        "Войдите в Windscribe для подключения к ${prompt.serverName}.",
+                        "请登录 Windscribe 以连接 ${prompt.serverName}。",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -88,13 +96,13 @@ fun WindscribeAuthDialogHost(
                         if (shouldConnect) onAuthCompleteAndConnect()
                     },
                 ) {
-                    Text("اتصال با حساب فعلی", fontWeight = FontWeight.SemiBold, color = WINDSCRIBE_ACCENT)
+                    Text(tr("Connect with current account", "اتصال با حساب فعلی", "الاتصال بالحساب الحالي", "Conectar con cuenta actual", "Подключить с текущим аккаунтом", "使用当前账户连接"), fontWeight = FontWeight.SemiBold, color = WINDSCRIBE_ACCENT)
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = { activePrompt = null }) {
-                Text("بستن")
+                Text(tr("Close", "بستن", "إغلاق", "Cerrar", "Закрыть", "关闭"))
             }
         },
     )

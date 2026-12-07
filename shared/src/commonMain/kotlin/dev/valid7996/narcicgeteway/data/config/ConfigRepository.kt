@@ -1336,7 +1336,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         return profile
     }
 
-    fun addTor(name: String): VpnProfile {
+    fun addTor(name: String = BUILTIN_TOR_DEFAULT_NAME): VpnProfile {
         val profile = VpnProfile.fromTor(
             id = newId(),
             addedAt = currentTimeMillis(),
@@ -1346,6 +1346,35 @@ class ConfigRepository(private val store: KeyValueStore) {
         persistProfiles()
         if (_activeId.value == null) setActive(profile.id)
         return profile
+    }
+
+    /** Seeds ready-to-connect built-in Tor + WebTunnel entry directly inside Servers (no config or activation required). */
+    fun ensureBuiltInTorServers(): Int {
+        val existing = _profiles.value
+        var upgraded = false
+        val normalized = existing.map { p ->
+            if (p.isTor && p.name.trim().equals("Tor", ignoreCase = true)) {
+                upgraded = true
+                p.copy(name = BUILTIN_TOR_DEFAULT_NAME)
+            } else {
+                p
+            }
+        }
+        if (normalized.any { it.isTor }) {
+            if (upgraded) {
+                _profiles.value = normalized
+                persistProfiles()
+            }
+            return 0
+        }
+        val builtIn = VpnProfile.fromTor(
+            id = BUILTIN_TOR_ID,
+            addedAt = 1L,
+            name = BUILTIN_TOR_DEFAULT_NAME,
+        )
+        _profiles.value = normalized + builtIn
+        persistProfiles()
+        return 1
     }
 
     fun update(profile: VpnProfile) {
@@ -3379,6 +3408,10 @@ class ConfigRepository(private val store: KeyValueStore) {
         const val DEFAULT_SUB_PROTON = dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.SUBSCRIPTION_ID
 
         const val DEFAULT_SUB_ARGO = dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.SUBSCRIPTION_ID
+
+        const val BUILTIN_TOR_ID = "builtin-tor-webtunnel"
+
+        const val BUILTIN_TOR_DEFAULT_NAME = "تور + وب تانل"
 
         val ENGINE_SUBSCRIPTION_IDS: Set<String> = setOf(
             DEFAULT_SUB_FIREFOX_VPN,

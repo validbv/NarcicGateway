@@ -1779,4 +1779,5 @@
 
     <string name="tg_proxies_fetched">从 @%2$s 接收到 %1$d 个在线代理</string>
     <string name="tg_test_ping_btn">测试延迟</string>
+    <string name="tor_webtunnel_name">Tor + WebTunnel</string>
 </resources>

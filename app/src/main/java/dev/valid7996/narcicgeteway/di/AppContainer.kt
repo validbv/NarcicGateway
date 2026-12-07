@@ -58,6 +58,7 @@ class AppContainer(context: Context) {
         ensureBuiltInWarpServers()
         ensureBuiltInOutlineServers()
         ensureBuiltInArgoServers()
+        ensureBuiltInTorServers()
         // The shipped subscriptions land on the first start and fetch their servers once.
         if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             dev.valid7996.narcicgeteway.data.config.VaultSyncBridge.fetcher = {

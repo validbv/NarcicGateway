@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.valid7996.narcicgeteway.domain.i18n.tr
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
 import dev.valid7996.narcicgeteway.ui.servers.LocalUrnetworkActions
@@ -124,7 +126,11 @@ private fun UrnetworkAuthDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = if (hasAccount) "مدیریت حساب URnetwork" else "راه‌اندازی و ساخت حساب URnetwork",
+                    text = if (hasAccount) {
+                        tr("Manage URnetwork Account", "مدیریت حساب URnetwork", "إدارة حساب URnetwork", "Gestionar cuenta URnetwork", "Управление аккаунтом URnetwork", "管理 URnetwork 账户")
+                    } else {
+                        tr("Set Up URnetwork Account", "راه‌اندازی و ساخت حساب URnetwork", "إعداد وإنشاء حساب URnetwork", "Configurar cuenta URnetwork", "Настройка аккаунта URnetwork", "设置并创建 URnetwork 账户")
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
@@ -144,7 +150,14 @@ private fun UrnetworkAuthDialog(
             ) {
                 if (!actions.isCoreAvailable()) {
                     Text(
-                        text = "هسته URnetwork (liburnetwork.so) در این نسخه موجود نیست.",
+                        text = tr(
+                            "URnetwork core (liburnetwork.so) is missing from this build.",
+                            "هسته URnetwork (liburnetwork.so) در این نسخه موجود نیست.",
+                            "نواة URnetwork (liburnetwork.so) غير متوفرة في هذا الإصدار.",
+                            "Falta el núcleo URnetwork (liburnetwork.so).",
+                            "Ядро URnetwork (liburnetwork.so) отсутствует в этой сборке.",
+                            "此版本缺少 URnetwork 核心 (liburnetwork.so)。",
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color(0xFFEF4444),
                     )
@@ -186,27 +199,48 @@ private fun UrnetworkAuthDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = "• حساب URnetwork رایگان است (۳۰ گیگ سهمیه روزانه) و بدون ایمیل و رمز ساخته می‌شود.",
+                            text = tr(
+                                "• URnetwork account is free (30 GB daily quota) with no email or password.",
+                                "• حساب URnetwork رایگان است (۳۰ گیگ سهمیه روزانه) و بدون ایمیل و رمز ساخته می‌شود.",
+                                "• حساب URnetwork مجاني (حصة يومية 30 GB) دون بريد أو كلمة مرور.",
+                                "• La cuenta URnetwork es gratuita (30 GB diarios) sin correo ni contraseña.",
+                                "• Аккаунт URnetwork бесплатный (30 ГБ в день) без почты и пароля.",
+                                "• URnetwork 账户免费（每日 30 GB 配额），无需邮箱或密码。",
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text(
-                            text = "• ترافیک از دستگاه ارائه‌دهندگان شبکه عبور می‌کند؛ برای کارهای حساس از HTTPS استفاده کنید.",
+                            text = tr(
+                                "• Traffic routes via network providers; use HTTPS for sensitive actions.",
+                                "• ترافیک از دستگاه ارائه‌دهندگان شبکه عبور می‌کند؛ برای کارهای حساس از HTTPS استفاده کنید.",
+                                "• يمر الاتصال عبر مزوّدي الشبكة؛ استخدم HTTPS للمهام الحساسة.",
+                                "• El tráfico pasa por proveedores de la red; usa HTTPS para datos sensibles.",
+                                "• Трафик идёт через провайдеров сети; используйте HTTPS для важных действий.",
+                                "• 流量通过网络提供方节点转发；敏感操作请使用 HTTPS。",
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text(
-                            text = "• پس از ساخت، یک عبارت بازیابی دریافت می‌کنید که تنها راه بازیابی حساب است.",
+                            text = tr(
+                                "• After creation, you receive a recovery phrase — keep it safe to restore later.",
+                                "• پس از ساخت، یک عبارت بازیابی دریافت می‌کنید که تنها راه بازیابی حساب است.",
+                                "• بعد الإنشاء ستحصل على عبارة استرداد وهي الطريقة الوحيدة لاسترجاع الحساب.",
+                                "• Tras crearla recibirás una frase de recuperación para restaurar tu cuenta.",
+                                "• После создания вы получите фразу восстановления — единственный способ вернуть аккаунт.",
+                                "• 创建后会获得一组恢复助记词，是恢复账户的唯一方式。",
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(
-                                text = "قوانین (ur.io/terms)",
+                                text = tr("Terms (ur.io/terms)", "قوانین (ur.io/terms)", "الشروط (ur.io/terms)", "Términos (ur.io/terms)", "Условия (ur.io/terms)", "条款 (ur.io/terms)"),
                                 color = URNETWORK_ACCENT,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.clickable { platform.openUri("https://ur.io/terms") },
                             )
                             Text(
-                                text = "حریم خصوصی (ur.io/privacy)",
+                                text = tr("Privacy (ur.io/privacy)", "حریم خصوصی (ur.io/privacy)", "الخصوصية (ur.io/privacy)", "Privacidad (ur.io/privacy)", "Приватность (ur.io/privacy)", "隐私 (ur.io/privacy)"),
                                 color = URNETWORK_ACCENT,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
@@ -228,7 +262,14 @@ private fun UrnetworkAuthDialog(
                             onCheckedChange = { if (!busy) { acceptedTerms = it; errorMsg = null } },
                         )
                         Text(
-                            text = "قوانین استفاده و حریم خصوصی URnetwork را می‌پذیرم",
+                            text = tr(
+                                "I accept URnetwork's Terms of Use and Privacy Policy",
+                                "قوانین استفاده و حریم خصوصی URnetwork را می‌پذیرم",
+                                "أوافق على شروط الاستخدام وسياسة الخصوصية لـ URnetwork",
+                                "Acepto los Términos y la Política de privacidad de URnetwork",
+                                "Я принимаю Условия использования и Политику URnetwork",
+                                "我同意 URnetwork 的使用条款与隐私政策",
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -245,7 +286,8 @@ private fun UrnetworkAuthDialog(
                                     accountName = actions.accountName()
                                     seed = actions.seedPhrase()
                                     UrnetworkRuntime.setHasAccount(true)
-                                    infoMsg = "حساب ساخته شد" + if (prompt.autoConnectAfterAuth) " — در حال اتصال…" else ""
+                                    infoMsg = trRuntime("Account created", "حساب ساخته شد", "تم إنشاء الحساب", "Cuenta creada", "Аккаунт создан", "账户已创建") +
+                                        if (prompt.autoConnectAfterAuth) trRuntime(" — connecting…", " — در حال اتصال…", " — جارٍ الاتصال…", " — conectando…", " — подключение…", " — 正在连接…") else ""
                                     // Refresh live countries asynchronously after onboarding.
                                     launch { runCatching { actions.syncServers() } }
                                     if (prompt.autoConnectAfterAuth) pendingAutoConnect = true
@@ -267,7 +309,7 @@ private fun UrnetworkAuthDialog(
                             )
                             Spacer(Modifier.size(8.dp))
                         }
-                        Text("ساخت حساب کاربری و اتصال", fontWeight = FontWeight.SemiBold)
+                        Text(tr("Create Account & Connect", "ساخت حساب کاربری و اتصال", "إنشاء حساب والاتصال", "Crear cuenta y conectar", "Создать аккаунт и подключиться", "创建账户并连接"), fontWeight = FontWeight.SemiBold)
                     }
                 } else {
                     Column(
@@ -279,14 +321,25 @@ private fun UrnetworkAuthDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "حساب فعال" + (accountName?.let { " — $it" }.orEmpty()),
+                            text = tr("Active Account", "حساب فعال", "حساب نشط", "Cuenta activa", "Активный аккаунт", "已激活账户") +
+                                (accountName?.let { " — $it" }.orEmpty()),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
                         usage?.let { u ->
                             LinearProgressIndicator(progress = { u.fraction }, modifier = Modifier.fillMaxWidth())
+                            val usedStr = formatUrnetworkBytes(u.used)
+                            val totalStr = formatUrnetworkBytes(u.total)
+                            val remStr = formatUrnetworkBytes(u.remaining)
                             Text(
-                                text = "مصرف امروز: ${formatUrnetworkBytes(u.used)} از ${formatUrnetworkBytes(u.total)} (باقی‌مانده: ${formatUrnetworkBytes(u.remaining)})",
+                                text = tr(
+                                    "Today's usage: $usedStr / $totalStr ($remStr left)",
+                                    "مصرف امروز: $usedStr از $totalStr (باقی‌مانده: $remStr)",
+                                    "استهلاك اليوم: $usedStr من $totalStr (المتبقي: $remStr)",
+                                    "Uso de hoy: $usedStr de $totalStr (queda: $remStr)",
+                                    "Сегодня: $usedStr из $totalStr (осталось: $remStr)",
+                                    "今日用量: $usedStr / $totalStr (剩余: $remStr)",
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -295,7 +348,7 @@ private fun UrnetworkAuthDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("مسدودکنندهٔ تبلیغات و ردیاب", style = MaterialTheme.typography.bodySmall)
+                            Text(tr("Ad & tracker blocker", "مسدودکنندهٔ تبلیغات و ردیاب", "حظر الإعلانات والمتتبعات", "Bloqueador de anuncios y rastreadores", "Блокировщик рекламы и трекеров", "广告与追踪器拦截"), style = MaterialTheme.typography.bodySmall)
                             Switch(
                                 checked = blocker,
                                 onCheckedChange = {
@@ -306,19 +359,19 @@ private fun UrnetworkAuthDialog(
                         }
                         if (showSeed) {
                             Text(
-                                text = seed ?: "عبارت بازیابی ذخیره نشده است.",
+                                text = seed ?: tr("Recovery phrase not saved on device.", "عبارت بازیابی ذخیره نشده است.", "عبارة الاسترداد غير محفوظة.", "Frase de recuperación no guardada.", "Фраза восстановления не сохранена.", "未保存恢复助记词。"),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             seed?.let { s ->
                                 OutlinedButton(
                                     onClick = {
                                         platform.copyToClipboard(s)
-                                        platform.toast("عبارت بازیابی کپی شد")
+                                        platform.toast(trRuntime("Recovery phrase copied", "عبارت بازیابی کپی شد", "تم نسخ عبارة الاسترداد", "Frase copiada", "Фраза скопирована", "已复制恢复助记词"))
                                     },
-                                ) { Text("کپی عبارت بازیابی") }
+                                ) { Text(tr("Copy recovery phrase", "کپی عبارت بازیابی", "نسخ عبارة الاسترداد", "Copiar frase", "Скопировать фразу", "复制助记词")) }
                             }
                         } else {
-                            OutlinedButton(onClick = { showSeed = true }) { Text("نمایش عبارت بازیابی") }
+                            OutlinedButton(onClick = { showSeed = true }) { Text(tr("Show recovery phrase", "نمایش عبارت بازیابی", "عرض عبارة الاسترداد", "Mostrar frase", "Показать фразу", "显示恢复助记词")) }
                         }
                         OutlinedButton(
                             onClick = {
@@ -326,12 +379,16 @@ private fun UrnetworkAuthDialog(
                                 busy = true
                                 scope.launch {
                                     val count = actions.syncServers()
-                                    infoMsg = if (count > 0) "$count کشور در لیست سرورها به‌روزرسانی شد." else "به‌روزرسانی لیست کشورها انجام نشد."
+                                    infoMsg = if (count > 0) {
+                                        trRuntime("$count countries updated in server list.", "$count کشور در لیست سرورها به‌روزرسانی شد.", "تم تحديث $count دولة في قائمة الخوادم.", "$count países actualizados en la lista.", "Обновлено стран в списке: $count.", "已更新 $count 个国家节点。")
+                                    } else {
+                                        trRuntime("Country list refresh returned no updates.", "به‌روزرسانی لیست کشورها انجام نشد.", "لم يتم تحديث قائمة الدول.", "No se actualizó la lista de países.", "Не удалось обновить список стран.", "国家列表刷新未完成。")
+                                    }
                                     busy = false
                                 }
                             },
                             enabled = !busy,
-                        ) { Text("به‌روزرسانی لیست کشورها") }
+                        ) { Text(tr("Refresh country list", "به‌روزرسانی لیست کشورها", "تحديث قائمة الدول", "Actualizar países", "Обновить список стран", "刷新国家列表")) }
                     }
                 }
 
@@ -346,7 +403,11 @@ private fun UrnetworkAuthDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (showRestore) "بستن ورود با عبارت بازیابی" else "ورود با عبارت بازیابی حساب قبلی",
+                        text = if (showRestore) {
+                            tr("Hide recovery phrase sign-in", "بستن ورود با عبارت بازیابی", "إغلاق الدخول بعبارة الاسترداد", "Ocultar acceso con frase", "Скрыть вход по фразе", "收起助记词登录")
+                        } else {
+                            tr("Sign in with existing recovery phrase", "ورود با عبارت بازیابی حساب قبلی", "الدخول بعبارة استرداد سابقة", "Entrar con frase de recuperación", "Войти по фразе восстановления", "使用已有恢复助记词登录")
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Medium,
                     )
@@ -357,7 +418,7 @@ private fun UrnetworkAuthDialog(
                     OutlinedTextField(
                         value = phrase,
                         onValueChange = { phrase = it },
-                        label = { Text("عبارت بازیابی") },
+                        label = { Text(tr("Recovery phrase", "عبارت بازیابی", "عبارة الاسترداد", "Frase de recuperación", "Фраза восстановления", "恢复助记词")) },
                         singleLine = false,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -374,7 +435,7 @@ private fun UrnetworkAuthDialog(
                                     seed = actions.seedPhrase()
                                     UrnetworkRuntime.setHasAccount(true)
                                     showRestore = false
-                                    infoMsg = "ورود با عبارت بازیابی انجام شد."
+                                    infoMsg = trRuntime("Signed in with recovery phrase.", "ورود با عبارت بازیابی انجام شد.", "تم تسجيل الدخول بعبارة الاسترداد.", "Sesión iniciada con la frase.", "Вход по фразе выполнен.", "已通过恢复助记词登录。")
                                     launch { runCatching { actions.syncServers() } }
                                     if (prompt.autoConnectAfterAuth) pendingAutoConnect = true
                                 } else {
@@ -385,7 +446,7 @@ private fun UrnetworkAuthDialog(
                         },
                         enabled = !busy && phrase.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("تأیید و ورود") }
+                    ) { Text(tr("Verify & Sign In", "تأیید و ورود", "تأكيد ودخول", "Verificar y entrar", "Подтвердить и войти", "验证并登录")) }
                 }
 
                 Spacer(Modifier.height(2.dp))
@@ -393,7 +454,7 @@ private fun UrnetworkAuthDialog(
         },
         confirmButton = {
             TextButton(onClick = { if (!busy) onDismiss() }) {
-                Text("بستن")
+                Text(tr("Close", "بستن", "إغلاق", "Cerrar", "Закрыть", "关闭"))
             }
         },
     )
@@ -403,9 +464,18 @@ internal fun formatUrnetworkBytes(bytes: Long): String {
     val gb = bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
     if (gb >= 1.0) {
         val tenths = (gb * 10.0).roundToInt()
-        return "${tenths / 10}.${tenths % 10} گیگ"
+        return trRuntime(
+            "${tenths / 10}.${tenths % 10} GB",
+            "${tenths / 10}.${tenths % 10} گیگ",
+            "${tenths / 10}.${tenths % 10} غيغابايت",
+            "${tenths / 10}.${tenths % 10} GB",
+            "${tenths / 10}.${tenths % 10} ГБ",
+            "${tenths / 10}.${tenths % 10} GB",
+        )
     }
     val mb = bytes.toDouble() / (1024.0 * 1024.0)
-    if (mb >= 1.0) return "${mb.roundToInt()} مگ"
-    return "$bytes بایت"
+    if (mb >= 1.0) {
+        return trRuntime("${mb.roundToInt()} MB", "${mb.roundToInt()} مگ", "${mb.roundToInt()} ميغابايت", "${mb.roundToInt()} MB", "${mb.roundToInt()} МБ", "${mb.roundToInt()} MB")
+    }
+    return trRuntime("$bytes B", "$bytes بایت", "$bytes بايت", "$bytes B", "$bytes Б", "$bytes B")
 }

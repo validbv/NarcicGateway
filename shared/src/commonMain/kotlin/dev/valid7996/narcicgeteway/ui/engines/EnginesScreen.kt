@@ -60,6 +60,8 @@ import dev.valid7996.narcicgeteway.data.net.PingService
 import dev.valid7996.narcicgeteway.domain.config.VpnProfile
 import dev.valid7996.narcicgeteway.domain.geph.GephRuntime
 import dev.valid7996.narcicgeteway.domain.geph.LocalGephActions
+import dev.valid7996.narcicgeteway.domain.i18n.tr
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
 import dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime
@@ -113,10 +115,10 @@ enum class BuiltInEngineKind(
     val accent: Color,
 ) {
     Windscribe("Windscribe", "WireGuard · Iran Junk · .conf", WINDSCRIBE_ACCENT),
-    Geph("Geph", "رایگان · بدون ایمیل · ضد فیلتر", GEPH_ACCENT),
+    Geph("Geph", "Free · No Email · Anti-Filter", GEPH_ACCENT),
     Warp("Cloudflare WARP", "MASQUE · HTTP/2 · H3 · WoW", WARP_ACCENT),
     Firefox("Firefox VPN", "HTTP/3 · Fastly MASQUE", NARCISSUS_ACCENT),
-    Urnetwork("URnetwork", "۳۰ گیگ روزانه رایگان", URNETWORK_ACCENT),
+    Urnetwork("URnetwork", "30 GB Daily Free", URNETWORK_ACCENT),
     TunnelBear("TunnelBear", "OpenVPN TCP 7011 Split", TUNNELBEAR_ACCENT),
     Outline("Outline", "Shadowmere · ss:// · WARP", OUTLINE_ACCENT),
     Proton("Proton VPN", "Stealth TLS 443 · WireGuard", PROTON_ACCENT),
@@ -280,7 +282,14 @@ fun EnginesScreen(
     }
 
     fun showDisconnectedGuardToast() {
-        toastMessage = if (rtl) "برای تغییر موتور، اول اتصال را قطع کنید" else "Disconnect first before switching engines"
+        toastMessage = trRuntime(
+            "Disconnect first before switching engines",
+            "برای تغییر موتور، اول اتصال را قطع کنید",
+            "افصل الاتصال أولاً قبل تبديل المحرك",
+            "Desconecta primero antes de cambiar de motor",
+            "Сначала отключитесь перед сменой движка",
+            "切换引擎前请先断开连接",
+        )
     }
 
     fun onPickAuto() {
@@ -306,11 +315,14 @@ fun EnginesScreen(
 
         val chosen = activateChoiceProfile(choice, repository, createOnDemand = true)
         if (chosen == null && choice == EngineChoiceKind.Xray) {
-            toastMessage = if (rtl) {
-                "ابتدا در بخش سرورها یک کانفیگ یا اشتراک Xray اضافه کنید"
-            } else {
-                "Add an Xray config or subscription in Servers first"
-            }
+            toastMessage = trRuntime(
+                "Add an Xray config or subscription in Servers first",
+                "ابتدا در بخش سرورها یک کانفیگ یا اشتراک Xray اضافه کنید",
+                "أضف إعداد Xray أو اشتراكًا في قسم الخوادم أولاً",
+                "Añade primero una config o suscripción Xray en Servidores",
+                "Сначала добавьте конфиг или подписку Xray в разделе Серверы",
+                "请先在服务器页面添加 Xray 配置或订阅",
+            )
             return
         }
         val authHint = choice.needsAuthWarning(readiness, repository.profiles.value, rtl)
@@ -343,7 +355,14 @@ fun EnginesScreen(
                 }.distinctBy { it.id }
 
                 if (probes.isEmpty()) {
-                    toastMessage = if (rtl) "موتور آماده‌ای برای تست پیدا نشد" else "No ready engine targets found"
+                    toastMessage = trRuntime(
+                        "No ready engine targets found",
+                        "موتور آماده‌ای برای تست پیدا نشد",
+                        "لم يُعثر على محرك جاهز للاختبار",
+                        "No se encontraron motores listos para probar",
+                        "Готовые движки для теста не найдены",
+                        "未找到可测试的就绪引擎",
+                    )
                 } else {
                     var bestId: String? = null
                     var bestMs = Int.MAX_VALUE
@@ -365,13 +384,24 @@ fun EnginesScreen(
                     if (winner != null) {
                         repository.setActive(winner.id)
                         val kind = choiceKindForProfile(winner)
-                        toastMessage = if (rtl) {
-                            "سریع‌ترین مسیر انتخاب شد: ${kind?.title ?: winner.name} (${bestMs} ms)"
-                        } else {
-                            "Fastest route selected: ${kind?.title ?: winner.name} (${bestMs} ms)"
-                        }
+                        val routeName = kind?.title ?: winner.name
+                        toastMessage = trRuntime(
+                            "Fastest route selected: $routeName (${bestMs} ms)",
+                            "سریع‌ترین مسیر انتخاب شد: $routeName (${bestMs} ms)",
+                            "تم اختيار أسرع مسار: $routeName (${bestMs} ms)",
+                            "Ruta más rápida seleccionada: $routeName (${bestMs} ms)",
+                            "Выбран быстрейший маршрут: $routeName (${bestMs} мс)",
+                            "已选择最快线路: $routeName (${bestMs} ms)",
+                        )
                     } else {
-                        toastMessage = if (rtl) "پاسخ سالم از موتورهای آماده دریافت نشد" else "No reachable engine responded"
+                        toastMessage = trRuntime(
+                            "No reachable engine responded",
+                            "پاسخ سالم از موتورهای آماده دریافت نشد",
+                            "لم يستجب أي محرك جاهز",
+                            "Ningún motor disponible respondió",
+                            "Ни один готовый движок не ответил",
+                            "没有就绪引擎响应",
+                        )
                     }
                 }
             } finally {
@@ -438,15 +468,18 @@ fun EnginesScreen(
                         item(key = "head", contentType = "head") {
                             Column(Modifier.fillMaxWidth()) {
                                 EngineScreenTitle(
-                                    title = if (rtl) "موتورها" else "Engines",
+                                    title = tr("Engines", "موتورها", "المحركات", "Motores", "Движки", "引擎"),
                                     palette = palette,
                                 )
                                 Text(
-                                    text = if (rtl) {
-                                        "موتور، راهی است که نارسیس گت‌وی از فیلتر عبور می‌کند. اگر مطمئن نیستید Auto را نگه دارید."
-                                    } else {
-                                        "An engine is how Narcic Getway bypasses filtering. Keep Auto if you're unsure."
-                                    },
+                                    text = tr(
+                                        "An engine is how Narcic Getway bypasses filtering. Keep Auto if you're unsure.",
+                                        "موتور، راهی است که نارسیس گت‌وی از فیلتر عبور می‌کند. اگر مطمئن نیستید Auto را نگه دارید.",
+                                        "المحرك هو الطريقة التي يتجاوز بها Narcic Getway الحجب. أبقِ خيار Auto إذا لم تكن متأكدًا.",
+                                        "Un motor es cómo Narcic Getway evade el bloqueo. Mantén Auto si no estás seguro.",
+                                        "Движок определяет способ обхода блокировок Narcic Getway. Если не уверены, оставьте Auto.",
+                                        "引擎决定 Narcic Getway 如何绕过封锁。如果不确定，请保持自动 (Auto)。",
+                                    ),
                                     fontSize = 13.5.sp,
                                     lineHeight = 20.sp,
                                     color = palette.textSecondary,
@@ -471,7 +504,7 @@ fun EnginesScreen(
 
                         item(key = "list-h", contentType = "header") {
                             EngineSectionTitle(
-                                title = if (rtl) "انتخاب دستی" else "Manual selection",
+                                title = tr("Manual selection", "انتخاب دستی", "اختيار يدوي", "Selección manual", "Ручной выбор", "手动选择"),
                                 palette = palette,
                             )
                         }
@@ -503,7 +536,7 @@ fun EnginesScreen(
 
                         item(key = "tools-h", contentType = "header") {
                             EngineSectionTitle(
-                                title = if (rtl) "هوشمندی و ابزارها" else "Tools & intelligence",
+                                title = tr("Tools & intelligence", "هوشمندی و ابزارها", "الأدوات والذكاء", "Herramientas e inteligencia", "Инструменты", "工具与智能"),
                                 palette = palette,
                             )
                         }
@@ -516,12 +549,15 @@ fun EnginesScreen(
                             ) {
                                 BlackdeyToolRow(
                                     icon = EngineIcons.CleaningServices,
-                                    title = if (rtl) "اسکنر آی‌پی تمیز" else "Clean IP scanner",
-                                    subtitle = if (rtl) {
-                                        "آی‌پی‌های سالم کلودفلر روی همین شبکه، برای کانفیگ‌های CDN"
-                                    } else {
-                                        "Healthy Cloudflare IPs on this network for CDN configs"
-                                    },
+                                    title = tr("Clean IP scanner", "اسکنر آی‌پی تمیز", "فاحص IP النظيف", "Escáner de IP limpias", "Сканер чистых IP", "优选 IP 扫描器"),
+                                    subtitle = tr(
+                                        "Healthy Cloudflare IPs on this network for CDN configs",
+                                        "آی‌پی‌های سالم کلودفلر روی همین شبکه، برای کانفیگ‌های CDN",
+                                        "عناوين Cloudflare السليمة على هذه الشبكة لإعدادات CDN",
+                                        "IPs saludables de Cloudflare en esta red para configs CDN",
+                                        "Чистые IP Cloudflare в текущей сети для CDN-конфигов",
+                                        "探测当前网络可用的 Cloudflare 优选 IP 用于 CDN 配置",
+                                    ),
                                     palette = palette,
                                     motion = motion,
                                     onClick = { showIpScanner = true },
@@ -529,12 +565,15 @@ fun EnginesScreen(
                                 EngineRowDivider(palette = palette, inset = 64.dp)
                                 BlackdeyToolRow(
                                     icon = EngineIcons.SpeedGauge,
-                                    title = if (rtl) "تست پینگ موتورهای آماده" else "Benchmark ready engines",
-                                    subtitle = if (rtl) {
-                                        "تست واقعی مسیرهای فعال و انتخاب کم‌تاخیرترین موتور"
-                                    } else {
-                                        "Live probe ready routes and switch to the lowest latency engine"
-                                    },
+                                    title = tr("Benchmark ready engines", "تست پینگ موتورهای آماده", "اختبار سرعة المحركات الجاهزة", "Probar motores listos", "Тест готовых движков", "测速就绪引擎"),
+                                    subtitle = tr(
+                                        "Live probe ready routes and switch to the lowest latency engine",
+                                        "تست واقعی مسیرهای فعال و انتخاب کم‌تاخیرترین موتور",
+                                        "فحص المسارات الجاهزة واختيار الأقل تأخيرًا",
+                                        "Sondea rutas listas y cambia al motor más rápido",
+                                        "Проверка готовых маршрутов и выбор самого быстрого",
+                                        "实测可用线路并自动切换至最低延迟引擎",
+                                    ),
                                     palette = palette,
                                     motion = motion,
                                     busy = testingAllEngines,
@@ -543,12 +582,22 @@ fun EnginesScreen(
                                 EngineRowDivider(palette = palette, inset = 64.dp)
                                 BlackdeyToolRow(
                                     icon = EngineIcons.Cloud,
-                                    title = if (rtl) "ساخت پروکسی تلگرام روی کلادفلر" else "Build Telegram Proxy on Cloudflare",
-                                    subtitle = if (rtl) {
-                                        "ساخت و تست واقعی پروکسی WEB تلگرام با Workers / Pages و دامنه اختصاصی"
-                                    } else {
-                                        "Deploy & verify personal Telegram WEB proxy on Workers / Pages"
-                                    },
+                                    title = tr(
+                                        "Build Telegram Proxy on Cloudflare",
+                                        "ساخت پروکسی تلگرام روی کلادفلر",
+                                        "إنشاء وكيل تيليجرام على Cloudflare",
+                                        "Crear proxy de Telegram en Cloudflare",
+                                        "Прокси Telegram на Cloudflare",
+                                        "在 Cloudflare 构建 Telegram 代理",
+                                    ),
+                                    subtitle = tr(
+                                        "Deploy & verify personal Telegram WEB proxy on Workers / Pages",
+                                        "ساخت و تست واقعی پروکسی WEB تلگرام با Workers / Pages و دامنه اختصاصی",
+                                        "نشر واختبار وكيل Telegram WEB الشخصي عبر Workers / Pages",
+                                        "Despliega y verifica proxy WEB personal en Workers / Pages",
+                                        "Развёртывание и тест личного WEB-прокси на Workers / Pages",
+                                        "通过 Workers / Pages 部署并验证个人 Telegram WEB 代理",
+                                    ),
                                     palette = palette,
                                     motion = motion,
                                     onClick = { showTgProxySheet = true },
@@ -666,8 +715,15 @@ private fun AutoSettingsSubPage(
             .padding(top = contentPadding.calculateTopPadding()),
     ) {
         BlackdeySubPageHeader(
-            title = if (rtl) "تنظیمات Auto" else "Auto settings",
-            subtitle = if (rtl) "ترتیب امتحان موتورها و انتخاب بهترین مسیر" else "Engine priority order and auto selection behavior",
+            title = tr("Auto settings", "تنظیمات Auto", "إعدادات Auto", "Ajustes de Auto", "Настройки Auto", "自动设置"),
+            subtitle = tr(
+                "Engine priority order and auto selection behavior",
+                "ترتیب امتحان موتورها و انتخاب بهترین مسیر",
+                "ترتيب أولوية المحركات والاختيار التلقائي",
+                "Orden de prioridad y selección automática",
+                "Приоритет движков и автовыбор",
+                "引擎优先级与自动选择行为",
+            ),
             palette = palette,
             motion = motion,
             rtl = rtl,
@@ -706,17 +762,20 @@ private fun AutoSettingsSubPage(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = if (rtl) "Auto روشن باشد" else "Keep Auto enabled",
+                                text = tr("Keep Auto enabled", "Auto روشن باشد", "إبقاء Auto مفعلًا", "Mantener Auto activo", "Оставлять Auto включённым", "保持 Auto 启用"),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = palette.textPrimary,
                             )
                             Text(
-                                text = if (rtl) {
-                                    "بهترین موتور آماده بر اساس ترتیب زیر انتخاب می‌شود"
-                                } else {
-                                    "Automatically selects the best ready engine following this priority list"
-                                },
+                                text = tr(
+                                    "Automatically selects the best ready engine following this priority list",
+                                    "بهترین موتور آماده بر اساس ترتیب زیر انتخاب می‌شود",
+                                    "يختار تلقائيًا أفضل محرك جاهز وفق قائمة الأولوية",
+                                    "Selecciona automáticamente el mejor motor según esta lista",
+                                    "Автоматически выбирает лучший готовый движок по списку",
+                                    "按下方优先级自动选择最佳就绪引擎",
+                                ),
                                 fontSize = 12.5.sp,
                                 color = palette.textSecondary,
                                 maxLines = 2,
@@ -730,12 +789,15 @@ private fun AutoSettingsSubPage(
 
             item(key = "order") {
                 BlackdeyGroupCard(
-                    title = if (rtl) "ترتیب امتحان" else "Priority order",
-                    footer = if (rtl) {
-                        "موتورهای خاموش در Auto امتحان نمی‌شوند. با فلش‌ها ترتیب را عوض کنید."
-                    } else {
-                        "Disabled engines are skipped by Auto. Use the arrows to reorder."
-                    },
+                    title = tr("Priority order", "ترتیب امتحان", "ترتيب الأولوية", "Orden de prioridad", "Порядок проверки", "尝试顺序"),
+                    footer = tr(
+                        "Disabled engines are skipped by Auto. Use the arrows to reorder.",
+                        "موتورهای خاموش در Auto امتحان نمی‌شوند. با فلش‌ها ترتیب را عوض کنید.",
+                        "يتم تخطي المحركات المعطلة في Auto. استخدم الأسهم لإعادة الترتيب.",
+                        "Los motores desactivados se omiten en Auto. Usa las flechas para reordenar.",
+                        "Отключённые движки пропускаются в Auto. Меняйте порядок стрелками.",
+                        "已禁用的引擎会在 Auto 中跳过，可用箭头调整顺序。",
+                    ),
                     palette = palette,
                 ) {
                     auto.order.forEachIndexed { index, choice ->
@@ -757,7 +819,7 @@ private fun AutoSettingsSubPage(
 
             item(key = "opts") {
                 BlackdeyGroupCard(
-                    title = if (rtl) "گزینه‌ها" else "Options",
+                    title = tr("Options", "گزینه‌ها", "الخيارات", "Opciones", "Параметры", "选项"),
                     palette = palette,
                 ) {
                     Row(
@@ -769,17 +831,27 @@ private fun AutoSettingsSubPage(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = if (rtl) "ترجیح سریع‌ترین پینگ اندازه‌گیری‌شده" else "Prefer lowest measured ping",
+                                text = tr(
+                                    "Prefer lowest measured ping",
+                                    "ترجیح سریع‌ترین پینگ اندازه‌گیری‌شده",
+                                    "تفضيل أقل بينغ مقاس",
+                                    "Preferir menor ping medido",
+                                    "Предпочитать минимальный пинг",
+                                    "优先最低实测延迟",
+                                ),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = palette.textPrimary,
                             )
                             Text(
-                                text = if (rtl) {
-                                    "در صورت وجود نتایج پینگ واقعی، کم‌تاخیرترین موتور اول انتخاب می‌شود"
-                                } else {
-                                    "Uses measured RTT scores across ready engines before falling back to list order"
-                                },
+                                text = tr(
+                                    "Uses measured RTT scores across ready engines before falling back to list order",
+                                    "در صورت وجود نتایج پینگ واقعی، کم‌تاخیرترین موتور اول انتخاب می‌شود",
+                                    "يستخدم نتائج البينغ المقاسة للمحركات الجاهزة قبل الترتيب الافتراضي",
+                                    "Usa los pings reales de motores listos antes del orden manual",
+                                    "Учитывает реальный пинг готовых движков до порядка в списке",
+                                    "有实测延迟时优先选择延迟最低的就绪引擎",
+                                ),
                                 fontSize = 12.5.sp,
                                 color = palette.textSecondary,
                                 maxLines = 2,
@@ -795,12 +867,22 @@ private fun AutoSettingsSubPage(
                     EngineRowDivider(palette = palette, inset = 14.dp)
                     BlackdeyToolRow(
                         icon = EngineIcons.SpeedGauge,
-                        title = if (rtl) "تست پینگ و انتخاب بهترین موتور" else "Benchmark and pick best engine",
-                        subtitle = if (rtl) {
-                            "تست زنده روی موتورهای روشن لیست و فعال‌سازی سریع‌ترین مسیر"
-                        } else {
-                            "Probes enabled engines right now and activates the fastest route"
-                        },
+                        title = tr(
+                            "Benchmark and pick best engine",
+                            "تست پینگ و انتخاب بهترین موتور",
+                            "اختبار واختيار أفضل محرك",
+                            "Probar y elegir el mejor motor",
+                            "Проверить и выбрать лучший движок",
+                            "测速并选择最佳引擎",
+                        ),
+                        subtitle = tr(
+                            "Probes enabled engines right now and activates the fastest route",
+                            "تست زنده روی موتورهای روشن لیست و فعال‌سازی سریع‌ترین مسیر",
+                            "يفحص المحركات المفعّلة الآن ويفعّل المسار الأسرع",
+                            "Sondea los motores activos ahora y elige la ruta más rápida",
+                            "Проверяет включённые движки сейчас и выбирает самый быстрый",
+                            "立即探测已启用的引擎并激活最快线路",
+                        ),
                         palette = palette,
                         motion = motion,
                         busy = testingFastest,
@@ -845,7 +927,7 @@ private fun AutoChainRow(
             ) {
                 Icon(
                     imageVector = EngineIcons.ArrowUp,
-                    contentDescription = "Move up",
+                    contentDescription = tr("Move up", "بالا", "للأعلى", "Subir", "Вверх", "上移"),
                     tint = if (index == 0) palette.textTertiary.copy(alpha = 0.3f) else palette.textSecondary,
                     modifier = Modifier.size(20.dp),
                 )
@@ -865,7 +947,7 @@ private fun AutoChainRow(
             ) {
                 Icon(
                     imageVector = EngineIcons.ArrowDown,
-                    contentDescription = "Move down",
+                    contentDescription = tr("Move down", "پایین", "للأسفل", "Bajar", "Вниз", "下移"),
                     tint = if (isLast) palette.textTertiary.copy(alpha = 0.3f) else palette.textSecondary,
                     modifier = Modifier.size(20.dp),
                 )
@@ -895,7 +977,7 @@ private fun AutoChainRow(
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            text = choice.title,
+            text = choice.localizedTitle(),
             fontSize = 14.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = if (included) palette.textPrimary else palette.textTertiary,
@@ -955,6 +1037,49 @@ private fun EngineDetailSubPage(
     var syncing by remember(choice.id) { mutableStateOf(false) }
     var fxConfigExpanded by rememberSaveable { mutableStateOf(false) }
 
+    fun pingValidationError(
+        forWindscribe: Boolean,
+        forGeph: Boolean,
+        forWarp: Boolean,
+    ): String? = when {
+        forWindscribe -> trRuntime(
+            "Sign in to Windscribe or import a .conf first for live WireGuard ping",
+            "برای پینگ واقعی WireGuard ابتدا وارد حساب Windscribe شوید یا فایل .conf وارد کنید",
+            "سجّل الدخول إلى Windscribe أو استورد ملف .conf أولاً لاختبار WireGuard",
+            "Inicia sesión en Windscribe o importa un .conf para ping WireGuard",
+            "Войдите в Windscribe или импортируйте .conf для пинга WireGuard",
+            "请先登录 Windscribe 或导入 .conf 再测试 WireGuard 延迟",
+        )
+        forGeph -> if (gephActions?.isBinaryAvailable() != true) {
+            trRuntime(
+                "Geph engine binary is not included in this build",
+                "موتور Geph در این بیلد موجود نیست",
+                "محرك Geph غير متوفر في هذا الإصدار",
+                "El motor Geph no está incluido en esta compilación",
+                "Движок Geph отсутствует в этой сборке",
+                "此版本未包含 Geph 引擎",
+            )
+        } else {
+            trRuntime(
+                "Tap \"Create free account\" first to measure Geph ping",
+                "برای اندازه‌گیری پینگ Geph ابتدا «ساخت حساب رایگان» را بزنید",
+                "اضغط «إنشاء حساب مجاني» أولاً لقياس بينغ Geph",
+                "Toca «Crear cuenta gratis» primero para medir el ping de Geph",
+                "Сначала нажмите «Создать бесплатный аккаунт» для пинга Geph",
+                "请先点击“创建免费账户”再测量 Geph 延迟",
+            )
+        }
+        forWarp -> trRuntime(
+            "Cloudflare WARP core is missing from this build",
+            "هسته Cloudflare WARP در این بیلد موجود نیست",
+            "نواة Cloudflare WARP غير موجودة في هذا الإصدار",
+            "Falta el núcleo de Cloudflare WARP en esta compilación",
+            "Ядро Cloudflare WARP отсутствует в этой сборке",
+            "此版本缺少 Cloudflare WARP 核心",
+        )
+        else -> null
+    }
+
     val onSync: (() -> Unit)? = when (choice) {
         EngineChoiceKind.Windscribe -> ({
             if (!syncing) {
@@ -963,18 +1088,69 @@ private fun EngineDetailSubPage(
                     try {
                         if (wsActions != null && WindscribeRuntime.hasUsableAccount()) {
                             wsActions.refreshActiveAccountAndServers()
-                                .onSuccess { c -> platform.toast("$c سرور Windscribe به‌روزرسانی شد") }
-                                .onFailure { err -> platform.toast(err.message ?: "خطا در دریافت سرورها") }
+                                .onSuccess { c ->
+                                    platform.toast(
+                                        trRuntime(
+                                            "$c Windscribe server(s) updated",
+                                            "$c سرور Windscribe به‌روزرسانی شد",
+                                            "تم تحديث $c من خوادم Windscribe",
+                                            "$c servidor(es) de Windscribe actualizado(s)",
+                                            "Обновлено серверов Windscribe: $c",
+                                            "已更新 $c 个 Windscribe 服务器",
+                                        ),
+                                    )
+                                }
+                                .onFailure { err ->
+                                    platform.toast(
+                                        err.message ?: trRuntime(
+                                            "Failed to load servers",
+                                            "خطا در دریافت سرورها",
+                                            "تعذر جلب الخوادم",
+                                            "Error al obtener servidores",
+                                            "Ошибка загрузки серверов",
+                                            "获取服务器失败",
+                                        ),
+                                    )
+                                }
                         } else if (wsActions != null) {
                             wsActions.syncPublicFreeServers()
-                                .onSuccess { c -> platform.toast("$c سرور رایگان Windscribe همگام‌سازی شد؛ برای اتصال و پینگ واقعی وارد شوید") }
+                                .onSuccess { c ->
+                                    platform.toast(
+                                        trRuntime(
+                                            "$c free Windscribe server(s) synced; sign in for real connect & ping",
+                                            "$c سرور رایگان Windscribe همگام‌سازی شد؛ برای اتصال و پینگ واقعی وارد شوید",
+                                            "تمت مزامنة $c خوادم Windscribe مجانية؛ سجّل الدخول للاتصال والبينغ الحقيقي",
+                                            "$c servidor(es) gratis de Windscribe sincronizado(s); inicia sesión para conectar",
+                                            "Синхронизировано серверов Windscribe: $c; войдите для подключения и пинга",
+                                            "已同步 $c 个免费 Windscribe 服务器；登录后可真实连接与测速",
+                                        ),
+                                    )
+                                }
                                 .onFailure {
                                     repository.ensureBuiltInWindscribeServers()
-                                    platform.toast("فهرست پایه Windscribe همگام شد")
+                                    platform.toast(
+                                        trRuntime(
+                                            "Windscribe base list synced",
+                                            "فهرست پایه Windscribe همگام شد",
+                                            "تمت مزامنة قائمة Windscribe الأساسية",
+                                            "Lista base de Windscribe sincronizada",
+                                            "Базовый список Windscribe синхронизирован",
+                                            "已同步 Windscribe 基础列表",
+                                        ),
+                                    )
                                 }
                         } else {
                             repository.ensureBuiltInWindscribeServers()
-                            platform.toast("فهرست پایه Windscribe همگام شد")
+                            platform.toast(
+                                trRuntime(
+                                    "Windscribe base list synced",
+                                    "فهرست پایه Windscribe همگام شد",
+                                    "تمت مزامنة قائمة Windscribe الأساسية",
+                                    "Lista base de Windscribe sincronizada",
+                                    "Базовый список Windscribe синхронизирован",
+                                    "已同步 Windscribe 基础列表",
+                                ),
+                            )
                         }
                     } finally {
                         syncing = false
@@ -989,14 +1165,43 @@ private fun EngineDetailSubPage(
                     try {
                         if (gephActions != null && gephActions.isBinaryAvailable()) {
                             gephActions.syncExits()
-                                .onSuccess { c -> platform.toast("$c کشور خروجی Geph به‌روزرسانی شد") }
+                                .onSuccess { c ->
+                                    platform.toast(
+                                        trRuntime(
+                                            "$c Geph exit countries updated",
+                                            "$c کشور خروجی Geph به‌روزرسانی شد",
+                                            "تم تحديث $c من دول خروج Geph",
+                                            "$c países de salida de Geph actualizados",
+                                            "Обновлено стран выхода Geph: $c",
+                                            "已更新 $c 个 Geph 出口国家",
+                                        ),
+                                    )
+                                }
                                 .onFailure { err ->
                                     repository.ensureBuiltInGephServers()
-                                    platform.toast(err.message ?: "خطا در دریافت لیست کشورهای Geph")
+                                    platform.toast(
+                                        err.message ?: trRuntime(
+                                            "Failed to load Geph exit list",
+                                            "خطا در دریافت لیست کشورهای Geph",
+                                            "تعذر جلب قائمة دول Geph",
+                                            "Error al obtener países de Geph",
+                                            "Ошибка загрузки стран Geph",
+                                            "获取 Geph 国家列表失败",
+                                        ),
+                                    )
                                 }
                         } else {
                             repository.ensureBuiltInGephServers()
-                            platform.toast("پروفایل خودکار Geph همگام شد")
+                            platform.toast(
+                                trRuntime(
+                                    "Automatic Geph profile synced",
+                                    "پروفایل خودکار Geph همگام شد",
+                                    "تمت مزامنة ملف Geph التلقائي",
+                                    "Perfil automático de Geph sincronizado",
+                                    "Автопрофиль Geph синхронизирован",
+                                    "已同步 Geph 自动配置",
+                                ),
+                            )
                         }
                     } finally {
                         syncing = false
@@ -1011,7 +1216,16 @@ private fun EngineDetailSubPage(
                     try {
                         val c = repository.syncWarpServers(WarpRuntime.settings.value)
                         warpActions?.refreshState()
-                        platform.toast("$c مسیر Cloudflare WARP همگام‌سازی شد")
+                        platform.toast(
+                            trRuntime(
+                                "$c Cloudflare WARP route(s) synced",
+                                "$c مسیر Cloudflare WARP همگام‌سازی شد",
+                                "تمت مزامنة $c مسارات Cloudflare WARP",
+                                "$c ruta(s) de Cloudflare WARP sincronizada(s)",
+                                "Синхронизировано маршрутов Cloudflare WARP: $c",
+                                "已同步 $c 条 Cloudflare WARP 线路",
+                            ),
+                        )
                     } finally {
                         syncing = false
                     }
@@ -1024,10 +1238,30 @@ private fun EngineDetailSubPage(
                 scope.launch(Dispatchers.IO) {
                     try {
                         repository.updateSubscription(ConfigRepository.DEFAULT_SUB_FIREFOX_VPN)
-                            .onSuccess { c -> platform.toast("$c سرور Firefox VPN همگام‌سازی شد") }
+                            .onSuccess { c ->
+                                platform.toast(
+                                    trRuntime(
+                                        "$c Firefox VPN server(s) synced",
+                                        "$c سرور Firefox VPN همگام‌سازی شد",
+                                        "تمت مزامنة $c خوادم Firefox VPN",
+                                        "$c servidor(es) de Firefox VPN sincronizado(s)",
+                                        "Синхронизировано серверов Firefox VPN: $c",
+                                        "已同步 $c 个 Firefox VPN 服务器",
+                                    ),
+                                )
+                            }
                             .onFailure {
                                 repository.ensureBuiltInNarcissusServers()
-                                platform.toast("لیست سرورهای Firefox VPN همگام شد")
+                                platform.toast(
+                                    trRuntime(
+                                        "Firefox VPN server list synced",
+                                        "لیست سرورهای Firefox VPN همگام شد",
+                                        "تمت مزامنة قائمة خوادم Firefox VPN",
+                                        "Lista de servidores de Firefox VPN sincronizada",
+                                        "Список серверов Firefox VPN синхронизирован",
+                                        "已同步 Firefox VPN 服务器列表",
+                                    ),
+                                )
                             }
                     } finally {
                         syncing = false
@@ -1041,10 +1275,29 @@ private fun EngineDetailSubPage(
                 scope.launch(Dispatchers.IO) {
                     try {
                         val c = urnActions?.syncServers() ?: 0
-                        if (c > 0) platform.toast("$c کشور URnetwork به‌روزرسانی شد")
-                        else {
+                        if (c > 0) {
+                            platform.toast(
+                                trRuntime(
+                                    "$c URnetwork location(s) updated",
+                                    "$c کشور URnetwork به‌روزرسانی شد",
+                                    "تم تحديث $c مواقع URnetwork",
+                                    "$c ubicaciones de URnetwork actualizadas",
+                                    "Обновлено локаций URnetwork: $c",
+                                    "已更新 $c 个 URnetwork 地区",
+                                ),
+                            )
+                        } else {
                             repository.ensureBuiltInUrnetworkServers()
-                            platform.toast("فهرست پایه URnetwork همگام شد")
+                            platform.toast(
+                                trRuntime(
+                                    "URnetwork base list synced",
+                                    "فهرست پایه URnetwork همگام شد",
+                                    "تمت مزامنة قائمة URnetwork الأساسية",
+                                    "Lista base de URnetwork sincronizada",
+                                    "Базовый список URnetwork синхронизирован",
+                                    "已同步 URnetwork 基础列表",
+                                ),
+                            )
                         }
                     } finally {
                         syncing = false
@@ -1058,7 +1311,16 @@ private fun EngineDetailSubPage(
                 scope.launch(Dispatchers.IO) {
                     try {
                         val c = repository.syncBuiltInTunnelBearServers()
-                        platform.toast("$c سرور TunnelBear همگام‌سازی شد")
+                        platform.toast(
+                            trRuntime(
+                                "$c TunnelBear server(s) synced",
+                                "$c سرور TunnelBear همگام‌سازی شد",
+                                "تمت مزامنة $c خوادم TunnelBear",
+                                "$c servidor(es) de TunnelBear sincronizado(s)",
+                                "Синхронизировано серверов TunnelBear: $c",
+                                "已同步 $c 个 TunnelBear 服务器",
+                            ),
+                        )
                     } finally {
                         syncing = false
                     }
@@ -1074,15 +1336,42 @@ private fun EngineDetailSubPage(
                         if (action != null) {
                             action(true)
                                 .onSuccess { res ->
-                                    platform.toast("${res.addedCount} سرور جدید Outline · مجموع ${res.totalCount}")
+                                    platform.toast(
+                                        trRuntime(
+                                            "${res.addedCount} new Outline server(s) · total ${res.totalCount}",
+                                            "${res.addedCount} سرور جدید Outline · مجموع ${res.totalCount}",
+                                            "${res.addedCount} خوادم Outline جديدة · المجموع ${res.totalCount}",
+                                            "${res.addedCount} servidor(es) nuevo(s) Outline · total ${res.totalCount}",
+                                            "Новых серверов Outline: ${res.addedCount} · всего ${res.totalCount}",
+                                            "新增 ${res.addedCount} 个 Outline 服务器 · 共 ${res.totalCount} 个",
+                                        ),
+                                    )
                                 }
                                 .onFailure {
                                     repository.ensureBuiltInOutlineServers()
-                                    platform.toast("فهرست Shadowmere همگام شد")
+                                    platform.toast(
+                                        trRuntime(
+                                            "Shadowmere list synced",
+                                            "فهرست Shadowmere همگام شد",
+                                            "تمت مزامنة قائمة Shadowmere",
+                                            "Lista de Shadowmere sincronizada",
+                                            "Список Shadowmere синхронизирован",
+                                            "已同步 Shadowmere 列表",
+                                        ),
+                                    )
                                 }
                         } else {
                             val c = repository.ensureBuiltInOutlineServers()
-                            platform.toast("$c سرور پایه Shadowmere همگام شد")
+                            platform.toast(
+                                trRuntime(
+                                    "$c Shadowmere server(s) synced",
+                                    "$c سرور پایه Shadowmere همگام شد",
+                                    "تمت مزامنة $c خوادم Shadowmere",
+                                    "$c servidor(es) base Shadowmere sincronizado(s)",
+                                    "Синхронизировано базовых серверов Shadowmere: $c",
+                                    "已同步 $c 个基础 Shadowmere 服务器",
+                                ),
+                            )
                         }
                     } finally {
                         syncing = false
@@ -1101,11 +1390,29 @@ private fun EngineDetailSubPage(
                                 .onSuccess { msg -> platform.toast(msg) }
                                 .onFailure { err ->
                                     repository.ensureBuiltInArgoServers()
-                                    platform.toast(err.message ?: "فهرست پایه آرگو همگام شد")
+                                    platform.toast(
+                                        err.message ?: trRuntime(
+                                            "Argo base list synced",
+                                            "فهرست پایه آرگو همگام شد",
+                                            "تمت مزامنة قائمة Argo الأساسية",
+                                            "Lista base de Argo sincronizada",
+                                            "Базовый список Argo синхронизирован",
+                                            "已同步 Argo 基础列表",
+                                        ),
+                                    )
                                 }
                         } else {
                             val c = repository.ensureBuiltInArgoServers()
-                            platform.toast("$c سرور پایه آرگو همگام شد")
+                            platform.toast(
+                                trRuntime(
+                                    "$c Argo base server(s) synced",
+                                    "$c سرور پایه آرگو همگام شد",
+                                    "تمت مزامنة $c خوادم Argo أساسية",
+                                    "$c servidor(es) base de Argo sincronizado(s)",
+                                    "Синхронизировано базовых серверов Argo: $c",
+                                    "已同步 $c 个基础 Argo 服务器",
+                                ),
+                            )
                         }
                     } finally {
                         syncing = false
@@ -1116,6 +1423,28 @@ private fun EngineDetailSubPage(
         else -> null
     }
 
+    val engineLabel = choice.localizedTitle()
+    val detailServersTitle = tr(
+        "$engineLabel servers",
+        "سرورهای $engineLabel",
+        "خوادم $engineLabel",
+        "Servidores de $engineLabel",
+        "Серверы $engineLabel",
+        "$engineLabel 服务器",
+    )
+    val argoManualSectionTitle = if (choice == EngineChoiceKind.Argo) {
+        tr(
+            "My Manual Bridges & Falcons",
+            "پل‌ها و فالکن‌های شخصی من",
+            "جسوري وفالكون المضافة يدويًا",
+            "Mis puentes y falcons manuales",
+            "Мои ручные мосты и Falcon",
+            "我的手动网桥与 Falcon",
+        )
+    } else {
+        null
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1123,7 +1452,7 @@ private fun EngineDetailSubPage(
             .padding(top = contentPadding.calculateTopPadding()),
     ) {
         BlackdeySubPageHeader(
-            title = choice.title,
+            title = engineLabel,
             subtitle = choice.subtitle(rtl),
             palette = palette,
             motion = motion,
@@ -1165,7 +1494,14 @@ private fun EngineDetailSubPage(
                         EngineChoiceKind.Firefox -> {
                             if (fxActions == null) {
                                 NarcissusBannerBox(
-                                    text = "بخش مدیریت Firefox VPN (Narcissus) در این حالت در دسترس نیست.",
+                                    text = tr(
+                                        "Firefox VPN (Narcissus) management is unavailable in this mode.",
+                                        "بخش مدیریت Firefox VPN (Narcissus) در این حالت در دسترس نیست.",
+                                        "إدارة Firefox VPN (Narcissus) غير متوفرة في هذا الوضع.",
+                                        "La gestión de Firefox VPN (Narcissus) no está disponible en este modo.",
+                                        "Управление Firefox VPN (Narcissus) недоступно в этом режиме.",
+                                        "当前模式下 Firefox VPN (Narcissus) 管理不可用。",
+                                    ),
                                     color = NARCISSUS_ACCENT,
                                 )
                             } else {
@@ -1194,12 +1530,23 @@ private fun EngineDetailSubPage(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Text(
-                                                text = "تنظیمات هسته و رله Firefox VPN",
+                                                text = tr(
+                                                    "Firefox VPN Core & Relay Settings",
+                                                    "تنظیمات هسته و رله Firefox VPN",
+                                                    "إعدادات نواة وتمرير Firefox VPN",
+                                                    "Ajustes de núcleo y relé de Firefox VPN",
+                                                    "Настройки ядра и реле Firefox VPN",
+                                                    "Firefox VPN 核心与中继设置",
+                                                ),
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Bold,
                                             )
                                             Text(
-                                                text = if (fxConfigExpanded) "بستن" else "تنظیم",
+                                                text = if (fxConfigExpanded) {
+                                                    tr("Close", "بستن", "إغلاق", "Cerrar", "Закрыть", "收起")
+                                                } else {
+                                                    tr("Configure", "تنظیم", "ضبط", "Ajustar", "Настроить", "配置")
+                                                },
                                                 color = NARCISSUS_ACCENT,
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.SemiBold,
@@ -1262,9 +1609,23 @@ private fun EngineDetailSubPage(
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
                                             text = if (choice == EngineChoiceKind.Xray) {
-                                                if (rtl) "کانفیگ‌ها و اشتراک‌های Xray" else "Xray configs & subscriptions"
+                                                tr(
+                                                    "Xray configs & subscriptions",
+                                                    "کانفیگ‌ها و اشتراک‌های Xray",
+                                                    "إعدادات واشتراكات Xray",
+                                                    "Configs y suscripciones Xray",
+                                                    "Конфиги и подписки Xray",
+                                                    "Xray 配置与订阅",
+                                                )
                                             } else {
-                                                if (rtl) "تونل خودکار Psiphon" else "Automatic Psiphon tunnel"
+                                                tr(
+                                                    "Automatic Psiphon tunnel",
+                                                    "تونل خودکار Psiphon",
+                                                    "نفق Psiphon التلقائي",
+                                                    "Túnel automático de Psiphon",
+                                                    "Автоматический туннель Psiphon",
+                                                    "Psiphon 自动隧道",
+                                                )
                                             },
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Bold,
@@ -1272,17 +1633,23 @@ private fun EngineDetailSubPage(
                                         )
                                         Text(
                                             text = if (choice == EngineChoiceKind.Xray) {
-                                                if (rtl) {
-                                                    "از لیست زیر می‌توانید سرور Xray را پینگ بگیرید یا مستقیماً فعال کنید."
-                                                } else {
-                                                    "Ping or pick any Xray server below."
-                                                }
+                                                tr(
+                                                    "Ping or pick any Xray server below.",
+                                                    "از لیست زیر می‌توانید سرور Xray را پینگ بگیرید یا مستقیماً فعال کنید.",
+                                                    "يمكنك فحص بينغ أي خادم Xray أو تفعيله مباشرة من القائمة أدناه.",
+                                                    "Haz ping o selecciona cualquier servidor Xray abajo.",
+                                                    "Проверьте пинг или выберите сервер Xray ниже.",
+                                                    "可从下方测速并直接选择任意 Xray 服务器。",
+                                                )
                                             } else {
-                                                if (rtl) {
-                                                    "بدون نیاز به کانفیگ؛ تنظیمات پیشرفته‌ی Psiphon از کارت زیر قابل انتخاب است."
-                                                } else {
-                                                    "Ready out of the box without configs."
-                                                }
+                                                tr(
+                                                    "Ready out of the box without configs.",
+                                                    "بدون نیاز به کانفیگ؛ تنظیمات پیشرفته‌ی Psiphon از کارت زیر قابل انتخاب است.",
+                                                    "جاهز للاستخدام دون إعدادات مسبقة.",
+                                                    "Listo para usar sin configuraciones.",
+                                                    "Готов к работе без конфигов.",
+                                                    "无需配置即可使用。",
+                                                )
                                             },
                                             fontSize = 12.5.sp,
                                             color = palette.textSecondary,
@@ -1290,7 +1657,7 @@ private fun EngineDetailSubPage(
                                     }
                                     Spacer(Modifier.width(10.dp))
                                     OutlinedButton(onClick = onActivateEngine) {
-                                        Text(if (rtl) "فعال‌سازی" else "Select")
+                                        Text(tr("Select", "فعال‌سازی", "تفعيل", "Seleccionar", "Выбрать", "选择"))
                                     }
                                 }
                             }
@@ -1298,41 +1665,6 @@ private fun EngineDetailSubPage(
                         EngineChoiceKind.Tor -> {
                             val torSettings by dev.valid7996.narcicgeteway.domain.tor.TorRuntime.settings
                                 .collectAsStateWithLifecycle()
-                            Surface(
-                                color = palette.cardSurface,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(
-                                            text = if (rtl) "Tor + WebTunnel (موتور جدید)" else "Tor + WebTunnel",
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.textPrimary,
-                                        )
-                                        Text(
-                                            text = if (rtl) {
-                                                "پیش‌اسکن HTTP 101، تکه‌سازی ClientHello، Conflux و انتخاب کشور خروجی."
-                                            } else {
-                                                "WebTunnel HTTPS + ClientHello fragment + live trace."
-                                            },
-                                            fontSize = 12.5.sp,
-                                            color = palette.textSecondary,
-                                        )
-                                    }
-                                    Spacer(Modifier.width(10.dp))
-                                    OutlinedButton(onClick = onActivateEngine) {
-                                        Text(if (rtl) "فعال‌سازی" else "Select")
-                                    }
-                                }
-                            }
                             dev.valid7996.narcicgeteway.ui.tor.TorSettingsPanel(
                                 torSettings = torSettings,
                                 onUpdateTor = dev.valid7996.narcicgeteway.domain.tor.TorRuntime::updateSettings,
@@ -1346,7 +1678,7 @@ private fun EngineDetailSubPage(
             }
 
             engineServerListItems(
-                sectionTitle = if (rtl) "سرورهای ${choice.title}" else "${choice.title} servers",
+                sectionTitle = detailServersTitle,
                 accent = accent,
                 palette = palette,
                 servers = filteredServers,
@@ -1358,23 +1690,17 @@ private fun EngineDetailSubPage(
                 syncing = syncing,
                 pingingServerId = pingingSingleId,
                 onPingAll = {
-                    val gephBlocked = choice == EngineChoiceKind.Geph &&
-                        (gephActions?.isBinaryAvailable() != true || !gephHasAccount)
-                    val warpBlocked = choice == EngineChoiceKind.Warp &&
-                        warpActions?.isBinaryAvailable() != true
-                    if (choice == EngineChoiceKind.Windscribe &&
-                        !wsHasUsable &&
-                        filteredServers.none { it.windscribeSettings()?.hasInlineWireGuard() == true }
-                    ) {
-                        val msg = "برای پینگ واقعی WireGuard ابتدا وارد حساب Windscribe شوید یا فایل .conf وارد کنید"
-                        onToast(msg); platform.toast(msg)
-                    } else if (gephBlocked) {
-                        val msg = if (gephActions?.isBinaryAvailable() != true) "موتور Geph در این بیلد موجود نیست"
-                        else "برای اندازه‌گیری پینگ Geph ابتدا «ساخت حساب رایگان» را بزنید"
-                        onToast(msg); platform.toast(msg)
-                    } else if (warpBlocked) {
-                        val msg = "هسته Cloudflare WARP در این بیلد موجود نیست"
-                        onToast(msg); platform.toast(msg)
+                    val blockMsg = pingValidationError(
+                        forWindscribe = choice == EngineChoiceKind.Windscribe &&
+                            !wsHasUsable &&
+                            filteredServers.none { it.windscribeSettings()?.hasInlineWireGuard() == true },
+                        forGeph = choice == EngineChoiceKind.Geph &&
+                            (gephActions?.isBinaryAvailable() != true || !gephHasAccount),
+                        forWarp = choice == EngineChoiceKind.Warp &&
+                            warpActions?.isBinaryAvailable() != true,
+                    )
+                    if (blockMsg != null) {
+                        onToast(blockMsg); platform.toast(blockMsg)
                     } else if (!pingingAll && filteredServers.isNotEmpty()) {
                         val targets = when (choice) {
                             EngineChoiceKind.Geph -> filteredServers.filter { it.gephSettings()?.isAuto != true }.take(8)
@@ -1409,16 +1735,13 @@ private fun EngineDetailSubPage(
                     val ws = profile.windscribeSettings()
                     val gp = profile.gephSettings()
                     val wp = profile.warpSettings()
-                    if (ws != null && !ws.hasInlineWireGuard() && !WindscribeRuntime.hasUsableAccount()) {
-                        val msg = "برای پینگ واقعی WireGuard ابتدا وارد حساب Windscribe شوید یا فایل .conf وارد کنید"
-                        onToast(msg); platform.toast(msg)
-                    } else if (gp != null && (gephActions?.isBinaryAvailable() != true || !gephHasAccount)) {
-                        val msg = if (gephActions?.isBinaryAvailable() != true) "موتور Geph در این بیلد موجود نیست"
-                        else "برای اندازه‌گیری پینگ Geph ابتدا «ساخت حساب رایگان» را بزنید"
-                        onToast(msg); platform.toast(msg)
-                    } else if (wp != null && warpActions?.isBinaryAvailable() != true) {
-                        val msg = "هسته Cloudflare WARP در این بیلد موجود نیست"
-                        onToast(msg); platform.toast(msg)
+                    val blockMsg = pingValidationError(
+                        forWindscribe = ws != null && !ws.hasInlineWireGuard() && !WindscribeRuntime.hasUsableAccount(),
+                        forGeph = gp != null && (gephActions?.isBinaryAvailable() != true || !gephHasAccount),
+                        forWarp = wp != null && warpActions?.isBinaryAvailable() != true,
+                    )
+                    if (blockMsg != null) {
+                        onToast(blockMsg); platform.toast(blockMsg)
                     } else if (pingingSingleId == null) {
                         pingingSingleId = profile.id
                         scope.launch(Dispatchers.Default) {
@@ -1458,6 +1781,12 @@ private fun EngineDetailSubPage(
                 },
                 onDeleteServer = { profile ->
                     repository.remove(profile.id)
+                },
+                manualSectionTitle = argoManualSectionTitle,
+                isManualItem = if (choice == EngineChoiceKind.Argo) {
+                    { it.argoSettings()?.userAdded == true }
+                } else {
+                    null
                 },
             )
         }

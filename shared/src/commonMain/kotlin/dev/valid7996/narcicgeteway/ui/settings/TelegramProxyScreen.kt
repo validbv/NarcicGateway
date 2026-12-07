@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.valid7996.narcicgeteway.data.tools.TelegramProxyItem
 import dev.valid7996.narcicgeteway.data.tools.TelegramProxyRepository
+import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.*
@@ -202,8 +203,22 @@ fun TelegramProxyScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         val tabs = listOf(
-                            false to "پروکسی‌های آماده (MTProto)",
-                            true to "ساخت پروکسی روی کلادفلر",
+                            false to tr(
+                                en = "Ready Proxies (MTProto)",
+                                fa = "پروکسی‌های آماده (MTProto)",
+                                ar = "بروكسيات جاهزة (MTProto)",
+                                es = "Proxies listos (MTProto)",
+                                ru = "Готовые прокси (MTProto)",
+                                zh = "内置代理（MTProto）",
+                            ),
+                            true to tr(
+                                en = "Build on Cloudflare",
+                                fa = "ساخت پروکسی روی کلادفلر",
+                                ar = "إنشاء بروكسي على Cloudflare",
+                                es = "Crear en Cloudflare",
+                                ru = "Создать на Cloudflare",
+                                zh = "在 Cloudflare 部署代理",
+                            ),
                         )
                         tabs.forEach { (isBuilder, label) ->
                             val selected = builderTab == isBuilder

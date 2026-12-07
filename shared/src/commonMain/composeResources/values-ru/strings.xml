@@ -1779,4 +1779,5 @@
 
     <string name="tg_proxies_fetched">Получено %1$d прокси из @%2$s</string>
     <string name="tg_test_ping_btn">Тест пинга</string>
+    <string name="tor_webtunnel_name">Tor + WebTunnel</string>
 </resources>

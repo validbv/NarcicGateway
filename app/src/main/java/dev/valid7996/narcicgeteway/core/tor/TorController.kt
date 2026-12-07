@@ -89,7 +89,14 @@ class TorController(
                 TorLiveFlow.start(TorFlowStageId.POOL)
                 val bridges = orderedBridges(torSettings, sessionNetworkKey, publish = true)
                 check(bridges.isNotEmpty()) {
-                    "هیچ پل WebTunnel در دسترس نیست؛ در تنظیمات Tor خطوط webtunnel را وارد کنید."
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "No WebTunnel bridges available; add webtunnel lines in Tor settings.",
+                        fa = "هیچ پل WebTunnel در دسترس نیست؛ در تنظیمات Tor خطوط webtunnel را وارد کنید.",
+                        ar = "لا توجد جسور WebTunnel متاحة؛ أضف سطور webtunnel في إعدادات Tor.",
+                        es = "No hay puentes WebTunnel disponibles; añade líneas webtunnel en ajustes de Tor.",
+                        ru = "Нет доступных мостов WebTunnel; добавьте строки webtunnel в настройках Tor.",
+                        zh = "没有可用的 WebTunnel 网桥；请在 Tor 设置中添加 webtunnel 线路。",
+                    )
                 }
                 val startedAt = System.currentTimeMillis()
                 val winner = try {

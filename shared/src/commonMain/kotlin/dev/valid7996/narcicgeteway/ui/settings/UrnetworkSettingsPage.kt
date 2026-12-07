@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.ui.urnetwork.UrnetworkManagementPanel
 
 /**
@@ -27,7 +28,14 @@ fun UrnetworkSettingsPage(
 
     SettingsPageScaffold(
         title = "URnetwork",
-        subtitle = "حساب URnetwork، سهمیه روزانه و مکان خروج",
+        subtitle = tr(
+            "URnetwork account, daily quota, and exit location",
+            "حساب URnetwork، سهمیه روزانه و مکان خروج",
+            "حساب URnetwork والحصة اليومية وموقع الخروج",
+            "Cuenta URnetwork, cuota diaria y ubicación",
+            "Аккаунт URnetwork, дневная квота и локация",
+            "URnetwork 账户、每日配额与出口地区",
+        ),
         contentPadding = contentPadding,
         modifier = modifier,
     ) {

@@ -1,5 +1,6 @@
 package dev.valid7996.narcicgeteway.domain.narcissus
 
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -191,11 +192,46 @@ data class NarcissusStatusView(
 
     companion object {
         fun describeConnectFailure(code: String): String = when (code.trim().lowercase()) {
-            "no_network" -> "اتصال اینترنت در دسترس نیست"
-            "no_account" -> "حساب فعال Firefox VPN یافت نشد"
-            "location_refused" -> "لوکیشن انتخاب‌شده توسط سرور رد شد"
-            "blocked" -> "دسترسی به سرورهای Firefox VPN مسدود یا محدود شده است"
-            else -> "اتصال به Firefox VPN برقرار نشد ($code)"
+            "no_network" -> trRuntime(
+                "Internet connection is unavailable",
+                "اتصال اینترنت در دسترس نیست",
+                "الاتصال بالإنترنت غير متاح",
+                "No hay conexión a Internet",
+                "Нет подключения к интернету",
+                "网络不可用",
+            )
+            "no_account" -> trRuntime(
+                "No active Firefox VPN account found",
+                "حساب فعال Firefox VPN یافت نشد",
+                "لم يتم العثور على حساب Firefox VPN نشط",
+                "No se encontró cuenta activa de Firefox VPN",
+                "Активный аккаунт Firefox VPN не найден",
+                "未找到已激活的 Firefox VPN 账户",
+            )
+            "location_refused" -> trRuntime(
+                "Selected location was refused by the server",
+                "لوکیشن انتخاب‌شده توسط سرور رد شد",
+                "رفض الخادم الموقع المحدد",
+                "El servidor rechazó la ubicación elegida",
+                "Сервер отклонил выбранную локацию",
+                "服务器拒绝了所选地区",
+            )
+            "blocked" -> trRuntime(
+                "Access to Firefox VPN servers is blocked or restricted",
+                "دسترسی به سرورهای Firefox VPN مسدود یا محدود شده است",
+                "الوصول إلى خوادم Firefox VPN محجوب أو مقيد",
+                "El acceso a los servidores Firefox VPN está bloqueado",
+                "Доступ к серверам Firefox VPN заблокирован или ограничен",
+                "访问 Firefox VPN 服务器受阻或受限",
+            )
+            else -> trRuntime(
+                "Could not connect to Firefox VPN ($code)",
+                "اتصال به Firefox VPN برقرار نشد ($code)",
+                "تعذر الاتصال بـ Firefox VPN ($code)",
+                "No se pudo conectar a Firefox VPN ($code)",
+                "Не удалось подключиться к Firefox VPN ($code)",
+                "无法连接 Firefox VPN ($code)",
+            )
         }
     }
 }

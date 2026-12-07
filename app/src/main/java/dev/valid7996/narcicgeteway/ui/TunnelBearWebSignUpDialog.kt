@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.valid7996.narcicgeteway.domain.i18n.tr
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers
 import dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
@@ -79,10 +81,27 @@ fun TunnelBearWebSignUpDialog() {
         containerColor = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("ساخت حساب رایگان TunnelBear", fontWeight = FontWeight.Bold)
+                Text(
+                    tr(
+                        en = "Create Free TunnelBear Account",
+                        fa = "ساخت حساب رایگان TunnelBear",
+                        ar = "إنشاء حساب TunnelBear مجاني",
+                        es = "Crear cuenta gratuita de TunnelBear",
+                        ru = "Создать бесплатный аккаунт TunnelBear",
+                        zh = "创建免费 TunnelBear 账号",
+                    ),
+                    fontWeight = FontWeight.Bold,
+                )
                 Text(
                     text = statusBanner
-                        ?: "پس از ثبت‌نام، ایمیل تأیید TunnelBear را باز کنید تا احراز هویت کانفیگ‌ها فعال شود.",
+                        ?: tr(
+                            en = "After signing up, open TunnelBear's verification email to activate config authentication.",
+                            fa = "پس از ثبت‌نام، ایمیل تأیید TunnelBear را باز کنید تا احراز هویت کانفیگ‌ها فعال شود.",
+                            ar = "بعد التسجيل، افتح رسالة تأكيد TunnelBear لتفعيل مصادقة الإعدادات.",
+                            es = "Después de registrarte, abre el correo de verificación de TunnelBear para activar la autenticación.",
+                            ru = "После регистрации откройте письмо подтверждения TunnelBear для активации авторизации.",
+                            zh = "注册完成后，请打开 TunnelBear 验证邮件以启用配置认证。",
+                        ),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (statusBanner != null) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -101,19 +120,31 @@ fun TunnelBearWebSignUpDialog() {
                         onClick = { webViewRef?.loadUrl(TunnelBearBuiltInServers.SIGNUP_URL) },
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("صفحه ثبت‌نام", fontSize = 11.sp, maxLines = 1)
+                        Text(
+                            tr(en = "Sign up", fa = "صفحه ثبت‌نام", ar = "التسجيل", es = "Registro", ru = "Регистрация", zh = "注册页面"),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                        )
                     }
                     OutlinedButton(
                         onClick = { webViewRef?.loadUrl(TunnelBearBuiltInServers.ACCOUNT_URL) },
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("حساب من", fontSize = 11.sp, maxLines = 1)
+                        Text(
+                            tr(en = "My account", fa = "حساب من", ar = "حسابي", es = "Mi cuenta", ru = "Аккаунт", zh = "我的账号"),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                        )
                     }
                     OutlinedButton(
                         onClick = { platform.openUri(TunnelBearBuiltInServers.SIGNUP_URL) },
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("مرورگر گوشی", fontSize = 11.sp, maxLines = 1)
+                        Text(
+                            tr(en = "Device browser", fa = "مرورگر گوشی", ar = "متصفح الجهاز", es = "Navegador", ru = "Браузер", zh = "系统浏览器"),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                        )
                     }
                 }
                 if (loading) {
@@ -133,7 +164,14 @@ fun TunnelBearWebSignUpDialog() {
                                         fun onCredentialsEntered(email: String, password: String) {
                                             TunnelBearRuntime.emitCapturedSignUp(email, password)
                                             if (email.isNotBlank() && password.isNotEmpty()) {
-                                                statusBanner = "ایمیل و رمز در فرم TunnelBear پر شد؛ پس از تأیید ایمیل، «بستن» و سپس «ذخیره» را بزنید."
+                                                statusBanner = trRuntime(
+                                                    en = "Email & password filled in TunnelBear form. After verifying your email, tap \"Close\" then \"Verify & Save\".",
+                                                    fa = "ایمیل و رمز در فرم TunnelBear پر شد؛ پس از تأیید ایمیل، «بستن» و سپس «ذخیره» را بزنید.",
+                                                    ar = "تم ملء البريد وكلمة المرور في نموذج TunnelBear؛ بعد تأكيد البريد اضغط «إغلاق» ثم «حفظ».",
+                                                    es = "Correo y contraseña rellenados en TunnelBear. Tras verificar tu correo, pulsa «Cerrar» y luego «Guardar».",
+                                                    ru = "Email и пароль заполнены в форме TunnelBear. После подтверждения почты нажмите «Закрыть» и «Сохранить».",
+                                                    zh = "已将邮箱和密码填入 TunnelBear 表单；验证邮箱后请点击“关闭”并“保存”。",
+                                                )
                                             }
                                         }
                                     },
@@ -166,7 +204,7 @@ fun TunnelBearWebSignUpDialog() {
         confirmButton = {},
         dismissButton = {
             TextButton(onClick = { TunnelBearRuntime.closeBrowserSignUp() }) {
-                Text("بستن")
+                Text(tr(en = "Close", fa = "بستن", ar = "إغلاق", es = "Cerrar", ru = "Закрыть", zh = "关闭"))
             }
         },
         modifier = Modifier.padding(6.dp),

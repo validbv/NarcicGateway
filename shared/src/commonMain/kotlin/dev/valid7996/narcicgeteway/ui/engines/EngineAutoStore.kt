@@ -21,94 +21,178 @@ import kotlinx.serialization.json.Json
 internal enum class EngineChoiceKind(
     val id: String,
     val title: String,
-    val subtitleFa: String,
-    val subtitleEn: String,
     val builtIn: BuiltInEngineKind? = null,
 ) {
     Xray(
         id = "xray",
         title = "Xray",
-        subtitleFa = "VLESS، VMess، Trojan، Reality · کانفیگ و اشتراک خودتان",
-        subtitleEn = "VLESS, VMess, Trojan, Reality · your configs and subscriptions",
     ),
     Warp(
         id = "warp",
         title = "Cloudflare WARP",
-        subtitleFa = "WireGuard / MASQUE روی کلودفلر",
-        subtitleEn = "MASQUE / WireGuard on Cloudflare network",
         builtIn = BuiltInEngineKind.Warp,
     ),
     Firefox(
         id = "firefox",
         title = "Firefox VPN",
-        subtitleFa = "MASQUE با حساب فایرفاکس خودتان",
-        subtitleEn = "MASQUE with your Firefox account",
         builtIn = BuiltInEngineKind.Firefox,
     ),
     Psiphon(
         id = "psiphon",
         title = "Psiphon",
-        subtitleFa = "بدون کانفیگ، مقاوم در فیلترینگ سنگین",
-        subtitleEn = "No config needed, resilient in heavy filtering",
     ),
     Geph(
         id = "geph",
         title = "Geph",
-        subtitleFa = "حساب رایگان ناشناس داخل برنامه، بدون ایمیل",
-        subtitleEn = "Free anonymous account inside the app, no email required",
         builtIn = BuiltInEngineKind.Geph,
     ),
     Tor(
         id = "tor",
-        title = "Tor",
-        subtitleFa = "Tor + WebTunnel HTTPS · فرگمنت ClientHello و رتبه‌بندی پل",
-        subtitleEn = "Tor 0.4.9.11 over WebTunnel HTTPS bridges",
+        title = "Tor + WebTunnel",
     ),
     Windscribe(
         id = "windscribe",
         title = "Windscribe",
-        subtitleFa = "حساب رایگان Windscribe · WireGuard",
-        subtitleEn = "Your free Windscribe account · WireGuard · .conf",
         builtIn = BuiltInEngineKind.Windscribe,
     ),
     Urnetwork(
         id = "urnetwork",
         title = "URnetwork",
-        subtitleFa = "۳۰ گیگ روزانه رایگان، شبکه‌ی توزیع‌شده",
-        subtitleEn = "30 GB daily free, distributed peer network",
         builtIn = BuiltInEngineKind.Urnetwork,
     ),
     TunnelBear(
         id = "tunnelbear",
         title = "TunnelBear",
-        subtitleFa = "تونل ضد فیلتر OpenVPN TCP Split",
-        subtitleEn = "OpenVPN TCP 7011 split anti-censorship tunnel",
         builtIn = BuiltInEngineKind.TunnelBear,
     ),
     Outline(
         id = "outline",
         title = "Outline",
-        subtitleFa = "کلید ss:// و Shadowmere · عبور از WARP",
-        subtitleEn = "Shadowmere & ss:// keys with WARP bypass",
         builtIn = BuiltInEngineKind.Outline,
     ),
     Proton(
         id = "proton",
         title = "Proton VPN",
-        subtitleFa = "حساب Proton · Stealth TLS 443 + WireGuard",
-        subtitleEn = "Proton VPN Stealth TLS 443 + WireGuard",
         builtIn = BuiltInEngineKind.Proton,
     ),
     Argo(
         id = "argo",
         title = "Argo VPN",
-        subtitleFa = "پل‌ها، فالکن و آی‌پی تمیز آرگو · VMess TLS",
-        subtitleEn = "ArgoVPN bridges, falcons & clean IP · VMess TLS",
         builtIn = BuiltInEngineKind.Argo,
     ),
     ;
 
-    fun subtitle(rtl: Boolean): String = if (rtl) subtitleFa else subtitleEn
+    @androidx.compose.runtime.Composable
+    fun localizedTitle(): String = when (this) {
+        Tor -> dev.valid7996.narcicgeteway.domain.i18n.tr(
+            en = "Tor + WebTunnel",
+            fa = "تور + وب تانل",
+            ar = "تور + WebTunnel",
+            es = "Tor + WebTunnel",
+            ru = "Tor + WebTunnel",
+            zh = "Tor + WebTunnel",
+        )
+        else -> title
+    }
+
+    fun subtitle(@Suppress("UNUSED_PARAMETER") rtl: Boolean): String = when (this) {
+        Xray -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "VLESS, VMess, Trojan, Reality · your configs and subscriptions",
+            fa = "VLESS، VMess، Trojan، Reality · کانفیگ و اشتراک خودتان",
+            ar = "VLESS و VMess و Trojan و Reality · إعداداتك واشتراكاتك",
+            es = "VLESS, VMess, Trojan, Reality · tus configs y suscripciones",
+            ru = "VLESS, VMess, Trojan, Reality · ваши конфиги и подписки",
+            zh = "VLESS、VMess、Trojan、Reality · 您的配置与订阅",
+        )
+        Warp -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "MASQUE / WireGuard on Cloudflare network",
+            fa = "WireGuard / MASQUE روی کلودفلر",
+            ar = "MASQUE / WireGuard على شبكة Cloudflare",
+            es = "MASQUE / WireGuard en la red Cloudflare",
+            ru = "MASQUE / WireGuard в сети Cloudflare",
+            zh = "Cloudflare 网络上的 MASQUE / WireGuard",
+        )
+        Firefox -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "MASQUE with your Firefox account",
+            fa = "MASQUE با حساب فایرفاکس خودتان",
+            ar = "MASQUE بحساب Firefox الخاص بك",
+            es = "MASQUE con tu cuenta de Firefox",
+            ru = "MASQUE с вашим аккаунтом Firefox",
+            zh = "使用 Firefox 账户的 MASQUE",
+        )
+        Psiphon -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "No config needed, resilient in heavy filtering",
+            fa = "بدون کانفیگ، مقاوم در فیلترینگ سنگین",
+            ar = "بدون إعداد، مقاوم للحجب الشديد",
+            es = "Sin configuración, resistente a bloqueos fuertes",
+            ru = "Без настроек, устойчив к сильной блокировке",
+            zh = "无需配置，强抗封锁",
+        )
+        Geph -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "Free anonymous account inside the app, no email required",
+            fa = "حساب رایگان ناشناس داخل برنامه، بدون ایمیل",
+            ar = "حساب مجاني مجهول داخل التطبيق بدون بريد",
+            es = "Cuenta gratuita y anónima sin correo",
+            ru = "Бесплатный анонимный аккаунт без email",
+            zh = "应用内免费匿名账户，无需邮箱",
+        )
+        Tor -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "Tor + WebTunnel · Ready to connect directly from Servers",
+            fa = "تور + وب تانل · آماده اتصال مستقیم از فهرست سرورها",
+            ar = "تور + WebTunnel · جاهز للاتصال المباشر من الخوادم",
+            es = "Tor + WebTunnel · Listo para conectar desde Servidores",
+            ru = "Tor + WebTunnel · Готов к подключению из Серверов",
+            zh = "Tor + WebTunnel · 可直接在服务器列表中连接",
+        )
+        Windscribe -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "Your free Windscribe account · WireGuard · .conf",
+            fa = "حساب رایگان Windscribe · WireGuard",
+            ar = "حساب Windscribe المجاني · WireGuard · .conf",
+            es = "Tu cuenta gratuita Windscribe · WireGuard · .conf",
+            ru = "Бесплатный аккаунт Windscribe · WireGuard · .conf",
+            zh = "您的免费 Windscribe 账户 · WireGuard · .conf",
+        )
+        Urnetwork -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "30 GB daily free, distributed peer network",
+            fa = "۳۰ گیگ روزانه رایگان، شبکه‌ی توزیع‌شده",
+            ar = "30 غيغابايت يومياً مجاناً، شبكة موزعة",
+            es = "30 GB diarios gratis, red distribuida",
+            ru = "30 ГБ в день бесплатно, распределённая сеть",
+            zh = "每日免费 30 GB，分布式节点网络",
+        )
+        TunnelBear -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "OpenVPN TCP 7011 split anti-censorship tunnel",
+            fa = "تونل ضد فیلتر OpenVPN TCP Split",
+            ar = "نفق OpenVPN TCP 7011 المقاوم للحجب",
+            es = "Túnel OpenVPN TCP 7011 anticensura",
+            ru = "Туннель OpenVPN TCP 7011 против блокировок",
+            zh = "OpenVPN TCP 7011 抗审查隧道",
+        )
+        Outline -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "Shadowmere & ss:// keys with WARP bypass",
+            fa = "کلید ss:// و Shadowmere · عبور از WARP",
+            ar = "مفاتيح Shadowmere و ss:// مع تمرير عبر WARP",
+            es = "Claves Shadowmere y ss:// con bypass WARP",
+            ru = "Ключи Shadowmere и ss:// через WARP",
+            zh = "Shadowmere 与 ss:// 密钥（支持 WARP 转发）",
+        )
+        Proton -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "Proton VPN Stealth TLS 443 + WireGuard",
+            fa = "حساب Proton · Stealth TLS 443 + WireGuard",
+            ar = "Proton VPN Stealth TLS 443 + WireGuard",
+            es = "Proton VPN Stealth TLS 443 + WireGuard",
+            ru = "Proton VPN Stealth TLS 443 + WireGuard",
+            zh = "Proton VPN Stealth TLS 443 + WireGuard",
+        )
+        Argo -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "ArgoVPN bridges, falcons & clean IP · VMess TLS",
+            fa = "پل‌ها، فالکن و آی‌پی تمیز آرگو · VMess TLS",
+            ar = "جسور وفالكون ArgoVPN و IP النظيف · VMess TLS",
+            es = "Puentes, falcons e IP limpia de ArgoVPN · VMess TLS",
+            ru = "Мосты, falcons и чистый IP ArgoVPN · VMess TLS",
+            zh = "ArgoVPN 网桥、Falcon 与干净 IP · VMess TLS",
+        )
+    }
 }
 
 @Serializable
@@ -241,25 +325,67 @@ internal data class EngineReadiness(
 internal fun EngineChoiceKind.needsAuthWarning(
     readiness: EngineReadiness,
     profiles: List<VpnProfile>,
-    rtl: Boolean,
+    @Suppress("UNUSED_PARAMETER") rtl: Boolean,
 ): String? = when (this) {
     EngineChoiceKind.Windscribe -> if (!readiness.isReady(this, profiles)) {
-        if (rtl) "انتخاب شد؛ برای اتصال از آیکون چرخ‌دنده وارد Windscribe شوید" else "Selected; tap gear to sign in to Windscribe"
+        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "Selected; tap gear to sign in to Windscribe",
+            fa = "انتخاب شد؛ برای اتصال از آیکون چرخ‌دنده وارد Windscribe شوید",
+            ar = "تم التحديد؛ اضغط الترس لتسجيل الدخول إلى Windscribe",
+            es = "Seleccionado; toca el engranaje para entrar en Windscribe",
+            ru = "Выбрано; нажмите шестерёнку для входа в Windscribe",
+            zh = "已选择；点击齿轮图标登录 Windscribe",
+        )
     } else null
     EngineChoiceKind.Firefox -> if (!readiness.firefoxReady) {
-        if (rtl) "انتخاب شد؛ برای اتصال از آیکون چرخ‌دنده وارد Firefox VPN شوید" else "Selected; tap gear to sign in to Firefox VPN"
+        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "Selected; tap gear to sign in to Firefox VPN",
+            fa = "انتخاب شد؛ برای اتصال از آیکون چرخ‌دنده وارد Firefox VPN شوید",
+            ar = "تم التحديد؛ اضغط الترس لتسجيل الدخول إلى Firefox VPN",
+            es = "Seleccionado; toca el engranaje para entrar en Firefox VPN",
+            ru = "Выбрано; нажмите шестерёнку для входа в Firefox VPN",
+            zh = "已选择；点击齿轮图标登录 Firefox VPN",
+        )
     } else null
     EngineChoiceKind.Geph -> if (!GephRuntime.hasAccount.value) {
-        if (rtl) "انتخاب شد؛ از آیکون چرخ‌دنده حساب رایگان Geph بسازید" else "Selected; tap gear to create a free Geph account"
+        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "Selected; tap gear to create a free Geph account",
+            fa = "انتخاب شد؛ از آیکون چرخ‌دنده حساب رایگان Geph بسازید",
+            ar = "تم التحديد؛ اضغط الترس لإنشاء حساب Geph مجاني",
+            es = "Seleccionado; toca el engranaje para crear cuenta Geph gratis",
+            ru = "Выбрано; нажмите шестерёнку для создания аккаунта Geph",
+            zh = "已选择；点击齿轮图标创建免费 Geph 账户",
+        )
     } else null
     EngineChoiceKind.Urnetwork -> if (!UrnetworkRuntime.hasAccount.value) {
-        if (rtl) "انتخاب شد؛ از آیکون چرخ‌دنده حساب URnetwork را وارد کنید" else "Selected; tap gear to connect URnetwork account"
+        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "Selected; tap gear to connect URnetwork account",
+            fa = "انتخاب شد؛ از آیکون چرخ‌دنده حساب URnetwork را وارد کنید",
+            ar = "تم التحديد؛ اضغط الترس لربط حساب URnetwork",
+            es = "Seleccionado; toca el engranaje para conectar URnetwork",
+            ru = "Выбрано; нажмите шестерёнку для настройки URnetwork",
+            zh = "已选择；点击齿轮图标连接 URnetwork 账户",
+        )
     } else null
     EngineChoiceKind.TunnelBear -> if (TunnelBearRuntime.accounts.value.isEmpty()) {
-        if (rtl) "انتخاب شد؛ از آیکون چرخ‌دنده حساب TunnelBear را بسازید یا وارد شوید" else "Selected; tap gear to set up TunnelBear account"
+        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "Selected; tap gear to set up TunnelBear account",
+            fa = "انتخاب شد؛ از آیکون چرخ‌دنده حساب TunnelBear را بسازید یا وارد شوید",
+            ar = "تم التحديد؛ اضغط الترس لإعداد حساب TunnelBear",
+            es = "Seleccionado; toca el engranaje para configurar TunnelBear",
+            ru = "Выбрано; нажмите шестерёнку для настройки TunnelBear",
+            zh = "已选择；点击齿轮图标设置 TunnelBear 账户",
+        )
     } else null
     EngineChoiceKind.Proton -> if (!readiness.protonReady) {
-        if (rtl) "انتخاب شد؛ از آیکون چرخ‌دنده وارد Proton شوید یا فایل .conf وارد کنید" else "Selected; tap gear to sign in to Proton VPN or import .conf"
+        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "Selected; tap gear to sign in to Proton VPN or import .conf",
+            fa = "انتخاب شد؛ از آیکون چرخ‌دنده وارد Proton شوید یا فایل .conf وارد کنید",
+            ar = "تم التحديد؛ اضغط الترس لتسجيل الدخول إلى Proton أو استيراد .conf",
+            es = "Seleccionado; toca el engranaje para entrar en Proton o importar .conf",
+            ru = "Выбрано; нажмите шестерёнку для входа в Proton или импорта .conf",
+            zh = "已选择；点击齿轮图标登录 Proton VPN 或导入 .conf",
+        )
     } else null
     else -> null
 }
@@ -287,9 +413,7 @@ internal fun activateChoiceProfile(
         EngineChoiceKind.Psiphon -> if (createOnDemand && profilesForChoice(kind, repository.profiles.value).isEmpty()) {
             repository.addPsiphon(PsiphonProfile(), "Psiphon")
         }
-        EngineChoiceKind.Tor -> if (createOnDemand && profilesForChoice(kind, repository.profiles.value).isEmpty()) {
-            repository.addTor("Tor")
-        }
+        EngineChoiceKind.Tor -> repository.ensureBuiltInTorServers()
         EngineChoiceKind.Proton -> Unit
         EngineChoiceKind.Xray -> Unit
     }

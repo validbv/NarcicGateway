@@ -3,6 +3,7 @@ package dev.valid7996.narcicgeteway.ui.tunnelbear
 import dev.valid7996.narcicgeteway.data.config.ConfigRepository
 import dev.valid7996.narcicgeteway.domain.config.OvpnConfig
 import dev.valid7996.narcicgeteway.domain.config.VpnProfile
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers
 import dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime
 
@@ -44,7 +45,14 @@ internal fun tryImportOvpnOrTunnelBearFile(
             profileId = added.id,
             serverName = added.name,
             autoConnectAfterAuth = false,
-            reason = "پروفایل اضافه شد. برای اتصال، نام کاربری و رمز حساب TunnelBear را وارد کنید.",
+            reason = trRuntime(
+                en = "Profile added. Enter your TunnelBear email and password to connect.",
+                fa = "پروفایل اضافه شد. برای اتصال، نام کاربری و رمز حساب TunnelBear را وارد کنید.",
+                ar = "تمت إضافة الملف الشخصي. أدخل بريد TunnelBear وكلمة المرور للاتصال.",
+                es = "Perfil añadido. Ingresa tu correo y contraseña de TunnelBear para conectar.",
+                ru = "Профиль добавлен. Введите email и пароль TunnelBear для подключения.",
+                zh = "配置已添加。请输入 TunnelBear 账号邮箱和密码以连接。",
+            ),
         )
     }
     return OvpnFileImportOutcome.Imported(profile = added, needsTunnelBearAuth = needsTbAuth)

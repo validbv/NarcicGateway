@@ -1828,4 +1828,5 @@
 
     <string name="tg_proxies_fetched">تم استلام %1$d بروكسي مباشر من @%2$s</string>
     <string name="tg_test_ping_btn">فحص الاستجابة</string>
+    <string name="tor_webtunnel_name">تور + WebTunnel</string>
 </resources>

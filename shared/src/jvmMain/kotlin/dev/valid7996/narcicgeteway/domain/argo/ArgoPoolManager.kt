@@ -126,6 +126,7 @@ class JvmArgoActions(
         ArgoRuntime.removeSourceAction = { id -> removeSource(id) }
         ArgoRuntime.removeDeadAction = { removeDeadServers() }
         ArgoRuntime.probeProfileAction = { argo -> probeSingleForPing(argo) }
+        ArgoRuntime.probeBatchAction = { profiles, onEach -> probeBatchForPing(profiles, onEach) }
         ArgoRuntime.prepareXrayConfigAction = { profile, opts, fallback ->
             prepareXrayConfig(profile, opts, fallback)
         }
@@ -160,9 +161,23 @@ class JvmArgoActions(
                 protocol = decoded.protocol,
                 sigOk = decoded.sigOk,
                 note = if (decoded.sigOk) {
-                    "امضای آرگو درست است"
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Argo signature is valid",
+                        fa = "امضای آرگو درست است",
+                        ar = "توقيع Argo صالح",
+                        es = "La firma de Argo es válida",
+                        ru = "Подпись Argo действительна",
+                        zh = "Argo 签名有效",
+                    )
                 } else {
-                    "امضای آرگو نادرست است — پذیرفته نمی‌شود"
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Invalid Argo signature — rejected",
+                        fa = "امضای آرگو نادرست است — پذیرفته نمی‌شود",
+                        ar = "توقيع Argo غير صالح — مرفوض",
+                        es = "Firma de Argo no válida — rechazada",
+                        ru = "Недействительная подпись Argo — отклонено",
+                        zh = "Argo 签名无效 — 已拒绝",
+                    )
                 },
             )
         }
@@ -175,7 +190,14 @@ class JvmArgoActions(
                 kind = ArgoProfile.KIND_FALCON,
                 protocol = "A",
                 sigOk = true,
-                note = "دامنه‌ای روی کلادفلر جلوی سرور آرگو — با سنجش معلوم می‌شود زنده است یا نه",
+                note = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "Cloudflare-fronted Argo domain — test to check if alive",
+                    fa = "دامنه‌ای روی کلادفلر جلوی سرور آرگو — با سنجش معلوم می‌شود زنده است یا نه",
+                    ar = "نطاق خلف Cloudflare لخادم Argo — افحصه للتحقق من عمله",
+                    es = "Dominio detrás de Cloudflare para Argo — pruébalo para verificar si responde",
+                    ru = "Домен за Cloudflare перед Argo — проверьте для оценки доступности",
+                    zh = "Cloudflare 前置的 Argo 域名 — 测试以确认是否可用",
+                ),
             )
         }
         return ArgoInspectedText(items = out, invalidBlocks = bad)
@@ -200,7 +222,16 @@ class JvmArgoActions(
                     ArgoRuntime.updateSettings { st ->
                         st.copy(removedIds = st.removedIds - absorbed.added.map { it.endpointId }.toSet())
                     }
-                    log("افزوده شد: ${absorbed.bridges} پل و ${absorbed.falcons} فالکن")
+                    log(
+                        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = "Added: ${absorbed.bridges} bridges, ${absorbed.falcons} falcons",
+                            fa = "افزوده شد: ${absorbed.bridges} پل و ${absorbed.falcons} فالکن",
+                            ar = "تمت الإضافة: ${absorbed.bridges} جسور و ${absorbed.falcons} فالكون",
+                            es = "Añadidos: ${absorbed.bridges} puentes y ${absorbed.falcons} falcons",
+                            ru = "Добавлено: ${absorbed.bridges} мостов и ${absorbed.falcons} falcons",
+                            zh = "已添加：${absorbed.bridges} 个网桥和 ${absorbed.falcons} 个 Falcon",
+                        ),
+                    )
                 }
                 ArgoImportOutcome(
                     bridges = absorbed.bridges,
@@ -214,7 +245,16 @@ class JvmArgoActions(
     suspend fun addSource(rawInput: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val trimmed = rawInput.trim()
-            require(trimmed.isNotEmpty()) { "نشانی یا نام کانال خالی است" }
+            require(trimmed.isNotEmpty()) {
+                dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "Address or channel name is empty",
+                    fa = "نشانی یا نام کانال خالی است",
+                    ar = "العنوان أو اسم القناة فارغ",
+                    es = "La dirección o el nombre del canal está vacío",
+                    ru = "Адрес или имя канала пусты",
+                    zh = "地址或频道名称为空",
+                )
+            }
             val source = parseUserSource(trimmed)
             val existing = ArgoRuntime.settings.value.customSources
             if (existing.none { it.id == source.id }) {
@@ -259,21 +299,70 @@ class JvmArgoActions(
             )
         }
         dead.forEach { repository.remove(it.id) }
-        log("${dead.size} مورد مرده حذف شد.")
+        log(
+            dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Removed ${dead.size} dead item(s).",
+                fa = "${dead.size} مورد مرده حذف شد.",
+                ar = "تمت إزالة ${dead.size} عناصر معطلة.",
+                es = "Se eliminaron ${dead.size} elementos inactivos.",
+                ru = "Удалено ${dead.size} неработающих элементов.",
+                zh = "已移除 ${dead.size} 个失效项。",
+            ),
+        )
         dead.size
     }
 
     suspend fun refreshSources(onlyIds: List<String>? = null): Result<String> = withContext(Dispatchers.IO) {
         if (ArgoRuntime.job.value.running) {
-            return@withContext Result.failure(IllegalStateException("یک عملیات در حال اجراست"))
+            return@withContext Result.failure(
+                IllegalStateException(
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "An operation is already running",
+                        fa = "یک عملیات در حال اجراست",
+                        ar = "هناك عملية قيد التشغيل بالفعل",
+                        es = "Ya hay una operación en curso",
+                        ru = "Операция уже выполняется",
+                        zh = "已有操作正在运行",
+                    ),
+                ),
+            )
         }
         cancelRefresh = false
         val proxyPort = activeProxyPort()
-        val viaLabel = if (proxyPort != null) "تونل فعال (SOCKS :$proxyPort)" else "مستقیم (بدون تونل)"
+        val viaLabel = if (proxyPort != null) {
+            dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Active tunnel (SOCKS :$proxyPort)",
+                fa = "تونل فعال (SOCKS :$proxyPort)",
+                ar = "نفق نشط (SOCKS :$proxyPort)",
+                es = "Túnel activo (SOCKS :$proxyPort)",
+                ru = "Активный туннель (SOCKS :$proxyPort)",
+                zh = "活动隧道 (SOCKS :$proxyPort)",
+            )
+        } else {
+            dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Direct (no tunnel)",
+                fa = "مستقیم (بدون تونل)",
+                ar = "مباشر (بدون نفق)",
+                es = "Directo (sin túnel)",
+                ru = "Напрямую (без туннеля)",
+                zh = "直连（无隧道）",
+            )
+        }
         val sources = ArgoRuntime.effectiveSources()
             .filter { src -> src.enabled && (onlyIds == null || src.id in onlyIds) }
         if (sources.isEmpty()) {
-            return@withContext Result.failure(IllegalStateException("منبع فعالی انتخاب نشده"))
+            return@withContext Result.failure(
+                IllegalStateException(
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "No active source selected",
+                        fa = "منبع فعالی انتخاب نشده",
+                        ar = "لم يتم تحديد مصدر نشط",
+                        es = "No hay ninguna fuente activa seleccionada",
+                        ru = "Нет выбранного активного источника",
+                        zh = "未选择有效来源",
+                    ),
+                ),
+            )
         }
 
         val collected = ArrayList<ArgoProfile>()
@@ -288,10 +377,26 @@ class JvmArgoActions(
                 done = 0,
                 total = sources.size,
                 via = viaLabel,
-                label = "دریافت از ${sources.size} منبع…",
+                label = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "Fetching from ${sources.size} source(s)…",
+                    fa = "دریافت از ${sources.size} منبع…",
+                    ar = "جارٍ الجلب من ${sources.size} مصدر…",
+                    es = "Obteniendo de ${sources.size} fuente(s)…",
+                    ru = "Загрузка из ${sources.size} источников…",
+                    zh = "正在从 ${sources.size} 个来源获取…",
+                ),
             ),
         )
-        log("به‌روزرسانی منابع شروع شد ($viaLabel)")
+        log(
+            dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Source refresh started ($viaLabel)",
+                fa = "به‌روزرسانی منابع شروع شد ($viaLabel)",
+                ar = "بدأ تحديث المصادر ($viaLabel)",
+                es = "Actualización de fuentes iniciada ($viaLabel)",
+                ru = "Обновление источников началось ($viaLabel)",
+                zh = "来源刷新已开始 ($viaLabel)",
+            ),
+        )
 
         try {
             for ((idx, src) in sources.withIndex()) {
@@ -319,7 +424,16 @@ class JvmArgoActions(
                                 }
                             }
                             if (decoded == null) {
-                                error("هیچ‌کدام از نشانی‌های فهرست رسمی جواب نداد")
+                                error(
+                                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                                        en = "None of the official directory endpoints responded",
+                                        fa = "هیچ‌کدام از نشانی‌های فهرست رسمی جواب نداد",
+                                        ar = "لم يستجب أي من عناوين القائمة الرسمية",
+                                        es = "Ninguna de las direcciones de la lista oficial respondió",
+                                        ru = "Ни один официальный адрес списка не ответил",
+                                        zh = "所有官方目录地址均无响应",
+                                    ),
+                                )
                             }
                             val issuedSec = (decoded.issuedMs / 1000L).coerceAtLeast(0L)
                             val pub = ArgoProtocol.publicServersOf(decoded.params).map { ps ->
@@ -351,7 +465,16 @@ class JvmArgoActions(
                                 }
                             }
                             if (origins.isNullOrEmpty()) {
-                                error("فهرست سرورهای فالکن گرفته نشد")
+                                error(
+                                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                                        en = "Could not fetch Falcon server list",
+                                        fa = "فهرست سرورهای فالکن گرفته نشد",
+                                        ar = "تعذّر جلب قائمة خوادم Falcon",
+                                        es = "No se pudo obtener la lista de servidores Falcon",
+                                        ru = "Не удалось получить список серверов Falcon",
+                                        zh = "无法获取 Falcon 服务器列表",
+                                    ),
+                                )
                             }
                             collectedOrigins += origins
                             foundInSource = origins.size
@@ -385,7 +508,9 @@ class JvmArgoActions(
                         )
                     }
                 } catch (t: Throwable) {
-                    val err = t.message.orEmpty().ifBlank { "ناموفق" }
+                    val err = t.message.orEmpty().ifBlank {
+                        dev.valid7996.narcicgeteway.domain.i18n.trRuntime("Failed", "ناموفق", "فشل", "Fallido", "Ошибка", "失败")
+                    }
                     errors += "${src.label}: $err"
                     ArgoRuntime.updateSettings { st ->
                         val prev = st.sourceStates[src.id] ?: ArgoSourceRuntimeState(enabled = true)
@@ -413,11 +538,51 @@ class JvmArgoActions(
             }
 
             val summaryMsg = buildString {
-                append("$newCount مورد تازه")
-                if (collectedOrigins.isNotEmpty()) append(" · ${collectedOrigins.size} سرور فالکن")
-                if (errors.isNotEmpty()) append(" — ${errors.size} منبع جواب نداد")
+                append(
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "$newCount new item(s)",
+                        fa = "$newCount مورد تازه",
+                        ar = "$newCount عنصر جديد",
+                        es = "$newCount elemento(s) nuevo(s)",
+                        ru = "$newCount новых элементов",
+                        zh = "新增 $newCount 项",
+                    ),
+                )
+                if (collectedOrigins.isNotEmpty()) {
+                    append(
+                        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = " · ${collectedOrigins.size} Falcon origins",
+                            fa = " · ${collectedOrigins.size} سرور فالکن",
+                            ar = " · ${collectedOrigins.size} خادم Falcon",
+                            es = " · ${collectedOrigins.size} servidores Falcon",
+                            ru = " · ${collectedOrigins.size} серверов Falcon",
+                            zh = " · ${collectedOrigins.size} 个 Falcon 服务器",
+                        ),
+                    )
+                }
+                if (errors.isNotEmpty()) {
+                    append(
+                        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = " — ${errors.size} source(s) failed",
+                            fa = " — ${errors.size} منبع جواب نداد",
+                            ar = " — ${errors.size} مصادر لم تستجب",
+                            es = " — ${errors.size} fuente(s) no respondieron",
+                            ru = " — ${errors.size} источников не ответили",
+                            zh = " — ${errors.size} 个来源无响应",
+                        ),
+                    )
+                }
             }
-            log("پایان به‌روزرسانی: $summaryMsg")
+            log(
+                dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "Refresh complete: $summaryMsg",
+                    fa = "پایان به‌روزرسانی: $summaryMsg",
+                    ar = "اكتمل التحديث: $summaryMsg",
+                    es = "Actualización completada: $summaryMsg",
+                    ru = "Обновление завершено: $summaryMsg",
+                    zh = "刷新完成：$summaryMsg",
+                ),
+            )
             ArgoRuntime.updateJob(
                 ArgoJobProgress(
                     running = false,
@@ -440,14 +605,41 @@ class JvmArgoActions(
 
     private fun harvestTelegramChannel(channel: String, proxyPort: Int?): List<ArgoProfile> {
         val clean = channel.removePrefix("@").trim()
-        require(clean.isNotEmpty()) { "نام کانال نامعتبر" }
+        require(clean.isNotEmpty()) {
+            dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Invalid channel name",
+                fa = "نام کانال نامعتبر",
+                ar = "اسم القناة غير صالح",
+                es = "Nombre de canal no válido",
+                ru = "Недопустимое имя канала",
+                zh = "频道名称无效",
+            )
+        }
         val url = "https://t.me/s/$clean"
         var page = fetchTelegramWithRetry(url, proxyPort)
         if (!page.ok) {
             if (proxyPort == null) {
-                error("تلگرام روی این اینترنت فیلتر است — اول یکی از موتورها (یا خود آرگو) را وصل کنید و دوباره «به‌روزرسانی» را بزنید")
+                error(
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Telegram is blocked on this network — connect another engine (or Argo) first, then tap Refresh",
+                        fa = "تلگرام روی این اینترنت فیلتر است — اول یکی از موتورها (یا خود آرگو) را وصل کنید و دوباره «به‌روزرسانی» را بزنید",
+                        ar = "تيليجرام محجوب على هذه الشبكة — اتصل بأحد المحركات (أو Argo نفسه) ثم أعد التحديث",
+                        es = "Telegram está bloqueado en esta red — conecta otro motor (o Argo) primero y vuelve a actualizar",
+                        ru = "Telegram заблокирован в этой сети — сначала подключите любой движок (или Argo) и обновите снова",
+                        zh = "此网络封锁了 Telegram — 请先连接一个引擎（或 Argo 本身），然后再次刷新",
+                    ),
+                )
             }
-            error("تلگرام جواب نداد (کد ${page.code})")
+            error(
+                dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "Telegram did not respond (HTTP ${page.code})",
+                    fa = "تلگرام جواب نداد (کد ${page.code})",
+                    ar = "تيليجرام لم يستجب (رمز ${page.code})",
+                    es = "Telegram no respondió (código ${page.code})",
+                    ru = "Telegram не ответил (код ${page.code})",
+                    zh = "Telegram 无响应（状态码 ${page.code}）",
+                ),
+            )
         }
         val out = LinkedHashMap<String, ArgoProfile>()
         val nowSec = System.currentTimeMillis() / 1000L
@@ -518,7 +710,18 @@ class JvmArgoActions(
             }
             if (out.isEmpty()) {
                 val res = ArgoNetClient.fetchText(issuesUrl, socksPort = proxyPort)
-                if (!res.ok) error("مخزن گیت‌هاب خوانده نشد (کد ${res.code})")
+                if (!res.ok) {
+                    error(
+                        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = "GitHub repository unreadable (HTTP ${res.code})",
+                            fa = "مخزن گیت‌هاب خوانده نشد (کد ${res.code})",
+                            ar = "تعذّرت قراءة مستودع GitHub (رمز ${res.code})",
+                            es = "No se pudo leer el repositorio de GitHub (código ${res.code})",
+                            ru = "Не удалось прочитать репозиторий GitHub (код ${res.code})",
+                            zh = "无法读取 GitHub 仓库（状态码 ${res.code}）",
+                        ),
+                    )
+                }
             }
             return out.values.toList()
         }
@@ -528,7 +731,18 @@ class JvmArgoActions(
             val repo = m.groupValues[2]
             val contentsUrl = "https://api.github.com/repos/$owner/$repo/contents"
             val res = ArgoNetClient.fetchText(contentsUrl, socksPort = proxyPort, readTimeoutMs = 15_000)
-            if (!res.ok) error("مخزن گیت‌هاب خوانده نشد (کد ${res.code})")
+            if (!res.ok) {
+                error(
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "GitHub repository unreadable (HTTP ${res.code})",
+                        fa = "مخزن گیت‌هاب خوانده نشد (کد ${res.code})",
+                        ar = "تعذّرت قراءة مستودع GitHub (رمز ${res.code})",
+                        es = "No se pudo leer el repositorio de GitHub (código ${res.code})",
+                        ru = "Не удалось прочитать репозиторий GitHub (код ${res.code})",
+                        zh = "无法读取 GitHub 仓库（状态码 ${res.code}）",
+                    ),
+                )
+            }
             val files = runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrNull() ?: JsonArray(emptyList())
             for (f in files) {
                 val obj = f.jsonObject
@@ -553,7 +767,18 @@ class JvmArgoActions(
             "https://raw.githubusercontent.com/${m.groupValues[1]}/${m.groupValues[2]}/${m.groupValues[3]}"
         } ?: rawUrl
         val res = ArgoNetClient.fetchText(normalizedUrl, socksPort = proxyPort, readTimeoutMs = 15_000)
-        if (!res.ok) error("نشانی جواب نداد (کد ${res.code})")
+        if (!res.ok) {
+            error(
+                dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "URL did not respond (HTTP ${res.code})",
+                    fa = "نشانی جواب نداد (کد ${res.code})",
+                    ar = "العنوان لم يستجب (رمز ${res.code})",
+                    es = "La URL no respondió (código ${res.code})",
+                    ru = "URL не ответил (код ${res.code})",
+                    zh = "链接无响应（状态码 ${res.code}）",
+                ),
+            )
+        }
         absorbText(res.body, sourceId, normalizedUrl, nowSec, userAdded = false, extractFalcons = true)
             .added.forEach { out[it.endpointId] = it }
         return out.values.toList()
@@ -625,10 +850,32 @@ class JvmArgoActions(
         ids: List<String>? = null,
     ): Result<String> = withContext(Dispatchers.IO) {
         if (ArgoRuntime.cleanScan.value.running) {
-            return@withContext Result.failure(IllegalStateException("اول اسکن آی‌پی تمیز تمام شود"))
+            return@withContext Result.failure(
+                IllegalStateException(
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Wait for clean IP scan to finish first",
+                        fa = "اول اسکن آی‌پی تمیز تمام شود",
+                        ar = "انتظر انتهاء فحص IP النظيف أولاً",
+                        es = "Espera primero a que termine el escaneo de IP limpias",
+                        ru = "Сначала дождитесь завершения сканирования чистых IP",
+                        zh = "请先等待干净 IP 扫描完成",
+                    ),
+                ),
+            )
         }
         if (ArgoRuntime.job.value.running) {
-            return@withContext Result.failure(IllegalStateException("یک سنجش در حال اجراست"))
+            return@withContext Result.failure(
+                IllegalStateException(
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "A test is already running",
+                        fa = "یک سنجش در حال اجراست",
+                        ar = "هناك فحص قيد التشغيل بالفعل",
+                        es = "Ya hay una prueba en ejecución",
+                        ru = "Проверка уже выполняется",
+                        zh = "已有测试正在运行",
+                    ),
+                ),
+            )
         }
         cancelTest = false
 
@@ -658,7 +905,18 @@ class JvmArgoActions(
             }
         }
         if (targets.isEmpty()) {
-            return@withContext Result.failure(IllegalStateException("موردی برای سنجش نیست"))
+            return@withContext Result.failure(
+                IllegalStateException(
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Nothing to test",
+                        fa = "موردی برای سنجش نیست",
+                        ar = "لا يوجد ما يمكن فحصه",
+                        es = "No hay elementos para probar",
+                        ru = "Нет элементов для проверки",
+                        zh = "没有可测试的项目",
+                    ),
+                ),
+            )
         }
 
         val doneCount = AtomicInteger(0)
@@ -673,10 +931,26 @@ class JvmArgoActions(
                 cc = countryFilter.orEmpty(),
                 done = 0,
                 total = targets.size,
-                label = "احراز هویت و آزمون عبور داده (۲۵۶ کیلوبایت)…",
+                label = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "Authenticating & testing data transfer (256 KB)…",
+                    fa = "احراز هویت و آزمون عبور داده (۲۵۶ کیلوبایت)…",
+                    ar = "المصادقة واختبار نقل البيانات (256 كيلوبايت)…",
+                    es = "Autenticando y probando transferencia de datos (256 KB)…",
+                    ru = "Авторизация и проверка передачи данных (256 КБ)…",
+                    zh = "正在认证并测试数据传输（256 KB）…",
+                ),
             ),
         )
-        log("سنجش ${targets.size} سرور آرگو شروع شد" + if (cleanIp.isNotEmpty()) " با آی‌پی تمیز $cleanIp" else "")
+        log(
+            dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Testing ${targets.size} Argo servers" + if (cleanIp.isNotEmpty()) " with clean IP $cleanIp" else "",
+                fa = "سنجش ${targets.size} سرور آرگو شروع شد" + if (cleanIp.isNotEmpty()) " با آی‌پی تمیز $cleanIp" else "",
+                ar = "بدأ فحص ${targets.size} من خوادم Argo" + if (cleanIp.isNotEmpty()) " عبر IP النظيف $cleanIp" else "",
+                es = "Iniciando prueba de ${targets.size} servidores Argo" + if (cleanIp.isNotEmpty()) " con IP limpia $cleanIp" else "",
+                ru = "Запуск проверки ${targets.size} серверов Argo" + if (cleanIp.isNotEmpty()) " через чистый IP $cleanIp" else "",
+                zh = "开始测试 ${targets.size} 台 Argo 服务器" + if (cleanIp.isNotEmpty()) "（使用干净 IP $cleanIp）" else "",
+            ),
+        )
 
         try {
             val authGate = Semaphore(6)
@@ -745,9 +1019,40 @@ class JvmArgoActions(
                 )
             }
 
-            val summaryText = "${doneCount.get()} سنجیده شد — ${aliveCount.get()} سالم" +
-                if (frozenCount.get() > 0) " (${frozenCount.get()} وسط دانلود قطع شد)" else ""
-            log("سنجش تمام شد: $summaryText")
+            val summaryText = buildString {
+                append(
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "${doneCount.get()} tested — ${aliveCount.get()} healthy",
+                        fa = "${doneCount.get()} سنجیده شد — ${aliveCount.get()} سالم",
+                        ar = "تم فحص ${doneCount.get()} — ${aliveCount.get()} صالح",
+                        es = "${doneCount.get()} probados — ${aliveCount.get()} saludables",
+                        ru = "Проверено ${doneCount.get()} — рабочих ${aliveCount.get()}",
+                        zh = "已测试 ${doneCount.get()} 台 — ${aliveCount.get()} 台可用",
+                    ),
+                )
+                if (frozenCount.get() > 0) {
+                    append(
+                        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = " (${frozenCount.get()} stalled mid-download)",
+                            fa = " (${frozenCount.get()} وسط دانلود قطع شد)",
+                            ar = " (${frozenCount.get()} انقطع أثناء التنزيل)",
+                            es = " (${frozenCount.get()} se cortó durante la descarga)",
+                            ru = " (${frozenCount.get()} оборвалось при загрузке)",
+                            zh = "（${frozenCount.get()} 台下载中途中断）",
+                        ),
+                    )
+                }
+            }
+            log(
+                dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "Test finished: $summaryText",
+                    fa = "سنجش تمام شد: $summaryText",
+                    ar = "انتهى الفحص: $summaryText",
+                    es = "Prueba finalizada: $summaryText",
+                    ru = "Проверка завершена: $summaryText",
+                    zh = "测试完成：$summaryText",
+                ),
+            )
             ArgoRuntime.updateJob(
                 ArgoJobProgress(
                     running = false,
@@ -793,7 +1098,14 @@ class JvmArgoActions(
                         id = ep.endpointId,
                         ok = false,
                         frozen = true,
-                        error = "جواب داد ولی وسط دانلود قطع شد — «آی‌پی تمیز» را امتحان کنید",
+                        error = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = "Responded but stalled mid-download — try Clean IP",
+                            fa = "جواب داد ولی وسط دانلود قطع شد — «آی‌پی تمیز» را امتحان کنید",
+                            ar = "استجاب لكن انقطع أثناء التنزيل — جرّب «IP النظيف»",
+                            es = "Respondió pero se cortó al descargar — prueba «IP limpia»",
+                            ru = "Ответил, но оборвался при загрузке — попробуйте Чистый IP",
+                            zh = "有响应但下载中途断开 — 请尝试「干净 IP」",
+                        ),
                         at = now,
                     )
                 }
@@ -811,7 +1123,14 @@ class JvmArgoActions(
                         id = ep.endpointId,
                         ok = false,
                         frozen = true,
-                        error = "احراز هویت شد ولی هسته آزمایشی بالا نیامد",
+                        error = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = "Authenticated, but test core failed to start",
+                            fa = "احراز هویت شد ولی هسته آزمایشی بالا نیامد",
+                            ar = "تمت المصادقة لكن تعذّر تشغيل نواة الاختبار",
+                            es = "Autenticado, pero el núcleo de prueba no inició",
+                            ru = "Авторизация прошла, но тестовое ядро не запустилось",
+                            zh = "认证成功，但测试内核未能启动",
+                        ),
                         at = now,
                     )
                 }
@@ -844,7 +1163,14 @@ class JvmArgoActions(
                                 frozen = true,
                                 cc = trace.loc,
                                 exitIp = trace.ip,
-                                error = "جواب داد ولی وسط دانلود قطع شد — «آی‌پی تمیز» را امتحان کنید",
+                                error = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                                    en = "Responded but stalled mid-download — try Clean IP",
+                                    fa = "جواب داد ولی وسط دانلود قطع شد — «آی‌پی تمیز» را امتحان کنید",
+                                    ar = "استجاب لكن انقطع أثناء التنزيل — جرّب «IP النظيف»",
+                                    es = "Respondió pero se cortó al descargar — prueba «IP limpia»",
+                                    ru = "Ответил, но оборвался при загрузке — попробуйте Чистый IP",
+                                    zh = "有响应但下载中途断开 — 请尝试「干净 IP」",
+                                ),
                                 at = System.currentTimeMillis(),
                             )
                         } else {
@@ -852,7 +1178,14 @@ class JvmArgoActions(
                                 id = ep.endpointId,
                                 ok = false,
                                 frozen = true,
-                                error = "احراز هویت شد ولی داده‌ای از داخلش رد نشد",
+                                error = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                                    en = "Authenticated, but no data carried through",
+                                    fa = "احراز هویت شد ولی داده‌ای از داخلش رد نشد",
+                                    ar = "تمت المصادقة لكن لم يمر أي اتصال بيانات عبره",
+                                    es = "Autenticado, pero no pasó tráfico a través",
+                                    ru = "Авторизация прошла, но трафик не прошёл",
+                                    zh = "认证成功，但无法传输数据",
+                                ),
                                 at = System.currentTimeMillis(),
                             )
                         }
@@ -912,19 +1245,105 @@ class JvmArgoActions(
         if (first != null && first.ok) first.ms.coerceAtLeast(1L) else -1L
     }
 
+    suspend fun probeBatchForPing(
+        profiles: List<ArgoProfile>,
+        onEach: suspend (endpointId: String, ms: Long, cc: String) -> Unit,
+    ) = withContext(Dispatchers.IO) {
+        if (profiles.isEmpty()) return@withContext
+        val cleanIp = ArgoRuntime.settings.value.effectiveCleanIp()
+        val authGate = Semaphore(6)
+        val ready = java.util.Collections.synchronizedList(ArrayList<Pair<ArgoProfile, ArgoNetClient.AuthResult>>())
+        val failedBatch = java.util.Collections.synchronizedList(ArrayList<ArgoProbeResult>())
+        val prevResults = ArgoRuntime.settings.value.results
+
+        coroutineScope {
+            profiles.map { ep ->
+                async {
+                    val auth = authGate.withPermit {
+                        ArgoNetClient.authenticate(
+                            host = ep.host,
+                            port = ep.port,
+                            protocol = ArgoRuntime.resolveProtocol(ep),
+                            connectIp = cleanIp,
+                            timeoutMs = 8_000,
+                        )
+                    }
+                    if (auth.ok && auth.session != null) {
+                        ready += (ep to auth)
+                    } else {
+                        val prevFails = prevResults[ep.endpointId]?.fails ?: 0
+                        failedBatch += ArgoProbeResult(
+                            id = ep.endpointId,
+                            ok = false,
+                            frozen = false,
+                            ms = -1L,
+                            error = auth.error,
+                            fails = prevFails + 1,
+                            at = System.currentTimeMillis(),
+                        )
+                        onEach(ep.endpointId, -1L, ep.cc0)
+                    }
+                }
+            }.awaitAll()
+        }
+
+        if (failedBatch.isNotEmpty()) {
+            persistProbeBatch(failedBatch)
+        }
+
+        for (chunk in ready.chunked(4)) {
+            val batchResults = verifyExitAndCarryBatch(chunk, cleanIp)
+            persistProbeBatch(batchResults)
+            for (r in batchResults) {
+                onEach(r.id, if (r.ok && r.ms > 0L) r.ms.coerceAtLeast(1L) else -1L, r.cc)
+            }
+        }
+    }
+
     suspend fun scanCleanIps(count: Int = 80, includeIpv6: Boolean = true): Result<String> =
         withContext(Dispatchers.IO) {
             if (ArgoRuntime.cleanScan.value.running) {
-                return@withContext Result.failure(IllegalStateException("اسکن آی‌پی تمیز در حال اجراست"))
+                return@withContext Result.failure(
+                    IllegalStateException(
+                        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = "Clean IP scan is already running",
+                            fa = "اسکن آی‌پی تمیز در حال اجراست",
+                            ar = "فحص IP النظيف قيد التشغيل بالفعل",
+                            es = "El escaneo de IP limpias ya está en curso",
+                            ru = "Сканирование чистых IP уже выполняется",
+                            zh = "干净 IP 扫描已在运行",
+                        ),
+                    ),
+                )
             }
             if (ArgoRuntime.job.value.running) {
-                return@withContext Result.failure(IllegalStateException("اول سنجش فهرست تمام شود"))
+                return@withContext Result.failure(
+                    IllegalStateException(
+                        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = "Wait for list test to finish first",
+                            fa = "اول سنجش فهرست تمام شود",
+                            ar = "انتظر انتهاء فحص القائمة أولاً",
+                            es = "Espera primero a que termine la prueba de la lista",
+                            ru = "Сначала дождитесь завершения проверки списка",
+                            zh = "请先等待列表测试完成",
+                        ),
+                    ),
+                )
             }
             cancelScan = false
             val refs = selectReferenceHosts(3)
             if (refs.isEmpty()) {
                 return@withContext Result.failure(
-                    IllegalStateException("هیچ سرور آرگویی برای اسکن نیست — اول «به‌روزرسانی» را بزنید"),
+                    IllegalStateException(
+                        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = "No Argo server available to scan — tap Refresh first",
+                            fa = "هیچ سرور آرگویی برای اسکن نیست — اول «به‌روزرسانی» را بزنید",
+                            ar = "لا يوجد خادم Argo للفحص — اضغط تحديث أولاً",
+                            es = "No hay servidores Argo para escanear — pulsa Actualizar primero",
+                            ru = "Нет серверов Argo для сканирования — сначала нажмите Обновить",
+                            zh = "没有可用于扫描的 Argo 服务器 — 请先点击刷新",
+                        ),
+                    ),
                 )
             }
             val v6Available = includeIpv6 && hasGlobalV6()
@@ -942,7 +1361,16 @@ class JvmArgoActions(
                     refHost = primaryRef.host,
                 ),
             )
-            log("اسکن ${candidates.size} آی‌پی کلادفلر با ${primaryRef.host} شروع شد")
+            log(
+                dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "Scanning ${candidates.size} Cloudflare IPs with ${primaryRef.host}",
+                    fa = "اسکن ${candidates.size} آی‌پی کلادفلر با ${primaryRef.host} شروع شد",
+                    ar = "بدأ فحص ${candidates.size} عنوان Cloudflare باستخدام ${primaryRef.host}",
+                    es = "Escaneando ${candidates.size} IPs de Cloudflare con ${primaryRef.host}",
+                    ru = "Сканирование ${candidates.size} IP Cloudflare через ${primaryRef.host}",
+                    zh = "正使用 ${primaryRef.host} 扫描 ${candidates.size} 个 Cloudflare IP",
+                ),
+            )
 
             try {
                 // Stage 1: direct TLS SNI handshake
@@ -966,7 +1394,14 @@ class JvmArgoActions(
                 }
 
                 if (tlsPassed.isEmpty() || cancelScan) {
-                    val note = "هیچ آی‌پی کلادفلری از این اینترنت جواب نداد"
+                    val note = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "No Cloudflare IP responded on this network",
+                        fa = "هیچ آی‌پی کلادفلری از این اینترنت جواب نداد",
+                        ar = "لم يستجب أي عنوان IP من Cloudflare على هذه الشبكة",
+                        es = "Ninguna IP de Cloudflare respondió en esta red",
+                        ru = "Ни один IP Cloudflare не ответил в этой сети",
+                        zh = "当前网络下没有 Cloudflare IP 响应",
+                    )
                     ArgoRuntime.updateCleanScan(
                         ArgoCleanScanProgress(
                             running = false,
@@ -1024,7 +1459,14 @@ class JvmArgoActions(
                 }
 
                 if (authPassed.isEmpty() || cancelScan) {
-                    val note = "آی‌پی‌هایی TLS دادند اما دست‌دهی آرگو نپذیرفت"
+                    val note = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "IPs completed TLS, but Argo handshake was rejected",
+                        fa = "آی‌پی‌هایی TLS دادند اما دست‌دهی آرگو نپذیرفت",
+                        ar = "نجح TLS لبعض العناوين لكن مصافحة Argo رُفضت",
+                        es = "Las IPs respondieron a TLS, pero se rechazó el handshake de Argo",
+                        ru = "IP прошли TLS, но рукопожатие Argo отклонено",
+                        zh = "部分 IP 完成 TLS，但 Argo 握手被拒绝",
+                    )
                     ArgoRuntime.updateCleanScan(
                         ArgoCleanScanProgress(
                             running = false,
@@ -1107,11 +1549,32 @@ class JvmArgoActions(
                 val sortedFound = cleanEntries.sortedByDescending { it.kbps }
                 val note = when {
                     sortedFound.isNotEmpty() && v4HadTimeout && v6Succeeded ->
-                        "روی این اینترنت لبهٔ IPv4 کلادفلر وسط دانلود قطع می‌شود؛ فقط IPv6 داده رد می‌کند."
+                        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = "Cloudflare IPv4 stalls mid-download on this network; only IPv6 carries data.",
+                            fa = "روی این اینترنت لبهٔ IPv4 کلادفلر وسط دانلود قطع می‌شود؛ فقط IPv6 داده رد می‌کند.",
+                            ar = "يتوقف IPv4 الخاص بـ Cloudflare أثناء التنزيل على هذه الشبكة؛ فقط IPv6 ينقل البيانات.",
+                            es = "IPv4 de Cloudflare se corta al descargar en esta red; solo IPv6 transporta datos.",
+                            ru = "Cloudflare IPv4 обрывается при загрузке в этой сети; работает только IPv6.",
+                            zh = "当前网络 Cloudflare IPv4 下载中途断开；仅 IPv6 可正常传输数据。",
+                        )
                     sortedFound.isEmpty() && v4HadTimeout && !v6Available ->
-                        "آی‌پی‌های IPv4 جواب دادند ولی وسط دانلود قطع شدند، و این سیستم IPv6 ندارد — روی این اینترنت فعلاً راهی از کلادفلر نیست"
+                        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = "IPv4 IPs stalled mid-download and IPv6 is unavailable on this system",
+                            fa = "آی‌پی‌های IPv4 جواب دادند ولی وسط دانلود قطع شدند، و این سیستم IPv6 ندارد — روی این اینترنت فعلاً راهی از کلادفلر نیست",
+                            ar = "استجابت عناوين IPv4 لكنها انقطعت أثناء التنزيل و IPv6 غير متاح على هذا النظام",
+                            es = "Las IPs IPv4 se cortaron al descargar y este sistema no tiene IPv6",
+                            ru = "IPv4 адреса оборвались при загрузке, а IPv6 на этом устройстве недоступен",
+                            zh = "IPv4 下载中途断开，且此设备没有 IPv6 — 暂无可用 Cloudflare 节点",
+                        )
                     sortedFound.isEmpty() ->
-                        "آی‌پی‌هایی جواب دادند ولی هیچ‌کدام داده رد نکرد — دوباره با تعداد بیشتر امتحان کنید"
+                        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = "IPs responded, but none carried data — try scanning more",
+                            fa = "آی‌پی‌هایی جواب دادند ولی هیچ‌کدام داده رد نکرد — دوباره با تعداد بیشتر امتحان کنید",
+                            ar = "استجابت العناوين لكن لم يمر بيانات عبر أي منها — حاول فحص عدد أكبر",
+                            es = "Las IPs respondieron pero ninguna transfirió datos — prueba escanear más",
+                            ru = "IP ответили, но ни один не передал данные — попробуйте увеличить выборку",
+                            zh = "有 IP 响应但均无法传输数据 — 请尝试扫描更多数量",
+                        )
                     else -> ""
                 }
                 val now = System.currentTimeMillis()
@@ -1142,8 +1605,28 @@ class JvmArgoActions(
                         endedAt = now,
                     ),
                 )
-                log("اسکن آی‌پی تمیز تمام شد: ${sortedFound.size} آی‌پی سالم")
-                Result.success(if (sortedFound.isNotEmpty()) "${sortedFound.size} آی‌پی تمیز سالم" else note)
+                log(
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Clean IP scan finished: ${sortedFound.size} healthy IPs",
+                        fa = "اسکن آی‌پی تمیز تمام شد: ${sortedFound.size} آی‌پی سالم",
+                        ar = "انتهى فحص IP النظيف: ${sortedFound.size} عناوين صالحة",
+                        es = "Escaneo de IP limpias finalizado: ${sortedFound.size} IPs saludables",
+                        ru = "Сканирование чистых IP завершено: ${sortedFound.size} рабочих IP",
+                        zh = "干净 IP 扫描完成：共 ${sortedFound.size} 个可用 IP",
+                    ),
+                )
+                Result.success(
+                    if (sortedFound.isNotEmpty()) {
+                        dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = "${sortedFound.size} clean IPs found",
+                            fa = "${sortedFound.size} آی‌پی تمیز سالم",
+                            ar = "${sortedFound.size} عناوين IP نظيفة",
+                            es = "${sortedFound.size} IPs limpias saludables",
+                            ru = "${sortedFound.size} чистых IP найдено",
+                            zh = "发现 ${sortedFound.size} 个干净 IP",
+                        )
+                    } else note,
+                )
             } finally {
                 if (ArgoRuntime.cleanScan.value.running) {
                     ArgoRuntime.updateCleanScan(
@@ -1188,7 +1671,16 @@ class JvmArgoActions(
                             ?: candidate.cc0,
                     ),
                 )
-                log("نشست آرگو با ${candidate.displayName} برقرار شد (${auth.ms}ms)")
+                log(
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Argo session established with ${candidate.displayName} (${auth.ms}ms)",
+                        fa = "نشست آرگو با ${candidate.displayName} برقرار شد (${auth.ms}ms)",
+                        ar = "تم إنشاء جلسة Argo مع ${candidate.displayName} (${auth.ms}ms)",
+                        es = "Sesión de Argo establecida con ${candidate.displayName} (${auth.ms}ms)",
+                        ru = "Сессия Argo установлена с ${candidate.displayName} (${auth.ms}ms)",
+                        zh = "已与 ${candidate.displayName} 建立 Argo 会话 (${auth.ms}ms)",
+                    ),
+                )
                 return@withContext ArgoRuntime.buildXrayConfigJson(
                     profile = candidate,
                     session = auth.session,
@@ -1199,7 +1691,14 @@ class JvmArgoActions(
             lastError = auth.error
         }
         throw IllegalStateException(
-            "احراز هویت با آرگو ناموفق بود: ${lastError.ifBlank { "پاسخی دریافت نشد" }}",
+            dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Argo authentication failed: ${lastError.ifBlank { "No response" }}",
+                fa = "احراز هویت با آرگو ناموفق بود: ${lastError.ifBlank { "پاسخی دریافت نشد" }}",
+                ar = "فشلت مصادقة Argo: ${lastError.ifBlank { "لم يتم تلقي رد" }}",
+                es = "Falló la autenticación de Argo: ${lastError.ifBlank { "Sin respuesta" }}",
+                ru = "Ошибка авторизации Argo: ${lastError.ifBlank { "Нет ответа" }}",
+                zh = "Argo 认证失败：${lastError.ifBlank { "无响应" }}",
+            ),
         )
     }
 
@@ -1215,7 +1714,27 @@ class JvmArgoActions(
             timeoutMs = 8_000,
         )
         if (kind == "keepalive") {
-            log(if (ok) "نشست با سرور تمدید شد." else "تمدید نشست جواب نداد (کد $code).")
+            log(
+                if (ok) {
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Session renewed with server.",
+                        fa = "نشست با سرور تمدید شد.",
+                        ar = "تم تجديد الجلسة مع الخادم.",
+                        es = "Sesión renovada con el servidor.",
+                        ru = "Сессия продлена на сервере.",
+                        zh = "已向服务器续期会话。",
+                    )
+                } else {
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Session renewal failed (HTTP $code).",
+                        fa = "تمدید نشست جواب نداد (کد $code).",
+                        ar = "فشل تجديد الجلسة (رمز $code).",
+                        es = "Falló la renovación de sesión (código $code).",
+                        ru = "Не удалось продлить сессию (код $code).",
+                        zh = "会话续期失败（状态码 $code）。",
+                    )
+                },
+            )
         }
         ok
     }
@@ -1293,7 +1812,16 @@ class JvmArgoActions(
             )
         }
         val channel = input.removePrefix("@").trim()
-        require(channel.matches(Regex("^[A-Za-z0-9_]{3,}\$"))) { "نام کانال تلگرام یا نشانی معتبر نیست" }
+        require(channel.matches(Regex("^[A-Za-z0-9_]{3,}\$"))) {
+            dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Invalid Telegram channel name or URL",
+                fa = "نام کانال تلگرام یا نشانی معتبر نیست",
+                ar = "اسم قناة تيليجرام أو الرابط غير صالح",
+                es = "El nombre del canal de Telegram o URL no es válido",
+                ru = "Недопустимое имя канала Telegram или URL",
+                zh = "Telegram 频道名称或链接无效",
+            )
+        }
         return ArgoSource(
             id = "tg:$channel",
             type = "telegram",

@@ -1,6 +1,7 @@
 package dev.valid7996.narcicgeteway.domain.geph
 
 import androidx.compose.runtime.compositionLocalOf
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -21,7 +22,18 @@ data class GephAccountInfo(
     fun usageSummaryText(): String? {
         val limit = bwLimitMb ?: return null
         val used = (bwUsedMb ?: 0).coerceAtLeast(0)
-        return if (limit > 0) "$used از $limit مگابایت" else null
+        return if (limit > 0) {
+            trRuntime(
+                "$used of $limit MB",
+                "$used از $limit مگابایت",
+                "$used من $limit ميجابايت",
+                "$used de $limit MB",
+                "$used из $limit МБ",
+                "$used / $limit MB",
+            )
+        } else {
+            null
+        }
     }
 }
 

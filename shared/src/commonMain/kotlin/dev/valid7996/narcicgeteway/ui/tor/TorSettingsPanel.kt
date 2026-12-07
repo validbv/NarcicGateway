@@ -63,19 +63,18 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valid7996.narcicgeteway.core.VpnManager
+import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.domain.tor.TorEngineSettings
 import dev.valid7996.narcicgeteway.domain.tor.TorExitCountry
@@ -103,7 +102,6 @@ fun TorSettingsPanel(
     accent: Color = TOR_ACCENT,
     modifier: Modifier = Modifier,
 ) {
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val motion = LocalMotionPolicy.current
     val scope = rememberCoroutineScope()
 
@@ -169,7 +167,6 @@ fun TorSettingsPanel(
             fastExit = torSettings.fastExit,
             accent = accent,
             palette = palette,
-            rtl = rtl,
             onSelectAuto = {
                 countryDialogOpen = false
                 applyExitChoice(torSettings.copy(exitCountryCode = "", exitStrict = false, fastExit = false))
@@ -194,7 +191,6 @@ fun TorSettingsPanel(
             scanning = scanning,
             accent = accent,
             palette = palette,
-            rtl = rtl,
             onRescan = ::runBridgeScan,
             onDismiss = { bridgeTesterOpen = false },
         )
@@ -203,20 +199,26 @@ fun TorSettingsPanel(
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (!binaryStatus.torReady) {
             TorAlertCard(
-                text = if (rtl) {
-                    "فایل اجرایی Tor (libtor.so) در این بیلد موجود نیست."
-                } else {
-                    "Tor binary (libtor.so) is missing from this build."
-                },
+                text = tr(
+                    "Tor binary (libtor.so) is missing from this build.",
+                    "فایل اجرایی Tor (libtor.so) در این بیلد موجود نیست.",
+                    "ملف Tor التنفيذي (libtor.so) غير موجود في هذا الإصدار.",
+                    "Falta el binario de Tor (libtor.so) en esta compilación.",
+                    "Исполняемый файл Tor (libtor.so) отсутствует в этой сборке.",
+                    "此版本缺少 Tor 二进制文件 (libtor.so)。",
+                ),
             )
         }
         if (!binaryStatus.webtunnelReady) {
             TorAlertCard(
-                text = if (rtl) {
-                    "پلاگین WebTunnel (libwebtunnel.so) در این بیلد پیدا نشد."
-                } else {
-                    "WebTunnel transport plugin (libwebtunnel.so) is missing from this build."
-                },
+                text = tr(
+                    "WebTunnel transport plugin (libwebtunnel.so) is missing from this build.",
+                    "پلاگین WebTunnel (libwebtunnel.so) در این بیلد پیدا نشد.",
+                    "ملحق نقل WebTunnel (libwebtunnel.so) غير موجود في هذا الإصدار.",
+                    "Falta el complemento WebTunnel (libwebtunnel.so) en esta compilación.",
+                    "Плагин WebTunnel (libwebtunnel.so) отсутствует в этой сборке.",
+                    "此版本缺少 WebTunnel 传输插件 (libwebtunnel.so)。",
+                ),
             )
         }
 
@@ -224,7 +226,6 @@ fun TorSettingsPanel(
             phase = torStatus.phase,
             progress = torStatus.bootstrapPercent,
             described = lastConnect.describe(),
-            rtl = rtl,
             palette = palette,
         )
 
@@ -236,25 +237,60 @@ fun TorSettingsPanel(
 
         val exitTitle = when {
             torSettings.exitCountryCode.isNotEmpty() ->
-                "${TorExitCountry.displayName(torSettings.exitCountryCode, rtl)} (${torSettings.exitCountryCode.uppercase()})"
-            torSettings.fastExit ->
-                if (rtl) "سریع‌ترین نزدیک (DE · NL · CH…)" else "Fastest nearby (DE · NL · CH…)"
-            else -> if (rtl) "خودکار (انتخاب هوشمند Tor)" else "Automatic"
+                "${TorExitCountry.displayName(torSettings.exitCountryCode)} (${torSettings.exitCountryCode.uppercase()})"
+            torSettings.fastExit -> tr(
+                "Fastest nearby (DE · NL · CH…)",
+                "سریع‌ترین نزدیک (DE · NL · CH…)",
+                "الأسرع القريب (DE · NL · CH…)",
+                "Más rápido cercano (DE · NL · CH…)",
+                "Ближайший быстрый (DE · NL · CH…)",
+                "最近最快节点 (DE · NL · CH…)",
+            )
+            else -> tr(
+                "Automatic",
+                "خودکار (انتخاب هوشمند Tor)",
+                "تلقائي (اختيار ذكي)",
+                "Automático",
+                "Автоматически",
+                "自动选择",
+            )
         }
 
+        val watchdogLabel = if (torSettings.watchdog) {
+            tr("on", "روشن", "يعمل", "activo", "вкл", "开")
+        } else {
+            tr("off", "خاموش", "متوقف", "inactivo", "выкл", "关")
+        }
         TorAccordionCard(
-            title = if (rtl) "اتصال و کشور خروجی" else "Connection & Exit",
-            summary = if (rtl) {
-                "$exitTitle · نگهبان ${if (torSettings.watchdog) "روشن" else "خاموش"}"
-            } else {
-                "$exitTitle · watchdog ${if (torSettings.watchdog) "on" else "off"}"
-            },
+            title = tr(
+                "Connection & Exit",
+                "اتصال و کشور خروجی",
+                "الاتصال ودولة الخروج",
+                "Conexión y salida",
+                "Подключение и выход",
+                "连接与出口国家",
+            ),
+            summary = tr(
+                "$exitTitle · watchdog $watchdogLabel",
+                "$exitTitle · نگهبان $watchdogLabel",
+                "$exitTitle · المراقب $watchdogLabel",
+                "$exitTitle · supervisor $watchdogLabel",
+                "$exitTitle · сторож $watchdogLabel",
+                "$exitTitle · 守护 $watchdogLabel",
+            ),
             accent = accent,
             palette = palette,
             initiallyExpanded = true,
         ) {
             TorActionRow(
-                title = if (rtl) "کشور خروجی (Exit Node)" else "Exit country",
+                title = tr(
+                    "Exit country",
+                    "کشور خروجی (Exit Node)",
+                    "دولة الخروج",
+                    "País de salida",
+                    "Страна выхода",
+                    "出口国家",
+                ),
                 value = exitTitle,
                 accent = accent,
                 palette = palette,
@@ -262,12 +298,22 @@ fun TorSettingsPanel(
             )
             TorRowDivider(palette)
             TorSwitchRow(
-                title = if (rtl) "نگهبان سبک مدار" else "Light watchdog",
-                subtitle = if (rtl) {
-                    "تست دوره‌ای SOCKS و بازیابی خودکار مدار بدون قطع و وصل"
-                } else {
-                    "Periodic SOCKS health probe & NEWNYM recovery"
-                },
+                title = tr(
+                    "Light watchdog",
+                    "نگهبان سبک مدار",
+                    "مراقب المسار الخفيف",
+                    "Supervisor ligero",
+                    "Лёгкий контроль цепочек",
+                    "轻量电路守护",
+                ),
+                subtitle = tr(
+                    "Periodic SOCKS health probe & NEWNYM recovery",
+                    "تست دوره‌ای SOCKS و بازیابی خودکار مدار بدون قطع و وصل",
+                    "فحص دوري لـ SOCKS واستعادة المسار تلقائيًا عبر NEWNYM",
+                    "Sondeo periódico de SOCKS y recuperación NEWNYM",
+                    "Периодическая проверка SOCKS и восстановление NEWNYM",
+                    "定期探测 SOCKS 并自动发送 NEWNYM 恢复",
+                ),
                 checked = torSettings.watchdog,
                 accent = accent,
                 palette = palette,
@@ -275,22 +321,42 @@ fun TorSettingsPanel(
             )
         }
 
-        val bridgeSummary = buildString {
-            append(
-                if (parsedBridges.isEmpty()) {
-                    if (rtl) "بدون پل دستی" else "No custom lines"
-                } else {
-                    if (rtl) "${parsedBridges.size} پل دستی" else "${parsedBridges.size} pasted"
-                },
+        val customLinesText = if (parsedBridges.isEmpty()) {
+            tr("No custom lines", "بدون پل دستی", "بلا جسور مخصصة", "Sin líneas propias", "Без своих мостов", "无自定义网桥")
+        } else {
+            tr(
+                "${parsedBridges.size} pasted",
+                "${parsedBridges.size} پل دستی",
+                "${parsedBridges.size} مضافة يدويًا",
+                "${parsedBridges.size} personalizadas",
+                "${parsedBridges.size} добавлено",
+                "${parsedBridges.size} 条自定义",
             )
-            append(if (rtl) " · ${bundledBridges.size} پل داخلی WebTunnel" else " · ${bundledBridges.size} bundled WebTunnel")
-            if (ignoredBridgeLines > 0) {
-                append(if (rtl) " · $ignoredBridgeLines خط نامعتبر" else " · $ignoredBridgeLines invalid")
-            }
         }
+        val bundledText = tr(
+            " · ${bundledBridges.size} bundled WebTunnel",
+            " · ${bundledBridges.size} پل داخلی WebTunnel",
+            " · ${bundledBridges.size} جسر WebTunnel مدمج",
+            " · ${bundledBridges.size} WebTunnel integrados",
+            " · ${bundledBridges.size} встроенных WebTunnel",
+            " · ${bundledBridges.size} 个内置 WebTunnel",
+        )
+        val invalidText = if (ignoredBridgeLines > 0) {
+            tr(
+                " · $ignoredBridgeLines invalid",
+                " · $ignoredBridgeLines خط نامعتبر",
+                " · $ignoredBridgeLines غير صالحة",
+                " · $ignoredBridgeLines no válidas",
+                " · $ignoredBridgeLines неверных",
+                " · $ignoredBridgeLines 条无效",
+            )
+        } else {
+            ""
+        }
+        val bridgeSummary = customLinesText + bundledText + invalidText
 
         TorAccordionCard(
-            title = if (rtl) "پل‌های WebTunnel" else "WebTunnel Bridges",
+            title = tr("WebTunnel Bridges", "پل‌های WebTunnel", "جسور WebTunnel", "Puentes WebTunnel", "Мосты WebTunnel", "WebTunnel 网桥"),
             summary = bridgeSummary,
             summaryColor = if (ignoredBridgeLines > 0) TOR_BAD else palette.textSecondary,
             accent = accent,
@@ -302,11 +368,14 @@ fun TorSettingsPanel(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = if (rtl) {
-                        "خطوط webtunnel شما اول امتحان می‌شوند؛ فهرست داخلی همیشه به‌عنوان پشتیبان فعال است."
-                    } else {
-                        "Your webtunnel bridge lines run first; the bundled WebTunnel list always stays active."
-                    },
+                    text = tr(
+                        "Your webtunnel bridge lines run first; the bundled WebTunnel list always stays active.",
+                        "خطوط webtunnel شما اول امتحان می‌شوند؛ فهرست داخلی همیشه به‌عنوان پشتیبان فعال است.",
+                        "يتم تجربة جسور webtunnel الخاصة بك أولاً، مع إبقاء القائمة المدمجة احتياطية.",
+                        "Tus líneas webtunnel se prueban primero; la lista integrada sigue activa de respaldo.",
+                        "Сначала пробуются ваши строки webtunnel; встроенный список всегда работает как резерв.",
+                        "将优先尝试你的 webtunnel 网桥；内置列表始终保持备份。",
+                    ),
                     color = palette.textSecondary,
                     fontSize = 11.5.sp,
                 )
@@ -338,7 +407,14 @@ fun TorSettingsPanel(
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(
-                            text = if (rtl) "فهرست پل‌ها (${bundledBridges.size})" else "Browse (${bundledBridges.size})",
+                            text = tr(
+                                "Browse (${bundledBridges.size})",
+                                "فهرست پل‌ها (${bundledBridges.size})",
+                                "استعراض (${bundledBridges.size})",
+                                "Explorar (${bundledBridges.size})",
+                                "Список (${bundledBridges.size})",
+                                "浏览 (${bundledBridges.size})",
+                            ),
                             fontSize = 12.sp,
                             maxLines = 1,
                         )
@@ -353,9 +429,10 @@ fun TorSettingsPanel(
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(
-                            text = when {
-                                scanning -> if (rtl) "در حال تست…" else "Probing…"
-                                else -> if (rtl) "تست HTTP 101" else "Probe HTTP 101"
+                            text = if (scanning) {
+                                tr("Probing…", "در حال تست…", "جارٍ الفحص…", "Probando…", "Проверка…", "探测中…")
+                            } else {
+                                tr("Probe HTTP 101", "تست HTTP 101", "فحص HTTP 101", "Sondar HTTP 101", "Зонд HTTP 101", "探测 HTTP 101")
                             },
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -365,12 +442,22 @@ fun TorSettingsPanel(
             }
             TorRowDivider(palette)
             TorSwitchRow(
-                title = if (rtl) "تازه‌سازی روزانه پل‌ها از Tor Moat" else "Daily bridge refresh",
-                subtitle = if (rtl) {
-                    "در پس‌زمینه از خود شبکه Tor پل‌های WebTunnel تازه می‌گیرد"
-                } else {
-                    "Once a day, fetch fresh WebTunnel bridges through Tor"
-                },
+                title = tr(
+                    "Daily bridge refresh",
+                    "تازه‌سازی روزانه پل‌ها از Tor Moat",
+                    "تحديث الجسور يوميًا",
+                    "Actualización diaria de puentes",
+                    "Ежедневное обновление мостов",
+                    "每日刷新网桥",
+                ),
+                subtitle = tr(
+                    "Once a day, fetch fresh WebTunnel bridges through Tor",
+                    "در پس‌زمینه از خود شبکه Tor پل‌های WebTunnel تازه می‌گیرد",
+                    "يجلب جسور WebTunnel جديدة يوميًا عبر شبكة Tor",
+                    "Obtiene puentes WebTunnel nuevos una vez al día mediante Tor",
+                    "Раз в день загружает свежие мосты WebTunnel через Tor",
+                    "每天一次通过 Tor 获取新的 WebTunnel 网桥",
+                ),
                 checked = torSettings.bridgeRefresh,
                 accent = accent,
                 palette = palette,
@@ -384,7 +471,14 @@ fun TorSettingsPanel(
                         singleLine = true,
                         label = {
                             Text(
-                                text = if (rtl) "آدرس فهرست پل (خالی = Moat رسمی Tor)" else "Refresh URL (blank = Tor Moat)",
+                                text = tr(
+                                    "Refresh URL (blank = Tor Moat)",
+                                    "آدرس فهرست پل (خالی = Moat رسمی Tor)",
+                                    "رابط التحديث (فارغ = Tor Moat)",
+                                    "URL de actualización (vacío = Tor Moat)",
+                                    "URL обновления (пусто = Tor Moat)",
+                                    "刷新地址 (留空 = Tor Moat)",
+                                ),
                                 fontSize = 11.sp,
                             )
                         },
@@ -397,13 +491,20 @@ fun TorSettingsPanel(
         }
 
         val fragModeLabel = when (torSettings.fragmentMode) {
-            TorEngineSettings.FRAGMENT_ON -> if (rtl) "روشن" else "On"
-            TorEngineSettings.FRAGMENT_OFF -> if (rtl) "خاموش" else "Off"
-            else -> if (rtl) "خودکار" else "Auto"
+            TorEngineSettings.FRAGMENT_ON -> tr("On", "روشن", "تشغيل", "Activado", "Вкл", "开启")
+            TorEngineSettings.FRAGMENT_OFF -> tr("Off", "خاموش", "إيقاف", "Desactivado", "Выкл", "关闭")
+            else -> tr("Auto", "خودکار", "تلقائي", "Auto", "Авто", "自动")
         }
 
         TorAccordionCard(
-            title = if (rtl) "دور زدن DPI (تکه‌سازی ClientHello)" else "DPI Bypass (WebTunnel Fragment)",
+            title = tr(
+                "DPI Bypass (WebTunnel Fragment)",
+                "دور زدن DPI (تکه‌سازی ClientHello)",
+                "تجاوز DPI (تجزئة WebTunnel)",
+                "Evasión DPI (Fragmento WebTunnel)",
+                "Обход DPI (Фрагмент WebTunnel)",
+                "DPI 绕过 (WebTunnel 分片)",
+            ),
             summary = if (torSettings.fragmentEnabled) {
                 "$fragModeLabel · ${torSettings.fragmentLength}B · ${torSettings.fragmentDelayMs}ms"
             } else {
@@ -413,11 +514,18 @@ fun TorSettingsPanel(
             palette = palette,
         ) {
             TorSegmentRow(
-                title = if (rtl) "حالت فرگمنت WebTunnel" else "Fragment mode",
+                title = tr(
+                    "Fragment mode",
+                    "حالت فرگمنت WebTunnel",
+                    "وضع التجزئة",
+                    "Modo de fragmentación",
+                    "Режим фрагментации",
+                    "分片模式",
+                ),
                 options = listOf(
-                    TorEngineSettings.FRAGMENT_AUTO to if (rtl) "خودکار" else "Auto",
-                    TorEngineSettings.FRAGMENT_ON to if (rtl) "روشن" else "On",
-                    TorEngineSettings.FRAGMENT_OFF to if (rtl) "خاموش" else "Off",
+                    TorEngineSettings.FRAGMENT_AUTO to tr("Auto", "خودکار", "تلقائي", "Auto", "Авто", "自动"),
+                    TorEngineSettings.FRAGMENT_ON to tr("On", "روشن", "تشغيل", "Sí", "Вкл", "开"),
+                    TorEngineSettings.FRAGMENT_OFF to tr("Off", "خاموش", "إيقاف", "No", "Выкл", "关"),
                 ),
                 selected = torSettings.fragmentMode,
                 accent = accent,
@@ -431,7 +539,7 @@ fun TorSettingsPanel(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     TorCompactField(
-                        label = if (rtl) "بسته" else "Packet",
+                        label = tr("Packet", "بسته", "الحزمة", "Paquete", "Пакет", "包类型"),
                         value = torSettings.fragmentPacket,
                         onChange = { v -> saveTor { it.copy(fragmentPacket = v) } },
                         accent = accent,
@@ -439,7 +547,7 @@ fun TorSettingsPanel(
                         modifier = Modifier.weight(1.2f),
                     )
                     TorCompactField(
-                        label = if (rtl) "بایت" else "Bytes",
+                        label = tr("Bytes", "بایت", "بايت", "Bytes", "Байты", "字节"),
                         value = torSettings.fragmentLength.toString(),
                         onChange = { raw -> raw.toIntOrNull()?.let { len -> saveTor { it.copy(fragmentLength = len) } } },
                         keyboardType = KeyboardType.Number,
@@ -448,7 +556,7 @@ fun TorSettingsPanel(
                         modifier = Modifier.weight(0.8f),
                     )
                     TorCompactField(
-                        label = if (rtl) "تأخیر ms" else "Delay ms",
+                        label = tr("Delay ms", "تأخیر ms", "التأخير ms", "Retardo ms", "Задержка мс", "延迟 ms"),
                         value = torSettings.fragmentDelayMs.toString(),
                         onChange = { raw ->
                             if (raw.isBlank()) saveTor { it.copy(fragmentDelayMs = 0) }
@@ -463,19 +571,30 @@ fun TorSettingsPanel(
             }
         }
 
+        val defaultMtuLabel = tr("default", "پیش‌فرض", "افتراضي", "predet.", "умолч.", "默认")
         TorAccordionCard(
-            title = if (rtl) "سرعت و پایداری" else "Speed & Stability",
-            summary = if (rtl) {
-                "${if (torSettings.dualGuards) "۲ گارد Conflux" else "۱ گارد"} · MTU ${if (torSettings.tunMtu == 0) "پیش‌فرض" else torSettings.tunMtu}"
-            } else {
-                "Guards ${if (torSettings.dualGuards) "2" else "1"} · MTU ${if (torSettings.tunMtu == 0) "default" else torSettings.tunMtu}"
-            },
+            title = tr("Speed & Stability", "سرعت و پایداری", "السرعة والاستقرار", "Velocidad y estabilidad", "Скорость и стабильность", "速度与稳定性"),
+            summary = tr(
+                "Guards ${if (torSettings.dualGuards) "2" else "1"} · MTU ${if (torSettings.tunMtu == 0) defaultMtuLabel else torSettings.tunMtu}",
+                "${if (torSettings.dualGuards) "۲ گارد Conflux" else "۱ گارد"} · MTU ${if (torSettings.tunMtu == 0) defaultMtuLabel else torSettings.tunMtu}",
+                "الحراس ${if (torSettings.dualGuards) "2" else "1"} · MTU ${if (torSettings.tunMtu == 0) defaultMtuLabel else torSettings.tunMtu}",
+                "Guardas ${if (torSettings.dualGuards) "2" else "1"} · MTU ${if (torSettings.tunMtu == 0) defaultMtuLabel else torSettings.tunMtu}",
+                "Узлов ${if (torSettings.dualGuards) "2" else "1"} · MTU ${if (torSettings.tunMtu == 0) defaultMtuLabel else torSettings.tunMtu}",
+                "守卫 ${if (torSettings.dualGuards) "2" else "1"} · MTU ${if (torSettings.tunMtu == 0) defaultMtuLabel else torSettings.tunMtu}",
+            ),
             accent = accent,
             palette = palette,
         ) {
             TorSwitchRow(
-                title = if (rtl) "دو پل همزمان (Conflux)" else "Two bridges at once",
-                subtitle = if (rtl) "۲ گارد همزمان برای افزایش پهنای باند" else "2 primary guards + Conflux throughput",
+                title = tr("Two bridges at once", "دو پل همزمان (Conflux)", "جسران معًا (Conflux)", "Dos puentes a la vez", "Два моста одновременно", "双网桥并发 (Conflux)"),
+                subtitle = tr(
+                    "2 primary guards + Conflux throughput",
+                    "۲ گارد همزمان برای افزایش پهنای باند",
+                    "حارسان أساسيان مع Conflux لزيادة السرعة",
+                    "2 guardas principales + rendimiento Conflux",
+                    "2 основных узла + пропускная способность Conflux",
+                    "2 个主守卫节点 + Conflux 吞吐提升",
+                ),
                 checked = torSettings.dualGuards,
                 accent = accent,
                 palette = palette,
@@ -483,8 +602,15 @@ fun TorSettingsPanel(
             )
             TorRowDivider(palette)
             TorSwitchRow(
-                title = if (rtl) "رتبه‌بندی با تست سرعت" else "Rank bridges by speed",
-                subtitle = if (rtl) "تست ۲۵۶KB در هر نشست برای انتخاب سریع‌ترین پل" else "256 KB session speed probe",
+                title = tr("Rank bridges by speed", "رتبه‌بندی با تست سرعت", "ترتيب الجسور حسب السرعة", "Ordenar puentes por velocidad", "Сортировка мостов по скорости", "按速度排序网桥"),
+                subtitle = tr(
+                    "256 KB session speed probe",
+                    "تست ۲۵۶KB در هر نشست برای انتخاب سریع‌ترین پل",
+                    "فحص سرعة 256 KB لاختيار أسرع جسر",
+                    "Sonda de velocidad de 256 KB por sesión",
+                    "Тест 256 КБ для выбора быстрейшего моста",
+                    "每次会话进行 256 KB 测速以挑选最快网桥",
+                ),
                 checked = torSettings.throughputScoring,
                 accent = accent,
                 palette = palette,
@@ -492,8 +618,15 @@ fun TorSettingsPanel(
             )
             TorRowDivider(palette)
             TorSwitchRow(
-                title = if (rtl) "رله‌های میانی پرسرعت" else "Fast middle relays",
-                subtitle = if (rtl) "انتخاب گره‌های میانی از رله‌های پرظرفیت Fast+Stable" else "Pin MiddleNodes to top consensus bandwidth",
+                title = tr("Fast middle relays", "رله‌های میانی پرسرعت", "مُرحّلات وسطى سريعة", "Relés intermedios rápidos", "Быстрые средние реле", "高速中继节点"),
+                subtitle = tr(
+                    "Pin MiddleNodes to top consensus bandwidth",
+                    "انتخاب گره‌های میانی از رله‌های پرظرفیت Fast+Stable",
+                    "تثبيت العقد الوسطى لأعلى عرض نطاق متاح",
+                    "Fija MiddleNodes a relés de mayor ancho de banda",
+                    "Выбор MiddleNodes с максимальной пропускной способностью",
+                    "固定 MiddleNodes 为高带宽稳定节点",
+                ),
                 checked = torSettings.fastRelays,
                 accent = accent,
                 palette = palette,
@@ -501,8 +634,15 @@ fun TorSettingsPanel(
             )
             TorRowDivider(palette)
             TorSwitchRow(
-                title = if (rtl) "چند مداره (IsolateDestAddr)" else "Multi-circuit",
-                subtitle = if (rtl) "مدار جدا برای هر مقصد جهت بارگذاری موازی سریع‌تر" else "Separate circuit per destination host",
+                title = tr("Multi-circuit", "چند مداره (IsolateDestAddr)", "متعدد المسارات (IsolateDestAddr)", "Multicircuito", "Мультицепочка (IsolateDestAddr)", "多电路隔离 (IsolateDestAddr)"),
+                subtitle = tr(
+                    "Separate circuit per destination host",
+                    "مدار جدا برای هر مقصد جهت بارگذاری موازی سریع‌تر",
+                    "مسار منفصل لكل وجهة لتحميل أسرع بالتوازي",
+                    "Circuito separado por destino para carga paralela",
+                    "Отдельная цепочка на каждый хост",
+                    "每个目标主机使用独立电路以加速并发",
+                ),
                 checked = torSettings.multiCircuit,
                 accent = accent,
                 palette = palette,
@@ -510,8 +650,15 @@ fun TorSettingsPanel(
             )
             TorRowDivider(palette)
             TorSwitchRow(
-                title = if (rtl) "تعویض خودکار مدار کند" else "Replace slow circuits",
-                subtitle = if (rtl) "ارسال NEWNYM هنگام افت سرعت زیر ۱۵۰ KB/s" else "Trigger NEWNYM when load stays below 150 KB/s",
+                title = tr("Replace slow circuits", "تعویض خودکار مدار کند", "استبدال المسارات البطيئة", "Reemplazar circuitos lentos", "Замена медленных цепочек", "自动替换慢速电路"),
+                subtitle = tr(
+                    "Trigger NEWNYM when load stays below 150 KB/s",
+                    "ارسال NEWNYM هنگام افت سرعت زیر ۱۵۰ KB/s",
+                    "إرسال NEWNYM عندما تقل السرعة عن 150 KB/s",
+                    "Activa NEWNYM si la carga baja de 150 KB/s",
+                    "Отправка NEWNYM при падении скорости ниже 150 КБ/с",
+                    "速率低于 150 KB/s 时自动触发 NEWNYM",
+                ),
                 checked = torSettings.slowCircuitSwap,
                 accent = accent,
                 palette = palette,
@@ -519,8 +666,15 @@ fun TorSettingsPanel(
             )
             TorRowDivider(palette)
             TorSwitchRow(
-                title = if (rtl) "بافر بزرگ‌تر ۲۵۶KB و TCP_NODELAY" else "Larger 256 KB buffers",
-                subtitle = if (rtl) "کاهش تأخیر استریم و پخش روان ویدیو" else "256 KB fragment proxy & tunnel buffers",
+                title = tr("Larger 256 KB buffers", "بافر بزرگ‌تر ۲۵۶KB و TCP_NODELAY", "مخازن أكبر 256 KB", "Búferes de 256 KB", "Буферы 256 КБ и TCP_NODELAY", "更大 256 KB 缓冲区"),
+                subtitle = tr(
+                    "256 KB fragment proxy & tunnel buffers",
+                    "کاهش تأخیر استریم و پخش روان ویدیو",
+                    "مخازن 256 KB للنفق وتقليل تأخير البث",
+                    "Búferes de 256 KB para fragmentación y túnel",
+                    "Буферы 256 КБ для фрагментации и туннеля",
+                    "256 KB 分片代理与隧道缓冲区",
+                ),
                 checked = torSettings.bigBuffers,
                 accent = accent,
                 palette = palette,
@@ -528,8 +682,15 @@ fun TorSettingsPanel(
             )
             TorRowDivider(palette)
             TorSwitchRow(
-                title = if (rtl) "پدینگ کمتر (مصرف باتری کمتر)" else "Reduced connection padding",
-                subtitle = if (rtl) "کاهش ترافیک کنترلی اضافه در پس‌زمینه" else "ReducedConnectionPadding 1",
+                title = tr("Reduced connection padding", "پدینگ کمتر (مصرف باتری کمتر)", "تقليل حشو الاتصال", "Relleno de conexión reducido", "Сниженный паддинг", "减少连接填充 (省电)"),
+                subtitle = "ReducedConnectionPadding 1 · " + tr(
+                    "lower background control traffic",
+                    "کاهش ترافیک کنترلی اضافه در پس‌زمینه",
+                    "تقليل حركة التحكم الإضافية في الخلفية",
+                    "menos tráfico de control en segundo plano",
+                    "меньше служебного фонового трафика",
+                    "减少后台控制流量",
+                ),
                 checked = torSettings.reducedPadding,
                 accent = accent,
                 palette = palette,
@@ -537,8 +698,15 @@ fun TorSettingsPanel(
             )
             TorRowDivider(palette)
             TorSwitchRow(
-                title = if (rtl) "تعویض پل بدون ری‌استارت هسته" else "Swap bridges via ControlPort",
-                subtitle = if (rtl) "آزمون دسته بعدی پل‌ها روی همان پردازش Tor" else "Single Tor process; swap batch via SETCONF",
+                title = tr("Swap bridges via ControlPort", "تعویض پل بدون ری‌استارت هسته", "تبديل الجسور عبر ControlPort", "Cambiar puentes por ControlPort", "Смена мостов через ControlPort", "通过 ControlPort 热切换网桥"),
+                subtitle = tr(
+                    "Single Tor process; swap batch via SETCONF",
+                    "آزمون دسته بعدی پل‌ها روی همان پردازش Tor",
+                    "عملية Tor واحدة؛ تبديل الدفعة عبر SETCONF",
+                    "Un solo proceso Tor; cambio de lote vía SETCONF",
+                    "Один процесс Tor; смена пакета через SETCONF",
+                    "单 Tor 进程；通过 SETCONF 切换网桥批次",
+                ),
                 checked = torSettings.singleProcess,
                 accent = accent,
                 palette = palette,
@@ -546,8 +714,15 @@ fun TorSettingsPanel(
             )
             TorRowDivider(palette)
             TorSwitchRow(
-                title = if (rtl) "مهلت مرحله‌ای (Stage Timeouts)" else "Stage timeouts",
-                subtitle = if (rtl) "حذف سریع پل‌های کند هنگام دست‌دهی اولیه" else "Drop slow WebTunnel handshakes early",
+                title = tr("Stage timeouts", "مهلت مرحله‌ای (Stage Timeouts)", "مهلات المراحل", "Tiempos límite por etapa", "Таймауты этапов", "阶段超时"),
+                subtitle = tr(
+                    "Drop slow WebTunnel handshakes early",
+                    "حذف سریع پل‌های کند هنگام دست‌دهی اولیه",
+                    "إسقاط مصافحات WebTunnel البطيئة مبكرًا",
+                    "Descarta saludos WebTunnel lentos pronto",
+                    "Быстрый отсев медленных рукопожатий WebTunnel",
+                    "尽早放弃缓慢的 WebTunnel 握手",
+                ),
                 checked = torSettings.stageTimeouts,
                 accent = accent,
                 palette = palette,
@@ -555,8 +730,15 @@ fun TorSettingsPanel(
             )
             TorRowDivider(palette)
             TorSwitchRow(
-                title = if (rtl) "مسدودسازی UDP مرده" else "Block dead UDP",
-                subtitle = if (rtl) "Tor فقط TCP حمل می‌کند؛ برنامه‌ها سریع‌تر به TCP سوئیچ می‌کنند" else "Fast UDP fallback to TCP",
+                title = tr("Block dead UDP", "مسدودسازی UDP مرده", "حظر UDP المعلق", "Bloquear UDP inactivo", "Блокировать зависший UDP", "阻断无效 UDP"),
+                subtitle = tr(
+                    "Fast UDP fallback to TCP",
+                    "Tor فقط TCP حمل می‌کند؛ برنامه‌ها سریع‌تر به TCP سوئیچ می‌کنند",
+                    "يحمل Tor حركة TCP فقط؛ تنتقل التطبيقات إلى TCP أسرع",
+                    "Cambio rápido de UDP a TCP",
+                    "Tor передаёт только TCP; быстрый откат на TCP",
+                    "Tor 仅传输 TCP；应用更快回退至 TCP",
+                ),
                 checked = torSettings.blockUdp,
                 accent = accent,
                 palette = palette,
@@ -566,7 +748,7 @@ fun TorSettingsPanel(
             TorSegmentRow(
                 title = "MTU",
                 options = listOf(
-                    "0" to if (rtl) "پیش‌فرض" else "Default",
+                    "0" to tr("Default", "پیش‌فرض", "افتراضي", "Predet.", "Умолч.", "默认"),
                     "1280" to "1280",
                     "1350" to "1350",
                     "1400" to "1400",
@@ -585,7 +767,6 @@ private fun TorStatusBannerCard(
     phase: TorPhase,
     progress: Int,
     described: String,
-    rtl: Boolean,
     palette: NaturalPalette,
 ) {
     val motion = LocalMotionPolicy.current
@@ -597,15 +778,22 @@ private fun TorStatusBannerCard(
         TorPhase.IDLE -> palette.textSecondary
     }
     val title = when (phase) {
-        TorPhase.CONNECTED -> if (rtl) "Tor · WebTunnel متصل" else "Tor · WebTunnel Connected"
-        TorPhase.FAILED -> if (rtl) "اتصال Tor ناموفق" else "Connection Failed"
-        TorPhase.STARTING, TorPhase.BOOTSTRAPPING, TorPhase.BRIDGING -> if (rtl) "در حال اتصال Tor…" else "Connecting Tor…"
-        TorPhase.IDLE -> if (rtl) "Tor WebTunnel 0.4.9.11 آماده" else "Tor WebTunnel 0.4.9.11 Ready"
+        TorPhase.CONNECTED -> tr("Tor · WebTunnel Connected", "Tor · WebTunnel متصل", "Tor · WebTunnel متصل", "Tor · WebTunnel conectado", "Tor · WebTunnel подключён", "Tor · WebTunnel 已连接")
+        TorPhase.FAILED -> tr("Connection Failed", "اتصال Tor ناموفق", "فشل اتصال Tor", "Error de conexión", "Ошибка подключения", "连接失败")
+        TorPhase.STARTING, TorPhase.BOOTSTRAPPING, TorPhase.BRIDGING -> tr("Connecting Tor…", "در حال اتصال Tor…", "جارٍ اتصال Tor…", "Conectando Tor…", "Подключение Tor…", "正在连接 Tor…")
+        TorPhase.IDLE -> tr("Tor WebTunnel 0.4.9.11 Ready", "Tor WebTunnel 0.4.9.11 آماده", "Tor WebTunnel 0.4.9.11 جاهز", "Tor WebTunnel 0.4.9.11 listo", "Tor WebTunnel 0.4.9.11 готов", "Tor WebTunnel 0.4.9.11 就绪")
     }
     val detail = when {
-        connecting && progress > 0 -> TorStatusCopy.bootstrapHint(progress, rtl)
-        described.isNotBlank() -> (if (rtl) "آخرین: " else "Last: ") + described
-        else -> if (rtl) "حمل‌ونقل: WebTunnel HTTPS + تکه‌سازی ClientHello" else "Transport: WebTunnel HTTPS + ClientHello fragment"
+        connecting && progress > 0 -> TorStatusCopy.bootstrapHint(progress)
+        described.isNotBlank() -> tr("Last: ", "آخرین: ", "الأخير: ", "Último: ", "Последний: ", "上次: ") + described
+        else -> tr(
+            "Transport: WebTunnel HTTPS + ClientHello fragment",
+            "حمل‌ونقل: WebTunnel HTTPS + تکه‌سازی ClientHello",
+            "النقل: WebTunnel HTTPS + تجزئة ClientHello",
+            "Transporte: WebTunnel HTTPS + fragmento ClientHello",
+            "Транспорт: WebTunnel HTTPS + фрагмент ClientHello",
+            "传输: WebTunnel HTTPS + ClientHello 分片",
+        )
     }
     val pulseAlpha = if (connecting && motion.allowLoops) {
         rememberInfiniteTransition(label = "torDotPulse").animateFloat(
@@ -887,7 +1075,6 @@ private fun ExitCountryPickerDialog(
     fastExit: Boolean,
     accent: Color,
     palette: NaturalPalette,
-    rtl: Boolean,
     onSelectAuto: () -> Unit,
     onSelectFast: () -> Unit,
     onSelectCountry: (String) -> Unit,
@@ -911,32 +1098,43 @@ private fun ExitCountryPickerDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (rtl) "کشور خروجی Tor" else "Tor Exit Country",
+                        text = tr("Tor Exit Country", "کشور خروجی Tor", "دولة خروج Tor", "País de salida Tor", "Страна выхода Tor", "Tor 出口国家"),
                         color = palette.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                     )
-                    TextButton(onClick = onDismiss) { Text(if (rtl) "بستن" else "Close") }
+                    TextButton(onClick = onDismiss) { Text(tr("Close", "بستن", "إغلاق", "Cerrar", "Закрыть", "关闭")) }
                 }
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
                     singleLine = true,
-                    placeholder = { Text(if (rtl) "جستجوی کشور یا کد (de, nl…)" else "Search country or ISO code") },
+                    placeholder = {
+                        Text(
+                            tr(
+                                "Search country or ISO code",
+                                "جستجوی کشور یا کد (de, nl…)",
+                                "ابحث عن الدولة أو الرمز (de, nl…)",
+                                "Buscar país o código ISO",
+                                "Поиск страны или кода (de, nl…)",
+                                "搜索国家或代码 (de, nl…)",
+                            ),
+                        )
+                    },
                     colors = torInputColors(accent, palette),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     item {
                         CountryRow(
-                            title = if (rtl) "خودکار (انتخاب هوشمند)" else "Automatic (any exit)",
+                            title = tr("Automatic (any exit)", "خودکار (انتخاب هوشمند)", "تلقائي (اختيار ذكي)", "Automático (cualquier salida)", "Автоматически", "自动选择"),
                             selected = selectedCode.isEmpty() && !fastExit,
                             accent = accent,
                             palette = palette,
                             onClick = onSelectAuto,
                         )
                         CountryRow(
-                            title = if (rtl) "سریع‌ترین نزدیک (DE · NL · CH · AT · FR…)" else "Fastest nearby (DE · NL · CH…)",
+                            title = tr("Fastest nearby (DE · NL · CH…)", "سریع‌ترین نزدیک (DE · NL · CH · AT · FR…)", "الأسرع القريب (DE · NL · CH…)", "Más rápido cercano (DE · NL · CH…)", "Ближайший быстрый (DE · NL · CH…)", "最近最快节点 (DE · NL · CH…)"),
                             selected = selectedCode.isEmpty() && fastExit,
                             accent = accent,
                             palette = palette,
@@ -946,7 +1144,7 @@ private fun ExitCountryPickerDialog(
                     }
                     items(codes, key = { it }) { code ->
                         CountryRow(
-                            title = "${TorExitCountry.displayName(code, rtl)} (${code.uppercase()})",
+                            title = "${TorExitCountry.displayName(code)} (${code.uppercase()})",
                             selected = selectedCode.equals(code, ignoreCase = true),
                             accent = accent,
                             palette = palette,
@@ -995,7 +1193,6 @@ private fun WebTunnelBridgeListDialog(
     scanning: Boolean,
     accent: Color,
     palette: NaturalPalette,
-    rtl: Boolean,
     onRescan: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1013,7 +1210,14 @@ private fun WebTunnelBridgeListDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (rtl) "پل‌های WebTunnel (${bridges.size})" else "WebTunnel Bridges (${bridges.size})",
+                            text = tr(
+                                "WebTunnel Bridges (${bridges.size})",
+                                "پل‌های WebTunnel (${bridges.size})",
+                                "جسور WebTunnel (${bridges.size})",
+                                "Puentes WebTunnel (${bridges.size})",
+                                "Мосты WebTunnel (${bridges.size})",
+                                "WebTunnel 网桥 (${bridges.size})",
+                            ),
                             color = palette.textPrimary,
                             fontSize = 15.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -1021,7 +1225,14 @@ private fun WebTunnelBridgeListDialog(
                         val liveCount = scanResults.size
                         if (liveCount > 0) {
                             Text(
-                                text = if (rtl) "$liveCount پل با پاسخ HTTP 101 زنده" else "$liveCount live (HTTP 101)",
+                                text = tr(
+                                    "$liveCount live (HTTP 101)",
+                                    "$liveCount پل با پاسخ HTTP 101 زنده",
+                                    "$liveCount جسور حية (HTTP 101)",
+                                    "$liveCount vivos (HTTP 101)",
+                                    "$liveCount активных (HTTP 101)",
+                                    "$liveCount 个可用 (HTTP 101)",
+                                ),
                                 color = TOR_OK,
                                 fontSize = 11.5.sp,
                             )
@@ -1041,10 +1252,10 @@ private fun WebTunnelBridgeListDialog(
                                     color = Color.White,
                                 )
                             } else {
-                                Text(if (rtl) "تست زنده" else "Probe", fontSize = 12.sp)
+                                Text(tr("Probe", "تست زنده", "فحص", "Sondar", "Тест", "探测"), fontSize = 12.sp)
                             }
                         }
-                        TextButton(onClick = onDismiss) { Text(if (rtl) "بستن" else "Close") }
+                        TextButton(onClick = onDismiss) { Text(tr("Close", "بستن", "إغلاق", "Cerrar", "Закрыть", "关闭")) }
                     }
                 }
                 LazyColumn(
@@ -1065,7 +1276,7 @@ private fun WebTunnelBridgeListDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(
-                                    text = bridge.label + if (isCustom) (if (rtl) " · دستی" else " · custom") else "",
+                                    text = bridge.label + if (isCustom) tr(" · custom", " · دستی", " · مخصص", " · propio", " · свой", " · 自定义") else "",
                                     color = palette.textPrimary,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,

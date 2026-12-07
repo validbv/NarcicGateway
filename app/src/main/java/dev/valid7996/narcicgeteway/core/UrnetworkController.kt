@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.UrnetworkProfile
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime
 import kotlinx.serialization.json.Json
 import org.json.JSONObject
@@ -61,13 +62,27 @@ class UrnetworkController(
         val bin = UrnetworkSupport.binary(context)
         if (!bin.canExecute()) {
             LogBus.append("E/urnetwork liburnetwork.so is missing for this device ABI")
-            val msg = "هسته URnetwork (liburnetwork.so) در این نسخه موجود نیست"
+            val msg = trRuntime(
+                "URnetwork core (liburnetwork.so) is missing from this build",
+                "هسته URnetwork (liburnetwork.so) در این نسخه موجود نیست",
+                "نواة URnetwork (liburnetwork.so) غير متوفرة في هذا الإصدار",
+                "Falta el núcleo URnetwork (liburnetwork.so) en esta compilación",
+                "Ядро URnetwork (liburnetwork.so) отсутствует в этой сборке",
+                "此版本缺少 URnetwork 核心 (liburnetwork.so)",
+            )
             UrnetworkRuntime.endSession(msg)
             onStopped(msg)
             return false
         }
         if (!UrnetworkSupport.hasAccount(context)) {
-            val msg = "اول حساب URnetwork را بسازید"
+            val msg = trRuntime(
+                "Create a URnetwork account first",
+                "اول حساب URnetwork را بسازید",
+                "أنشئ حساب URnetwork أولاً",
+                "Crea una cuenta URnetwork primero",
+                "Сначала создайте аккаунт URnetwork",
+                "请先创建 URnetwork 账户",
+            )
             UrnetworkRuntime.endSession(msg)
             onStopped(msg)
             return false
@@ -122,7 +137,14 @@ class UrnetworkController(
         val profile = runCatching {
             jsonParser.decodeFromString(UrnetworkProfile.serializer(), profileJson)
         }.getOrElse {
-            val msg = "پروفایل URnetwork نامعتبر است"
+            val msg = trRuntime(
+                "Invalid URnetwork profile",
+                "پروفایل URnetwork نامعتبر است",
+                "ملف URnetwork غير صالح",
+                "Perfil de URnetwork inválido",
+                "Неверный профиль URnetwork",
+                "URnetwork 配置无效",
+            )
             UrnetworkRuntime.endSession(msg)
             onStopped(msg)
             return
@@ -152,10 +174,26 @@ class UrnetworkController(
                 AttemptResult.LoggedOut -> {
                     if (attempt == 1 && UrnetworkSupport.reauth(context)) {
                         LogBus.append("I/urnetwork signed in again, retrying the session")
-                        UrnetworkRuntime.appendLog("تمدید خودکار نشست و تلاش مجدد...")
+                        UrnetworkRuntime.appendLog(
+                            trRuntime(
+                                "Auto-refreshing session and retrying...",
+                                "تمدید خودکار نشست و تلاش مجدد...",
+                                "جارٍ تجديد الجلسة تلقائيًا وإعادة المحاولة...",
+                                "Renovando sesión y reintentando...",
+                                "Автообновление сессии и повтор...",
+                                "正在自动刷新会话并重试...",
+                            ),
+                        )
                         continue
                     }
-                    val err = "URnetwork ورود این حساب را دیگر نمی‌پذیرد؛ با عبارت بازیابی دوباره وارد شوید"
+                    val err = trRuntime(
+                        "URnetwork no longer accepts this account; sign in again with your recovery phrase",
+                        "URnetwork ورود این حساب را دیگر نمی‌پذیرد؛ با عبارت بازیابی دوباره وارد شوید",
+                        "لم يعد URnetwork يقبل هذا الحساب؛ أعد الدخول بعبارة الاسترداد",
+                        "URnetwork ya no acepta esta cuenta; entra con tu frase de recuperación",
+                        "URnetwork больше не принимает этот аккаунт; войдите по фразе восстановления",
+                        "URnetwork 不再接受此账户登录；请使用恢复助记词重新登录",
+                    )
                     endedWithError = true
                     UrnetworkRuntime.endSession(err)
                     if (!stopped.get()) onStopped(err)
@@ -253,7 +291,16 @@ class UrnetworkController(
 
             // 3. Prove end-to-end encrypted traffic flows through the SOCKS5 proxy.
             UrnetworkRuntime.updateLive { it.copy(phase = UrnetworkRuntime.Phase.TESTING) }
-            UrnetworkRuntime.appendLog("آزمایش مسیر انتقال داده...")
+            UrnetworkRuntime.appendLog(
+                trRuntime(
+                    "Testing data path...",
+                    "آزمایش مسیر انتقال داده...",
+                    "جارٍ اختبار مسار البيانات...",
+                    "Probando ruta de datos...",
+                    "Проверка передачи данных...",
+                    "正在测试数据通道...",
+                ),
+            )
             val dataDeadline = System.currentTimeMillis() + DATA_VERIFY_MS
             var verified = false
             var probedDuringVerify = false
@@ -272,24 +319,54 @@ class UrnetworkController(
             if (stopped.get()) return AttemptResult.Stopped
             if (loggedOut) return AttemptResult.LoggedOut
             if (!verified) {
-                lastErrorLine = lastErrorLine ?: "ارائه‌دهنده‌ها متصل شدند اما مسیر داده باز نشد؛ سرور یا کشور دیگری را امتحان کنید"
+                lastErrorLine = lastErrorLine ?: trRuntime(
+                    "Providers connected but data failed to pass; try another server or country",
+                    "ارائه‌دهنده‌ها متصل شدند اما مسیر داده باز نشد؛ سرور یا کشور دیگری را امتحان کنید",
+                    "اتصل المزوّدون لكن تعذر مرور البيانات؛ جرّب خادمًا أو دولة أخرى",
+                    "Los proveedores conectaron pero no pasó tráfico; prueba otro país",
+                    "Провайдеры подключены, но данные не идут; попробуйте другую страну",
+                    "已连接节点但无法传输数据；请尝试其他国家",
+                )
                 return AttemptResult.Failed
             }
 
             UrnetworkRuntime.updateLive { it.copy(phase = UrnetworkRuntime.Phase.CONNECTED) }
-            UrnetworkRuntime.appendLog("مسیر داده برقرار شد")
+            UrnetworkRuntime.appendLog(
+                trRuntime(
+                    "Data path established",
+                    "مسیر داده برقرار شد",
+                    "تم إنشاء مسار البيانات",
+                    "Ruta de datos establecida",
+                    "Канал передачи данных установлен",
+                    "数据通道已建立",
+                ),
+            )
             attachNetworkCallback()
             onEstablished(socksPort)
 
             val exitCode = spawned.waitFor()
             if (stopped.get()) return AttemptResult.Stopped
             if (loggedOut) return AttemptResult.LoggedOut
-            lastErrorLine = lastErrorLine ?: "هسته URnetwork متوقف شد (کد $exitCode)"
+            lastErrorLine = lastErrorLine ?: trRuntime(
+                "URnetwork core stopped (code $exitCode)",
+                "هسته URnetwork متوقف شد (کد $exitCode)",
+                "توقف نواة URnetwork (رمز $exitCode)",
+                "El núcleo URnetwork se detuvo (código $exitCode)",
+                "Ядро URnetwork остановилось (код $exitCode)",
+                "URnetwork 核心已停止 (代码 $exitCode)",
+            )
             return AttemptResult.Failed
         } catch (t: Throwable) {
             if (!stopped.get()) {
                 LogBus.append("E/urnetwork ${t.message}")
-                lastErrorLine = t.message ?: "خطا در راه‌اندازی URnetwork"
+                lastErrorLine = t.message ?: trRuntime(
+                    "Failed to start URnetwork",
+                    "خطا در راه‌اندازی URnetwork",
+                    "فشل تشغيل URnetwork",
+                    "Error al iniciar URnetwork",
+                    "Ошибка запуска URnetwork",
+                    "启动 URnetwork 失败",
+                )
             }
             return if (stopped.get()) AttemptResult.Stopped else AttemptResult.Failed
         } finally {
@@ -336,14 +413,30 @@ class UrnetworkController(
             "stage" -> when (json.optString("s")) {
                 "register" -> {
                     UrnetworkRuntime.updateLive { it.copy(phase = UrnetworkRuntime.Phase.REGISTERING) }
-                    UrnetworkRuntime.appendLog("ثبت دستگاه در حساب URnetwork...")
+                    UrnetworkRuntime.appendLog(
+                        trRuntime(
+                            "Registering device on URnetwork...",
+                            "ثبت دستگاه در حساب URnetwork...",
+                            "جارٍ تسجيل الجهاز في URnetwork...",
+                            "Registrando dispositivo en URnetwork...",
+                            "Регистрация устройства в URnetwork...",
+                            "正在 URnetwork 注册设备...",
+                        ),
+                    )
                 }
-                "registered" -> UrnetworkRuntime.appendLog("دستگاه در حساب ثبت شد")
-                "account-switch" -> UrnetworkRuntime.appendLog("تغییر حساب — ثبت مجدد دستگاه")
+                "registered" -> UrnetworkRuntime.appendLog(
+                    trRuntime("Device registered", "دستگاه در حساب ثبت شد", "تم تسجيل الجهاز", "Dispositivo registrado", "Устройство зарегистрировано", "设备已注册"),
+                )
+                "account-switch" -> UrnetworkRuntime.appendLog(
+                    trRuntime("Account switched — re-registering", "تغییر حساب — ثبت مجدد دستگاه", "تبديل الحساب — إعادة التسجيل", "Cuenta cambiada — re-registrando", "Смена аккаунта — перерегистрация", "已切换账户 — 重新注册设备"),
+                )
                 "connect" -> {
                     val loc = json.optJSONObject("location")
-                    val name = if (loc == null || loc.optBoolean("best")) "بهترین مسیر خودکار"
-                    else loc.optString("name").ifBlank { loc.optString("cc").uppercase() }
+                    val name = if (loc == null || loc.optBoolean("best")) {
+                        trRuntime("Best automatic route", "بهترین مسیر خودکار", "أفضل مسار تلقائي", "Mejor ruta automática", "Лучший автомаршрут", "最佳自动线路")
+                    } else {
+                        loc.optString("name").ifBlank { loc.optString("cc").uppercase() }
+                    }
                     UrnetworkRuntime.updateLive { cur ->
                         cur.copy(
                             phase = if (cur.phase == UrnetworkRuntime.Phase.CONNECTED) {
@@ -353,7 +446,16 @@ class UrnetworkController(
                             },
                         )
                     }
-                    UrnetworkRuntime.appendLog("جستجوی ارائه‌دهنده در $name")
+                    UrnetworkRuntime.appendLog(
+                        trRuntime(
+                            "Finding providers in $name",
+                            "جستجوی ارائه‌دهنده در $name",
+                            "جارٍ البحث عن مزوّدين في $name",
+                            "Buscando proveedores en $name",
+                            "Поиск провайдеров в $name",
+                            "正在查找 $name 的节点提供方",
+                        ),
+                    )
                 }
             }
             "window" -> {
@@ -377,7 +479,9 @@ class UrnetworkController(
                     )
                 }
                 if (added > 0 && beforeAdded == 0) {
-                    UrnetworkRuntime.appendLog("اولین ارائه‌دهنده متصل شد")
+                    UrnetworkRuntime.appendLog(
+                        trRuntime("First provider connected", "اولین ارائه‌دهنده متصل شد", "تم اتصال أول مزوّد", "Primer proveedor conectado", "Первый провайдер подключён", "首个节点提供方已连接"),
+                    )
                 }
                 if (added == 0 && stall.isNotBlank() && stall != beforeStall && stall != "evaluating") {
                     stallText(stall)?.let { UrnetworkRuntime.appendLog(it) }
@@ -400,7 +504,7 @@ class UrnetworkController(
                 val noPerm = json.optBoolean("noPermission")
                 if (insufficient || noPerm) {
                     contractBlocked = true
-                    lastErrorLine = "موجودی دادهٔ حساب URnetwork تمام شده است؛ با شروع دورهٔ بعد دوباره پر می‌شود"
+                    lastErrorLine = UrnetworkSupport.quotaExhaustedMessage()
                     UrnetworkRuntime.updateLive { it.copy(insufficient = true) }
                 }
             }
@@ -409,7 +513,14 @@ class UrnetworkController(
                 val retry = if (exceeded) json.optLong("retry") else 0L
                 if (exceeded) {
                     limitRetryAt = if (retry > 0L) retry else System.currentTimeMillis() + 60_000L
-                    lastErrorLine = "سقف دستگاه‌های هم‌زمان حساب پر شده است؛ چند دقیقهٔ دیگر امتحان کنید"
+                    lastErrorLine = trRuntime(
+                        "Concurrent device limit reached; try again in a few minutes",
+                        "سقف دستگاه‌های هم‌زمان حساب پر شده است؛ چند دقیقهٔ دیگر امتحان کنید",
+                        "تم بلوغ الحد الأقصى للأجهزة المتزامنة؛ حاول بعد دقائق",
+                        "Límite de dispositivos simultáneos alcanzado; intenta en minutos",
+                        "Достигнут лимит одновременных устройств; повторите позже",
+                        "同时在线设备数已达上限；请几分钟后重试",
+                    )
                     UrnetworkRuntime.updateLive { it.copy(limitUntilMs = limitRetryAt) }
                 } else {
                     limitRetryAt = 0L
@@ -430,23 +541,78 @@ class UrnetworkController(
     }
 
     private fun stallText(stall: String): String? = when (stall) {
-        "platform-unreachable" -> "سرور URnetwork از اینترنت شما در دسترس نیست"
-        "providers-unresponsive" -> "ارائه‌دهنده‌ها پاسخ نمی‌دهند"
-        "rate-limited" -> "سرور URnetwork موقتاً درخواست‌ها را محدود کرده است"
-        "auth-failing" -> "احراز هویت حساب پذیرفته نشد"
+        "platform-unreachable" -> trRuntime(
+            "URnetwork server unreachable from your network",
+            "سرور URnetwork از اینترنت شما در دسترس نیست",
+            "خادم URnetwork غير قابل للوصول من شبكتك",
+            "Servidor URnetwork inaccesible desde tu red",
+            "Сервер URnetwork недоступен из вашей сети",
+            "当前网络无法访问 URnetwork 服务器",
+        )
+        "providers-unresponsive" -> trRuntime(
+            "Providers are not responding",
+            "ارائه‌دهنده‌ها پاسخ نمی‌دهند",
+            "المزوّدون لا يستجيبون",
+            "Los proveedores no responden",
+            "Провайдеры не отвечают",
+            "节点提供方无响应",
+        )
+        "rate-limited" -> trRuntime(
+            "URnetwork temporarily rate-limited requests",
+            "سرور URnetwork موقتاً درخواست‌ها را محدود کرده است",
+            "قيّد URnetwork الطلبات مؤقتًا",
+            "URnetwork limitó temporalmente las solicitudes",
+            "URnetwork временно ограничил запросы",
+            "URnetwork 暂时限制了请求",
+        )
+        "auth-failing" -> trRuntime(
+            "Account authentication rejected",
+            "احراز هویت حساب پذیرفته نشد",
+            "تم رفض مصادقة الحساب",
+            "Autenticación de cuenta rechazada",
+            "Авторизация аккаунта отклонена",
+            "账户身份验证被拒绝",
+        )
         else -> null
     }
 
     private fun failureSummary(): String = when {
         refusedReason != null -> refusedReason!!
-        contractBlocked -> "موجودی دادهٔ حساب URnetwork تمام شده است؛ با شروع دورهٔ بعد دوباره پر می‌شود"
-        limitRetryAt > System.currentTimeMillis() -> "سرور URnetwork این دستگاه را موقتاً محدود کرده (سقف دستگاه‌های حساب)"
+        contractBlocked -> UrnetworkSupport.quotaExhaustedMessage()
+        limitRetryAt > System.currentTimeMillis() -> trRuntime(
+            "URnetwork temporarily limited this device (concurrent device limit)",
+            "سرور URnetwork این دستگاه را موقتاً محدود کرده (سقف دستگاه‌های حساب)",
+            "قيّد URnetwork هذا الجهاز مؤقتًا (حد الأجهزة)",
+            "URnetwork limitó temporalmente este dispositivo",
+            "URnetwork временно ограничил это устройство (лимит устройств)",
+            "URnetwork 暂时限制了此设备（设备数量上限）",
+        )
         windowStall.isNotBlank() && windowStall != "evaluating" ->
-            stallText(windowStall) ?: lastErrorLine ?: "اتصال URnetwork برقرار نشد"
+            stallText(windowStall) ?: lastErrorLine ?: trRuntime(
+                "URnetwork could not connect",
+                "اتصال URnetwork برقرار نشد",
+                "تعذر اتصال URnetwork",
+                "No se pudo conectar URnetwork",
+                "URnetwork не подключился",
+                "URnetwork 无法连接",
+            )
         lastErrorLine != null -> lastErrorLine!!
-        evalFailedProviders > 0 ->
-            "$evalFailedProviders ارائه‌دهنده بررسی شد ولی هیچ‌کدام از اینترنت شما وصل نشد"
-        else -> "هیچ ارائه‌دهنده‌ای از اینترنت شما وصل نشد"
+        evalFailedProviders > 0 -> trRuntime(
+            "Checked $evalFailedProviders provider(s) but none connected",
+            "$evalFailedProviders ارائه‌دهنده بررسی شد ولی هیچ‌کدام از اینترنت شما وصل نشد",
+            "تم فحص $evalFailedProviders مزوّد ولم يتصل أي منها",
+            "Se probaron $evalFailedProviders proveedores sin éxito",
+            "Проверено провайдеров: $evalFailedProviders, ни один не подключился",
+            "已检测 $evalFailedProviders 个提供方但均无法连接",
+        )
+        else -> trRuntime(
+            "No reachable provider on your network",
+            "هیچ ارائه‌دهنده‌ای از اینترنت شما وصل نشد",
+            "لم يتصل أي مزوّد من شبكتك",
+            "Ningún proveedor accesible desde tu red",
+            "Нет доступных провайдеров в вашей сети",
+            "当前网络没有可用的提供方",
+        )
     }
 
     private fun attachNetworkCallback() {

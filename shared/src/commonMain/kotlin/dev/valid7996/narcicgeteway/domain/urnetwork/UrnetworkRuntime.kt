@@ -1,5 +1,6 @@
 package dev.valid7996.narcicgeteway.domain.urnetwork
 
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -85,7 +86,16 @@ object UrnetworkRuntime {
     fun beginSession() {
         _live.value = LiveStatus(
             phase = Phase.STARTING,
-            log = listOf("راه‌اندازی هسته URnetwork"),
+            log = listOf(
+                trRuntime(
+                    "Starting URnetwork core",
+                    "راه‌اندازی هسته URnetwork",
+                    "تشغيل نواة URnetwork",
+                    "Iniciando núcleo URnetwork",
+                    "Запуск ядра URnetwork",
+                    "正在启动 URnetwork 核心",
+                ),
+            ),
         )
     }
 

@@ -1,5 +1,6 @@
 package dev.valid7996.narcicgeteway.domain.config
 
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import kotlinx.serialization.Serializable
 
 /**
@@ -21,7 +22,13 @@ enum class WindscribeProtocol(val wireCode: String, val displayLabel: String) {
 @Serializable
 enum class WindscribePreset(val id: String, val displayLabel: String) {
     IRAN_JUNK("iran_junk", "J - Iran Junk Packets"),
-    NONE("none", "بدون"),
+    NONE("none", "None"),
+    ;
+
+    fun localizedLabel(): String = when (this) {
+        IRAN_JUNK -> "J - Iran Junk Packets"
+        NONE -> trRuntime("None", "بدون", "بدون", "Ninguno", "Нет", "无")
+    }
 }
 
 /**

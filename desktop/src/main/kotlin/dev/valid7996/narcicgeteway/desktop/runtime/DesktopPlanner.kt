@@ -35,6 +35,7 @@ import dev.valid7996.narcicgeteway.domain.config.XrayJsonBuilder
 import dev.valid7996.narcicgeteway.domain.config.autoSelectTuning
 import dev.valid7996.narcicgeteway.domain.config.effectiveLocalProxyPort
 import dev.valid7996.narcicgeteway.domain.config.toBuildOptions
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.domain.model.OutboundDomainResolve
 import kotlinx.coroutines.runBlocking
@@ -201,7 +202,16 @@ class DesktopPlanner(
 
         profile.narcissusSettings()?.let { narcissus ->
             if (!isCarrier && !narcissusAvailable()) {
-                return Plan.Failure("هسته Firefox VPN (narcissus) در این نسخه دسکتاپ موجود نیست")
+                return Plan.Failure(
+                    trRuntime(
+                        "Firefox VPN core (narcissus) is not available in this desktop build",
+                        "هسته Firefox VPN (narcissus) در این نسخه دسکتاپ موجود نیست",
+                        "نواة Firefox VPN (narcissus) غير متوفرة في هذا الإصدار المكتبي",
+                        "El núcleo de Firefox VPN (narcissus) no está disponible en escritorio",
+                        "Ядро Firefox VPN (narcissus) недоступно в этой сборке для ПК",
+                        "此桌面版不包含 Firefox VPN (narcissus) 核心",
+                    ),
+                )
             }
             if (!isCarrier && !narcissusHasAccount()) {
                 return Plan.NeedsNarcissusAuth(profile.id, displayName)
@@ -210,7 +220,16 @@ class DesktopPlanner(
         }
 
         profile.urNetworkSettings()?.let {
-            return Plan.Failure("هسته URnetwork در حال حاضر فقط روی نسخه اندروید پشتیبانی می‌شود")
+            return Plan.Failure(
+                trRuntime(
+                    "URnetwork core is currently supported on Android only",
+                    "هسته URnetwork در حال حاضر فقط روی نسخه اندروید پشتیبانی می‌شود",
+                    "نواة URnetwork مدعومة حاليًا على أندرويد فقط",
+                    "El núcleo URnetwork actualmente solo es compatible con Android",
+                    "Ядро URnetwork сейчас поддерживается только на Android",
+                    "URnetwork 核心目前仅支持 Android 端",
+                ),
+            )
         }
 
         profile.gephSettings()?.let { geph ->

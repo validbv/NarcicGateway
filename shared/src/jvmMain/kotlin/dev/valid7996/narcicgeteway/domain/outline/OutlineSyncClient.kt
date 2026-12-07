@@ -6,6 +6,7 @@ import dev.valid7996.narcicgeteway.data.config.ConfigRepository
 import dev.valid7996.narcicgeteway.data.net.PingService
 import dev.valid7996.narcicgeteway.data.net.WarpMasque
 import dev.valid7996.narcicgeteway.domain.config.Protocol
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.platform.httpGetResponse
 import kotlinx.coroutines.CancellationException
@@ -50,7 +51,18 @@ class JvmOutlineActions(
 
     suspend fun syncSources(force: Boolean = true): Result<OutlineSyncOutcome> = syncMutex.withLock {
         if (OutlineRuntime.syncing.value) {
-            return@withLock Result.failure(IllegalStateException("همگام‌سازی Outline از قبل در حال اجرا است"))
+            return@withLock Result.failure(
+                IllegalStateException(
+                    trRuntime(
+                        "Outline sync is already running",
+                        "همگام‌سازی Outline از قبل در حال اجرا است",
+                        "مزامنة Outline قيد التشغيل بالفعل",
+                        "La sincronización de Outline ya está en curso",
+                        "Синхронизация Outline уже выполняется",
+                        "Outline 同步已在运行",
+                    ),
+                ),
+            )
         }
         OutlineRuntime.setSyncing(true)
         try {
@@ -162,7 +174,16 @@ class JvmOutlineActions(
         val socksPort = if (isTunnelUp()) socksPortProvider() else null
         val keys = OutlineParser.keysIn(rawText)
         if (keys.isEmpty()) {
-            throw IllegalArgumentException("کلید معتبر ss:// یا ssconf:// پیدا نشد")
+            throw IllegalArgumentException(
+                trRuntime(
+                    "No valid ss:// or ssconf:// key found",
+                    "کلید معتبر ss:// یا ssconf:// پیدا نشد",
+                    "لم يتم العثور على مفتاح ss:// أو ssconf:// صالح",
+                    "No se encontró ninguna clave ss:// o ssconf:// válida",
+                    "Не найден действительный ключ ss:// или ssconf://",
+                    "未找到有效的 ss:// 或 ssconf:// 密钥",
+                ),
+            )
         }
         val parsed = withContext(Dispatchers.IO) {
             keys.mapNotNull { key ->
@@ -179,7 +200,16 @@ class JvmOutlineActions(
             }.distinctBy { it.serverId }
         }
         if (parsed.isEmpty()) {
-            throw IllegalArgumentException("کلیدها رمز پشتیبانی‌نشده یا آدرس نامعتبر داشتند")
+            throw IllegalArgumentException(
+                trRuntime(
+                    "Keys use an unsupported cipher or invalid host",
+                    "کلیدها رمز پشتیبانی‌نشده یا آدرس نامعتبر داشتند",
+                    "تحتوي المفاتيح على تشفير غير مدعوم أو عنوان غير صالح",
+                    "Las claves tienen un cifrado no compatible o host inválido",
+                    "Ключи содержат неподдерживаемый шифр или неверный адрес",
+                    "密钥包含不支持的加密方式或无效地址",
+                ),
+            )
         }
         OutlineRuntime.removeTombstones(parsed.map { it.serverId } + parsed.map { OutlineBuiltInServers.profileIdFor(it.serverId) })
         val addedIds = repository.upsertUserOutlineServers(parsed, now)

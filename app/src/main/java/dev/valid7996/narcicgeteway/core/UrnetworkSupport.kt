@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.telephony.TelephonyManager
 import android.util.Base64
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime
 import java.io.BufferedReader
 import java.io.File
@@ -93,7 +94,14 @@ object UrnetworkSupport {
         val token = runCatching { accountFile(context).readText().trim() }.getOrDefault("")
         if (token.isEmpty()) {
             LogBus.append("E/urnetwork account not made: exit ${out.code}, ${out.error}")
-            return out.error?.let { readable(it) } ?: "حساب ساخته نشد."
+            return out.error?.let { readable(it) } ?: trRuntime(
+                "Account creation failed.",
+                "حساب ساخته نشد.",
+                "تعذر إنشاء الحساب.",
+                "No se pudo crear la cuenta.",
+                "Не удалось создать аккаунт.",
+                "创建账户失败。",
+            )
         }
         out.lines.firstOrNull { it.startsWith("seed ") }?.removePrefix("seed ")?.trim()
             ?.takeIf { it.isNotEmpty() }?.let { phrase ->
@@ -115,11 +123,27 @@ object UrnetworkSupport {
      */
     fun restoreAccount(context: Context, phrase: String): String? {
         val words = phrase.trim().split(Regex("\\s+")).joinToString(" ")
-        if (words.isBlank()) return "عبارت بازیابی خالی است."
+        if (words.isBlank()) {
+            return trRuntime(
+                "Recovery phrase is empty.",
+                "عبارت بازیابی خالی است.",
+                "عبارة الاسترداد فارغة.",
+                "La frase de recuperación está vacía.",
+                "Фраза восстановления пуста.",
+                "恢复助记词为空。",
+            )
+        }
         val out = runOnce(context, listOf("-restore"), stdin = words, timeoutS = 100)
         val token = runCatching { accountFile(context).readText().trim() }.getOrDefault("")
         if (out.code != 0 || token.isEmpty() || out.error != null) {
-            return out.error?.let { readable(it) } ?: "این عبارت بازیابی پذیرفته نشد."
+            return out.error?.let { readable(it) } ?: trRuntime(
+                "Recovery phrase rejected.",
+                "این عبارت بازیابی پذیرفته نشد.",
+                "تم رفض عبارة الاسترداد.",
+                "Frase de recuperación rechazada.",
+                "Фраза восстановления отклонена.",
+                "该恢复助记词无效。",
+            )
         }
         runCatching {
             seedFile(context).apply {
@@ -159,7 +183,18 @@ object UrnetworkSupport {
             if (r.code == EXIT_LOGGED_OUT) {
                 return if (!retried && reauth(context)) api(context, what, retried = true) else ApiResult.SignedOut
             }
-            if (r.code != 0 || !out.isFile) return ApiResult.Failed(r.error?.let { readable(it) } ?: "پاسخی نیامد.")
+            if (r.code != 0 || !out.isFile) {
+                return ApiResult.Failed(
+                    r.error?.let { readable(it) } ?: trRuntime(
+                        "No response received.",
+                        "پاسخی نیامد.",
+                        "لم يصل أي رد.",
+                        "No se recibió respuesta.",
+                        "Ответ не получен.",
+                        "未收到响应。",
+                    ),
+                )
+            }
             return ApiResult.Ok(JSONObject(out.readText()))
         } catch (e: Exception) {
             return ApiResult.Failed(e.message ?: e.javaClass.simpleName)
@@ -174,7 +209,20 @@ object UrnetworkSupport {
     }
 
     private fun runOnceLocked(context: Context, args: List<String>, stdin: String?, timeoutS: Long): Once {
-        if (!isBinaryAvailable(context)) return Once(-1, emptyList(), "هستهٔ URnetwork در این نسخهٔ برنامه نیست.")
+        if (!isBinaryAvailable(context)) {
+            return Once(
+                -1,
+                emptyList(),
+                trRuntime(
+                    "URnetwork core is missing from this build.",
+                    "هستهٔ URnetwork در این نسخهٔ برنامه نیست.",
+                    "نواة URnetwork غير موجودة في هذا الإصدار.",
+                    "El núcleo URnetwork no está en esta compilación.",
+                    "Ядро URnetwork отсутствует в этой сборке.",
+                    "此版本缺少 URnetwork 核心。",
+                ),
+            )
+        }
         val dir = roleDir(context, "api")
         val lines = ArrayList<String>()
         var error: String? = null
@@ -209,7 +257,18 @@ object UrnetworkSupport {
             }.apply { isDaemon = true; start() }
             if (!process.waitFor(timeoutS, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
-                return Once(-1, lines, "URnetwork در زمان مقرر جواب نداد.")
+                return Once(
+                    -1,
+                    lines,
+                    trRuntime(
+                        "URnetwork timed out.",
+                        "URnetwork در زمان مقرر جواب نداد.",
+                        "انتهت مهلة URnetwork.",
+                        "URnetwork superó el tiempo de espera.",
+                        "URnetwork не ответил вовремя.",
+                        "URnetwork 响应超时。",
+                    ),
+                )
             }
             reader.join(2_000)
             Once(process.exitValue(), synchronized(lines) { lines.toList() }, error)
@@ -277,19 +336,60 @@ object UrnetworkSupport {
 
     private val FALLBACK_DNS = listOf("8.8.8.8", "1.1.1.1")
 
+    fun quotaExhaustedMessage(): String = trRuntime(
+        "URnetwork account data quota exhausted; refills at next cycle.",
+        "موجودی دادهٔ حساب URnetwork تمام شده است؛ با شروع دورهٔ بعد دوباره پر می‌شود.",
+        "نفدت حصة بيانات حساب URnetwork؛ تتجدد في الدورة التالية.",
+        "Cuota de datos de URnetwork agotada; se renueva en el próximo ciclo.",
+        "Лимит трафика URnetwork исчерпан; обновится в следующем периоде.",
+        "URnetwork 账户流量已用尽；将在下个周期刷新。",
+    )
+
     /** The core's own words for a failure, put in the user's language where they are known. */
     fun readable(error: String): String {
         val e = error.lowercase()
         return when {
-            e.contains("no account") -> "حساب URnetwork روی این گوشی نیست."
-            e.startsWith("auth") || e.contains("401") || e.contains("403") ->
-                "URnetwork ورود این حساب را دیگر نمی‌پذیرد؛ با عبارت بازیابی دوباره وارد شوید."
-            e.contains("client_limit") -> "حساب به سقف تعداد دستگاه‌های هم‌زمان رسیده است."
-            e.contains("upgrade_required") -> "طرح رایگان این حساب اجازهٔ دستگاه دیگری نمی‌دهد."
-            e.contains("insufficient") || e.contains("no_permission") ->
-                "موجودی دادهٔ حساب URnetwork تمام شده است؛ با شروع دورهٔ بعد دوباره پر می‌شود."
-            e.contains("no answer") || e.contains("timeout") || e.contains("deadline") ->
-                "سرور URnetwork از اینترنت شما جواب نداد."
+            e.contains("no account") -> trRuntime(
+                "No URnetwork account on this device.",
+                "حساب URnetwork روی این گوشی نیست.",
+                "لا يوجد حساب URnetwork على هذا الجهاز.",
+                "No hay cuenta URnetwork en este dispositivo.",
+                "На этом устройстве нет аккаунта URnetwork.",
+                "此设备上没有 URnetwork 账户。",
+            )
+            e.startsWith("auth") || e.contains("401") || e.contains("403") -> trRuntime(
+                "URnetwork no longer accepts this sign-in; restore using your recovery phrase.",
+                "URnetwork ورود این حساب را دیگر نمی‌پذیرد؛ با عبارت بازیابی دوباره وارد شوید.",
+                "لم يعد URnetwork يقبل تسجيل الدخول؛ استعده بعبارة الاسترداد.",
+                "URnetwork rechazó la sesión; entra con tu frase de recuperación.",
+                "URnetwork отклонил вход; войдите по фразе восстановления.",
+                "URnetwork 已拒绝此登录；请用恢复助记词重新登录。",
+            )
+            e.contains("client_limit") -> trRuntime(
+                "Concurrent device limit reached for this account.",
+                "حساب به سقف تعداد دستگاه‌های هم‌زمان رسیده است.",
+                "وصل الحساب إلى الحد الأقصى للأجهزة المتزامنة.",
+                "Límite de dispositivos simultáneos alcanzado.",
+                "Достигнут лимит одновременных устройств.",
+                "该账户已达到同时在线设备数量上限。",
+            )
+            e.contains("upgrade_required") -> trRuntime(
+                "Free plan allows no more devices on this account.",
+                "طرح رایگان این حساب اجازهٔ دستگاه دیگری نمی‌دهد.",
+                "الخطة المجانية لا تسمح بأجهزة إضافية.",
+                "El plan gratuito no permite más dispositivos.",
+                "Бесплатный тариф не позволяет добавить устройство.",
+                "免费版账户无法添加更多设备。",
+            )
+            e.contains("insufficient") || e.contains("no_permission") -> quotaExhaustedMessage()
+            e.contains("no answer") || e.contains("timeout") || e.contains("deadline") -> trRuntime(
+                "URnetwork server did not respond from your connection.",
+                "سرور URnetwork از اینترنت شما جواب نداد.",
+                "لم يستجب خادم URnetwork من اتصالك.",
+                "El servidor URnetwork no respondió desde tu red.",
+                "Сервер URnetwork не ответил.",
+                "URnetwork 服务器未响应您的连接。",
+            )
             else -> error
         }
     }

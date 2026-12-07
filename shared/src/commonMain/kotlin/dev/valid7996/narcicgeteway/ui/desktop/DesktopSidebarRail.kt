@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.domain.model.RunMode
@@ -72,6 +73,7 @@ import dev.valid7996.narcicgeteway.shared.resources.tile_logs_title
 import dev.valid7996.narcicgeteway.ui.navigation.NavConfig
 import dev.valid7996.narcicgeteway.ui.navigation.TopDestination
 import dev.valid7996.narcicgeteway.ui.theme.HarmonizedThemePalette
+import dev.valid7996.narcicgeteway.ui.theme.localizedTitle
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -109,18 +111,18 @@ fun DesktopSidebarRail(
     )
 
     val stateLabel = when (connectionState) {
-        ConnectionState.Connected -> "متصل و ایمن"
-        ConnectionState.Connecting -> "در حال برقراری..."
-        ConnectionState.Reconnecting -> "اتصال مجدد..."
-        ConnectionState.Disconnecting -> "در حال قطع..."
-        ConnectionState.Error -> "خطای اتصال"
-        ConnectionState.Idle -> "آماده اتصال"
+        ConnectionState.Connected -> tr("Connected & Secure", "متصل و ایمن", "متصل وآمن", "Conectado y seguro", "Подключено", "已安全连接")
+        ConnectionState.Connecting -> tr("Connecting...", "در حال برقراری...", "جارٍ الاتصال...", "Conectando...", "Подключение...", "正在连接...")
+        ConnectionState.Reconnecting -> tr("Reconnecting...", "اتصال مجدد...", "إعادة الاتصال...", "Reconectando...", "Переподключение...", "正在重连...")
+        ConnectionState.Disconnecting -> tr("Disconnecting...", "در حال قطع...", "جارٍ القطع...", "Desconectando...", "Отключение...", "正在断开...")
+        ConnectionState.Error -> tr("Connection Error", "خطای اتصال", "خطأ في الاتصال", "Error de conexión", "Ошибка", "连接错误")
+        ConnectionState.Idle -> tr("Ready to Connect", "آماده اتصال", "جاهز للاتصال", "Listo para conectar", "Готов к работе", "准备连接")
     }
 
     val modeLabel = when (settings.runMode) {
-        RunMode.SystemProxy -> "پروکسی سیستم"
-        RunMode.Vpn -> "تونل کامل VPN"
-        RunMode.ProxyOnly -> "پروکسی محلی"
+        RunMode.SystemProxy -> tr("System Proxy", "پروکسی سیستم", "وكيل النظام", "Proxy del sistema", "Системный прокси", "系统代理")
+        RunMode.Vpn -> tr("Full VPN Tunnel", "تونل کامل VPN", "نفق VPN الكامل", "Túnel VPN completo", "Полный VPN-туннель", "全局 VPN 隧道")
+        RunMode.ProxyOnly -> tr("Local Proxy", "پروکسی محلی", "وكيل محلي", "Proxy local", "Локальный прокси", "本地代理")
     }
 
     Row(modifier = modifier.width(232.dp).fillMaxHeight()) {
@@ -147,7 +149,7 @@ fun DesktopSidebarRail(
                     SidebarNavItem(
                         icon = Res.drawable.ic_home,
                         label = stringResource(Res.string.nav_home),
-                        subtitle = "کنترل و وضعیت زنده",
+                        subtitle = tr("Control & live status", "کنترل و وضعیت زنده", "التحكم والحالة المباشرة", "Control y estado en vivo", "Управление и статус", "控制与实时状态"),
                         selected = current == TopDestination.Home,
                         palette = palette,
                         isDark = isDark,
@@ -157,7 +159,11 @@ fun DesktopSidebarRail(
                         SidebarNavItem(
                             icon = Res.drawable.ic_dns,
                             label = stringResource(Res.string.nav_servers),
-                            subtitle = if (serverCount > 0) "$serverCount پیکربندی" else "ساب و سرورها",
+                            subtitle = if (serverCount > 0) {
+                                tr("$serverCount profiles", "$serverCount پیکربندی", "$serverCount ملفات", "$serverCount perfiles", "Профилей: $serverCount", "$serverCount 个节点")
+                            } else {
+                                tr("Subs & servers", "ساب و سرورها", "الاشتراكات والخوادم", "Subs y servidores", "Подписки и серверы", "订阅与服务器")
+                            },
                             selected = current == TopDestination.Servers,
                             palette = palette,
                             isDark = isDark,
@@ -168,7 +174,14 @@ fun DesktopSidebarRail(
                     SidebarNavItem(
                         icon = Res.drawable.ic_bolt,
                         label = stringResource(Res.string.nav_engines),
-                        subtitle = "ویندسکرایپ، فایرفاکس، URnetwork، تانل‌بیر",
+                        subtitle = tr(
+                            "Windscribe, Firefox, Argo, Tor",
+                            "ویندسکرایپ، فایرفاکس، آرگو، تور",
+                            "Windscribe وFirefox وArgo وTor",
+                            "Windscribe, Firefox, Argo, Tor",
+                            "Windscribe, Firefox, Argo, Tor",
+                            "Windscribe、Firefox、Argo、Tor",
+                        ),
                         selected = current == TopDestination.Engines,
                         palette = palette,
                         isDark = isDark,
@@ -177,7 +190,7 @@ fun DesktopSidebarRail(
                     SidebarNavItem(
                         icon = Res.drawable.ic_settings,
                         label = stringResource(Res.string.nav_settings),
-                        subtitle = "ظاهر، هسته و شبکه",
+                        subtitle = tr("Appearance, core & network", "ظاهر، هسته و شبکه", "المظهر والنواة والشبكة", "Apariencia, núcleo y red", "Вид, ядро и сеть", "外观、核心与网络"),
                         selected = current == TopDestination.Settings,
                         palette = palette,
                         isDark = isDark,
@@ -213,13 +226,17 @@ fun DesktopSidebarRail(
                             )
                             Column {
                                 Text(
-                                    text = if (isDark) "حالت شب (تاریک)" else "حالت روز (روشن)",
+                                    text = if (isDark) {
+                                        tr("Night mode (Dark)", "حالت شب (تاریک)", "الوضع الليلي (داكن)", "Modo noche (Oscuro)", "Ночной режим", "夜间模式 (深色)")
+                                    } else {
+                                        tr("Day mode (Light)", "حالت روز (روشن)", "الوضع النهاري (فاتح)", "Modo día (Claro)", "Дневной режим", "日间模式 (浅色)")
+                                    },
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = palette.ink,
                                     maxLines = 1,
                                 )
                                 Text(
-                                    text = palette.title,
+                                    text = palette.localizedTitle(),
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                     color = palette.subInk,
                                     maxLines = 1,
@@ -234,7 +251,7 @@ fun DesktopSidebarRail(
                                 .padding(horizontal = 7.dp, vertical = 3.dp),
                         ) {
                             Text(
-                                text = "تغییر",
+                                text = tr("Switch", "تغییر", "تبديل", "Cambiar", "Сменить", "切换"),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
                                 color = palette.accent,
                             )
@@ -285,7 +302,7 @@ fun DesktopSidebarRail(
                             )
                         }
                         Text(
-                            text = "حالت: $modeLabel",
+                            text = tr("Mode: $modeLabel", "حالت: $modeLabel", "الوضع: $modeLabel", "Modo: $modeLabel", "Режим: $modeLabel", "模式: $modeLabel"),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = palette.subInk,
                             maxLines = 1,

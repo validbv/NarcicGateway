@@ -1,6 +1,7 @@
 package dev.valid7996.narcicgeteway.domain.cloud
 
 import dev.valid7996.narcicgeteway.core.VpnManager
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.platform.httpJson
 import kotlinx.serialization.json.Json
@@ -33,7 +34,16 @@ class JvmCloudActions(
     ): Result<CloudAccount> = runCatching {
         val cleanToken = token.trim()
         val cleanEmail = email.trim()
-        require(cleanToken.isNotBlank()) { "توکن یا کلید API کلادفلر را وارد کنید" }
+        require(cleanToken.isNotBlank()) {
+            trRuntime(
+                en = "Enter Cloudflare API token or key",
+                fa = "توکن یا کلید API کلادفلر را وارد کنید",
+                ar = "أدخل رمز Cloudflare API أو المفتاح",
+                es = "Ingresa el token o clave API de Cloudflare",
+                ru = "Введите API-токен или ключ Cloudflare",
+                zh = "请输入 Cloudflare API Token 或密钥",
+            )
+        }
 
         val socksPort = activeProxyPort()
         val schemesToTry = if (cleanEmail.isBlank()) {
@@ -77,8 +87,23 @@ class JvmCloudActions(
 
         if (workingScheme == null || firstAccountId.isBlank()) {
             throw IllegalStateException(
-                lastErr?.message?.let { "احراز هویت Cloudflare ناموفق بود: $it" }
-                    ?: "حساب Cloudflare یا دسترسی آن تایید نشد؛ توکن یا ایمیل را بررسی کنید",
+                lastErr?.message?.let {
+                    trRuntime(
+                        en = "Cloudflare authentication failed: $it",
+                        fa = "احراز هویت Cloudflare ناموفق بود: $it",
+                        ar = "فشلت مصادقة Cloudflare: $it",
+                        es = "Falló la autenticación de Cloudflare: $it",
+                        ru = "Ошибка аутентификации Cloudflare: $it",
+                        zh = "Cloudflare 认证失败：$it",
+                    )
+                } ?: trRuntime(
+                    en = "Cloudflare account or permissions not verified; check token or email",
+                    fa = "حساب Cloudflare یا دسترسی آن تایید نشد؛ توکن یا ایمیل را بررسی کنید",
+                    ar = "تعذر التحقق من حساب Cloudflare أو صلاحياته؛ راجع الرمز أو البريد",
+                    es = "No se pudo verificar la cuenta de Cloudflare o sus permisos; revisa el token o correo",
+                    ru = "Не удалось подтвердить аккаунт Cloudflare или права доступа; проверьте токен или email",
+                    zh = "未能验证 Cloudflare 账号或权限；请检查 Token 或邮箱",
+                ),
             )
         }
 

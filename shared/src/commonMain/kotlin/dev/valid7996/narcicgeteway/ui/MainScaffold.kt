@@ -264,7 +264,7 @@ fun MainScaffold(
                                 Res.string.auto_title_for,
                                 dev.valid7996.narcicgeteway.ui.servers.autoSelectGroupLabel(p),
                             )
-                        } else p.name
+                        } else dev.valid7996.narcicgeteway.ui.format.localizedProfileName(p)
                     },
                     exitGeneration = autoSession?.takeIf { it.profileId == activeProfile?.id }?.exitGeneration ?: 0,
                     activeConfigDetail = activeProfile?.takeIf { it.isAutoSelect }?.let { p ->

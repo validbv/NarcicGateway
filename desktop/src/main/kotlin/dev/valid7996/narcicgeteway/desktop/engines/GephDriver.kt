@@ -16,6 +16,7 @@ import dev.valid7996.narcicgeteway.domain.geph.GephExitChoice
 import dev.valid7996.narcicgeteway.domain.geph.GephPlatformHooks
 import dev.valid7996.narcicgeteway.domain.geph.GephRun
 import dev.valid7996.narcicgeteway.domain.geph.GephRuntime
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeLatencyProbe
 import java.io.File
 import java.nio.file.Files
@@ -75,10 +76,28 @@ class GephDriver {
         if (!isAvailable()) error(GephEngineHost.MSG_MISSING_BINARY)
 
         val cred = GephEngineHost.credential() ?: run {
-            GephRuntime.setStatusDetail("در حال ساخت حساب رایگان Geph (فقط بار اول)...")
+            GephRuntime.setStatusDetail(
+                trRuntime(
+                    "Creating free Geph account (first time only)...",
+                    "در حال ساخت حساب رایگان Geph (فقط بار اول)...",
+                    "جارٍ إنشاء حساب Geph مجاني (للمرة الأولى فقط)...",
+                    "Creando cuenta gratuita de Geph (solo la primera vez)...",
+                    "Создание бесплатного аккаунта Geph (только первый раз)...",
+                    "正在创建免费 Geph 账户 (仅首次)...",
+                ),
+            )
             GephEngineHost.registerFree(
                 onProgress = { pct ->
-                    GephRuntime.setStatusDetail("در حال ساخت حساب رایگان Geph... $pct٪")
+                    GephRuntime.setStatusDetail(
+                        trRuntime(
+                            "Creating free Geph account... $pct%",
+                            "در حال ساخت حساب رایگان Geph... $pct٪",
+                            "جارٍ إنشاء حساب Geph مجاني... $pct%",
+                            "Creando cuenta gratuita de Geph... $pct%",
+                            "Создание аккаунта Geph... $pct%",
+                            "正在创建免费 Geph 账户... $pct%",
+                        ),
+                    )
                 },
             ).getOrThrow()
         }
@@ -136,7 +155,16 @@ class GephDriver {
                 }.toSet()
                 tunnelActive = true
                 GephEngineHost.liveControl = ctrl
-                GephRuntime.setStatusDetail("متصل به Geph · ${country.ifBlank { "auto" }} (${latency}ms)")
+                GephRuntime.setStatusDetail(
+                    trRuntime(
+                        "Connected to Geph · ${country.ifBlank { "auto" }} (${latency}ms)",
+                        "متصل به Geph · ${country.ifBlank { "auto" }} (${latency}ms)",
+                        "متصل بـ Geph · ${country.ifBlank { "auto" }} (${latency}ms)",
+                        "Conectado a Geph · ${country.ifBlank { "auto" }} (${latency}ms)",
+                        "Подключено к Geph · ${country.ifBlank { "auto" }} (${latency}мс)",
+                        "已连接 Geph · ${country.ifBlank { "auto" }} (${latency}ms)",
+                    ),
+                )
                 LogBus.append("I/GEPH desktop connected exit=$country ${latency}ms port=$socksPort")
                 return@runCatching socksPort
             }

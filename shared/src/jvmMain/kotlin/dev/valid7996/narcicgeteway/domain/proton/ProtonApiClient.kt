@@ -57,7 +57,16 @@ class JvmProtonActions(
 
     fun importWireGuardConf(confText: String, fileName: String? = null): Result<ProtonProfile> = runCatching {
         val parsed = ProtonBuiltInServers.parseWireGuardConf(confText, fallbackName = fileName)
-            ?: throw IllegalArgumentException("فایل .conf معتبر WireGuard Proton نبود")
+            ?: throw IllegalArgumentException(
+                dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "Not a valid Proton WireGuard .conf file",
+                    fa = "فایل .conf معتبر WireGuard Proton نبود",
+                    ar = "ملف .conf غير صالح لـ Proton WireGuard",
+                    es = "No es un archivo .conf válido de Proton WireGuard",
+                    ru = "Недопустимый файл .conf Proton WireGuard",
+                    zh = "不是有效的 Proton WireGuard .conf 文件",
+                ),
+            )
         repository.upsertProtonServers(listOf(parsed))
         parsed
     }
@@ -81,37 +90,62 @@ class JvmProtonActions(
                 if (!uid.isNullOrBlank()) add(uid.trim())
                 parseAuthUidsFromCookie(cookieHeader).forEach { if (it !in this) add(it) }
             }
-            require(uids.isNotEmpty()) { "سشن AUTH-* در کوکی یافت نشد؛ ابتدا وارد حساب Proton شوید" }
+            require(uids.isNotEmpty()) {
+                dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "AUTH-* session cookie not found; sign in to Proton first",
+                    fa = "سشن AUTH-* در کوکی یافت نشد؛ ابتدا وارد حساب Proton شوید",
+                    ar = "لم يتم العثور على جلسة AUTH-*؛ سجّل الدخول إلى Proton أولاً",
+                    es = "No se encontró la cookie de sesión AUTH-*; inicia sesión en Proton primero",
+                    ru = "Сессия AUTH-* не найдена в cookie; сначала войдите в Proton",
+                    zh = "未在 Cookie 中找到 AUTH-* 会话；请先登录 Proton",
+                )
+            }
 
             val socksPort = activeProxyPort()
             val cleanVersion = appVersion.trim().ifBlank { FALLBACK_VERSION }
 
             var foundUid: String? = null
+            var foundBaseApi = BASE_API
+            var foundCookies = cookieHeader
             var vpnResp: JsonObject? = null
             var lastErr: Throwable? = null
 
-            for (candidateUid in uids) {
-                val res = runCatching {
-                    apiGet("vpn/v2", candidateUid, cookieHeader, cleanVersion, userAgent, socksPort)
-                }
-                if (res.isSuccess) {
-                    foundUid = candidateUid
-                    vpnResp = res.getOrThrow()
-                    break
-                } else {
-                    lastErr = res.exceptionOrNull()
+            outer@ for (candidateUid in uids) {
+                val scopedCookies = cookieHeaderForUid(cookieHeader, candidateUid)
+                for (baseApi in API_BASES) {
+                    val res = runCatching {
+                        apiGet("vpn/v2", candidateUid, scopedCookies, cleanVersion, userAgent, socksPort, baseApi)
+                    }
+                    if (res.isSuccess) {
+                        foundUid = candidateUid
+                        foundBaseApi = baseApi
+                        foundCookies = scopedCookies
+                        vpnResp = res.getOrThrow()
+                        break@outer
+                    } else {
+                        lastErr = res.exceptionOrNull()
+                    }
                 }
             }
 
             val activeUid = foundUid
-                ?: throw IllegalStateException(lastErr?.message ?: "نشست Proton منقضی شده است؛ دوباره وارد شوید")
+                ?: throw IllegalStateException(
+                    lastErr?.message ?: dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Proton session expired; please sign in again",
+                        fa = "نشست Proton منقضی شده است؛ دوباره وارد شوید",
+                        ar = "انتهت صلاحية جلسة Proton؛ يرجى تسجيل الدخول مجدداً",
+                        es = "La sesión de Proton ha caducado; vuelve a iniciar sesión",
+                        ru = "Сессия Proton истекла; войдите заново",
+                        zh = "Proton 会话已过期；请重新登录",
+                    ),
+                )
             val maxTier = vpnResp?.obj("VPN")?.int("MaxTier") ?: 0
             val flags = runCatching {
-                apiGet("vpn/v2/clientconfig", activeUid, cookieHeader, cleanVersion, userAgent, socksPort)
+                apiGet("vpn/v2/clientconfig", activeUid, foundCookies, cleanVersion, userAgent, socksPort, foundBaseApi)
                     .obj("FeatureFlags")
             }.getOrNull()
 
-            val logicalsResp = apiGet("vpn/v1/logicals?WithIpV6=1", activeUid, cookieHeader, cleanVersion, userAgent, socksPort)
+            val logicalsResp = apiGet("vpn/v1/logicals?WithIpV6=1", activeUid, foundCookies, cleanVersion, userAgent, socksPort, foundBaseApi)
             val logicals = logicalsResp.arr("LogicalServers") ?: JsonArray(emptyList())
             val v6Map = extractV6Map(logicals)
 
@@ -132,14 +166,41 @@ class JvmProtonActions(
                     it.copy(
                         ipv6ByIpv4 = it.ipv6ByIpv4 + v6Map,
                         lastSyncedAt = now,
-                        signedInLabel = "حساب Proton ($total سرور)",
+                        signedInLabel = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                            en = "Proton Account ($total servers)",
+                            fa = "حساب Proton ($total سرور)",
+                            ar = "حساب Proton ($total خوادم)",
+                            es = "Cuenta Proton ($total servidores)",
+                            ru = "Аккаунт Proton ($total серверов)",
+                            zh = "Proton 账户 ($total 台服务器)",
+                        ),
                     )
                 }
-                return@runCatching ProtonTakeOutcome(0, total, "همه سرورهای رایگان Proton از قبل همگام بودند")
+                return@runCatching ProtonTakeOutcome(
+                    0,
+                    total,
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "All free Proton servers are already synced",
+                        fa = "همه سرورهای رایگان Proton از قبل همگام بودند",
+                        ar = "جميع خوادم Proton المجانية متزامنة بالفعل",
+                        es = "Todos los servidores gratuitos de Proton ya están sincronizados",
+                        ru = "Все бесплатные серверы Proton уже синхронизированы",
+                        zh = "所有免费 Proton 服务器均已同步",
+                    ),
+                )
             }
 
             val firstPick = picks.firstOrNull()
-                ?: throw IllegalStateException("سرور فعالی برای این حساب Proton پیدا نشد")
+                ?: throw IllegalStateException(
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "No active server found for this Proton account",
+                        fa = "سرور فعالی برای این حساب Proton پیدا نشد",
+                        ar = "لم يتم العثور على خادم نشط لحساب Proton هذا",
+                        es = "No se encontró ningún servidor activo para esta cuenta Proton",
+                        ru = "Для этого аккаунта Proton не найдено активных серверов",
+                        zh = "未找到此 Proton 账户的可用服务器",
+                    ),
+                )
 
             val activeKey = curKey ?: run {
                 val kp = generateProtonKeyPair()
@@ -149,7 +210,7 @@ class JvmProtonActions(
                     put("DeviceName", ProtonBuiltInServers.DEVICE_NAME)
                     put("Features", buildFeaturesJson(flags, firstPick))
                 }.toString()
-                val certRes = apiPost("vpn/v1/certificate", activeUid, cookieHeader, cleanVersion, userAgent, certBody, socksPort)
+                val certRes = apiPost("vpn/v1/certificate", activeUid, foundCookies, cleanVersion, userAgent, certBody, socksPort, foundBaseApi)
                 ProtonAccountKey(
                     privateKey = Base64.getEncoder().encodeToString(kp.x25519Private),
                     expiresAt = certRes["ExpirationTime"]?.jsonPrimitive?.longOrNull ?: 0L,
@@ -182,14 +243,28 @@ class JvmProtonActions(
                 it.copy(
                     accountKey = activeKey,
                     ipv6ByIpv4 = it.ipv6ByIpv4 + v6Map,
-                    signedInLabel = "حساب Proton ($totalCount سرور)",
+                    signedInLabel = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Proton Account ($totalCount servers)",
+                        fa = "حساب Proton ($totalCount سرور)",
+                        ar = "حساب Proton ($totalCount خوادم)",
+                        es = "Cuenta Proton ($totalCount servidores)",
+                        ru = "Аккаунт Proton ($totalCount серверов)",
+                        zh = "Proton 账户 ($totalCount 台服务器)",
+                    ),
                     lastSyncedAt = now,
                 )
             }
             ProtonTakeOutcome(
                 addedOrUpdated = addedCount,
                 totalCount = totalCount,
-                messageFa = "$totalCount سرور رایگان Proton همگام‌سازی شد",
+                messageFa = dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "Synced $totalCount free Proton server(s)",
+                    fa = "$totalCount سرور رایگان Proton همگام‌سازی شد",
+                    ar = "تمت مزامنة $totalCount خادم Proton مجاني",
+                    es = "Se sincronizaron $totalCount servidor(es) gratuitos de Proton",
+                    ru = "Синхронизировано $totalCount бесплатных серверов Proton",
+                    zh = "已同步 $totalCount 台免费 Proton 服务器",
+                ),
             )
         } catch (e: Exception) {
             LogBus.append("W/ProtonSync failed: ${e.message}")
@@ -206,7 +281,8 @@ class JvmProtonActions(
         version: String,
         ua: String,
         socksPort: Int?,
-    ): JsonObject = executeApi("GET", path, uid, cookies, version, ua, null, socksPort)
+        baseApi: String = BASE_API,
+    ): JsonObject = executeApi("GET", path, uid, cookies, version, ua, null, socksPort, baseApi)
 
     private suspend fun apiPost(
         path: String,
@@ -216,7 +292,8 @@ class JvmProtonActions(
         ua: String,
         body: String,
         socksPort: Int?,
-    ): JsonObject = executeApi("POST", path, uid, cookies, version, ua, body, socksPort)
+        baseApi: String = BASE_API,
+    ): JsonObject = executeApi("POST", path, uid, cookies, version, ua, body, socksPort, baseApi)
 
     private suspend fun executeApi(
         method: String,
@@ -227,6 +304,7 @@ class JvmProtonActions(
         ua: String,
         body: String?,
         socksPort: Int?,
+        baseApi: String = BASE_API,
     ): JsonObject {
         val headers = buildMap {
             put("x-pm-uid", uid)
@@ -238,7 +316,7 @@ class JvmProtonActions(
         }
         val res = httpJson(
             method = method,
-            url = "$BASE_API/$path",
+            url = "$baseApi/$path",
             headers = headers,
             body = body,
             connectTimeoutMs = 20_000,
@@ -246,7 +324,7 @@ class JvmProtonActions(
             socksPort = socksPort,
         )
         val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
-            ?: throw IllegalStateException("پاسخ نامعتبر از سرور Proton")
+            ?: throw IllegalStateException("Invalid Proton server response (HTTP ${res.code})")
         val code = obj["Code"]?.jsonPrimitive?.intOrNull ?: 0
         if (code != 1000 && code != 1001) {
             val errMsg = obj.str("Error").ifBlank { "HTTP ${res.code} (code $code)" }
@@ -363,10 +441,29 @@ class JvmProtonActions(
 
     fun parseAuthUidsFromCookie(cookieHeader: String): List<String> =
         cookieHeader.split(';')
-            .map { it.trim().substringBefore('=') }
+            .map { it.trim().substringBefore('=').trim() }
             .filter { it.startsWith("AUTH-") && it.length > 5 }
             .map { it.removePrefix("AUTH-") }
             .distinct()
+
+    fun cookieHeaderForUid(cookieHeader: String, targetUid: String): String {
+        val byName = LinkedHashMap<String, String>()
+        cookieHeader.split(';').forEach { rawPart ->
+            val part = rawPart.trim()
+            val eq = part.indexOf('=')
+            if (eq <= 0) return@forEach
+            val name = part.substring(0, eq).trim()
+            val keep = when {
+                name.startsWith("AUTH-") -> name == "AUTH-$targetUid"
+                name.startsWith("REFRESH-") -> name == "REFRESH-$targetUid"
+                else -> true
+            }
+            if (keep && !byName.containsKey(name)) {
+                byName[name] = part
+            }
+        }
+        return byName.values.joinToString("; ")
+    }
 
     private fun activeProxyPort(): Int? =
         if (VpnManager.deviceVpnActive() || VpnManager.status.value.state == ConnectionState.Connected) {
@@ -390,6 +487,10 @@ class JvmProtonActions(
 
     companion object {
         private const val BASE_API = "https://account.protonvpn.com/api"
+        private val API_BASES = listOf(
+            "https://account.protonvpn.com/api",
+            "https://account.proton.me/api",
+        )
         private const val CLIENT_ID = "web-vpn-settings"
         const val FALLBACK_VERSION = "5.0.421.0"
         private const val DEFAULT_UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/128.0 Mobile Safari/537.36"

@@ -258,7 +258,7 @@ object PingService {
         val targets = profiles.filterNot {
             ((it.isManagedTunnel && !it.isSingBoxConfig && !it.isSniSpoof && !it.isNoRootSniSpoof &&
                 !it.isMhrvRelay && !it.isSstp && !it.isDnsBasedTunnel && !it.isIkev2 &&
-                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork || it.isTunnelBear || it.isWindscribe || it.isGeph || it.isWarp
+                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork || it.isTunnelBear || it.isWindscribe || it.isGeph || it.isWarp || it.isProton || it.isArgo
         }
         val aetherTargets = profiles.filter { it.isAether }
         val narcissusTargets = profiles.filter { it.isNarcissus }
@@ -267,12 +267,16 @@ object PingService {
         val windscribeTargets = profiles.filter { it.isWindscribe }
         val gephTargets = profiles.filter { it.isGeph }
         val warpTargets = profiles.filter { it.isWarp }
+        val protonTargets = profiles.filter { it.isProton }
+        val argoTargets = profiles.filter { it.isArgo }
         val aetherPermits = Semaphore(1)
         val tunnelBearPermits = Semaphore(TUNNELBEAR_PROBE_CONCURRENCY)
         val windscribePermits = Semaphore(3)
         val gephPermits = Semaphore(1)
         val warpPermits = Semaphore(1)
-        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size + gephTargets.size + warpTargets.size
+        val protonPermits = Semaphore(minOf(realPermits, 3))
+        val argoPermits = Semaphore(minOf(realPermits, 4))
+        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size + gephTargets.size + warpTargets.size + protonTargets.size + argoTargets.size
         var done = 0
         val doneLock = Semaphore(1)
         onProgress(0, total)
@@ -314,6 +318,66 @@ object PingService {
                         val ms = warpPermits.withPermit { warpDelay(profile, url) }
                         onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
                         doneLock.withPermit { onProgress(++done, total) }
+                    }
+                }
+                val protonJobs = protonTargets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        val ms = protonPermits.withPermit { protonDelay(profile, url) }
+                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
+                    }
+                }
+                val argoBatch = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.probeBatchAction
+                val argoJobs = if (argoTargets.isEmpty()) {
+                    emptyList()
+                } else if (argoBatch != null) {
+                    listOf(
+                        launch(Dispatchers.IO) {
+                            val byEndpointId = HashMap<String, MutableList<VpnProfile>>()
+                            val unparsed = ArrayList<VpnProfile>()
+                            for (profile in argoTargets) {
+                                val ep = profile.argoSettings()
+                                if (ep != null) {
+                                    byEndpointId.getOrPut(ep.endpointId) { ArrayList() }.add(profile)
+                                } else {
+                                    unparsed += profile
+                                }
+                            }
+                            for (profile in unparsed) {
+                                onResult(profile.id, FAILED_PING, profile.countryCode)
+                                doneLock.withPermit { onProgress(++done, total) }
+                            }
+                            val endpoints = byEndpointId.values.mapNotNull { it.firstOrNull()?.argoSettings() }
+                            if (endpoints.isNotEmpty()) {
+                                val resolved = java.util.Collections.synchronizedSet(HashSet<String>())
+                                argoBatch(endpoints) { epId, ms, cc ->
+                                    val list = byEndpointId[epId].orEmpty()
+                                    if (list.isNotEmpty() && resolved.add(epId)) {
+                                        val latency = if (ms > 0L) ms.toInt() else FAILED_PING
+                                        for (vp in list) {
+                                            onResult(vp.id, latency, cc.ifBlank { vp.countryCode.orEmpty() }.ifBlank { null })
+                                            doneLock.withPermit { onProgress(++done, total) }
+                                        }
+                                    }
+                                }
+                                for ((epId, list) in byEndpointId) {
+                                    if (epId !in resolved) {
+                                        for (vp in list) {
+                                            onResult(vp.id, FAILED_PING, vp.countryCode)
+                                            doneLock.withPermit { onProgress(++done, total) }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                    )
+                } else {
+                    argoTargets.map { profile ->
+                        launch(Dispatchers.IO) {
+                            val ms = argoPermits.withPermit { argoDelay(profile) }
+                            onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                            doneLock.withPermit { onProgress(++done, total) }
+                        }
                     }
                 }
                 val narcissusJobs = if (narcissusTargets.isEmpty()) {
@@ -378,7 +442,7 @@ object PingService {
                         }
                     }
                 }
-                (aetherJobs + narcissusJobs + urnetworkJobs + tunnelBearJobs + windscribeJobs + gephJobs + warpJobs + targetJobs).joinAll()
+                (aetherJobs + narcissusJobs + urnetworkJobs + tunnelBearJobs + windscribeJobs + gephJobs + warpJobs + protonJobs + argoJobs + targetJobs).joinAll()
             }
         } finally {
             batchLease?.invoke()
@@ -618,6 +682,7 @@ object PingService {
         if (effective.isOutline) return outlineDelay(effective, url)
         if (effective.isProton) return protonDelay(effective, url)
         if (effective.isArgo) return argoDelay(effective)
+        if (effective.isTor) return -1L
         if (effective.isOpenVpn) {
             val config = runCatching { effective.toXrayConfigJson(forSpeedtest = true) }.getOrNull()
             // A request through the real core is the answer; a port that happens to be open is not.

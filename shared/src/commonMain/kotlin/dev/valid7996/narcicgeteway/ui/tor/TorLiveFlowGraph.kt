@@ -50,15 +50,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.valid7996.narcicgeteway.domain.i18n.tr
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.tor.TorFlowBranch
 import dev.valid7996.narcicgeteway.domain.tor.TorFlowStage
 import dev.valid7996.narcicgeteway.domain.tor.TorFlowStageId
@@ -80,28 +80,28 @@ private fun TorFlowState.tone(): Color = when (this) {
     TorFlowState.SKIPPED, TorFlowState.PENDING -> FlowPending
 }
 
-private fun TorFlowState.label(rtl: Boolean): String = when (this) {
-    TorFlowState.DONE -> if (rtl) "انجام شد" else "done"
-    TorFlowState.RUNNING -> if (rtl) "در حال اجرا" else "running"
-    TorFlowState.FAILED -> if (rtl) "ناموفق" else "failed"
-    TorFlowState.SKIPPED -> if (rtl) "رد شد" else "skipped"
-    TorFlowState.PENDING -> if (rtl) "در انتظار" else "waiting"
+private fun TorFlowState.label(): String = when (this) {
+    TorFlowState.DONE -> trRuntime("done", "انجام شد", "تم", "hecho", "готово", "完成")
+    TorFlowState.RUNNING -> trRuntime("running", "در حال اجرا", "قيد التشغيل", "en ejecución", "выполняется", "运行中")
+    TorFlowState.FAILED -> trRuntime("failed", "ناموفق", "فشل", "falló", "ошибка", "失败")
+    TorFlowState.SKIPPED -> trRuntime("skipped", "رد شد", "تم التخطي", "omitido", "пропущено", "已跳过")
+    TorFlowState.PENDING -> trRuntime("waiting", "در انتظار", "قيد الانتظار", "en espera", "ожидание", "等待中")
 }
 
-private fun TorFlowStageId.title(rtl: Boolean): String = when (this) {
-    TorFlowStageId.ARCH -> if (rtl) "بررسی معماری" else "Architecture"
-    TorFlowStageId.POOL -> if (rtl) "مخزن پل‌ها" else "Bridge pool"
-    TorFlowStageId.SCAN -> if (rtl) "پیش‌اسکن HTTP 101" else "WebTunnel HTTP 101 probe"
-    TorFlowStageId.BATCH -> if (rtl) "دسته پل" else "Bridge batch"
-    TorFlowStageId.FRAGMENT -> if (rtl) "پروکسی فرگمنت ClientHello" else "ClientHello fragment"
-    TorFlowStageId.PT -> if (rtl) "اجرای WebTunnel" else "WebTunnel PT launch"
-    TorFlowStageId.HANDSHAKE -> if (rtl) "دست‌دهی TLS" else "TLS handshake"
-    TorFlowStageId.DIRECTORY -> if (rtl) "کانسنسوس دایرکتوری" else "Directory / consensus"
-    TorFlowStageId.BOOTSTRAP -> if (rtl) "بوت‌استرپ Tor" else "Bootstrap"
-    TorFlowStageId.CIRCUITS -> if (rtl) "ساخت مدارها" else "Circuits"
-    TorFlowStageId.TUN -> if (rtl) "مسیر تونل" else "Tunnel bridge"
-    TorFlowStageId.THROUGHPUT -> if (rtl) "تست سرعت" else "Throughput test"
-    TorFlowStageId.WATCHDOG -> if (rtl) "نگهبان مدار" else "Watchdog"
+private fun TorFlowStageId.title(): String = when (this) {
+    TorFlowStageId.ARCH -> trRuntime("Architecture", "بررسی معماری", "فحص المعمارية", "Arquitectura", "Архитектура", "架构检查")
+    TorFlowStageId.POOL -> trRuntime("Bridge pool", "مخزن پل‌ها", "مخزن الجسور", "Grupo de puentes", "Пул мостов", "网桥池")
+    TorFlowStageId.SCAN -> trRuntime("WebTunnel HTTP 101 probe", "پیش‌اسکن HTTP 101", "فحص HTTP 101", "Sonda HTTP 101", "Зонд HTTP 101", "HTTP 101 探测")
+    TorFlowStageId.BATCH -> trRuntime("Bridge batch", "دسته پل", "دفعة الجسور", "Lote de puentes", "Пакет мостов", "网桥批次")
+    TorFlowStageId.FRAGMENT -> trRuntime("ClientHello fragment", "پروکسی فرگمنت ClientHello", "تجزئة ClientHello", "Fragmento ClientHello", "Фрагмент ClientHello", "ClientHello 分片")
+    TorFlowStageId.PT -> trRuntime("WebTunnel PT launch", "اجرای WebTunnel", "تشغيل WebTunnel", "Inicio WebTunnel PT", "Запуск WebTunnel PT", "启动 WebTunnel PT")
+    TorFlowStageId.HANDSHAKE -> trRuntime("TLS handshake", "دست‌دهی TLS", "مصافحة TLS", "Saludo TLS", "Рукопожатие TLS", "TLS 握手")
+    TorFlowStageId.DIRECTORY -> trRuntime("Directory / consensus", "کانسنسوس دایرکتوری", "دليل الشبكة / الإجماع", "Directorio / consenso", "Каталог / консенсус", "目录 / 共识")
+    TorFlowStageId.BOOTSTRAP -> trRuntime("Bootstrap", "بوت‌استرپ Tor", "تمهيد Tor", "Arranque", "Инициализация", "引导加载")
+    TorFlowStageId.CIRCUITS -> trRuntime("Circuits", "ساخت مدارها", "بناء المسارات", "Circuitos", "Цепочки", "电路建立")
+    TorFlowStageId.TUN -> trRuntime("Tunnel bridge", "مسیر تونل", "جسر النفق", "Puente de túnel", "Туннельный мост", "隧道桥接")
+    TorFlowStageId.THROUGHPUT -> trRuntime("Throughput test", "تست سرعت", "اختبار السرعة", "Prueba de rendimiento", "Тест скорости", "吞吐测试")
+    TorFlowStageId.WATCHDOG -> trRuntime("Watchdog", "نگهبان مدار", "مراقب المسار", "Supervisor", "Сторожевой таймер", "守护监控")
 }
 
 @Composable
@@ -111,13 +111,28 @@ internal fun TorLiveFlowButton(
     onClick: () -> Unit,
 ) {
     val snap by TorLiveFlow.snapshot.collectAsStateWithLifecycle()
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val anyRunning = snap.stages.values.any { it.state == TorFlowState.RUNNING }
     val doneCount = snap.stages.values.count { it.state == TorFlowState.DONE }
+    val runningText = tr(
+        "Running · ${snap.percent}%",
+        "در حال اجرا · ${snap.percent}%",
+        "قيد التشغيل · ${snap.percent}%",
+        "En ejecución · ${snap.percent}%",
+        "Выполняется · ${snap.percent}%",
+        "运行中 · ${snap.percent}%",
+    )
+    val defaultText = tr(
+        "Live Tor / WebTunnel graph",
+        "مسیر زندهٔ اتصال WebTunnel",
+        "مسار اتصال WebTunnel المباشر",
+        "Gráfico en vivo Tor / WebTunnel",
+        "Граф Tor / WebTunnel в реальном времени",
+        "Tor / WebTunnel 实时链路图",
+    )
     val statusText = when {
-        anyRunning -> if (rtl) "در حال اجرا · ${snap.percent}%" else "Running · ${snap.percent}%"
+        anyRunning -> runningText
         snap.bridge.isNotBlank() -> "${snap.bridge} · $doneCount/${snap.stages.size}"
-        else -> if (rtl) "مسیر زندهٔ اتصال WebTunnel" else "Live Tor / WebTunnel graph"
+        else -> defaultText
     }
     Surface(
         onClick = onClick,
@@ -135,7 +150,7 @@ internal fun TorLiveFlowButton(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = if (rtl) "مسیر زنده (Live Flow)" else "Live Flow",
+                    text = tr("Live Flow", "مسیر زنده (Live Flow)", "المسار المباشر", "Flujo en vivo", "Живой поток", "实时链路"),
                     color = palette.textPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -149,7 +164,7 @@ internal fun TorLiveFlowButton(
                 )
             }
             Text(
-                text = if (rtl) "نمایش" else "Open",
+                text = tr("Open", "نمایش", "فتح", "Abrir", "Открыть", "打开"),
                 color = accent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -166,7 +181,6 @@ internal fun TorLiveFlowDialog(
     onDismissRequest: () -> Unit,
 ) {
     if (!visible) return
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val snap by TorLiveFlow.snapshot.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val running = snap.stages.values.any { it.state == TorFlowState.RUNNING }
@@ -198,20 +212,27 @@ internal fun TorLiveFlowDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (rtl) "مسیر زنده WebTunnel و Tor" else "Tor + WebTunnel Live Flow",
+                            text = tr(
+                                "Tor + WebTunnel Live Flow",
+                                "مسیر زنده WebTunnel و Tor",
+                                "مسار Tor + WebTunnel المباشر",
+                                "Flujo en vivo Tor + WebTunnel",
+                                "Живой поток Tor + WebTunnel",
+                                "Tor + WebTunnel 实时链路",
+                            ),
                             color = palette.textPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                         )
                         val meta = buildString {
-                            append(if (rtl) "مرحله " else "Bootstrap ")
+                            append(tr("Bootstrap ", "مرحله ", "التمهيد ", "Arranque ", "Инициализация ", "引导 "))
                             append("${snap.percent}%")
                             if (snap.bridge.isNotBlank()) append(" · ${snap.bridge}")
                         }
                         Text(meta, color = accent, fontSize = 12.sp)
                     }
                     TextButton(onClick = onDismissRequest) {
-                        Text(if (rtl) "بستن" else "Close")
+                        Text(tr("Close", "بستن", "إغلاق", "Cerrar", "Закрыть", "关闭"))
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -229,14 +250,20 @@ internal fun TorLiveFlowDialog(
                             stage = stage,
                             isLast = idx == order.lastIndex,
                             now = now,
-                            rtl = rtl,
                             palette = palette,
                         )
                     }
                     if (snap.branches.isNotEmpty()) {
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = if (rtl) "مسیرهای جایگزین و تلاش مجدد" else "Fallback Branches",
+                            text = tr(
+                                "Fallback Branches",
+                                "مسیرهای جایگزین و تلاش مجدد",
+                                "الفروع الاحتياطية",
+                                "Ramas de respaldo",
+                                "Резервные ветви",
+                                "备用分支",
+                            ),
                             color = palette.textPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -258,7 +285,6 @@ private fun TorFlowNode(
     stage: TorFlowStage,
     isLast: Boolean,
     now: Long,
-    rtl: Boolean,
     palette: NaturalPalette,
 ) {
     val motion = LocalMotionPolicy.current
@@ -310,7 +336,7 @@ private fun TorFlowNode(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stage.id.title(rtl),
+                    text = stage.id.title(),
                     color = palette.textPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
@@ -318,7 +344,7 @@ private fun TorFlowNode(
                 )
                 Text(
                     text = buildString {
-                        append(stage.state.label(rtl))
+                        append(stage.state.label())
                         if (timeLabel.isNotBlank()) append(" · $timeLabel")
                     },
                     color = tone,

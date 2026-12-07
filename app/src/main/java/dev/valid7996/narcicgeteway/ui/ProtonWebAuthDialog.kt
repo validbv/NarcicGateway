@@ -62,6 +62,8 @@ import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
 import dev.valid7996.narcicgeteway.core.VpnManager
+import dev.valid7996.narcicgeteway.domain.i18n.tr
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers
 import dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime
@@ -77,6 +79,25 @@ import kotlin.coroutines.resume
 
 private val PROTON_VERSION_REGEX = Regex("""^\d+(\.\d+){1,3}$""")
 private val PROTON_SIGN_IN_STEPS = listOf("login", "signup", "reset", "forgot", "authorize", "verify", "recovery")
+
+internal val PROTON_COOKIE_QUERY_URLS = listOf(
+    "https://account.protonvpn.com/api",
+    "https://account.protonvpn.com/api/vpn/v2",
+    "https://account.protonvpn.com/api/auth/v4",
+    "https://account.protonvpn.com/api/core/v4",
+    "https://account.protonvpn.com/",
+    "https://account.proton.me/api",
+    "https://account.proton.me/api/vpn/v2",
+    "https://account.proton.me/api/auth/v4",
+    "https://account.proton.me/api/core/v4",
+    "https://account.proton.me/",
+    "https://vpn.proton.me/api",
+    "https://vpn.proton.me/",
+    "https://protonvpn.com/api",
+    "https://protonvpn.com/",
+    "https://proton.me/api",
+    "https://proton.me/",
+)
 
 private const val PROTON_TOKEN_PLACEHOLDER = "__NRG_PROTON_TOKEN__"
 
@@ -118,10 +139,38 @@ fun ProtonWebAuthDialog() {
     var busySync by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var currentUrl by remember { mutableStateOf(ProtonBuiltInServers.SIGN_IN_URL) }
+    var visitedUrl by remember { mutableStateOf(ProtonBuiltInServers.SIGN_IN_URL) }
     var appliedSocksPort by remember { mutableStateOf<Int?>(null) }
     var proxyInitialized by remember { mutableStateOf(false) }
     var autoAttempted by remember { mutableStateOf(false) }
     val bridgeToken = remember { UUID.randomUUID().toString() }
+
+    fun importConfOnMain(confText: String, fileName: String?) {
+        scope.launch(Dispatchers.Main) {
+            val imp = ProtonRuntime.importConfAction ?: return@launch
+            imp(confText, fileName?.ifBlank { null })
+                .onSuccess { p ->
+                    statusBanner = trRuntime(
+                        en = "Profile ${p.logicalName} saved from browser download",
+                        fa = "پروفایل ${p.logicalName} از دانلود مرورگر ذخیره شد",
+                        ar = "تم حفظ ملف ${p.logicalName} من تنزيل المتصفح",
+                        es = "Perfil ${p.logicalName} guardado desde la descarga",
+                        ru = "Профиль ${p.logicalName} сохранён из загрузки браузера",
+                        zh = "已从浏览器下载保存配置文件 ${p.logicalName}",
+                    )
+                    platform.toast(
+                        trRuntime(
+                            en = "Profile ${p.logicalName} added",
+                            fa = "پروفایل ${p.logicalName} اضافه شد",
+                            ar = "تمت إضافة ملف ${p.logicalName}",
+                            es = "Perfil ${p.logicalName} añadido",
+                            ru = "Профиль ${p.logicalName} добавлен",
+                            zh = "已添加配置文件 ${p.logicalName}",
+                        ),
+                    )
+                }
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -162,23 +211,24 @@ fun ProtonWebAuthDialog() {
         if (busySync) return
         val take = ProtonRuntime.takeFromCookiesAction ?: return
         val cm = CookieManager.getInstance()
-        val combined = listOfNotNull(
-            cm.getCookie("https://account.protonvpn.com"),
-            cm.getCookie("https://account.proton.me"),
-            cm.getCookie("https://protonvpn.com"),
-        ).flatMap { it.split(';') }
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .joinToString("; ")
+        runCatching { cm.flush() }
+        val activeUrl = view.url?.takeIf { it.startsWith("http") } ?: currentUrl
+        val combined = collectProtonCookies(cm, activeUrl)
+        val uid = readWebUid(view)
         if (!combined.contains("AUTH-")) {
-            errorBanner = "ابتدا وارد حساب Proton شوید تا نشست فعال شود"
+            errorBanner = trRuntime(
+                en = "Sign in to Proton first so session activates",
+                fa = "ابتدا وارد حساب Proton شوید تا نشست فعال شود",
+                ar = "سجّل الدخول إلى Proton أولاً لتفعيل الجلسة",
+                es = "Inicia sesión en Proton primero para activar la sesión",
+                ru = "Сначала войдите в Proton, чтобы активировать сессию",
+                zh = "请先登录 Proton 账号以激活会话",
+            )
             return
         }
         busySync = true
         errorBanner = null
         try {
-            val uid = readWebUid(view)
             val appVer = readWebSentryVersion(view).ifBlank { "5.0.421.0" }
             val ua = view.settings.userAgentString.orEmpty().ifBlank { "Mozilla/5.0" }
             take(uid, combined, appVer, ua)
@@ -191,25 +241,37 @@ fun ProtonWebAuthDialog() {
                     }
                 }
                 .onFailure { err ->
-                    errorBanner = err.message ?: "خطا در دریافت سرورهای Proton"
+                    errorBanner = err.message ?: trRuntime(
+                        en = "Failed to fetch Proton servers",
+                        fa = "خطا در دریافت سرورهای Proton",
+                        ar = "فشل جلب خوادم Proton",
+                        es = "Error al obtener los servidores de Proton",
+                        ru = "Ошибка получения серверов Proton",
+                        zh = "获取 Proton 服务器失败",
+                    )
                 }
         } finally {
             busySync = false
         }
     }
 
-    LaunchedEffect(open, progress) {
+    LaunchedEffect(open, progress, visitedUrl) {
         if (!open || autoAttempted || busySync || progress < 100) return@LaunchedEffect
-        delay(1800)
         val w = webViewRef ?: return@LaunchedEffect
-        val currentUrl = w.url.orEmpty()
-        val path = runCatching { Uri.parse(currentUrl).path.orEmpty().lowercase() }.getOrDefault("")
+        val activeUrl = w.url?.takeIf { it.startsWith("http") } ?: visitedUrl
+        val path = runCatching { Uri.parse(activeUrl).path.orEmpty().lowercase() }.getOrDefault("")
+        if (PROTON_SIGN_IN_STEPS.any { path.contains(it) }) return@LaunchedEffect
         val cm = CookieManager.getInstance()
-        val hasAuth = (cm.getCookie("https://account.protonvpn.com").orEmpty() +
-            cm.getCookie("https://account.proton.me").orEmpty()).contains("AUTH-")
-        if (hasAuth && PROTON_SIGN_IN_STEPS.none { path.contains(it) }) {
-            autoAttempted = true
-            runCookieTake(w, closeOnSuccess = true)
+        for (waitMs in longArrayOf(700L, 1400L)) {
+            delay(waitMs)
+            if (autoAttempted || busySync) return@LaunchedEffect
+            runCatching { cm.flush() }
+            val cookies = collectProtonCookies(cm, activeUrl)
+            if (cookies.contains("AUTH-")) {
+                autoAttempted = true
+                runCookieTake(w, closeOnSuccess = true)
+                return@LaunchedEffect
+            }
         }
     }
 
@@ -241,13 +303,20 @@ fun ProtonWebAuthDialog() {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "ورود / ساخت حساب Proton VPN",
+                        text = tr(
+                            en = "Sign in / Create Proton VPN account",
+                            fa = "ورود / ساخت حساب Proton VPN",
+                            ar = "تسجيل الدخول / إنشاء حساب Proton VPN",
+                            es = "Iniciar sesión / Crear cuenta Proton VPN",
+                            ru = "Вход / Создание аккаунта Proton VPN",
+                            zh = "登录 / 创建 Proton VPN 账户",
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
                     if (activeSocksPort != null) {
                         Text(
-                            text = "مسیر VPN فعال",
+                            text = tr("VPN route active", "مسیر VPN فعال", "مسار VPN نشط", "Ruta VPN activa", "VPN-маршрут активен", "VPN 路由已启用"),
                             fontSize = 11.sp,
                             color = Color(0xFF10B981),
                             fontWeight = FontWeight.SemiBold,
@@ -257,7 +326,14 @@ fun ProtonWebAuthDialog() {
                 Text(
                     text = statusBanner
                         ?: errorBanner
-                        ?: "وارد حساب Proton شوید؛ اپ سرورهای رایگان WireGuard + Stealth را خودکار یا از روی دانلود .conf دریافت می‌کند.",
+                        ?: tr(
+                            en = "Sign in to Proton; the app will automatically sync free WireGuard + Stealth servers or capture downloaded .conf files.",
+                            fa = "وارد حساب Proton شوید؛ اپ سرورهای رایگان WireGuard + Stealth را خودکار یا از روی دانلود .conf دریافت می‌کند.",
+                            ar = "سجّل الدخول إلى Proton؛ سيجلب التطبيق خوادم WireGuard + Stealth المجانية تلقائياً أو من ملفات .conf المنزّلة.",
+                            es = "Inicia sesión en Proton; la app sincronizará automáticamente servidores gratuitos o capturará los .conf descargados.",
+                            ru = "Войдите в Proton; приложение автоматически получит бесплатные серверы WireGuard + Stealth или загрузит .conf.",
+                            zh = "登录 Proton 后，应用将自动同步免费 WireGuard + Stealth 服务器或捕获下载的 .conf 文件。",
+                        ),
                     style = MaterialTheme.typography.bodySmall,
                     color = when {
                         statusBanner != null -> Color(0xFF10B981)
@@ -279,7 +355,7 @@ fun ProtonWebAuthDialog() {
                         contentPadding = btnPad,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("ورود", fontSize = 11.sp, maxLines = 1)
+                        Text(tr("Sign in", "ورود", "دخول", "Entrar", "Войти", "登录"), fontSize = 11.sp, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = {
@@ -290,7 +366,7 @@ fun ProtonWebAuthDialog() {
                         contentPadding = btnPad,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("ثبت‌نام", fontSize = 11.sp, maxLines = 1)
+                        Text(tr("Sign up", "ثبت‌نام", "تسجيل", "Registro", "Регистрация", "注册"), fontSize = 11.sp, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = {
@@ -308,7 +384,7 @@ fun ProtonWebAuthDialog() {
                         contentPadding = btnPad,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("تلاش مجدد", fontSize = 11.sp, maxLines = 1)
+                        Text(tr("Retry", "تلاش مجدد", "إعادة المحاولة", "Reintentar", "Повтор", "重试"), fontSize = 11.sp, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = {
@@ -319,7 +395,7 @@ fun ProtonWebAuthDialog() {
                         contentPadding = btnPad,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("مرورگر", fontSize = 11.sp, maxLines = 1)
+                        Text(tr("Browser", "مرورگر", "المتصفح", "Navegador", "Браузер", "浏览器"), fontSize = 11.sp, maxLines = 1)
                     }
                 }
                 if (progress in 1..99 || busySync) {
@@ -364,12 +440,7 @@ fun ProtonWebAuthDialog() {
                                         @JavascriptInterface
                                         fun onConf(token: String, confText: String, fileName: String) {
                                             if (token != bridgeToken) return
-                                            val imp = ProtonRuntime.importConfAction ?: return
-                                            imp(confText, fileName.ifBlank { null })
-                                                .onSuccess { p ->
-                                                    statusBanner = "پروفایل ${p.logicalName} از دانلود مرورگر ذخیره شد"
-                                                    platform.toast("پروفایل ${p.logicalName} اضافه شد")
-                                                }
+                                            importConfOnMain(confText, fileName)
                                         }
                                     },
                                     "NrgProtonBridge",
@@ -395,15 +466,31 @@ fun ProtonWebAuthDialog() {
                                                 decoded.contains("[Interface]") &&
                                                 decoded.contains("[Peer]")
                                             ) {
-                                                ProtonRuntime.importConfAction?.invoke(decoded, guessedName)
-                                                    ?.onSuccess { p ->
-                                                        statusBanner = "پروفایل ${p.logicalName} ذخیره شد"
-                                                        platform.toast("پروفایل ${p.logicalName} اضافه شد")
-                                                    }
+                                                importConfOnMain(decoded, guessedName)
                                             }
                                         }
+                                    } else if (rawUrl.startsWith("blob:", ignoreCase = true)) {
+                                        val quotedUrl = org.json.JSONObject.quote(rawUrl)
+                                        val quotedName = org.json.JSONObject.quote(guessedName.orEmpty())
+                                        evaluateJavascript(
+                                            "(function(u,n){fetch(u).then(function(r){return r.text();}).then(function(t){if(t&&t.indexOf('[Interface]')>=0&&t.indexOf('[Peer]')>=0&&window.NrgProtonBridge){window.NrgProtonBridge.onConf(${org.json.JSONObject.quote(bridgeToken)},t,n);}}).catch(function(){});})($quotedUrl,$quotedName);",
+                                            null,
+                                        )
                                     } else if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
-                                        platform.openUri(rawUrl)
+                                        val uri = runCatching { Uri.parse(rawUrl) }.getOrNull()
+                                        val isConf = rawUrl.contains(".conf", ignoreCase = true) ||
+                                            contentDisposition.orEmpty().contains(".conf", ignoreCase = true) ||
+                                            guessedName.orEmpty().endsWith(".conf", ignoreCase = true)
+                                        if (ProtonBuiltInServers.isProtonHost(uri?.host) && isConf) {
+                                            val quotedUrl = org.json.JSONObject.quote(rawUrl)
+                                            val quotedName = org.json.JSONObject.quote(guessedName.orEmpty())
+                                            evaluateJavascript(
+                                                "(function(u,n){fetch(u,{credentials:'include'}).then(function(r){return r.text();}).then(function(t){if(t&&t.indexOf('[Interface]')>=0&&t.indexOf('[Peer]')>=0&&window.NrgProtonBridge){window.NrgProtonBridge.onConf(${org.json.JSONObject.quote(bridgeToken)},t,n);}}).catch(function(){});})($quotedUrl,$quotedName);",
+                                                null,
+                                            )
+                                        } else {
+                                            platform.openUri(rawUrl)
+                                        }
                                     }
                                 }
                                 val parentWebView = this
@@ -467,6 +554,7 @@ fun ProtonWebAuthDialog() {
                                         progress = 10
                                         if (!url.isNullOrBlank() && url != "about:blank") {
                                             currentUrl = url
+                                            visitedUrl = url
                                             errorBanner = null
                                         }
                                     }
@@ -474,6 +562,26 @@ fun ProtonWebAuthDialog() {
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         progress = 100
                                         runCatching { CookieManager.getInstance().flush() }
+                                        if (!url.isNullOrBlank() && url != "about:blank") {
+                                            visitedUrl = url
+                                        }
+                                        val host = runCatching { Uri.parse(url.orEmpty()).host }.getOrNull()
+                                        if (ProtonBuiltInServers.isProtonHost(host)) {
+                                            view?.evaluateJavascript(jsHook, null)
+                                        }
+                                    }
+
+                                    override fun doUpdateVisitedHistory(
+                                        view: WebView?,
+                                        url: String?,
+                                        isReload: Boolean,
+                                    ) {
+                                        super.doUpdateVisitedHistory(view, url, isReload)
+                                        runCatching { CookieManager.getInstance().flush() }
+                                        if (!url.isNullOrBlank() && url != "about:blank") {
+                                            currentUrl = url
+                                            visitedUrl = url
+                                        }
                                         val host = runCatching { Uri.parse(url.orEmpty()).host }.getOrNull()
                                         if (ProtonBuiltInServers.isProtonHost(host)) {
                                             view?.evaluateJavascript(jsHook, null)
@@ -489,16 +597,39 @@ fun ProtonWebAuthDialog() {
                                         val rawDesc = error?.description?.toString().orEmpty()
                                         if (rawDesc.contains("ERR_ABORTED", ignoreCase = true)) return
                                         progress = 0
-                                        val desc = rawDesc.ifBlank { "خطای شبکه" }
+                                        val desc = rawDesc.ifBlank {
+                                            trRuntime("Network error", "خطای شبکه", "خطأ في الشبكة", "Error de red", "Ошибка сети", "网络错误")
+                                        }
                                         val liveConnected = VpnManager.status.value.state == ConnectionState.Connected
                                         val liveSocks = VpnManager.activeSocksPort?.takeIf { it in 1024..65535 }
                                         errorBanner = when {
                                             liveConnected && liveSocks == null ->
-                                                "صفحه لود نشد ($desc). موتور VPN فعلی مسیر تانل مرورگر ندارد؛ از دکمه «مرورگر» استفاده کنید."
+                                                trRuntime(
+                                                    en = "Page failed to load ($desc). Current VPN engine has no browser tunnel; use the Browser button.",
+                                                    fa = "صفحه لود نشد ($desc). موتور VPN فعلی مسیر تانل مرورگر ندارد؛ از دکمه «مرورگر» استفاده کنید.",
+                                                    ar = "تعذّر تحميل الصفحة ($desc). محرك VPN الحالي لا يدعم نفق المتصفح؛ استخدم زر «المتصفح».",
+                                                    es = "Error al cargar la página ($desc). El motor VPN actual no tiene túnel para el navegador; usa «Navegador».",
+                                                    ru = "Страница не загрузилась ($desc). Текущий VPN не туннелирует браузер; нажмите «Браузер».",
+                                                    zh = "页面加载失败 ($desc)。当前 VPN 引擎无浏览器隧道，请使用「浏览器」按钮。",
+                                                )
                                             liveSocks != null ->
-                                                "بارگذاری صفحه از مسیر تانل ناموفق بود ($desc). «تلاش مجدد» یا «مرورگر» را بزنید."
+                                                trRuntime(
+                                                    en = "Failed loading page through VPN tunnel ($desc). Tap Retry or Browser.",
+                                                    fa = "بارگذاری صفحه از مسیر تانل ناموفق بود ($desc). «تلاش مجدد» یا «مرورگر» را بزنید.",
+                                                    ar = "فشل تحميل الصفحة عبر النفق ($desc). اضغط «إعادة المحاولة» أو «المتصفح».",
+                                                    es = "Error al cargar a través del túnel VPN ($desc). Pulsa Reintentar o Navegador.",
+                                                    ru = "Ошибка загрузки через туннель ($desc). Нажмите Повтор или Браузер.",
+                                                    zh = "通过隧道加载页面失败 ($desc)。请点击重试或浏览器。",
+                                                )
                                             else ->
-                                                "بارگذاری صفحه Proton ناموفق بود ($desc). در صورت فیلتر بودن، VPN را وصل کرده و «تلاش مجدد» را بزنید."
+                                                trRuntime(
+                                                    en = "Failed loading Proton page ($desc). If blocked, connect a VPN first and tap Retry.",
+                                                    fa = "بارگذاری صفحه Proton ناموفق بود ($desc). در صورت فیلتر بودن، VPN را وصل کرده و «تلاش مجدد» را بزنید.",
+                                                    ar = "فشل تحميل صفحة Proton ($desc). إذا كانت محجوبة، اتصل بـ VPN ثم أعد المحاولة.",
+                                                    es = "Error al cargar la página de Proton ($desc). Si está bloqueado, conecta un VPN y pulsa Reintentar.",
+                                                    ru = "Ошибка загрузки Proton ($desc). Если заблокировано, включите VPN и нажмите Повтор.",
+                                                    zh = "加载 Proton 页面失败 ($desc)。如遇屏蔽，请先连接 VPN 后重试。",
+                                                )
                                         }
                                     }
 
@@ -510,7 +641,14 @@ fun ProtonWebAuthDialog() {
                                         if (request?.isForMainFrame != true) return
                                         val code = errorResponse?.statusCode ?: return
                                         if (code >= 400) {
-                                            errorBanner = "خطای سرور Proton (کد $code). «تلاش مجدد» یا «مرورگر» را امتحان کنید."
+                                            errorBanner = trRuntime(
+                                                en = "Proton server error (HTTP $code). Try Retry or Browser.",
+                                                fa = "خطای سرور Proton (کد $code). «تلاش مجدد» یا «مرورگر» را امتحان کنید.",
+                                                ar = "خطأ في خادم Proton (رمز $code). جرّب إعادة المحاولة أو المتصفح.",
+                                                es = "Error del servidor Proton (código $code). Prueba Reintentar o Navegador.",
+                                                ru = "Ошибка сервера Proton (код $code). Нажмите Повтор или Браузер.",
+                                                zh = "Proton 服务器错误（状态码 $code）。请尝试重试或浏览器。",
+                                            )
                                         }
                                     }
 
@@ -520,7 +658,14 @@ fun ProtonWebAuthDialog() {
                                         error: SslError?,
                                     ) {
                                         handler?.cancel()
-                                        errorBanner = "خطای گواهی SSL در بارگذاری صفحه Proton"
+                                        errorBanner = trRuntime(
+                                            en = "SSL certificate error loading Proton page",
+                                            fa = "خطای گواهی SSL در بارگذاری صفحه Proton",
+                                            ar = "خطأ شهادة SSL أثناء تحميل صفحة Proton",
+                                            es = "Error de certificado SSL al cargar Proton",
+                                            ru = "Ошибка SSL-сертификата при загрузке Proton",
+                                            zh = "加载 Proton 页面时发生 SSL 证书错误",
+                                        )
                                     }
 
                                     override fun shouldOverrideUrlLoading(
@@ -554,7 +699,7 @@ fun ProtonWebAuthDialog() {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(onClick = { ProtonRuntime.closeBrowserAuth() }) {
-                        Text("بستن")
+                        Text(tr("Close", "بستن", "إغلاق", "Cerrar", "Закрыть", "关闭"))
                     }
                     Button(
                         enabled = !busySync && webViewRef != null,
@@ -566,7 +711,11 @@ fun ProtonWebAuthDialog() {
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = PROTON_ACCENT, contentColor = Color.White),
                     ) {
-                        Text(if (busySync) "در حال همگام‌سازی…" else "دریافت سرورها", fontSize = 12.sp)
+                        Text(
+                            if (busySync) tr("Syncing…", "در حال همگام‌سازی…", "جارٍ المزامنة…", "Sincronizando…", "Синхронизация…", "正在同步…")
+                            else tr("Get servers", "دریافت سرورها", "جلب الخوادم", "Obtener servidores", "Получить серверы", "获取服务器"),
+                            fontSize = 12.sp,
+                        )
                     }
                 }
             }
@@ -608,6 +757,40 @@ private suspend fun readWebUid(w: WebView): String? = withTimeoutOrNull(3_000) {
             cont.resume(v.takeIf { it.isNotEmpty() && it != "null" && it.all { ch -> ch.isLetterOrDigit() || ch == '-' || ch == '_' } })
         }
     }
+}
+
+private fun collectProtonCookies(cm: CookieManager, activeUrl: String?): String {
+    val urls = LinkedHashSet<String>(PROTON_COOKIE_QUERY_URLS.size + 4)
+    val cleanUrl = activeUrl?.trim().orEmpty()
+    if (cleanUrl.startsWith("http")) {
+        urls += cleanUrl
+        runCatching { Uri.parse(cleanUrl) }.getOrNull()?.let { uri ->
+            val scheme = uri.scheme
+            val host = uri.host
+            if (!scheme.isNullOrBlank() && !host.isNullOrBlank() && ProtonBuiltInServers.isProtonHost(host)) {
+                urls += "$scheme://$host/api"
+                urls += "$scheme://$host/api/vpn/v2"
+                urls += "$scheme://$host/"
+            }
+        }
+    }
+    urls += PROTON_COOKIE_QUERY_URLS
+    val byName = LinkedHashMap<String, String>()
+    for (u in urls) {
+        val raw = runCatching { cm.getCookie(u) }.getOrNull().orEmpty()
+        if (raw.isBlank()) continue
+        raw.split(';').forEach { part ->
+            val trimmed = part.trim()
+            val eq = trimmed.indexOf('=')
+            if (eq > 0) {
+                val name = trimmed.substring(0, eq).trim()
+                if (name.isNotEmpty() && !byName.containsKey(name)) {
+                    byName[name] = trimmed
+                }
+            }
+        }
+    }
+    return byName.values.joinToString("; ")
 }
 
 private suspend fun readWebSentryVersion(w: WebView): String = withTimeoutOrNull(3_000) {

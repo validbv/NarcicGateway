@@ -188,7 +188,16 @@ object ArgoProtocol {
 
     fun sealRequest(jsonText: String): String {
         val raw = jsonText.toByteArray(Charsets.UTF_8)
-        require(raw.size <= 190) { "محتوای درخواست برای RSA بیش از حد بلند است" }
+        require(raw.size <= 190) {
+            dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Request payload is too large for RSA",
+                fa = "محتوای درخواست برای RSA بیش از حد بلند است",
+                ar = "محتوى الطلب طويل جداً لـ RSA",
+                es = "El contenido de la solicitud es demasiado largo para RSA",
+                ru = "Размер запроса слишком велик для RSA",
+                zh = "请求负载过长，超出 RSA 限制",
+            )
+        }
         val cipher = Cipher.getInstance("RSA/ECB/OAEPPadding")
         val spec = OAEPParameterSpec(
             "SHA-256",
@@ -281,17 +290,54 @@ object ArgoProtocol {
 
     fun decodeBridgeBlock(block: String): DecodedBridge {
         val stripped = MARKER_RE.replace(block, "").replace(Regex("\\s+"), "")
-        require(stripped.isNotEmpty()) { "بلاک پل خالی است" }
+        require(stripped.isNotEmpty()) {
+            dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Bridge block is empty",
+                fa = "بلاک پل خالی است",
+                ar = "كتلة الجسر فارغة",
+                es = "El bloque de puente está vacío",
+                ru = "Блок моста пуст",
+                zh = "网桥块为空",
+            )
+        }
         val outerJson = try {
             inflate(b64Decode(stripped)).decodeToString()
         } catch (e: Exception) {
-            throw IllegalArgumentException("این متن بلاک پل آرگو نیست (باز نشد)", e)
+            throw IllegalArgumentException(
+                dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "Not a valid Argo bridge block",
+                    fa = "این متن بلاک پل آرگو نیست (باز نشد)",
+                    ar = "هذا النص ليس كتلة جسر Argo صالحة",
+                    es = "No es un bloque de puente Argo válido",
+                    ru = "Это не блок моста Argo",
+                    zh = "这不是有效的 Argo 网桥块",
+                ),
+                e,
+            )
         }
         val outer = json.parseToJsonElement(outerJson).jsonObject
         val payloadB64 = (outer["payload"] as? JsonPrimitive)?.content
-            ?: throw IllegalArgumentException("بلاک پل محتوای معتبری ندارد")
+            ?: throw IllegalArgumentException(
+                dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "Bridge block has no valid payload",
+                    fa = "بلاک پل محتوای معتبری ندارد",
+                    ar = "كتلة الجسر لا تحتوي على بيانات صالحة",
+                    es = "El bloque de puente no tiene carga válida",
+                    ru = "Блок моста не содержит допустимых данных",
+                    zh = "网桥块缺少有效负载",
+                ),
+            )
         val version = outer["version"]?.jsonPrimitive?.intOrNull ?: -1
-        require(version == 1) { "نسخهٔ این بلاک پل پشتیبانی نمی‌شود" }
+        require(version == 1) {
+            dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Unsupported bridge block version",
+                fa = "نسخهٔ این بلاک پل پشتیبانی نمی‌شود",
+                ar = "إصدار كتلة الجسر غير مدعوم",
+                es = "Versión del bloque de puente no compatible",
+                ru = "Неподдерживаемая версия блока моста",
+                zh = "不支持的网桥块版本",
+            )
+        }
         val sigText = (outer["signature"] as? JsonPrimitive)?.content.orEmpty()
         val sigOk = verifyEcdsa(
             BRIDGE_KEY_SPKI,
@@ -301,12 +347,31 @@ object ArgoProtocol {
         val inner = try {
             json.parseToJsonElement(b64Decode(payloadB64).decodeToString()).jsonObject
         } catch (e: Exception) {
-            throw IllegalArgumentException("محتوای بلاک پل خوانده نشد", e)
+            throw IllegalArgumentException(
+                dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                    en = "Could not read bridge block payload",
+                    fa = "محتوای بلاک پل خوانده نشد",
+                    ar = "تعذّرت قراءة محتوى كتلة الجسر",
+                    es = "No se pudo leer el contenido del bloque de puente",
+                    ru = "Не удалось прочитать содержимое блока моста",
+                    zh = "无法读取网桥块内容",
+                ),
+                e,
+            )
         }
         val hostRaw = (inner["server"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
             ?: (inner["hostName"] as? JsonPrimitive)?.content.orEmpty()
         val host = hostRaw.trim().lowercase()
-        require(ArgoBuiltInServers.looksLikeHost(host)) { "نشانی سرور داخل بلاک پل معتبر نیست" }
+        require(ArgoBuiltInServers.looksLikeHost(host)) {
+            dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Invalid server address in bridge block",
+                fa = "نشانی سرور داخل بلاک پل معتبر نیست",
+                ar = "عنوان الخادم داخل كتلة الجسر غير صالح",
+                es = "Dirección de servidor no válida en el bloque de puente",
+                ru = "Неверный адрес сервера в блоке моста",
+                zh = "网桥块中的服务器地址无效",
+            )
+        }
         val port = (inner["port"] as? JsonPrimitive)?.content?.toIntOrNull()?.takeIf { it in 1..65535 } ?: 443
         val protoRaw = (inner["protocol"] as? JsonPrimitive)?.content?.trim()?.uppercase().orEmpty()
         val protocol = if (protoRaw == "B") "B" else "A"

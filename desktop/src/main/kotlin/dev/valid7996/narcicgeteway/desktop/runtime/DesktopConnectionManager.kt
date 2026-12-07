@@ -21,6 +21,7 @@ import dev.valid7996.narcicgeteway.desktop.sys.ServerEndpointExtractor
 import dev.valid7996.narcicgeteway.desktop.sys.SystemProxyController
 import dev.valid7996.narcicgeteway.desktop.sys.TunController
 import dev.valid7996.narcicgeteway.domain.config.SniSpoofConfig
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.domain.model.RunMode
@@ -270,15 +271,42 @@ class DesktopConnectionManager(
             is DesktopPlanner.Plan.Failure -> Result.failure(IllegalStateException(plan.message))
 
             is DesktopPlanner.Plan.NeedsNarcissusAuth -> Result.failure(
-                IllegalStateException("ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید"),
+                IllegalStateException(
+                    trRuntime(
+                        "Create and sign in to a Firefox VPN profile first",
+                        "ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید",
+                        "أنشئ ملف Firefox VPN وسجّل الدخول أولاً",
+                        "Crea e inicia sesión en un perfil de Firefox VPN primero",
+                        "Сначала создайте профиль Firefox VPN и войдите",
+                        "请先创建并登录 Firefox VPN 配置文件",
+                    ),
+                ),
             )
 
             is DesktopPlanner.Plan.NeedsTunnelBearAuth -> Result.failure(
-                IllegalStateException("ابتدا نام کاربری و رمز TunnelBear را وارد کنید"),
+                IllegalStateException(
+                    trRuntime(
+                        "Enter TunnelBear username and password first",
+                        "ابتدا نام کاربری و رمز TunnelBear را وارد کنید",
+                        "أدخل اسم مستخدم TunnelBear وكلمة المرور أولاً",
+                        "Ingresa primero el usuario y la contraseña de TunnelBear",
+                        "Сначала введите логин и пароль TunnelBear",
+                        "请先输入 TunnelBear 用户名和密码",
+                    ),
+                ),
             )
 
             is DesktopPlanner.Plan.NeedsWindscribeAuth -> Result.failure(
-                IllegalStateException("ابتدا وارد حساب Windscribe شوید"),
+                IllegalStateException(
+                    trRuntime(
+                        "Sign in to your Windscribe account first",
+                        "ابتدا وارد حساب Windscribe شوید",
+                        "سجّل الدخول إلى حساب Windscribe أولاً",
+                        "Inicia sesión en tu cuenta de Windscribe primero",
+                        "Сначала войдите в аккаунт Windscribe",
+                        "请先登录您的 Windscribe 账户",
+                    ),
+                ),
             )
 
             is DesktopPlanner.Plan.Xray -> {

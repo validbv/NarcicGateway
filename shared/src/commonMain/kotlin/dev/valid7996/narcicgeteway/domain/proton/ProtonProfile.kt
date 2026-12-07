@@ -3,11 +3,39 @@ package dev.valid7996.narcicgeteway.domain.proton
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class ProtonTransportMode(val id: String, val labelFa: String) {
-    AUTO("auto", "خودکار (Stealth TLS + UDP + IPv6)"),
-    STEALTH_TLS("stealth", "فقط Stealth (TLS 443)"),
-    UDP_WIREGUARD("udp", "فقط WireGuard مستقیم (UDP)"),
+enum class ProtonTransportMode(val id: String) {
+    AUTO("auto"),
+    STEALTH_TLS("stealth"),
+    UDP_WIREGUARD("udp"),
     ;
+
+    val labelFa: String
+        get() = when (this) {
+            AUTO -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Auto (Stealth TLS + UDP + IPv6)",
+                fa = "خودکار (Stealth TLS + UDP + IPv6)",
+                ar = "تلقائي (Stealth TLS + UDP + IPv6)",
+                es = "Automático (Stealth TLS + UDP + IPv6)",
+                ru = "Авто (Stealth TLS + UDP + IPv6)",
+                zh = "自动 (Stealth TLS + UDP + IPv6)",
+            )
+            STEALTH_TLS -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Stealth Only (TLS 443)",
+                fa = "فقط Stealth (TLS 443)",
+                ar = "Stealth فقط (TLS 443)",
+                es = "Solo Stealth (TLS 443)",
+                ru = "Только Stealth (TLS 443)",
+                zh = "仅 Stealth (TLS 443)",
+            )
+            UDP_WIREGUARD -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                en = "Direct WireGuard Only (UDP)",
+                fa = "فقط WireGuard مستقیم (UDP)",
+                ar = "WireGuard مباشر فقط (UDP)",
+                es = "Solo WireGuard directo (UDP)",
+                ru = "Только прямой WireGuard (UDP)",
+                zh = "仅直连 WireGuard (UDP)",
+            )
+        }
 
     companion object {
         fun fromId(raw: String?): ProtonTransportMode =

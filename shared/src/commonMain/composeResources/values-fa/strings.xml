@@ -2804,4 +2804,5 @@
     <string name="server_locked_sub_label">سرور اشتراک قفل‌شده</string>
     <string name="servers_view_list">نمای ۱ ستونه</string>
     <string name="servers_view_grid">نمای ۲ ستونه</string>
+    <string name="tor_webtunnel_name">تور + وب تانل</string>
 </resources>

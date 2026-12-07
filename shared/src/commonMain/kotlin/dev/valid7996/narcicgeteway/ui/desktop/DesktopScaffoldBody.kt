@@ -93,7 +93,7 @@ fun DesktopScaffoldBody(
         if (p.isAutoSelect) {
             stringResource(Res.string.auto_title_for, autoSelectGroupLabel(p))
         } else {
-            p.name
+            dev.valid7996.narcicgeteway.ui.format.localizedProfileName(p)
         }
     }
 

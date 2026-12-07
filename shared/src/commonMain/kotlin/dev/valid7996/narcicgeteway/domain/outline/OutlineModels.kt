@@ -1,5 +1,7 @@
 package dev.valid7996.narcicgeteway.domain.outline
 
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
+
 data class OutlineSource(
     val id: String,
     val label: String,
@@ -40,7 +42,7 @@ object OutlineSources {
     }
 
     fun label(id: String): String = when (id) {
-        USER_SOURCE -> "شخصی"
+        USER_SOURCE -> trRuntime("Personal", "شخصی", "شخصي", "Personal", "Личный", "个人")
         else -> byId(id)?.label ?: id
     }
 

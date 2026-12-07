@@ -28,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import dev.valid7996.narcicgeteway.domain.i18n.tr
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -269,7 +270,7 @@ internal fun ServerCard(
                     }
 
                     Text(
-                        text = cleanProfileName(profile.name),
+                        text = cleanProfileName(dev.valid7996.narcicgeteway.ui.format.localizedProfileName(profile)),
                         fontSize = if (compact) 13.sp else 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = palette.textPrimary,
@@ -332,7 +333,18 @@ internal fun ServerCard(
                             if (isManagedAuth) {
                                 onEdit?.let {
                                     DropdownMenuItem(
-                                        text = { Text("پروفایل حساب و احراز هویت") },
+                                        text = {
+                                            Text(
+                                                tr(
+                                                    en = "Account profile & authentication",
+                                                    fa = "پروفایل حساب و احراز هویت",
+                                                    ar = "ملف الحساب والمصادقة",
+                                                    es = "Perfil de cuenta y autenticación",
+                                                    ru = "Профиль аккаунта и авторизация",
+                                                    zh = "账号配置与认证",
+                                                ),
+                                            )
+                                        },
                                         leadingIcon = { Icon(painterResource(Res.drawable.ic_key), null, Modifier.size(18.dp)) },
                                         onClick = { menuOpen = false; it() },
                                     )

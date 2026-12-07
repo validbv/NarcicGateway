@@ -1809,5 +1809,6 @@
     <string name="group_tools_monitoring">Herramientas y Monitoreo</string>
     <string name="group_customization_network">Personalización y Red</string>
     <string name="group_routing_advanced">Enrutamiento y Avanzado</string>
+    <string name="tor_webtunnel_name">Tor + WebTunnel</string>
 
 </resources>

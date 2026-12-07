@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.valid7996.narcicgeteway.domain.i18n.tr
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
 import dev.valid7996.narcicgeteway.ui.servers.LocalUrnetworkActions
@@ -67,7 +69,14 @@ fun UrnetworkManagementPanel(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                text = "کنترلر URnetwork فعلاً فقط در نسخه اندروید فعال است.",
+                text = tr(
+                    "URnetwork controller is currently available on Android only.",
+                    "کنترلر URnetwork فعلاً فقط در نسخه اندروید فعال است.",
+                    "وحدة تحكم URnetwork متوفرة حاليًا على أندرويد فقط.",
+                    "El controlador URnetwork actualmente solo está disponible en Android.",
+                    "Контроллер URnetwork сейчас доступен только на Android.",
+                    "URnetwork 控制器目前仅在 Android 端可用。",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = URNETWORK_ACCENT,
                 modifier = Modifier.padding(12.dp),
@@ -83,7 +92,14 @@ fun UrnetworkManagementPanel(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                text = "هستهٔ URnetwork (liburnetwork.so) در این نسخهٔ برنامه موجود نیست.",
+                text = tr(
+                    "URnetwork core (liburnetwork.so) is missing from this build.",
+                    "هستهٔ URnetwork (liburnetwork.so) در این نسخهٔ برنامه موجود نیست.",
+                    "نواة URnetwork (liburnetwork.so) غير موجودة في هذا الإصدار.",
+                    "Falta el núcleo URnetwork (liburnetwork.so).",
+                    "Ядро URnetwork (liburnetwork.so) отсутствует в этой сборке.",
+                    "此版本缺少 URnetwork 核心 (liburnetwork.so)。",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(12.dp),
             )
@@ -162,17 +178,34 @@ fun UrnetworkManagementPanel(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 val statusText = when (live.phase) {
-                    UrnetworkRuntime.Phase.STARTING -> "در حال راه‌اندازی هسته…"
-                    UrnetworkRuntime.Phase.REGISTERING -> "در حال ثبت دستگاه در حساب…"
-                    UrnetworkRuntime.Phase.FINDING ->
-                        "یافتن ارائه‌دهنده‌ها: ${live.evaluating} بررسی · ${live.added}/${live.target.coerceAtLeast(1)} وصل"
-                    UrnetworkRuntime.Phase.TESTING ->
-                        "آزمایش عبور داده از ${live.added.coerceAtLeast(live.providers)} ارائه‌دهنده…"
-                    UrnetworkRuntime.Phase.CONNECTED ->
-                        "متصل از طریق ${maxOf(live.providers, live.added)} ارائه‌دهنده" +
-                            (if (live.countries.isNotEmpty()) " (${live.countries.joinToString("، ")})" else "")
-                    UrnetworkRuntime.Phase.RECOVERING -> "در حال بازیابی ارائه‌دهنده‌ها…"
-                    UrnetworkRuntime.Phase.FAILED -> live.error ?: "اتصال برقرار نشد"
+                    UrnetworkRuntime.Phase.STARTING -> tr("Starting core…", "در حال راه‌اندازی هسته…", "جارٍ تشغيل النواة…", "Iniciando núcleo…", "Запуск ядра…", "正在启动核心…")
+                    UrnetworkRuntime.Phase.REGISTERING -> tr("Registering device…", "در حال ثبت دستگاه در حساب…", "جارٍ تسجيل الجهاز…", "Registrando dispositivo…", "Регистрация устройства…", "正在注册设备…")
+                    UrnetworkRuntime.Phase.FINDING -> tr(
+                        "Finding providers: ${live.evaluating} checked · ${live.added}/${live.target.coerceAtLeast(1)} connected",
+                        "یافتن ارائه‌دهنده‌ها: ${live.evaluating} بررسی · ${live.added}/${live.target.coerceAtLeast(1)} وصل",
+                        "البحث عن مزوّدين: ${live.evaluating} فحص · ${live.added}/${live.target.coerceAtLeast(1)} متصل",
+                        "Buscando proveedores: ${live.evaluating} probados · ${live.added}/${live.target.coerceAtLeast(1)} conectados",
+                        "Поиск провайдеров: ${live.evaluating} пров. · ${live.added}/${live.target.coerceAtLeast(1)} подкл.",
+                        "查找节点提供方: 已测 ${live.evaluating} · 已连 ${live.added}/${live.target.coerceAtLeast(1)}",
+                    )
+                    UrnetworkRuntime.Phase.TESTING -> tr(
+                        "Testing data path across ${live.added.coerceAtLeast(live.providers)} provider(s)…",
+                        "آزمایش عبور داده از ${live.added.coerceAtLeast(live.providers)} ارائه‌دهنده…",
+                        "اختبار البيانات عبر ${live.added.coerceAtLeast(live.providers)} مزوّد…",
+                        "Probando datos por ${live.added.coerceAtLeast(live.providers)} proveedor(es)…",
+                        "Проверка трафика через ${live.added.coerceAtLeast(live.providers)} провайдер(ов)…",
+                        "正在通过 ${live.added.coerceAtLeast(live.providers)} 个提供方测试流量…",
+                    )
+                    UrnetworkRuntime.Phase.CONNECTED -> tr(
+                        "Connected via ${maxOf(live.providers, live.added)} provider(s)",
+                        "متصل از طریق ${maxOf(live.providers, live.added)} ارائه‌دهنده",
+                        "متصل عبر ${maxOf(live.providers, live.added)} مزوّد",
+                        "Conectado vía ${maxOf(live.providers, live.added)} proveedor(es)",
+                        "Подключено через ${maxOf(live.providers, live.added)} провайдер(ов)",
+                        "已通过 ${maxOf(live.providers, live.added)} 个提供方连接",
+                    ) + (if (live.countries.isNotEmpty()) " (${live.countries.joinToString(", ")})" else "")
+                    UrnetworkRuntime.Phase.RECOVERING -> tr("Recovering providers…", "در حال بازیابی ارائه‌دهنده‌ها…", "جارٍ استعادة المزوّدين…", "Recuperando proveedores…", "Восстановление провайдеров…", "正在恢复提供方…")
+                    UrnetworkRuntime.Phase.FAILED -> live.error ?: tr("Connection failed", "اتصال برقرار نشد", "فشل الاتصال", "Conexión fallida", "Не удалось подключиться", "连接失败")
                     UrnetworkRuntime.Phase.IDLE -> ""
                 }
                 Text(
@@ -209,24 +242,35 @@ fun UrnetworkManagementPanel(
             ) {
                 Text(
                     text = if (hasAccount) {
-                        "حساب فعال URnetwork" + (accountName?.let { " · $it" }.orEmpty())
+                        tr("Active URnetwork Account", "حساب فعال URnetwork", "حساب URnetwork نشط", "Cuenta URnetwork activa", "Активный аккаунт URnetwork", "已启用 URnetwork 账户") +
+                            (accountName?.let { " · $it" }.orEmpty())
                     } else {
-                        "ساخت حساب رایگان (۳۰ گیگ روزانه)"
+                        tr("Create Free Account (30 GB/day)", "ساخت حساب رایگان (۳۰ گیگ روزانه)", "إنشاء حساب مجاني (30 GB يوميًا)", "Crear cuenta gratis (30 GB/día)", "Бесплатный аккаунт (30 ГБ/день)", "创建免费账户 (每日 30 GB)")
                     },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                 )
                 if (hasAccount) {
                     TextButton(enabled = !loading, onClick = { refresh() }) {
-                        Text(if (loading) "..." else "به‌روزرسانی")
+                        Text(if (loading) "..." else tr("Refresh", "به‌روزرسانی", "تحديث", "Actualizar", "Обновить", "刷新"))
                     }
                 }
             }
 
             if (hasAccount) {
                 usage?.let { u ->
+                    val usedStr = formatUrnetworkBytes(u.used)
+                    val totalStr = formatUrnetworkBytes(u.total)
+                    val remStr = formatUrnetworkBytes(u.remaining)
                     Text(
-                        text = "مصرف امروز: ${formatUrnetworkBytes(u.used)} از ${formatUrnetworkBytes(u.total)} — باقی‌مانده: ${formatUrnetworkBytes(u.remaining)}",
+                        text = tr(
+                            "Today's usage: $usedStr / $totalStr — remaining: $remStr",
+                            "مصرف امروز: $usedStr از $totalStr — باقی‌مانده: $remStr",
+                            "استهلاك اليوم: $usedStr من $totalStr — المتبقي: $remStr",
+                            "Uso de hoy: $usedStr de $totalStr — restante: $remStr",
+                            "Сегодня: $usedStr из $totalStr — осталось: $remStr",
+                            "今日用量: $usedStr / $totalStr — 剩余: $remStr",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     LinearProgressIndicator(
@@ -236,13 +280,13 @@ fun UrnetworkManagementPanel(
                         trackColor = Color.Gray.copy(alpha = 0.2f),
                     )
                     if (u.pro) {
-                        Text("طرح Pro فعال است.", style = MaterialTheme.typography.labelSmall, color = Color(0xFF10B981))
+                        Text(tr("Pro plan active.", "طرح Pro فعال است.", "خطة Pro نشطة.", "Plan Pro activo.", "План Pro активен.", "Pro 方案已激活。"), style = MaterialTheme.typography.labelSmall, color = Color(0xFF10B981))
                     }
                 }
 
                 if (showSeed) {
                     Text(
-                        text = seed ?: "عبارت بازیابی در این دستگاه ذخیره نشده است.",
+                        text = seed ?: tr("Recovery phrase is not saved on this device.", "عبارت بازیابی در این دستگاه ذخیره نشده است.", "عبارة الاسترداد غير محفوظة على هذا الجهاز.", "La frase de recuperación no está guardada.", "Фраза восстановления не сохранена.", "此设备未保存恢复助记词。"),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -250,34 +294,41 @@ fun UrnetworkManagementPanel(
                             OutlinedButton(
                                 onClick = {
                                     platform.copyToClipboard(s)
-                                    platform.toast("عبارت بازیابی کپی شد")
+                                    platform.toast(trRuntime("Recovery phrase copied", "عبارت بازیابی کپی شد", "تم نسخ عبارة الاسترداد", "Frase copiada", "Фраза скопирована", "已复制恢复助记词"))
                                 },
-                            ) { Text("کپی عبارت") }
+                            ) { Text(tr("Copy phrase", "کپی عبارت", "نسخ العبارة", "Copiar frase", "Копировать", "复制助记词")) }
                         }
-                        OutlinedButton(onClick = { showSeed = false }) { Text("مخفی کردن") }
+                        OutlinedButton(onClick = { showSeed = false }) { Text(tr("Hide", "مخفی کردن", "إخفاء", "Ocultar", "Скрыть", "隐藏")) }
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { showSeed = true }) { Text("عبارت بازیابی") }
+                        OutlinedButton(onClick = { showSeed = true }) { Text(tr("Recovery phrase", "عبارت بازیابی", "عبارة الاسترداد", "Frase de recuperación", "Фраза восстановления", "恢复助记词")) }
                         OutlinedButton(onClick = { showRestore = !showRestore }) {
-                            Text(if (showRestore) "بستن بازیابی" else "تغییر حساب")
+                            Text(if (showRestore) tr("Hide restore", "بستن بازیابی", "إغلاق الاسترداد", "Cerrar", "Скрыть", "收起恢复") else tr("Switch account", "تغییر حساب", "تبديل الحساب", "Cambiar cuenta", "Сменить аккаунт", "切换账户"))
                         }
                     }
                 }
             } else {
                 Text(
-                    text = "ساخت حساب نیازی به ایمیل و رمز ندارد و بلافاصله ۳۰ گیگابایت سهمیه روزانه رایگان فعال می‌شود.",
+                    text = tr(
+                        "No email or password required; 30 GB free daily quota activates immediately.",
+                        "ساخت حساب نیازی به ایمیل و رمز ندارد و بلافاصله ۳۰ گیگابایت سهمیه روزانه رایگان فعال می‌شود.",
+                        "لا يلزم بريد أو كلمة مرور؛ تتفعل حصة 30 GB مجانية يوميًا فورًا.",
+                        "No requiere correo ni contraseña; 30 GB diarios gratuitos al instante.",
+                        "Без почты и пароля; 30 ГБ/день бесплатно включаются сразу.",
+                        "无需邮箱和密码，创建后立即激活每日 30 GB 免费流量。",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "قوانین (ur.io/terms)",
+                        text = tr("Terms (ur.io/terms)", "قوانین (ur.io/terms)", "الشروط (ur.io/terms)", "Términos (ur.io/terms)", "Условия (ur.io/terms)", "条款 (ur.io/terms)"),
                         color = URNETWORK_ACCENT,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.clickable { platform.openUri("https://ur.io/terms") },
                     )
                     Text(
-                        text = "حریم خصوصی (ur.io/privacy)",
+                        text = tr("Privacy (ur.io/privacy)", "حریم خصوصی (ur.io/privacy)", "الخصوصية (ur.io/privacy)", "Privacidad (ur.io/privacy)", "Приватность (ur.io/privacy)", "隐私 (ur.io/privacy)"),
                         color = URNETWORK_ACCENT,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.clickable { platform.openUri("https://ur.io/privacy") },
@@ -295,7 +346,7 @@ fun UrnetworkManagementPanel(
                         checked = acceptedTerms,
                         onCheckedChange = { if (!busy) acceptedTerms = it },
                     )
-                    Text("قوانین و حریم خصوصی را می‌پذیرم", style = MaterialTheme.typography.bodySmall)
+                    Text(tr("I accept Terms & Privacy Policy", "قوانین و حریم خصوصی را می‌پذیرم", "أوافق على الشروط والخصوصية", "Acepto Términos y Privacidad", "Принимаю Условия и Политику", "我同意服务条款与隐私政策"), style = MaterialTheme.typography.bodySmall)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -308,7 +359,7 @@ fun UrnetworkManagementPanel(
                             scope.launch {
                                 val err = actions.createAccount()
                                 if (err == null) {
-                                    message = "حساب URnetwork ساخته و فعال شد."
+                                    message = trRuntime("URnetwork account created and activated.", "حساب URnetwork ساخته و فعال شد.", "تم إنشاء وتفعيل حساب URnetwork.", "Cuenta URnetwork creada y activa.", "Аккаунт URnetwork создан и активен.", "URnetwork 账户已创建并激活。")
                                     refresh()
                                 } else {
                                     errorMessage = err
@@ -317,8 +368,8 @@ fun UrnetworkManagementPanel(
                             }
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text("ساخت حساب رایگان") }
-                    OutlinedButton(onClick = { showRestore = !showRestore }) { Text("بازیابی") }
+                    ) { Text(tr("Create free account", "ساخت حساب رایگان", "إنشاء حساب مجاني", "Crear cuenta gratis", "Создать аккаунт", "创建免费账户")) }
+                    OutlinedButton(onClick = { showRestore = !showRestore }) { Text(tr("Restore", "بازیابی", "استعادة", "Restaurar", "Восстановить", "恢复")) }
                 }
             }
 
@@ -326,7 +377,7 @@ fun UrnetworkManagementPanel(
                 OutlinedTextField(
                     value = phrase,
                     onValueChange = { phrase = it },
-                    label = { Text("عبارت بازیابی (Seed Phrase)") },
+                    label = { Text(tr("Recovery phrase (Seed Phrase)", "عبارت بازیابی (Seed Phrase)", "عبارة الاسترداد (Seed Phrase)", "Frase de recuperación", "Фраза восстановления", "恢复助记词 (Seed Phrase)")) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Button(
@@ -338,7 +389,7 @@ fun UrnetworkManagementPanel(
                         scope.launch {
                             val err = actions.restoreAccount(phrase)
                             if (err == null) {
-                                message = "حساب URnetwork با موفقیت بازیابی شد."
+                                message = trRuntime("URnetwork account restored successfully.", "حساب URnetwork با موفقیت بازیابی شد.", "تمت استعادة حساب URnetwork بنجاح.", "Cuenta URnetwork restaurada.", "Аккаунт URnetwork восстановлен.", "URnetwork 账户恢复成功。")
                                 showRestore = false
                                 phrase = ""
                                 refresh()
@@ -348,7 +399,7 @@ fun UrnetworkManagementPanel(
                             busy = false
                         }
                     },
-                ) { Text("ورود با عبارت بازیابی") }
+                ) { Text(tr("Sign in with phrase", "ورود با عبارت بازیابی", "الدخول بالعبارة", "Entrar con frase", "Войти по фразе", "使用助记词登录")) }
             }
             if (busy) CircularProgressIndicator(modifier = Modifier.size(22.dp))
         }
@@ -371,9 +422,9 @@ fun UrnetworkManagementPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("تنظیمات هسته URnetwork", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(tr("URnetwork Core Settings", "تنظیمات هسته URnetwork", "إعدادات نواة URnetwork", "Ajustes de núcleo URnetwork", "Настройки ядра URnetwork", "URnetwork 核心设置"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(
-                    text = if (showOptions) "بستن" else "تنظیم",
+                    text = if (showOptions) tr("Close", "بستن", "إغلاق", "Cerrar", "Закрыть", "收起") else tr("Configure", "تنظیم", "ضبط", "Ajustar", "Настроить", "配置"),
                     color = URNETWORK_ACCENT,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -387,7 +438,7 @@ fun UrnetworkManagementPanel(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("مسدودکننده تبلیغات و ردیاب", style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("Ad & tracker blocker", "مسدودکننده تبلیغات و ردیاب", "حظر الإعلانات والمتتبعات", "Bloqueador de anuncios y rastreadores", "Блокировка рекламы и трекеров", "广告与追踪器拦截"), style = MaterialTheme.typography.bodyMedium)
                         Switch(
                             checked = blocker,
                             onCheckedChange = {
@@ -406,15 +457,15 @@ fun UrnetworkManagementPanel(
                             scope.launch {
                                 val count = actions.syncServers()
                                 if (count > 0) {
-                                    message = "$count کشور URnetwork به‌روزرسانی شد."
+                                    message = trRuntime("$count URnetwork countries updated.", "$count کشور URnetwork به‌روزرسانی شد.", "تم تحديث $count دولة URnetwork.", "$count países URnetwork actualizados.", "Обновлено стран URnetwork: $count.", "已更新 $count 个 URnetwork 国家。")
                                 } else {
-                                    errorMessage = "لیست کشورها دریافت نشد؛ فهرست پایه فعال است."
+                                    errorMessage = trRuntime("Could not fetch countries; base list remains active.", "لیست کشورها دریافت نشد؛ فهرست پایه فعال است.", "تعذر جلب الدول؛ القائمة الأساسية نشطة.", "No se pudieron obtener países; lista base activa.", "Страны не загружены; активен базовый список.", "未能获取国家列表；基础列表仍可用。")
                                 }
                                 busy = false
                                 refresh()
                             }
                         },
-                    ) { Text("همگام‌سازی زنده کشورها") }
+                    ) { Text(tr("Live sync countries", "همگام‌سازی زنده کشورها", "مزامنة الدول مباشرة", "Sincronizar países", "Синхр. страны", "实时同步国家列表")) }
                 }
             }
         }

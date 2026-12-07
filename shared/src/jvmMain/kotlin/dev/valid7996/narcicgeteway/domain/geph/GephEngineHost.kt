@@ -1,6 +1,7 @@
 package dev.valid7996.narcicgeteway.domain.geph
 
 import dev.valid7996.narcicgeteway.core.LogBus
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeLatencyProbe
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.add
@@ -115,10 +116,42 @@ class GephChildProcess private constructor(
  * - Real exit country latency probing via copied SQLite cache + 2-pass `LivePing`.
  */
 object GephEngineHost {
-    const val MSG_BAD_CODE = "کد حساب Geph باید فقط عدد باشد (۱۶ تا ۴۰ رقم)."
-    const val MSG_RETIRED = "این کد حساب عوض شده است؛ کد جدید را از برنامه‌ی Geph وارد کنید."
-    const val MSG_INVALID = "Geph این حساب را نشناخت."
-    const val MSG_MISSING_BINARY = "موتور Geph در این بیلد موجود نیست."
+    val MSG_BAD_CODE: String
+        get() = trRuntime(
+            "Geph account code must contain digits only (16–40 digits).",
+            "کد حساب Geph باید فقط عدد باشد (۱۶ تا ۴۰ رقم).",
+            "يجب أن يحتوي رمز حساب Geph على أرقام فقط (16 إلى 40 رقمًا).",
+            "El código de cuenta Geph debe tener solo dígitos (16 a 40).",
+            "Код аккаунта Geph должен содержать только цифры (16–40 цифр).",
+            "Geph 账户代码必须仅包含数字（16–40 位）。",
+        )
+    val MSG_RETIRED: String
+        get() = trRuntime(
+            "This account code has been rotated; enter your new code from the Geph app.",
+            "این کد حساب عوض شده است؛ کد جدید را از برنامه‌ی Geph وارد کنید.",
+            "تم تغيير رمز الحساب هذا؛ أدخل الرمز الجديد من تطبيق Geph.",
+            "Este código de cuenta fue reemplazado; introduce el nuevo desde Geph.",
+            "Этот код аккаунта устарел; введите новый код из приложения Geph.",
+            "此账户代码已更换；请从 Geph 应用输入新代码。",
+        )
+    val MSG_INVALID: String
+        get() = trRuntime(
+            "Geph did not recognize this account.",
+            "Geph این حساب را نشناخت.",
+            "لم يتعرف Geph على هذا الحساب.",
+            "Geph no reconoció esta cuenta.",
+            "Geph не распознал этот аккаунт.",
+            "Geph 未识别此账户。",
+        )
+    val MSG_MISSING_BINARY: String
+        get() = trRuntime(
+            "Geph engine is missing from this build.",
+            "موتور Geph در این بیلد موجود نیست.",
+            "محرك Geph غير متوفر في هذا الإصدار.",
+            "Falta el motor Geph en esta compilación.",
+            "Движок Geph отсутствует в этой сборке.",
+            "此版本缺少 Geph 引擎。",
+        )
     private const val PROBE_SESSION_BUDGET_MS = 45_000L
 
     private val NOISE = Regex("dial stage failed|returning unexpired cached|calling broker through|DEBUG|TRACE", RegexOption.IGNORE_CASE)

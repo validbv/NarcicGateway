@@ -4,6 +4,7 @@ import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.VpnProfile
 import dev.valid7996.narcicgeteway.domain.config.WindscribeProfile
 import dev.valid7996.narcicgeteway.domain.config.XrayJsonBuilder
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -42,7 +43,14 @@ object WindscribeSessionManager {
     ): WindscribeAccount = authLock.withLock(null) {
         val cleanUser = username.trim()
         if (cleanUser.isBlank() || password.isEmpty()) {
-            val msg = "نام کاربری و رمز را وارد کنید."
+            val msg = trRuntime(
+                "Enter username and password.",
+                "نام کاربری و رمز را وارد کنید.",
+                "أدخل اسم المستخدم وكلمة المرور.",
+                "Introduce usuario y contraseña.",
+                "Введите логин и пароль.",
+                "请输入用户名和密码。",
+            )
             WindscribeRuntime.setError(msg)
             throw WindscribeException(WindscribeError.AUTH, msg)
         }
@@ -56,7 +64,17 @@ object WindscribeSessionManager {
                 WindscribeRuntime.setChallenge(
                     WindscribeLoginChallenge(asciiArt = tok.asciiCaptcha, token = tok.token, wrongPreviousAnswer = false),
                 )
-                throw WindscribeException(WindscribeError.CAPTCHA, "کد داخل تصویر متنی را وارد کنید.")
+                throw WindscribeException(
+                    WindscribeError.CAPTCHA,
+                    trRuntime(
+                        "Enter the characters shown in the ASCII challenge.",
+                        "کد داخل تصویر متنی را وارد کنید.",
+                        "أدخل الرمز الظاهر في صورة النص.",
+                        "Introduce el código de la imagen de texto.",
+                        "Введите код с текстовой капчи.",
+                        "请输入字符验证码内容。",
+                    ),
+                )
             }
             val account = completeLogin(PendingLogin(cleanUser, password, twoFa.trim(), tok.token), "", syncServers)
             pendingLogin = null
@@ -198,7 +216,17 @@ object WindscribeSessionManager {
             alc = refreshed.alc.toSet(),
         )
         if (servers.isEmpty()) {
-            throw WindscribeException(WindscribeError.PROTOCOL, "Windscribe مکان رایگانی برنگرداند.")
+            throw WindscribeException(
+                WindscribeError.PROTOCOL,
+                trRuntime(
+                    "Windscribe returned no free locations.",
+                    "Windscribe مکان رایگانی برنگرداند.",
+                    "لم يُرجع Windscribe أي مواقع مجانية.",
+                    "Windscribe no devolvió ubicaciones gratuitas.",
+                    "Windscribe не вернул бесплатных локаций.",
+                    "Windscribe 未返回免费节点。",
+                ),
+            )
         }
         // Provision WireGuard key & PSK immediately so connect and real ping work without extra roundtrips.
         ensureWireGuardCreds(refreshed)
