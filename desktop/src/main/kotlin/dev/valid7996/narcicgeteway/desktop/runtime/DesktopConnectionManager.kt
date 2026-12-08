@@ -764,7 +764,7 @@ class DesktopConnectionManager(
                 val died = when (kind) {
                     VpnManager.KIND_XRAY, VpnManager.KIND_MHRV, VpnManager.KIND_PROTON, VpnManager.KIND_ARGO -> !xrayDriver.isAlive()
                     VpnManager.KIND_SNISPOOF -> !xrayDriver.isAlive() || !sniSpoofDriver.isAlive()
-                    VpnManager.KIND_SINGBOX, VpnManager.KIND_OPENCONNECT -> !singBoxDriver.isAlive()
+                    VpnManager.KIND_SINGBOX, VpnManager.KIND_OPENCONNECT, VpnManager.KIND_SOFTETHER -> !singBoxDriver.isAlive()
                     VpnManager.KIND_PSIPHON -> !psiphonDriver.isAlive()
                     VpnManager.KIND_NARCISSUS -> !narcissusDriver.isAlive() || !bridgeXrayDriver.isAlive()
                     VpnManager.KIND_GEPH -> !gephDriver.isAlive() || !bridgeXrayDriver.isAlive()

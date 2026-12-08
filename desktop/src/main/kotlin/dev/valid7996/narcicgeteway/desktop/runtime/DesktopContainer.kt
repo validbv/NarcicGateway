@@ -153,6 +153,7 @@ class DesktopContainer {
         configRepository.ensureBuiltInOutlineServers()
         configRepository.ensureBuiltInArgoServers()
         configRepository.ensureBuiltInGoleNargesServers()
+        configRepository.ensureBuiltInSoftEtherServers()
         configRepository.ensureBuiltInTorServers()
         if (DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             val workerUrl = DesktopBuildConfig.vaultWorkerUrl()
@@ -265,6 +266,31 @@ class DesktopContainer {
             val region = profile.goleNargesSettings()?.region
                 ?: dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRegion.Europe
             goleNargesDriver.measureRegion(region)
+        }
+        val vpnGateRepository = dev.valid7996.narcicgeteway.domain.softether.VpnGateRepository.install(
+            dev.valid7996.narcicgeteway.domain.softether.VpnGateRepository(
+                dataDir = File(HostOs.dataDir(), "vpngate"),
+                store = store,
+                onMyListUpdated = { servers, fetchedAt ->
+                    configRepository.syncSoftEtherServers(servers, fetchedAt)
+                },
+            ),
+        )
+        PingService.softEtherProbe = { profile ->
+            val se = profile.softEtherSettings()
+            if (se == null) {
+                dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbeResult.Failed(
+                    dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbeResult.Failure.UNREACHABLE,
+                )
+            } else {
+                dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbe.probe(
+                    host = se.dialHost(),
+                    port = se.effectivePort(),
+                )
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            runCatching { vpnGateRepository.loadOfflineOnly() }
         }
 
         AutoSelect.supportsPinning = false

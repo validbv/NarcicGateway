@@ -116,6 +116,10 @@ object PingService {
     @kotlin.concurrent.Volatile
     var goleNargesProbe: (suspend (VpnProfile) -> Long)? = null
 
+    /** Performs real 4-step SoftEther SSL-VPN handshake probe (`/vpnsvc/connect.cgi`). */
+    @kotlin.concurrent.Volatile
+    var softEtherProbe: (suspend (VpnProfile) -> dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbeResult)? = null
+
     private const val TUNNELBEAR_PROBE_CONCURRENCY = 8
 
     private val DNS_TUNNEL_KINDS = setOf(VpnManager.KIND_DNS_TUNNEL, VpnManager.KIND_MASTERDNS, VpnManager.KIND_WHITEDNS)
@@ -262,7 +266,7 @@ object PingService {
         val targets = profiles.filterNot {
             ((it.isManagedTunnel && !it.isSingBoxConfig && !it.isSniSpoof && !it.isNoRootSniSpoof &&
                 !it.isMhrvRelay && !it.isSstp && !it.isDnsBasedTunnel && !it.isIkev2 &&
-                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork || it.isTunnelBear || it.isWindscribe || it.isGeph || it.isWarp || it.isGoleNarges || it.isProton || it.isArgo
+                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork || it.isTunnelBear || it.isWindscribe || it.isGeph || it.isWarp || it.isGoleNarges || it.isProton || it.isArgo || it.isSoftEther
         }
         val aetherTargets = profiles.filter { it.isAether }
         val narcissusTargets = profiles.filter { it.isNarcissus }
@@ -274,6 +278,7 @@ object PingService {
         val goleNargesTargets = profiles.filter { it.isGoleNarges }
         val protonTargets = profiles.filter { it.isProton }
         val argoTargets = profiles.filter { it.isArgo }
+        val softEtherTargets = profiles.filter { it.isSoftEther }
         val aetherPermits = Semaphore(1)
         val tunnelBearPermits = Semaphore(TUNNELBEAR_PROBE_CONCURRENCY)
         val windscribePermits = Semaphore(3)
@@ -282,7 +287,8 @@ object PingService {
         val goleNargesPermits = Semaphore(1)
         val protonPermits = Semaphore(minOf(realPermits, 3))
         val argoPermits = Semaphore(minOf(realPermits, 4))
-        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size + gephTargets.size + warpTargets.size + goleNargesTargets.size + protonTargets.size + argoTargets.size
+        val softEtherPermits = Semaphore(16)
+        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size + gephTargets.size + warpTargets.size + goleNargesTargets.size + protonTargets.size + argoTargets.size + softEtherTargets.size
         var done = 0
         val doneLock = Semaphore(1)
         onProgress(0, total)
@@ -329,6 +335,13 @@ object PingService {
                 val goleNargesJobs = goleNargesTargets.map { profile ->
                     launch(Dispatchers.IO) {
                         val ms = goleNargesPermits.withPermit { goleNargesDelay(profile, url) }
+                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
+                    }
+                }
+                val softEtherJobs = softEtherTargets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        val ms = softEtherPermits.withPermit { softEtherDelay(profile) }
                         onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
                         doneLock.withPermit { onProgress(++done, total) }
                     }
@@ -455,7 +468,7 @@ object PingService {
                         }
                     }
                 }
-                (aetherJobs + narcissusJobs + urnetworkJobs + tunnelBearJobs + windscribeJobs + gephJobs + warpJobs + goleNargesJobs + protonJobs + argoJobs + targetJobs).joinAll()
+                (aetherJobs + narcissusJobs + urnetworkJobs + tunnelBearJobs + windscribeJobs + gephJobs + warpJobs + goleNargesJobs + softEtherJobs + protonJobs + argoJobs + targetJobs).joinAll()
             }
         } finally {
             batchLease?.invoke()
@@ -693,6 +706,7 @@ object PingService {
         if (effective.isGeph) return gephDelay(effective, url)
         if (effective.isWarp) return warpDelay(effective, url)
         if (effective.isGoleNarges) return goleNargesDelay(effective, url)
+        if (effective.isSoftEther) return softEtherDelay(effective)
         if (effective.isOutline) return outlineDelay(effective, url)
         if (effective.isProton) return protonDelay(effective, url)
         if (effective.isArgo) return argoDelay(effective)
@@ -1016,6 +1030,33 @@ object PingService {
             }
         } ?: -1L
         return if (ms > 0) ms else -1L
+    }
+
+    private suspend fun softEtherDelay(profile: VpnProfile): Long {
+        val se = profile.softEtherSettings() ?: return -1L
+        val probe = softEtherProbe
+        if (probe != null) {
+            val res = withTimeoutOrNull(25_000L) {
+                try {
+                    probe(profile)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                    null
+                }
+            }
+            if (res != null) {
+                if (se.hostName.isNotBlank()) {
+                    dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.putHandshake(se.hostName, res)
+                }
+                return when (res) {
+                    is dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbeResult.Ok -> res.ms.toLong()
+                    is dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbeResult.Failed -> -1L
+                }
+            }
+        }
+        return tcpPing(se.dialHost(), se.effectivePort(), timeoutMs = 3_000)
     }
 
     private suspend fun outlineDelay(profile: VpnProfile, url: String): Long {

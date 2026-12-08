@@ -156,6 +156,21 @@ class ConfigRepository(private val store: KeyValueStore) {
             throw IllegalArgumentException("no usable sstp:// config found")
         }
 
+        val softEtherLines = trimmed.lines().map { it.trim() }.filter {
+            it.startsWith(dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.SCHEME, ignoreCase = true)
+        }
+        if (softEtherLines.isNotEmpty() && softEtherLines.size == trimmed.lines().count { it.isNotBlank() }) {
+            var added = 0
+            softEtherLines.forEach { line ->
+                dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.parse(line)?.let { (nm, prof) ->
+                    addSoftEther(prof, nm ?: prof.displayHost(), subscriptionId = subscriptionId)
+                    added++
+                }
+            }
+            if (added > 0) return@runCatching added
+            throw IllegalArgumentException("no usable softether:// config found")
+        }
+
         val ikev2Lines = trimmed.lines().map { it.trim() }.filter { it.startsWith("ikev2://", ignoreCase = true) }
         if (ikev2Lines.isNotEmpty() && ikev2Lines.size == trimmed.lines().count { it.isNotBlank() }) {
             var added = 0
@@ -336,6 +351,16 @@ class ConfigRepository(private val store: KeyValueStore) {
                     val (nm, prof) = dev.valid7996.narcicgeteway.domain.config.SstpProfile.fromLink(link)
                         ?: throw IllegalArgumentException("invalid sstp link")
                     VpnProfile.fromSstp(
+                        settings = prof,
+                        id = newId(),
+                        addedAt = currentTimeMillis(),
+                        name = nm,
+                        subscriptionId = subscriptionId,
+                    ).let { if (isDefaultSubscription(subscriptionId)) it.copy(isLocked = true) else it }
+                } else if (link.startsWith(dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.SCHEME, ignoreCase = true)) {
+                    val (nm, prof) = dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.parse(link)
+                        ?: throw IllegalArgumentException("invalid softether link")
+                    VpnProfile.fromSoftEther(
                         settings = prof,
                         id = newId(),
                         addedAt = currentTimeMillis(),
@@ -852,6 +877,30 @@ class ConfigRepository(private val store: KeyValueStore) {
     ): VpnProfile {
         val existing = id?.let { profile(it) }
         val profile = VpnProfile.fromSstp(
+            settings = settings,
+            id = existing?.id ?: newId(),
+            addedAt = existing?.addedAt ?: currentTimeMillis(),
+            name = name,
+            subscriptionId = subscriptionId.ifBlank { existing?.subscriptionId ?: "" },
+        ).let { carryOver(existing, it) }
+        _profiles.value = if (existing != null) {
+            _profiles.value.map { if (it.id == profile.id) profile else it }
+        } else {
+            listOf(profile) + _profiles.value
+        }
+        persistProfiles()
+        if (_activeId.value == null && subscriptionId.isBlank()) setActive(profile.id)
+        return profile
+    }
+
+    fun addSoftEther(
+        settings: dev.valid7996.narcicgeteway.domain.softether.SoftEtherProfile,
+        name: String? = null,
+        id: String? = null,
+        subscriptionId: String = "",
+    ): VpnProfile {
+        val existing = id?.let { profile(it) }
+        val profile = VpnProfile.fromSoftEther(
             settings = settings,
             id = existing?.id ?: newId(),
             addedAt = existing?.addedAt ?: currentTimeMillis(),
@@ -1852,6 +1901,12 @@ class ConfigRepository(private val store: KeyValueStore) {
             if (id == DEFAULT_SUB_TUNNELBEAR) {
                 val synced = syncTunnelBearServers()
                 return@runCatching synced
+            }
+            if (id == DEFAULT_SUB_SOFTETHER) {
+                val fetched = dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime
+                    .refresh(force = true)
+                    .getOrElse { throw SubscriptionUnreachableException(it) }
+                return@runCatching fetched
             }
             if (sub.url.isBlank()) return@runCatching 0
             if (id == DEFAULT_SUB_FIREFOX_VPN) {
@@ -3171,6 +3226,95 @@ class ConfigRepository(private val store: KeyValueStore) {
         return count
     }
 
+    /** Ensures the SoftEther VPN Gate subscription exists and seeds from SoftEtherRuntime if already loaded. */
+    fun ensureBuiltInSoftEtherServers(): Int {
+        val myList = dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.currentMyList()
+        val fetchedAt = dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.fetchedAt.value
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_SOFTETHER }
+        val existingSubs = loadSubscriptions()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_SOFTETHER }
+        if (myList.isNotEmpty() && existingServers.isEmpty()) {
+            return syncSoftEtherServers(myList, fetchedAt)
+        }
+        if (!hasSub) {
+            val sub = Subscription(
+                id = DEFAULT_SUB_SOFTETHER,
+                name = dev.valid7996.narcicgeteway.domain.softether.SoftEtherBuiltInServers.SUBSCRIPTION_NAME,
+                url = "http://www.vpngate.net/api/iphone/",
+                enabled = true,
+                lastUpdated = fetchedAt.takeIf { it > 0L } ?: 0L,
+                serverCount = existingServers.size,
+            )
+            _subscriptions.value = existingSubs + sub
+            persistSubscriptions()
+        }
+        return 0
+    }
+
+    /** Synchronizes SoftEther VPN Gate profiles in `DEFAULT_SUB_SOFTETHER` while preserving pings and pins. */
+    fun syncSoftEtherServers(
+        servers: List<dev.valid7996.narcicgeteway.domain.softether.VpnGateServer>,
+        fetchedAt: Long = currentTimeMillis(),
+    ): Int {
+        val now = currentTimeMillis()
+        val udpEnabled = dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.udpAcceleration.value
+        val existing = _profiles.value
+        val existingById = existing.filter { it.subscriptionId == DEFAULT_SUB_SOFTETHER }.associateBy { it.id }
+        val fresh = servers.map { s ->
+            val port = dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.workingPortFor(s.hostName)
+            val label = if (s.countryLong.isNotBlank()) {
+                if (s.isOfficialRelay) "${s.countryLong} · ${s.hostName}" else "${s.countryLong} (${s.ip})"
+            } else {
+                s.hostName
+            }
+            VpnProfile.fromSoftEther(
+                settings = s.toProfile(udpAcceleration = udpEnabled, overridePort = port),
+                id = s.id,
+                addedAt = now,
+                name = label,
+                subscriptionId = DEFAULT_SUB_SOFTETHER,
+            ).let { node ->
+                val old = existingById[node.id]
+                if (old == null) node else node.copy(
+                    addedAt = old.addedAt,
+                    lastPingMs = old.lastPingMs,
+                    pinned = old.pinned,
+                    bytesDown = old.bytesDown,
+                    bytesUp = old.bytesUp,
+                )
+            }
+        }
+        val previousActive = _activeId.value
+        val kept = existing.filterNot { it.subscriptionId == DEFAULT_SUB_SOFTETHER }
+        val freshIds = fresh.map { it.id }.toSet()
+        _profiles.value = kept.filterNot { it.id in freshIds } + fresh
+        persistProfiles()
+        if (previousActive != null && profile(previousActive) == null) {
+            setActive(_profiles.value.firstOrNull()?.id)
+        }
+        val count = fresh.size
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_SOFTETHER }
+        val updatedAt = fetchedAt.takeIf { it > 0L } ?: now
+        val sub = Subscription(
+            id = DEFAULT_SUB_SOFTETHER,
+            name = dev.valid7996.narcicgeteway.domain.softether.SoftEtherBuiltInServers.SUBSCRIPTION_NAME,
+            url = "http://www.vpngate.net/api/iphone/",
+            enabled = true,
+            lastUpdated = updatedAt,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = subs + sub
+        } else {
+            _subscriptions.value = subs.map {
+                if (it.id == DEFAULT_SUB_SOFTETHER) it.copy(lastUpdated = updatedAt, serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return count
+    }
+
     /**
      * Writes the shipped subscriptions when the store has none, and with [autoFetch] fetches their
      * servers once, quietly. Also syncs updated default subscription names/URLs and prunes retired
@@ -3298,6 +3442,7 @@ class ConfigRepository(private val store: KeyValueStore) {
                     lower.startsWith("ssh://") ||
                     lower.startsWith("aether://") ||
                     lower.startsWith("sstp://") ||
+                    lower.startsWith(dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.SCHEME) ||
                     lower.startsWith("ikev2://") ||
                     lower.startsWith("stormdns://") ||
                     lower.startsWith("cottendns://") ||
@@ -3502,6 +3647,9 @@ class ConfigRepository(private val store: KeyValueStore) {
         const val DEFAULT_SUB_GOLE_NARGES =
             dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesBuiltInServers.SUBSCRIPTION_ID
 
+        const val DEFAULT_SUB_SOFTETHER =
+            dev.valid7996.narcicgeteway.domain.softether.SoftEtherBuiltInServers.SUBSCRIPTION_ID
+
         const val BUILTIN_TOR_ID = "builtin-tor-webtunnel"
 
         const val BUILTIN_TOR_DEFAULT_NAME = "تور + وب تانل"
@@ -3517,10 +3665,11 @@ class ConfigRepository(private val store: KeyValueStore) {
             DEFAULT_SUB_PROTON,
             DEFAULT_SUB_ARGO,
             DEFAULT_SUB_GOLE_NARGES,
+            DEFAULT_SUB_SOFTETHER,
         )
 
         val DEFAULT_SUB_IDS: Set<String> by lazy {
-            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH + DEFAULT_SUB_WARP + DEFAULT_SUB_OUTLINE + DEFAULT_SUB_PROTON + DEFAULT_SUB_ARGO + DEFAULT_SUB_GOLE_NARGES
+            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH + DEFAULT_SUB_WARP + DEFAULT_SUB_OUTLINE + DEFAULT_SUB_PROTON + DEFAULT_SUB_ARGO + DEFAULT_SUB_GOLE_NARGES + DEFAULT_SUB_SOFTETHER
         }
 
         fun isEngineSubscription(id: String?): Boolean {
@@ -3539,6 +3688,7 @@ class ConfigRepository(private val store: KeyValueStore) {
                 profile.isProton ||
                 profile.isArgo ||
                 profile.isGoleNarges ||
+                profile.isSoftEther ||
                 isEngineSubscription(profile.subscriptionId)
 
         const val VAULT_SUB_ID_PREFIX = "vault:"

@@ -305,6 +305,29 @@ class DesktopPlanner(
             return Plan.GoleNarges(displayName, gn, socksPort, httpPort)
         }
 
+        profile.softEtherSettings()?.let { se ->
+            val ovpnText = dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.ovpnTextFor(se.hostName)
+                ?: return Plan.Failure(
+                    trRuntime(
+                        "Direct softether:// native tunnels run on Android; on Desktop select a server from the VPN Gate list.",
+                        "اتصال مستقیم softether:// روی اندروید فعال است؛ در دسکتاپ یکی از سرورهای فهرست VPN Gate را انتخاب کنید.",
+                        "تعمل روابط softether:// المباشرة على أندرويد؛ على المكتب اختر خادمًا من قائمة VPN Gate.",
+                        "Los enlaces softether:// directos se ejecutan en Android; en escritorio elige un servidor de la lista VPN Gate.",
+                        "Прямые ссылки softether:// работают на Android; на ПК выберите сервер из списка VPN Gate.",
+                        "桌面端不支持自定义 softether:// 直连，请从 VPN Gate 列表中选择服务器。",
+                    ),
+                )
+            val singBoxJson = runCatching {
+                dev.valid7996.narcicgeteway.domain.config.OvpnConfig.toSingBoxFragment(
+                    text = ovpnText,
+                    name = displayName,
+                )
+            }.getOrElse { err ->
+                return Plan.Failure("VPN Gate config error: ${err.message ?: err.javaClass.simpleName}")
+            }
+            return Plan.SingBox(displayName, singBoxJson, socksPort, httpPort, VpnManager.KIND_SOFTETHER)
+        }
+
         (profile.source as? ProfileSource.SingBoxConfig)?.let { src ->
             return Plan.SingBox(displayName, src.json, socksPort, httpPort, VpnManager.KIND_SINGBOX)
         }

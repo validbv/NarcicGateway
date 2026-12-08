@@ -81,6 +81,7 @@
                 <data android:scheme="snispoof" />
                 <data android:scheme="aether" />
                 <data android:scheme="sstp" />
+                <data android:scheme="softether" />
                 <data android:scheme="nrg" />
                 <data android:scheme="zsx" />
                 <data android:scheme="masterdns" />

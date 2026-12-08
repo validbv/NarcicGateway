@@ -446,6 +446,7 @@ private fun CoreCard(
         VpnManager.KIND_OPENCONNECT -> "OpenConnect (Cisco)"
         VpnManager.KIND_IKEV2 -> "IKEv2 / IPsec"
         VpnManager.KIND_SSTP -> "MS-SSTP (Microsoft / MikroTik)"
+        VpnManager.KIND_SOFTETHER -> "SoftEther SSL-VPN (VPN Gate)"
         VpnManager.KIND_AETHER -> "Aether Engine"
         VpnManager.KIND_NARCISSUS -> "Firefox VPN (Narcissus)"
         VpnManager.KIND_URNW -> "URnetwork"

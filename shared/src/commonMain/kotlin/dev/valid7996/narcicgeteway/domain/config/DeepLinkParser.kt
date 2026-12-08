@@ -10,13 +10,13 @@ object DeepLinkParser {
     val SCHEMES: Set<String> = setOf(
         "narcicgeteway", "narcicgetway", "v2rayng", "hiddify", "sing-box", "clash", "clashmeta", "v2raytun", "streisand",
         "happ", "vless", "vmess", "trojan", "ss", "hysteria", "hysteria2", "hy2", "wireguard", "wg", "awg",
-        "socks", "socks5", "snispoof", "aether", "sstp", "nrg", "zsx",
+        "socks", "socks5", "snispoof", "aether", "sstp", "softether", "nrg", "zsx",
         "masterdns", "cottendns", "stormdns", "soar",
     )
 
     private val CONFIG_SCHEMES = setOf(
         "vless", "vmess", "trojan", "ss", "hysteria", "hysteria2", "hy2", "wireguard", "wg", "awg", "socks", "socks5",
-        "snispoof", "aether", "sstp", "nrg", "zsx",
+        "snispoof", "aether", "sstp", "softether", "nrg", "zsx",
         "masterdns", "cottendns", "stormdns", "soar",
     )
 
@@ -91,6 +91,7 @@ object DeepLinkParser {
         val readable = ConfigParser.isSupportedLink(t) && !t.startsWith("http", ignoreCase = true) ||
             SniSpoofLink.isSniSpoofLink(t) || NrgLink.isNrgLink(t) || AetherLink.isAetherLink(t) ||
             t.startsWith("sstp://", ignoreCase = true) ||
+            dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.parse(t) != null ||
             t.startsWith("nrg://", ignoreCase = true) || t.startsWith("zsx://", ignoreCase = true)
         return if (readable) DeepLinkRequest.ConfigText(t) else null
     }
@@ -225,6 +226,7 @@ data class DeepLinkPreview(
             is ProfileSource.Proton -> "Proton VPN"
             is ProfileSource.Argo -> "Argo VPN"
             is ProfileSource.GoleNarges -> "Daffodil"
+            is ProfileSource.SoftEther -> "SoftEther"
             is ProfileSource.ProxyChain -> "Proxy chain"
             is ProfileSource.CrossChain -> "Cross chain"
             is ProfileSource.SniSpoof -> "SNI spoof"

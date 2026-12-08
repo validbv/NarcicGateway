@@ -96,6 +96,8 @@ object VpnManager {
 
     const val KIND_GOLE_NARGES = "gole_narges"
 
+    const val KIND_SOFTETHER = "softether"
+
     fun onStarting(remark: String) {
         activeSocksPort = null
         _status.value = Status(

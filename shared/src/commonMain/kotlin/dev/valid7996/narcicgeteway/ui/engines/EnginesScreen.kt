@@ -125,6 +125,7 @@ enum class BuiltInEngineKind(
     Outline("Outline", "Shadowmere · ss:// · WARP", OUTLINE_ACCENT),
     Proton("Proton VPN", "Stealth TLS 443 · WireGuard", PROTON_ACCENT),
     Argo("Argo VPN", "Bridges · Falcons · Clean IP", dev.valid7996.narcicgeteway.ui.argo.ARGO_ACCENT),
+    SoftEther("SoftEther VPN Gate", "SSL-VPN · 4-Step Tester · Archive", SOFTETHER_ACCENT),
 }
 
 fun engineKindForProfile(profile: VpnProfile?): BuiltInEngineKind? = when {
@@ -138,6 +139,7 @@ fun engineKindForProfile(profile: VpnProfile?): BuiltInEngineKind? = when {
     profile.isOutline || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_OUTLINE -> BuiltInEngineKind.Outline
     profile.isProton || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_PROTON -> BuiltInEngineKind.Proton
     profile.isArgo || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_ARGO -> BuiltInEngineKind.Argo
+    profile.isSoftEther || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_SOFTETHER -> BuiltInEngineKind.SoftEther
     else -> null
 }
 
@@ -155,6 +157,7 @@ private fun EngineChoiceKind.icon(): ImageVector = when (this) {
     EngineChoiceKind.Proton -> EngineIcons.VpnKey
     EngineChoiceKind.Argo -> EngineIcons.Shield
     EngineChoiceKind.GoleNarges -> EngineIcons.PublicGlobe
+    EngineChoiceKind.SoftEther -> EngineIcons.VpnKey
 }
 
 private fun EngineChoiceKind.accentFor(palette: NaturalPalette): Color = when (this) {
@@ -168,6 +171,7 @@ private fun EngineChoiceKind.accentFor(palette: NaturalPalette): Color = when (t
     EngineChoiceKind.Proton -> PROTON_ACCENT
     EngineChoiceKind.Argo -> dev.valid7996.narcicgeteway.ui.argo.ARGO_ACCENT
     EngineChoiceKind.GoleNarges -> GOLE_NARGES_ACCENT
+    EngineChoiceKind.SoftEther -> SOFTETHER_ACCENT
     else -> palette.accent
 }
 
@@ -265,6 +269,12 @@ fun EnginesScreen(
     val currentSubPage = parseSubPage(subPageKey)
 
     var toastMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        if (dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.servers.value.isEmpty()) {
+            dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.ensureLoaded()
+            repository.ensureBuiltInSoftEtherServers()
+        }
+    }
     LaunchedEffect(toastMessage) {
         if (toastMessage != null) {
             delay(2_400L)
@@ -1090,6 +1100,7 @@ private fun EngineDetailSubPage(
     var pingingSingleId by remember(choice.id) { mutableStateOf<String?>(null) }
     var syncing by remember(choice.id) { mutableStateOf(false) }
     var fxConfigExpanded by rememberSaveable { mutableStateOf(false) }
+    val softEtherFilter = rememberSoftEtherFilterState()
 
     fun pingValidationError(
         forWindscribe: Boolean,
@@ -1779,11 +1790,33 @@ private fun EngineDetailSubPage(
                                 accent = accent,
                             )
                         }
+                        EngineChoiceKind.SoftEther -> SoftEtherManagementPanel(
+                            repository = repository,
+                            filterState = softEtherFilter,
+                            cardColor = cardColor,
+                            palette = palette,
+                            onToast = onToast,
+                        )
                     }
                 }
                 }
             }
 
+            if (choice == EngineChoiceKind.SoftEther) {
+                softEtherServerItems(
+                    sectionTitle = detailServersTitle,
+                    palette = palette,
+                    repository = repository,
+                    profiles = profiles,
+                    activeId = activeId,
+                    filterState = softEtherFilter,
+                    onSelectProfile = { vp ->
+                        repository.setActive(vp.id)
+                        onServerActivated()
+                    },
+                    onToast = onToast,
+                )
+            } else {
             engineServerListItems(
                 sectionTitle = detailServersTitle,
                 accent = accent,
@@ -1896,6 +1929,7 @@ private fun EngineDetailSubPage(
                     null
                 },
             )
+            }
         }
     }
 }

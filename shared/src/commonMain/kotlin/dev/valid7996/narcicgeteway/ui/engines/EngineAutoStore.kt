@@ -84,6 +84,11 @@ internal enum class EngineChoiceKind(
         id = "golenarges",
         title = "Daffodil",
     ),
+    SoftEther(
+        id = "softether",
+        title = "SoftEther VPN Gate",
+        builtIn = BuiltInEngineKind.SoftEther,
+    ),
     ;
 
     @androidx.compose.runtime.Composable
@@ -103,6 +108,14 @@ internal enum class EngineChoiceKind(
             es = "Daffodil",
             ru = "Daffodil",
             zh = "Daffodil",
+        )
+        SoftEther -> dev.valid7996.narcicgeteway.domain.i18n.tr(
+            en = "SoftEther VPN Gate",
+            fa = "SoftEther · VPN Gate",
+            ar = "SoftEther · VPN Gate",
+            es = "SoftEther · VPN Gate",
+            ru = "SoftEther · VPN Gate",
+            zh = "SoftEther · VPN Gate",
         )
         else -> title
     }
@@ -212,6 +225,14 @@ internal enum class EngineChoiceKind(
             ru = "Бесплатный прокси Opera · выходы в Европе, Америке и Азии, без аккаунта",
             zh = "Opera 免费代理 · 欧洲、美洲与亚洲出口，无需账户",
         )
+        SoftEther -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "SSL-VPN relays · real 4-step tester · updatable archive",
+            fa = "تونل SSL-VPN · تستر واقعی ۴مرحله‌ای · لیست و آرشیو قابل بروزرسانی",
+            ar = "نفق SSL-VPN · فاحص حقيقي رباعي الخطوات · أرشيف قابل للتحديث",
+            es = "Túnel SSL-VPN · probador real de 4 pasos · archivo actualizable",
+            ru = "SSL-VPN · реальный 4-шаговый тестер · обновляемый архив",
+            zh = "SSL-VPN 中继 · 真实 4 步握手测速 · 可更新服务器库",
+        )
     }
 }
 
@@ -237,6 +258,7 @@ internal data class PersistedAutoEngines(
             EngineChoiceKind.Proton.id,
             EngineChoiceKind.Argo.id,
             EngineChoiceKind.GoleNarges.id,
+            EngineChoiceKind.SoftEther.id,
         )
     }
 }
@@ -295,6 +317,7 @@ internal fun choiceKindForProfile(profile: VpnProfile?): EngineChoiceKind? = whe
     profile.isProton || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_PROTON -> EngineChoiceKind.Proton
     profile.isArgo || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_ARGO -> EngineChoiceKind.Argo
     profile.isGoleNarges || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_GOLE_NARGES -> EngineChoiceKind.GoleNarges
+    profile.isSoftEther || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_SOFTETHER -> EngineChoiceKind.SoftEther
     profile.isPsiphon -> EngineChoiceKind.Psiphon
     profile.isTor -> EngineChoiceKind.Tor
     else -> EngineChoiceKind.Xray
@@ -315,6 +338,8 @@ internal fun profilesForChoice(kind: EngineChoiceKind, profiles: List<VpnProfile
     EngineChoiceKind.Argo -> profiles.filter { it.isArgo || it.subscriptionId == ConfigRepository.DEFAULT_SUB_ARGO }
     EngineChoiceKind.GoleNarges ->
         profiles.filter { it.isGoleNarges || it.subscriptionId == ConfigRepository.DEFAULT_SUB_GOLE_NARGES }
+    EngineChoiceKind.SoftEther ->
+        profiles.filter { it.isSoftEther || it.subscriptionId == ConfigRepository.DEFAULT_SUB_SOFTETHER }
 }
 
 internal data class EngineReadiness(
@@ -345,6 +370,7 @@ internal data class EngineReadiness(
         EngineChoiceKind.Argo -> argoReady
         EngineChoiceKind.GoleNarges ->
             dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRuntime.isCoreAvailable()
+        EngineChoiceKind.SoftEther -> true
     }
 }
 
@@ -444,6 +470,7 @@ internal fun activateChoiceProfile(
             if (dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRuntime.isCoreAvailable()) {
                 repository.ensureBuiltInGoleNargesServers()
             }
+        EngineChoiceKind.SoftEther -> repository.ensureBuiltInSoftEtherServers()
         EngineChoiceKind.Proton -> Unit
         EngineChoiceKind.Xray -> Unit
     }

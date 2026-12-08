@@ -79,6 +79,7 @@ private var bentoCard: Boolean = false
     private var rstaHeld = false
     private var openConnect: OpenConnectController? = null
     private var sstp: dev.valid7996.narcicgeteway.core.sstp.SstpController? = null
+    private var softEther: dev.valid7996.narcicgeteway.core.softether.SoftEtherController? = null
     private var narcissus: NarcissusController? = null
     private var urnetwork: UrnetworkController? = null
     private var geph: GephController? = null
@@ -138,6 +139,7 @@ private var bentoCard: Boolean = false
         XrayController.warmUp(this)
         XrayController.onCoreShutdown = { onTunnelFailed(null) }
         FrontCore.onLost = { onTunnelFailed(null) }
+        dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbe.socketProtector = { sock -> protect(sock) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -348,6 +350,8 @@ private var bentoCard: Boolean = false
         if (kind == VpnManager.KIND_OPENCONNECT) { startOpenConnect(configJson, settings); return }
 
         if (kind == VpnManager.KIND_SSTP) { startSstp(configJson, settings); return }
+
+        if (kind == VpnManager.KIND_SOFTETHER) { startSoftEther(configJson, settings); return }
 
         if (kind == VpnManager.KIND_SINGBOX) { startSingBox(configJson, settings); return }
 
@@ -955,6 +959,35 @@ private var bentoCard: Boolean = false
             onDown = { reason -> onTunnelFailed(reason) },
         )
         sstp = controller
+        if (!controller.start()) stopEverything()
+    }
+
+    private fun startSoftEther(configJson: String, appSettings: AppSettings) {
+        VpnManager.setActiveKind(kind)
+        advance(VpnNotifications.Stage.Engine)
+        val profile = try {
+            kotlinx.serialization.json.Json.decodeFromString(
+                dev.valid7996.narcicgeteway.domain.softether.SoftEtherProfile.serializer(),
+                configJson,
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "bad SoftEther config", e)
+            VpnManager.onError("Invalid SoftEther config: ${e.message}")
+            stopEverything(); return
+        }
+        val controller = dev.valid7996.narcicgeteway.core.softether.SoftEtherController(
+            service = this,
+            profile = profile,
+            configureBuilder = { b -> b.applyAppRules(appSettings, selfInTunnel = true) },
+            fallbackDns = appSettings.vpnDns.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() },
+            userMtu = appSettings.vpnMtu,
+            onUp = {
+                advance(VpnNotifications.Stage.Tunnel)
+                finishConnected()
+            },
+            onDown = { reason -> onTunnelFailed(reason) },
+        )
+        softEther = controller
         if (!controller.start()) stopEverything()
     }
 
@@ -1596,6 +1629,7 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_SSH -> "SSH"
         VpnManager.KIND_OPENCONNECT -> "OpenConnect"
         VpnManager.KIND_SSTP -> "MS-SSTP"
+        VpnManager.KIND_SOFTETHER -> "SoftEther"
         VpnManager.KIND_NARCISSUS -> "Firefox VPN"
         VpnManager.KIND_URNW -> "URnetwork"
         VpnManager.KIND_GEPH -> "Geph"
@@ -1625,6 +1659,7 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_GEPH -> "Geph"
         VpnManager.KIND_WARP -> "Cloudflare WARP"
         VpnManager.KIND_GOLE_NARGES -> "Daffodil"
+        VpnManager.KIND_SOFTETHER -> "SoftEther"
         VpnManager.KIND_PROTON -> "Proton VPN"
         VpnManager.KIND_ARGO -> "Argo VPN"
         else -> "Xray"
@@ -1792,6 +1827,7 @@ private var bentoCard: Boolean = false
                         VpnManager.KIND_SSH -> ssh?.isRunning == true
                         VpnManager.KIND_OPENCONNECT -> openConnect?.isRunning == true
                         VpnManager.KIND_SSTP -> sstp?.isRunning == true
+                        VpnManager.KIND_SOFTETHER -> softEther?.isRunning == true
                         VpnManager.KIND_SINGBOX -> singBox?.isRunning == true
                         // Aether had no branch here and fell through to Xray's: with the exit proxy down (or a command
                         // that dials out on its own) Xray never runs, so the tunnel was torn down at the first tick.
@@ -1872,6 +1908,7 @@ private var bentoCard: Boolean = false
                         VpnManager.KIND_PSIPHON, VpnManager.KIND_AETHER, VpnManager.KIND_NARCISSUS, VpnManager.KIND_URNW, VpnManager.KIND_GEPH, VpnManager.KIND_WARP, VpnManager.KIND_GOLE_NARGES -> uidTrafficDelta()
                         VpnManager.KIND_OPENCONNECT -> { openConnect?.pokeStats(); openConnect?.trafficDelta() ?: (0L to 0L) }
                         VpnManager.KIND_SSTP -> sstp?.trafficDelta() ?: (0L to 0L)
+                        VpnManager.KIND_SOFTETHER -> softEther?.trafficDelta() ?: (0L to 0L)
                         VpnManager.KIND_MHRV -> socksShim?.readDelta() ?: (0L to 0L)
 
                         VpnManager.KIND_SINGBOX -> singBox?.let { engine ->
@@ -2101,6 +2138,7 @@ private var bentoCard: Boolean = false
         if (rstaHeld) { RstaSpoofClient.release(this); rstaHeld = false } else RstaSpoofClient.stop(this)
         openConnect?.stop(); openConnect = null
         sstp?.stop(); sstp = null
+        softEther?.stop(); softEther = null
         narcissus?.stop(); narcissus = null
         urnetwork?.stop(); urnetwork = null
         geph?.stop(); geph = null
@@ -2221,6 +2259,7 @@ private var bentoCard: Boolean = false
 
     override fun onDestroy() {
         XrayController.onCoreShutdown = null
+        dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbe.socketProtector = null
         unregisterScreenReceiver()
         scope.cancel()
         super.onDestroy()

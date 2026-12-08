@@ -235,6 +235,7 @@ class StartPlanner(context: Context) {
         profile.aetherSettings() != null -> VpnManager.KIND_AETHER
         profile.ikev2Settings() != null -> VpnManager.KIND_IKEV2
         profile.sstpSettings() != null -> VpnManager.KIND_SSTP
+        profile.softEtherSettings() != null -> VpnManager.KIND_SOFTETHER
         profile.narcissusSettings() != null -> VpnManager.KIND_NARCISSUS
         profile.urNetworkSettings() != null -> VpnManager.KIND_URNW
         profile.gephSettings() != null -> VpnManager.KIND_GEPH
@@ -335,6 +336,16 @@ class StartPlanner(context: Context) {
         profile.sstpSettings()?.let {
             return kotlinx.serialization.json.Json.encodeToString(
                 dev.valid7996.narcicgeteway.domain.config.SstpProfile.serializer(), it,
+            )
+        }
+        profile.softEtherSettings()?.let { se ->
+            val effectivePort = dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime
+                .workingPortFor(se.hostName, se.effectivePort())
+            val effectiveUdp = se.udpAcceleration ||
+                dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.udpAcceleration.value
+            return kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.softether.SoftEtherProfile.serializer(),
+                se.copy(sslPort = effectivePort, udpAcceleration = effectiveUdp),
             )
         }
         profile.narcissusSettings()?.let {

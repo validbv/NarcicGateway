@@ -139,6 +139,7 @@ fun formatProfileProtocol(profile: VpnProfile): String {
         return profile.transportLabel.trim().ifBlank { "Argo VPN · TLS" }
     }
     if (profile.isGoleNarges) return "Daffodil · Opera"
+    if (profile.isSoftEther) return profile.transportLabel.trim().ifBlank { "SoftEther · SSL-VPN" }
 
     val rawProto = profile.protocol.trim()
     val prettyProto = when (rawProto.uppercase()) {

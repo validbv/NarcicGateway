@@ -128,6 +128,10 @@ sealed interface ProfileSource {
     @Serializable
     @SerialName("gole_narges")
     data class GoleNarges(val settings: dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("softether")
+    data class SoftEther(val settings: dev.valid7996.narcicgeteway.domain.softether.SoftEtherProfile) : ProfileSource
 }
 
 @Serializable
@@ -219,6 +223,8 @@ data class VpnProfile(
 
     val isGoleNarges: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.GoleNarges)
 
+    val isSoftEther: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.SoftEther)
+
     val isTunnelBear: Boolean
         get() = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.isTunnelBearProfile(this)
 
@@ -274,7 +280,7 @@ data class VpnProfile(
 
     val isManagedTunnel: Boolean
         get() = isPsiphon || isDnsTunnel || isMasterDns || isWhiteDns || isMhrvRelay || isTor || isSsh || isSniSpoof ||
-            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork || isWindscribe || isGeph || isWarp || isProton || isArgo
+            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork || isWindscribe || isGeph || isWarp || isProton || isArgo || isSoftEther
 
     val isDnsBasedTunnel: Boolean get() = isDnsTunnel || isMasterDns || isWhiteDns
 
@@ -317,6 +323,9 @@ data class VpnProfile(
 
     fun goleNargesSettings(): dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesProfile? =
         ((resolveUnsealed() ?: this).source as? ProfileSource.GoleNarges)?.settings
+
+    fun softEtherSettings(): dev.valid7996.narcicgeteway.domain.softether.SoftEtherProfile? =
+        ((resolveUnsealed() ?: this).source as? ProfileSource.SoftEther)?.settings
 
     fun proxyChainSettings(): List<String>? = (source as? ProfileSource.ProxyChain)?.memberIds
 
@@ -417,6 +426,13 @@ data class VpnProfile(
                         port = 0,
                         transportLabel = "IKEv2",
                     )
+                    is ProfileSource.SoftEther -> copy(
+                        source = src,
+                        protocol = "SOFTETHER",
+                        address = src.settings.dialHost(),
+                        port = src.settings.effectivePort(),
+                        transportLabel = "SoftEther · SSL-VPN",
+                    )
                     else -> copy(source = src)
                 }
             }
@@ -436,6 +452,18 @@ data class VpnProfile(
                     transportLabel = "SSTP",
                 )
             }
+        }
+
+        // 1.55 SoftEther link
+        dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.parse(payload)?.let { (profName, settings) ->
+            return copy(
+                source = ProfileSource.SoftEther(settings),
+                protocol = "SOFTETHER",
+                address = settings.dialHost(),
+                port = settings.effectivePort(),
+                name = profName?.ifBlank { null } ?: name,
+                transportLabel = "SoftEther · SSL-VPN",
+            )
         }
 
         // 1.6 Aether link
@@ -576,6 +604,7 @@ data class VpnProfile(
         is ProfileSource.Proton -> NrgLink.build(name, src)
         is ProfileSource.Argo -> NrgLink.build(name, src)
         is ProfileSource.GoleNarges -> null
+        is ProfileSource.SoftEther -> dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.format(src.settings, name)
 
         is ProfileSource.ProxyChain -> null
         is ProfileSource.CrossChain -> null
@@ -715,6 +744,7 @@ data class VpnProfile(
         }
         is ProfileSource.Tor -> throw IllegalStateException("Tor profiles do not build Xray config")
         is ProfileSource.GoleNarges -> throw IllegalStateException("Daffodil profiles do not build Xray config")
+        is ProfileSource.SoftEther -> throw IllegalStateException("SoftEther profiles do not build Xray config")
         is ProfileSource.Ssh -> throw IllegalStateException("SSH profiles do not build Xray config")
 
         is ProfileSource.ProxyChain ->
@@ -803,6 +833,7 @@ data class VpnProfile(
             is ProfileSource.Proton -> "Proton VPN"
             is ProfileSource.Argo -> "Argo VPN"
             is ProfileSource.GoleNarges -> "Daffodil"
+            is ProfileSource.SoftEther -> "SoftEther"
             is ProfileSource.MhrvRelay -> "MHRV"
             is ProfileSource.CrossChain -> ENGINE_CHAIN
             is ProfileSource.AutoSelect -> ENGINE_AUTO
@@ -833,6 +864,9 @@ data class VpnProfile(
             }
             if (text.startsWith("sstp://", ignoreCase = true)) {
                 return SstpProfile.fromLink(text)?.second?.let { ProfileSource.Sstp(it) }
+            }
+            dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.parse(text)?.second?.let {
+                return ProfileSource.SoftEther(it)
             }
             if (text.startsWith(MhrvRelayProfile.SHARE_PREFIX, ignoreCase = true)) {
                 return MhrvRelayProfile.fromText(text)?.let { ProfileSource.MhrvRelay(it) }
@@ -1266,6 +1300,27 @@ data class VpnProfile(
             ),
             addedAt = addedAt,
             subscriptionId = subscriptionId,
+        )
+
+        fun fromSoftEther(
+            settings: dev.valid7996.narcicgeteway.domain.softether.SoftEtherProfile,
+            id: String,
+            addedAt: Long,
+            name: String? = null,
+            subscriptionId: String = "",
+        ): VpnProfile = VpnProfile(
+            id = id,
+            name = name?.trim()?.takeIf { it.isNotEmpty() }
+                ?: settings.countryLong.trim().takeIf { it.isNotEmpty() }
+                ?: settings.displayHost(),
+            protocol = "SOFTETHER",
+            address = settings.dialHost(),
+            port = settings.effectivePort(),
+            transportLabel = if (settings.officialRelay) "SoftEther · Official" else "SoftEther · SSL-VPN",
+            source = ProfileSource.SoftEther(settings),
+            addedAt = addedAt,
+            subscriptionId = subscriptionId,
+            countryCode = settings.countryCode.trim().takeIf { it.length == 2 }?.lowercase(),
         )
 
         fun fromProxyChain(

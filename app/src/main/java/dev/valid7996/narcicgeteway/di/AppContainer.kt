@@ -49,6 +49,7 @@ class AppContainer(context: Context) {
     val argoStore = AndroidKeyValueStore(context, "nrg_argo").also {
         dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.install(it)
     }
+    val vpnGateStore = AndroidKeyValueStore(context, "nrg_vpngate")
     val configRepository: ConfigRepository = ConfigRepository(AndroidKeyValueStore(context, "nrg_configs")).apply {
         ensureBuiltInNarcissusServers()
         ensureBuiltInUrnetworkServers()
@@ -59,6 +60,7 @@ class AppContainer(context: Context) {
         ensureBuiltInOutlineServers()
         ensureBuiltInArgoServers()
         ensureBuiltInGoleNargesServers()
+        ensureBuiltInSoftEtherServers()
         ensureBuiltInTorServers()
         // Sync only user-redeemed Vault subscriptions; no GitHub subscriptions or secrets ship in the binary.
         if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
@@ -237,6 +239,31 @@ class AppContainer(context: Context) {
             val region = profile.goleNargesSettings()?.region
                 ?: dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRegion.Europe
             dev.valid7996.narcicgeteway.core.GoleNargesSupport.measureRegion(appContext, region)
+        }
+        val vpnGateRepository = dev.valid7996.narcicgeteway.domain.softether.VpnGateRepository.install(
+            dev.valid7996.narcicgeteway.domain.softether.VpnGateRepository(
+                dataDir = java.io.File(context.filesDir, "vpngate"),
+                store = vpnGateStore,
+                onMyListUpdated = { servers, fetchedAt ->
+                    configRepository.syncSoftEtherServers(servers, fetchedAt)
+                },
+            ),
+        )
+        dev.valid7996.narcicgeteway.data.net.PingService.softEtherProbe = { profile ->
+            val se = profile.softEtherSettings()
+            if (se == null) {
+                dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbeResult.Failed(
+                    dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbeResult.Failure.UNREACHABLE,
+                )
+            } else {
+                dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbe.probe(
+                    host = se.dialHost(),
+                    port = se.effectivePort(),
+                )
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            runCatching { vpnGateRepository.loadOfflineOnly() }
         }
 
         dev.valid7996.narcicgeteway.core.AutoSelect.readStatus = {

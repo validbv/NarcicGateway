@@ -311,13 +311,13 @@ class EnginesUiBlackdeyTest {
             // Scroll LazyColumn down to verify Tools section below the manual engines card
             val scrollable = allNodes(scene).firstOrNull { it.config.getOrNull(SemanticsActions.ScrollBy) != null }
             assertNotNull(scrollable)
-            scrollable.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, 1300f)
+            scrollable.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, 1600f)
             renderFrame(scene, File(outDir, "engines_scrolled_dark.png"))
             val bottomText = allNodes(scene).joinToString(" ") { it.allText() }
             assertTrue(bottomText.contains("هوشمندی و ابزارها"))
             assertTrue(bottomText.contains("اسکنر آی‌پی تمیز"))
             assertTrue(bottomText.contains("ساخت پروکسی تلگرام روی کلادفلر"))
-            scrollable.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, -1300f)
+            scrollable.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, -1600f)
             renderFrame(scene)
 
             dark = false
