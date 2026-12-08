@@ -177,18 +177,22 @@ jobs:
         run: |
           set -e
           ( cd tools/webtunnel-client && go mod download && go mod verify )
-          for spec in "linux-x86_64 tor-linux linux amd64 ''" \
+          for spec in "linux-x86_64 tor-linux linux amd64 -" \
                       "windows-x86_64 tor-windows windows amd64 .exe" \
-                      "macos-aarch64 tor-macos-arm64 darwin arm64 ''" \
-                      "macos-x86_64 tor-macos-x86_64 darwin amd64 ''"; do
+                      "macos-aarch64 tor-macos-arm64 darwin arm64 -" \
+                      "macos-x86_64 tor-macos-x86_64 darwin amd64 -"; do
             set -- $spec
             bundle=$1; out=$2; goos=$3; goarch=$4; ext=$5
+            # A literal '' in the spec would survive word splitting and name the binary
+            # webtunnel'' , so the empty suffix travels as "-" and is cleared here.
+            [ "$ext" = "-" ] && ext=""
             rm -rf teb && mkdir teb
             curl -fsSL --retry 3 "https://archive.torproject.org/tor-package-archive/torbrowser/${TOR_BUNDLE}/tor-expert-bundle-$bundle-${TOR_BUNDLE}.tar.gz" | tar -xz -C teb
             mkdir -p "$out/pt"
             find teb/tor -maxdepth 1 -type f -exec cp {} "$out/" \;
             for pt in lyrebird lyrebird.exe; do
-              [ -f "teb/tor/pluggable_transports/$pt" ] && cp "teb/tor/pluggable_transports/$pt" "$out/pt/"
+              [ -f "teb/tor/pluggable_transports/$pt" ] || continue
+              cp "teb/tor/pluggable_transports/$pt" "$out/pt/"
             done
             ( cd tools/webtunnel-client && CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
               go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
@@ -433,7 +437,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          git clone --depth 1 https://github.com/Snawoot/opera-proxy.git "$RUNNER_TEMP/opera-proxy"
+          git clone --depth 1 https://github.com/Alexey71/opera-proxy.git "$RUNNER_TEMP/opera-proxy"
           cd "$RUNNER_TEMP/opera-proxy"
           mkdir -p out
           CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} \
