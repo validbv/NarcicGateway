@@ -17,9 +17,17 @@ permissions:
   actions: read
 
 jobs:
+  natives:
+    # Build the desktop engine binaries in this same run. The per-OS jobs used to pull
+    # the newest successful desktop-natives artifacts, but those expire after 30 days,
+    # so a release that ran without a fresh natives build failed with "artifact 'xray'
+    # is missing" before it compiled anything.
+    uses: ./.github/workflows/desktop-natives.yml
+
   prepare-release:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    needs: natives
     outputs:
       tag: ${{ steps.info.outputs.tag }}
       version: ${{ steps.info.outputs.version }}
@@ -78,10 +86,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          NATIVES_RUN=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow desktop-natives.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-          if [ -z "$NATIVES_RUN" ]; then
-            NATIVES_RUN="$GITHUB_RUN_ID"
-          fi
+          # The natives job in this run produced the artifacts a moment ago, so read them
+          # from here instead of looking up an older run whose artifacts may have expired.
+          NATIVES_RUN="$GITHUB_RUN_ID"
           echo "engines from run $NATIVES_RUN"
           dest=desktop/src/main/resources/bin/linux
           mkdir -p "$dest" /tmp/nat
@@ -336,10 +343,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          NATIVES_RUN=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow desktop-natives.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-          if [ -z "$NATIVES_RUN" ]; then
-            NATIVES_RUN="$GITHUB_RUN_ID"
-          fi
+          # The natives job in this run produced the artifacts a moment ago, so read them
+          # from here instead of looking up an older run whose artifacts may have expired.
+          NATIVES_RUN="$GITHUB_RUN_ID"
           echo "engines from run $NATIVES_RUN"
           dest=desktop/src/main/resources/bin/windows
           mkdir -p "$dest" /tmp/nat
@@ -541,10 +547,9 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           set -e
-          NATIVES_RUN=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow desktop-natives.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-          if [ -z "$NATIVES_RUN" ]; then
-            NATIVES_RUN="$GITHUB_RUN_ID"
-          fi
+          # The natives job in this run produced the artifacts a moment ago, so read them
+          # from here instead of looking up an older run whose artifacts may have expired.
+          NATIVES_RUN="$GITHUB_RUN_ID"
           echo "engines from run $NATIVES_RUN"
           dest=desktop/src/main/resources/bin/macos
           mkdir -p "$dest" /tmp/nat
