@@ -163,7 +163,7 @@ class DesktopContainer {
                         port in 1024..65535 &&
                             VpnManager.status.value.state == ConnectionState.Connected
                     } ?: 0
-                    dev.valid7996.narcicgeteway.crypto.JvmVaultClient.fetch(
+                    dev.valid7996.narcicgeteway.crypto.JvmVaultClient.fetchOrThrow(
                         workerUrl = workerUrl,
                         secret = secret,
                         socksPort = activeSocks,

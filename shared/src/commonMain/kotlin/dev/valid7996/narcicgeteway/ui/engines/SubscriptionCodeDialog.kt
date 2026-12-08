@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valid7996.narcicgeteway.data.config.ConfigRepository
+import dev.valid7996.narcicgeteway.data.config.VaultFetchException
 import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.ui.theme.NaturalPalette
@@ -255,16 +256,9 @@ internal fun SubscriptionCodeDialog(
                                 )
                                 onDismiss()
                             }
-                            .onFailure {
+                            .onFailure { err ->
                                 busy = false
-                                errorMessage = trRuntime(
-                                    "Invalid code or unable to connect.",
-                                    "کد اشتراک نامعتبر است یا ارتباط برقرار نشد.",
-                                    "الرمز غير صالح أو تعذر الاتصال.",
-                                    "Código no válido o sin conexión.",
-                                    "Неверный код или ошибка соединения.",
-                                    "代码无效或无法连接服务器。",
-                                )
+                                errorMessage = formatVaultRedeemError(err)
                             }
                     }
                 },
@@ -294,4 +288,61 @@ internal fun SubscriptionCodeDialog(
             }
         },
     )
+}
+
+private fun extractVaultErrorCode(err: Throwable): String? {
+    var cur: Throwable? = err
+    var depth = 0
+    while (cur != null && depth++ < 8) {
+        if (cur is VaultFetchException) return cur.code
+        if (cur is ConfigRepository.SubscriptionUnreachableException) return "NET"
+        cur = cur.cause
+    }
+    return null
+}
+
+private fun formatVaultRedeemError(err: Throwable): String {
+    val code = extractVaultErrorCode(err)?.uppercase()
+    return when {
+        code == null -> trRuntime(
+            "Unable to redeem code (${err.message ?: "error"}).",
+            "خطا در دریافت کد (${err.message ?: "خطا"}).",
+            "تعذر استرداد الرمز.",
+            "No se pudo canjear el código.",
+            "Не удалось активировать код.",
+            "无法兑换代码。",
+        )
+        code == "HTTP_401" || code == "HTTP_403" || code == "DEC" -> trRuntime(
+            "Invalid subscription code ($code).",
+            "کد اشتراک اشتباه است یا تایید نشد ($code).",
+            "رمز الاشتراك غير صحيح ($code).",
+            "Código de suscripción no válido ($code).",
+            "Неверный код подписки ($code).",
+            "订阅代码无效 ($code)。",
+        )
+        code in setOf("HOOK", "TRACE", "DBG", "PKG", "CERT", "LIB", "JNI", "URL") -> trRuntime(
+            "App integrity check failed ($code).",
+            "بررسی امنیتی/امضای برنامه ناموفق بود ($code).",
+            "فشل فحص سلامة التطبيق ($code).",
+            "Error de verificación de la app ($code).",
+            "Ошибка проверки подписи или среды ($code).",
+            "应用完整性校验失败 ($code)。",
+        )
+        code == "NET" || code == "TLS" || code == "EMPTY" || code == "TIMEOUT" -> trRuntime(
+            "Could not reach server ($code). Connect a VPN/engine first and retry.",
+            "ارتباط با سرور برقرار نشد ($code). در صورت محدودیت اینترنت ابتدا یکی از موتورها را وصل کنید و دوباره امتحان کنید.",
+            "تعذر الوصول إلى الخادم ($code). اتصل بمحرك VPN أولاً ثم أعد المحاولة.",
+            "Sin conexión con el servidor ($code). Conecta un VPN primero e inténtalo de nuevo.",
+            "Сервер недоступен ($code). Сначала подключите VPN и повторите попытку.",
+            "无法连接服务器 ($code)。请先连接 VPN 后重试。",
+        )
+        else -> trRuntime(
+            "Server error ($code).",
+            "خطای سرور ($code).",
+            "خطأ من الخادم ($code).",
+            "Error del servidor ($code).",
+            "Ошибка сервера ($code).",
+            "服务器错误 ($code)。",
+        )
+    }
 }

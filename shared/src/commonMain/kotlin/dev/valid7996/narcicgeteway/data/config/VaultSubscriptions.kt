@@ -4,6 +4,11 @@ import kotlin.concurrent.Volatile
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+class VaultFetchException(
+    val code: String,
+    cause: Throwable? = null,
+) : IllegalStateException("Vault error ($code)", cause)
+
 object VaultSyncBridge {
     @Volatile
     var isAvailable: (() -> Boolean)? = null

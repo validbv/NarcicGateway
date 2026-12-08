@@ -1,7 +1,8 @@
 package dev.valid7996.narcicgeteway.crypto
 
+import dev.valid7996.narcicgeteway.data.config.VaultFetchException
+import dev.valid7996.narcicgeteway.platform.rawHttpViaSocks
 import java.net.HttpURLConnection
-import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URL
 import java.security.MessageDigest
@@ -25,22 +26,38 @@ object JvmVaultClient {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val random = SecureRandom()
 
-    fun fetch(workerUrl: String, secret: String, socksPort: Int = 0): String? {
+    fun fetch(workerUrl: String, secret: String, socksPort: Int = 0): String? =
+        runCatching { fetchOrThrow(workerUrl, secret, socksPort) }.getOrNull()
+
+    fun fetchOrThrow(workerUrl: String, secret: String, socksPort: Int = 0): String {
         val url = workerUrl.trim()
         val trimmedSecret = secret.trim()
-        if (url.isEmpty() || trimmedSecret.isEmpty()) return null
+        if (url.isEmpty() || trimmedSecret.isEmpty()) throw VaultFetchException("EMPTY")
 
         val tsStr = System.currentTimeMillis().toString()
         val secretBytes = trimmedSecret.toByteArray(Charsets.UTF_8)
         val sigHex = hmacSha256Hex(secretBytes, tsStr.toByteArray(Charsets.UTF_8))
 
-        val body = post(url, Proxy.NO_PROXY, tsStr, sigHex)
-            ?: socksPort.takeIf { it in 1024..65535 }?.let { port ->
-                post(url, Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port)), tsStr, sigHex)
+        val body = if (socksPort in 1024..65535) {
+            try {
+                postViaSocks(url, socksPort, tsStr, sigHex)
+            } catch (e: VaultFetchException) {
+                throw e
+            } catch (socksErr: Throwable) {
+                postOrThrow(url, Proxy.NO_PROXY, tsStr, sigHex, fallbackCause = socksErr)
             }
-            ?: return null
+        } else {
+            postOrThrow(url, Proxy.NO_PROXY, tsStr, sigHex)
+        }
 
-        return decryptEnvelope(body, trimmedSecret)
+        val parsedEnvelope = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+        val ver = parsedEnvelope?.get("v")?.jsonPrimitive?.intOrNull
+        val hasFields = ver == 1 &&
+            !parsedEnvelope["iv"]?.jsonPrimitive?.contentOrNull.isNullOrBlank() &&
+            !parsedEnvelope["d"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
+        if (!hasFields) throw VaultFetchException("ENV")
+
+        return decryptEnvelope(body, trimmedSecret) ?: throw VaultFetchException("DEC")
     }
 
     fun decryptEnvelope(rawBody: String, secret: String): String? {
@@ -84,26 +101,59 @@ object JvmVaultClient {
         return mac.doFinal(msgBytes).joinToString("") { "%02x".format(it) }
     }
 
-    private fun post(url: String, proxy: Proxy, tsStr: String, sigHex: String): String? = runCatching {
-        val conn = (URL(url).openConnection(proxy) as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 20_000
-            doOutput = true
-            useCaches = false
-            instanceFollowRedirects = false
-            setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("X-Narcic-Timestamp", tsStr)
-            setRequestProperty("X-Narcic-Sig", sigHex)
+    private fun postViaSocks(url: String, socksPort: Int, tsStr: String, sigHex: String): String {
+        val resp = rawHttpViaSocks(
+            method = "POST",
+            url = url,
+            headers = mapOf(
+                "Content-Type" to "application/json",
+                "Accept" to "application/json",
+                "X-Narcic-Timestamp" to tsStr,
+                "X-Narcic-Sig" to sigHex,
+            ),
+            body = "{}".encodeToByteArray(),
+            socksPort = socksPort,
+            connectTimeoutMs = 15_000,
+            readTimeoutMs = 20_000,
+            redirects = 0,
+        )
+        if (resp.code != 200) throw VaultFetchException("HTTP_${resp.code}")
+        return resp.body.takeIf { it.isNotBlank() } ?: throw VaultFetchException("EMPTY")
+    }
+
+    private fun postOrThrow(
+        url: String,
+        proxy: Proxy,
+        tsStr: String,
+        sigHex: String,
+        fallbackCause: Throwable? = null,
+    ): String {
+        return try {
+            val conn = (URL(url).openConnection(proxy) as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 15_000
+                readTimeout = 20_000
+                doOutput = true
+                useCaches = false
+                instanceFollowRedirects = false
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("X-Narcic-Timestamp", tsStr)
+                setRequestProperty("X-Narcic-Sig", sigHex)
+            }
+            try {
+                conn.outputStream.use { it.write("{}".toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                if (code != 200) throw VaultFetchException("HTTP_$code")
+                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    .takeIf { it.isNotBlank() } ?: throw VaultFetchException("EMPTY")
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: VaultFetchException) {
+            throw e
+        } catch (e: Throwable) {
+            throw VaultFetchException("NET", e.also { if (fallbackCause != null) it.addSuppressed(fallbackCause) })
         }
-        try {
-            conn.outputStream.use { it.write("{}".toByteArray(Charsets.UTF_8)) }
-            if (conn.responseCode != 200) return@runCatching null
-            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                .takeIf { it.isNotBlank() }
-        } finally {
-            conn.disconnect()
-        }
-    }.getOrNull()
+    }
 }

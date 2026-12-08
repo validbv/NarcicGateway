@@ -145,11 +145,14 @@ class VaultSubscriptionsSyncTest {
         assertEquals(42, keptProfile.lastPingMs)
         assertEquals(firstAlphaId, repo.activeId.value)
 
-        // Failed redeem with wrong code must keep previous valid code & cached packs intact.
+        // Failed redeem with wrong code must keep previous valid code & cached packs intact,
+        // and propagate typed VaultFetchException codes cleanly for UI diagnostics.
         VaultSyncBridge.fetcher = { secret ->
-            if (secret == "wrong-code") null else refreshedJson
+            if (secret == "wrong-code") throw VaultFetchException("HTTP_401") else refreshedJson
         }
-        assertTrue(repo.redeemVaultSecret("wrong-code").isFailure)
+        val wrongRes = repo.redeemVaultSecret("wrong-code")
+        assertTrue(wrongRes.isFailure)
+        assertEquals("HTTP_401", (wrongRes.exceptionOrNull() as? VaultFetchException)?.code)
         assertEquals("secret-code-123", repo.savedVaultSecret())
         assertEquals(1, repo.profiles.value.count { it.subscriptionId == "vault:pack_alpha" })
 

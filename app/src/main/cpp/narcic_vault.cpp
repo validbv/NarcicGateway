@@ -223,17 +223,24 @@ bool check_signature_array(
     return true;
 }
 
-bool verify_apk_identity(JNIEnv* env, jobject context, uint8_t out_master_key[32]) {
+bool verify_apk_identity(
+    JNIEnv* env,
+    jobject context,
+    uint8_t out_master_key[32],
+    const char*& out_reason
+) {
 #if !VAULT_CFG_ENABLED
     (void)env;
     (void)context;
+    out_reason = "DISABLED";
     secure_wipe(out_master_key, 32u);
     return false;
 #else
-    if (context == nullptr) return false;
-    if (has_ptrace_tracer() || has_hook_framework() || is_debuggable_app(env, context)) {
-        return false;
-    }
+    out_reason = "SEC";
+    if (context == nullptr) { out_reason = "CTX"; return false; }
+    if (has_ptrace_tracer()) { out_reason = "TRACE"; return false; }
+    if (has_hook_framework()) { out_reason = "HOOK"; return false; }
+    if (is_debuggable_app(env, context)) { out_reason = "DBG"; return false; }
 
     JniRef<jclass> ctx_cls(env, env->GetObjectClass(context));
     if (clear_exc(env) || !ctx_cls) return false;
@@ -264,6 +271,7 @@ bool verify_apk_identity(JNIEnv* env, jobject context, uint8_t out_master_key[32
                 reinterpret_cast<const uint8_t*>(expected_pkg.text.data()),
                 expected_pkg.text.size()
             )) {
+            out_reason = "PKG";
             return false;
         }
         Sha256::hash(
@@ -378,15 +386,16 @@ bool verify_apk_identity(JNIEnv* env, jobject context, uint8_t out_master_key[32
 
     secure_wipe(pkg_digest, sizeof(pkg_digest));
     if (!verified) {
+        out_reason = "CERT";
         secure_wipe(out_master_key, 32u);
     }
     return verified;
 #endif
 }
 
-bool apply_system_only_tls(JNIEnv* env, jobject https_conn) {
+jobject create_system_ssl_socket_factory(JNIEnv* env) {
     JniRef<jclass> ks_cls(env, env->FindClass(NV_OBF("java/security/KeyStore").text.c_str()));
-    if (clear_exc(env) || !ks_cls) return false;
+    if (clear_exc(env) || !ks_cls) return nullptr;
     jmethodID ks_get_inst = env->GetStaticMethodID(
         ks_cls.get(),
         NV_OBF("getInstance").text.c_str(),
@@ -418,36 +427,36 @@ bool apply_system_only_tls(JNIEnv* env, jobject https_conn) {
         NV_OBF("(Ljava/lang/String;Ljava/security/cert/Certificate;)V").text.c_str()
     );
     if (clear_exc(env) || !ks_get_inst || !ks_get_def || !ks_load || !ks_aliases || !ks_get_cert || !ks_set_cert) {
-        return false;
+        return nullptr;
     }
 
     JniRef<jstring> jandroid_store(env, env->NewStringUTF(NV_OBF("AndroidCAStore").text.c_str()));
-    if (clear_exc(env) || !jandroid_store) return false;
+    if (clear_exc(env) || !jandroid_store) return nullptr;
     JniRef<jobject> sys_ks(env, env->CallStaticObjectMethod(ks_cls.get(), ks_get_inst, jandroid_store.get()));
-    if (clear_exc(env) || !sys_ks) return false;
+    if (clear_exc(env) || !sys_ks) return nullptr;
     env->CallVoidMethod(sys_ks.get(), ks_load, nullptr, nullptr);
-    if (clear_exc(env)) return false;
+    if (clear_exc(env)) return nullptr;
 
     JniRef<jstring> jdef_type(env, static_cast<jstring>(env->CallStaticObjectMethod(ks_cls.get(), ks_get_def)));
-    if (clear_exc(env) || !jdef_type) return false;
+    if (clear_exc(env) || !jdef_type) return nullptr;
     JniRef<jobject> filtered_ks(env, env->CallStaticObjectMethod(ks_cls.get(), ks_get_inst, jdef_type.get()));
-    if (clear_exc(env) || !filtered_ks) return false;
+    if (clear_exc(env) || !filtered_ks) return nullptr;
     env->CallVoidMethod(filtered_ks.get(), ks_load, nullptr, nullptr);
-    if (clear_exc(env)) return false;
+    if (clear_exc(env)) return nullptr;
 
     JniRef<jobject> aliases_enum(env, env->CallObjectMethod(sys_ks.get(), ks_aliases));
-    if (clear_exc(env) || !aliases_enum) return false;
+    if (clear_exc(env) || !aliases_enum) return nullptr;
 
     JniRef<jclass> enum_cls(env, env->FindClass(NV_OBF("java/util/Enumeration").text.c_str()));
-    if (clear_exc(env) || !enum_cls) return false;
+    if (clear_exc(env) || !enum_cls) return nullptr;
     jmethodID enum_has_more = env->GetMethodID(enum_cls.get(), NV_OBF("hasMoreElements").text.c_str(), "()Z");
     jmethodID enum_next = env->GetMethodID(enum_cls.get(), NV_OBF("nextElement").text.c_str(), NV_OBF("()Ljava/lang/Object;").text.c_str());
-    if (clear_exc(env) || !enum_has_more || !enum_next) return false;
+    if (clear_exc(env) || !enum_has_more || !enum_next) return nullptr;
 
     const SecureString user_prefix = NV_OBF("user:");
     size_t copied_certs = 0;
     while (env->CallBooleanMethod(aliases_enum.get(), enum_has_more) == JNI_TRUE) {
-        if (clear_exc(env)) return false;
+        if (clear_exc(env)) return nullptr;
         JniRef<jstring> jalias(env, static_cast<jstring>(env->CallObjectMethod(aliases_enum.get(), enum_next)));
         if (clear_exc(env) || !jalias) continue;
 
@@ -464,40 +473,46 @@ bool apply_system_only_tls(JNIEnv* env, jobject https_conn) {
         if (clear_exc(env)) continue;
         ++copied_certs;
     }
-    if (clear_exc(env) || copied_certs == 0) return false;
+    if (clear_exc(env) || copied_certs == 0) return nullptr;
 
     JniRef<jclass> tmf_cls(env, env->FindClass(NV_OBF("javax/net/ssl/TrustManagerFactory").text.c_str()));
-    if (clear_exc(env) || !tmf_cls) return false;
+    if (clear_exc(env) || !tmf_cls) return nullptr;
     jmethodID tmf_get_def = env->GetStaticMethodID(tmf_cls.get(), NV_OBF("getDefaultAlgorithm").text.c_str(), NV_OBF("()Ljava/lang/String;").text.c_str());
     jmethodID tmf_get_inst = env->GetStaticMethodID(tmf_cls.get(), NV_OBF("getInstance").text.c_str(), NV_OBF("(Ljava/lang/String;)Ljavax/net/ssl/TrustManagerFactory;").text.c_str());
     jmethodID tmf_init = env->GetMethodID(tmf_cls.get(), NV_OBF("init").text.c_str(), NV_OBF("(Ljava/security/KeyStore;)V").text.c_str());
     jmethodID tmf_get_tms = env->GetMethodID(tmf_cls.get(), NV_OBF("getTrustManagers").text.c_str(), NV_OBF("()[Ljavax/net/ssl/TrustManager;").text.c_str());
-    if (clear_exc(env) || !tmf_get_def || !tmf_get_inst || !tmf_init || !tmf_get_tms) return false;
+    if (clear_exc(env) || !tmf_get_def || !tmf_get_inst || !tmf_init || !tmf_get_tms) return nullptr;
 
     JniRef<jstring> jalg(env, static_cast<jstring>(env->CallStaticObjectMethod(tmf_cls.get(), tmf_get_def)));
-    if (clear_exc(env) || !jalg) return false;
+    if (clear_exc(env) || !jalg) return nullptr;
     JniRef<jobject> tmf(env, env->CallStaticObjectMethod(tmf_cls.get(), tmf_get_inst, jalg.get()));
-    if (clear_exc(env) || !tmf) return false;
+    if (clear_exc(env) || !tmf) return nullptr;
     env->CallVoidMethod(tmf.get(), tmf_init, filtered_ks.get());
-    if (clear_exc(env)) return false;
+    if (clear_exc(env)) return nullptr;
     JniRef<jobjectArray> tms(env, static_cast<jobjectArray>(env->CallObjectMethod(tmf.get(), tmf_get_tms)));
-    if (clear_exc(env) || !tms) return false;
+    if (clear_exc(env) || !tms) return nullptr;
 
     JniRef<jclass> ssl_cls(env, env->FindClass(NV_OBF("javax/net/ssl/SSLContext").text.c_str()));
-    if (clear_exc(env) || !ssl_cls) return false;
+    if (clear_exc(env) || !ssl_cls) return nullptr;
     jmethodID ssl_get_inst = env->GetStaticMethodID(ssl_cls.get(), NV_OBF("getInstance").text.c_str(), NV_OBF("(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;").text.c_str());
     jmethodID ssl_init = env->GetMethodID(ssl_cls.get(), NV_OBF("init").text.c_str(), NV_OBF("([Ljavax/net/ssl/KeyManager;[Ljavax/net/ssl/TrustManager;Ljava/security/SecureRandom;)V").text.c_str());
     jmethodID ssl_get_sf = env->GetMethodID(ssl_cls.get(), NV_OBF("getSocketFactory").text.c_str(), NV_OBF("()Ljavax/net/ssl/SSLSocketFactory;").text.c_str());
-    if (clear_exc(env) || !ssl_get_inst || !ssl_init || !ssl_get_sf) return false;
+    if (clear_exc(env) || !ssl_get_inst || !ssl_init || !ssl_get_sf) return nullptr;
 
     JniRef<jstring> jtls(env, env->NewStringUTF(NV_OBF("TLS").text.c_str()));
-    if (clear_exc(env) || !jtls) return false;
+    if (clear_exc(env) || !jtls) return nullptr;
     JniRef<jobject> ssl_ctx(env, env->CallStaticObjectMethod(ssl_cls.get(), ssl_get_inst, jtls.get()));
-    if (clear_exc(env) || !ssl_ctx) return false;
+    if (clear_exc(env) || !ssl_ctx) return nullptr;
     env->CallVoidMethod(ssl_ctx.get(), ssl_init, nullptr, tms.get(), nullptr);
-    if (clear_exc(env)) return false;
-    JniRef<jobject> sock_factory(env, env->CallObjectMethod(ssl_ctx.get(), ssl_get_sf));
-    if (clear_exc(env) || !sock_factory) return false;
+    if (clear_exc(env)) return nullptr;
+    jobject sock_factory = env->CallObjectMethod(ssl_ctx.get(), ssl_get_sf);
+    if (clear_exc(env) || sock_factory == nullptr) return nullptr;
+    return sock_factory;
+}
+
+bool apply_system_only_tls(JNIEnv* env, jobject https_conn) {
+    JniRef<jobject> sock_factory(env, create_system_ssl_socket_factory(env));
+    if (!sock_factory) return false;
 
     JniRef<jclass> https_cls(env, env->FindClass(NV_OBF("javax/net/ssl/HttpsURLConnection").text.c_str()));
     if (clear_exc(env) || !https_cls) return false;
@@ -528,8 +543,12 @@ bool http_post_vault_with_proxy(
     jobject proxy_obj,
     const SecureString& ts_str,
     const SecureString& sig_hex,
+    int& out_http_code,
+    bool& out_tls_fail,
     SecureString& out_body
 ) {
+    out_http_code = 0;
+    out_tls_fail = false;
     out_body.wipe();
 
     JniRef<jobject> conn(env, env->CallObjectMethod(url_obj, open_conn_proxy, proxy_obj));
@@ -561,6 +580,7 @@ bool http_post_vault_with_proxy(
     };
 
     if (!apply_system_only_tls(env, conn.get())) {
+        out_tls_fail = true;
         disconnect_guard();
         return false;
     }
@@ -605,7 +625,12 @@ bool http_post_vault_with_proxy(
     }
 
     const jint code = env->CallIntMethod(conn.get(), get_code);
-    if (clear_exc(env) || code != 200) {
+    if (clear_exc(env)) {
+        disconnect_guard();
+        return false;
+    }
+    out_http_code = static_cast<int>(code);
+    if (code != 200) {
         disconnect_guard();
         return false;
     }
@@ -663,6 +688,511 @@ bool http_post_vault_with_proxy(
     return true;
 }
 
+bool parse_https_url(
+    const std::string& url,
+    std::string& out_host,
+    int& out_port,
+    std::string& out_path
+) {
+    out_host.clear();
+    out_port = 443;
+    out_path = "/";
+    if (url.size() <= 8) return false;
+    if (url.compare(0, 8, "https://") != 0) return false;
+    const size_t auth_start = 8u;
+    size_t path_pos = url.find('/', auth_start);
+    const std::string auth = (path_pos == std::string::npos)
+        ? url.substr(auth_start)
+        : url.substr(auth_start, path_pos - auth_start);
+    if (path_pos != std::string::npos) {
+        out_path = url.substr(path_pos);
+        if (out_path.empty()) out_path = "/";
+    }
+    if (auth.empty()) return false;
+    const size_t colon = auth.rfind(':');
+    if (colon != std::string::npos) {
+        out_host = auth.substr(0, colon);
+        const std::string port_s = auth.substr(colon + 1);
+        if (port_s.empty()) return false;
+        long p = std::strtol(port_s.c_str(), nullptr, 10);
+        if (p < 1 || p > 65535) return false;
+        out_port = static_cast<int>(p);
+    } else {
+        out_host = auth;
+    }
+    return !out_host.empty() && out_host.size() <= 255u;
+}
+
+bool write_stream_bytes(
+    JNIEnv* env,
+    jobject os,
+    jmethodID os_write,
+    const uint8_t* data,
+    size_t len
+) {
+    JniRef<jbyteArray> arr(env, env->NewByteArray(static_cast<jsize>(len)));
+    if (clear_exc(env) || !arr) return false;
+    env->SetByteArrayRegion(arr.get(), 0, static_cast<jsize>(len), reinterpret_cast<const jbyte*>(data));
+    if (clear_exc(env)) return false;
+    env->CallVoidMethod(os, os_write, arr.get());
+    return !clear_exc(env);
+}
+
+bool read_stream_exact(
+    JNIEnv* env,
+    jobject is,
+    jmethodID is_read_off,
+    jbyteArray buf,
+    jsize buf_cap,
+    uint8_t* dst,
+    size_t need
+) {
+    size_t got = 0;
+    while (got < need) {
+        const size_t rem = need - got;
+        const jsize ask = static_cast<jsize>(rem < static_cast<size_t>(buf_cap) ? rem : static_cast<size_t>(buf_cap));
+        const jint n = env->CallIntMethod(is, is_read_off, buf, static_cast<jint>(0), ask);
+        if (clear_exc(env) || n <= 0) return false;
+        env->GetByteArrayRegion(buf, 0, n, reinterpret_cast<jbyte*>(dst + got));
+        if (clear_exc(env)) return false;
+        got += static_cast<size_t>(n);
+    }
+    return true;
+}
+
+bool send_socks5_userpass(
+    JNIEnv* env,
+    jobject os,
+    jmethodID os_write,
+    jmethodID os_flush,
+    jobject is,
+    jmethodID is_read_off,
+    jbyteArray buf,
+    jsize buf_cap,
+    jint socks_port
+) {
+    JniRef<jclass> auth_cls(env, env->FindClass(NV_OBF("java/net/Authenticator").text.c_str()));
+    if (clear_exc(env) || !auth_cls) return false;
+    jmethodID req_pw = env->GetStaticMethodID(
+        auth_cls.get(),
+        NV_OBF("requestPasswordAuthentication").text.c_str(),
+        NV_OBF("(Ljava/lang/String;Ljava/net/InetAddress;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/net/PasswordAuthentication;").text.c_str()
+    );
+    if (clear_exc(env) || !req_pw) return false;
+
+    JniRef<jstring> jhost(env, env->NewStringUTF(NV_OBF("127.0.0.1").text.c_str()));
+    JniRef<jstring> jproto(env, env->NewStringUTF(NV_OBF("SOCKS").text.c_str()));
+    JniRef<jstring> jempty(env, env->NewStringUTF(""));
+    if (clear_exc(env) || !jhost || !jproto || !jempty) return false;
+
+    JniRef<jobject> pa(
+        env,
+        env->CallStaticObjectMethod(auth_cls.get(), req_pw, jhost.get(), nullptr, socks_port, jproto.get(), jempty.get(), nullptr)
+    );
+    if (clear_exc(env) || !pa) return false;
+
+    JniRef<jclass> pa_cls(env, env->FindClass(NV_OBF("java/net/PasswordAuthentication").text.c_str()));
+    if (clear_exc(env) || !pa_cls) return false;
+    jmethodID get_user = env->GetMethodID(pa_cls.get(), NV_OBF("getUserName").text.c_str(), NV_OBF("()Ljava/lang/String;").text.c_str());
+    jmethodID get_pass = env->GetMethodID(pa_cls.get(), NV_OBF("getPassword").text.c_str(), NV_OBF("()[C").text.c_str());
+    if (clear_exc(env) || !get_user || !get_pass) return false;
+
+    JniRef<jstring> juser(env, static_cast<jstring>(env->CallObjectMethod(pa.get(), get_user)));
+    JniRef<jcharArray> jpass_chars(env, static_cast<jcharArray>(env->CallObjectMethod(pa.get(), get_pass)));
+    if (clear_exc(env) || !juser || !jpass_chars) return false;
+
+    JniRef<jclass> str_cls(env, env->FindClass(NV_OBF("java/lang/String").text.c_str()));
+    if (clear_exc(env) || !str_cls) return false;
+    jmethodID val_of = env->GetStaticMethodID(str_cls.get(), NV_OBF("valueOf").text.c_str(), NV_OBF("([C)Ljava/lang/String;").text.c_str());
+    if (clear_exc(env) || !val_of) return false;
+    JniRef<jstring> jpass(env, static_cast<jstring>(env->CallStaticObjectMethod(str_cls.get(), val_of, jpass_chars.get())));
+    if (clear_exc(env) || !jpass) return false;
+
+    SecureString user_s, pass_s;
+    if (!read_jstring_utf(env, juser.get(), user_s) || !read_jstring_utf(env, jpass.get(), pass_s)) return false;
+    if (user_s.text.empty() || user_s.text.size() > 255u || pass_s.text.empty() || pass_s.text.size() > 255u) return false;
+
+    std::vector<uint8_t> pkt;
+    pkt.reserve(3u + user_s.text.size() + pass_s.text.size());
+    pkt.push_back(0x01u);
+    pkt.push_back(static_cast<uint8_t>(user_s.text.size()));
+    pkt.insert(pkt.end(), user_s.text.begin(), user_s.text.end());
+    pkt.push_back(static_cast<uint8_t>(pass_s.text.size()));
+    pkt.insert(pkt.end(), pass_s.text.begin(), pass_s.text.end());
+    const bool sent = write_stream_bytes(env, os, os_write, pkt.data(), pkt.size());
+    secure_wipe(pkt.data(), pkt.size());
+    user_s.wipe();
+    pass_s.wipe();
+    if (!sent) return false;
+    env->CallVoidMethod(os, os_flush);
+    if (clear_exc(env)) return false;
+
+    uint8_t auth_rep[2]{};
+    if (!read_stream_exact(env, is, is_read_off, buf, buf_cap, auth_rep, 2u)) return false;
+    return auth_rep[1] == 0x00u;
+}
+
+bool decode_chunked_body(const char* src, size_t len, SecureString& out, bool& out_complete) {
+    out.wipe();
+    out_complete = false;
+    size_t pos = 0;
+    while (pos < len) {
+        size_t line_end = pos;
+        while (line_end + 1 < len && !(src[line_end] == '\r' && src[line_end + 1] == '\n')) {
+            ++line_end;
+        }
+        if (line_end + 1 >= len) return true;  // wait for more data
+        size_t chunk_sz = 0;
+        bool any_hex = false;
+        for (size_t i = pos; i < line_end; ++i) {
+            char c = src[i];
+            if (c == ';') break;
+            if (c >= '0' && c <= '9') { chunk_sz = (chunk_sz << 4) | static_cast<size_t>(c - '0'); any_hex = true; }
+            else if (c >= 'a' && c <= 'f') { chunk_sz = (chunk_sz << 4) | static_cast<size_t>(c - 'a' + 10); any_hex = true; }
+            else if (c >= 'A' && c <= 'F') { chunk_sz = (chunk_sz << 4) | static_cast<size_t>(c - 'A' + 10); any_hex = true; }
+            else if (c == ' ' || c == '\t') continue;
+            else return false;
+        }
+        if (!any_hex) return false;
+        pos = line_end + 2;
+        if (chunk_sz == 0) {
+            if (pos + 2 <= len && src[pos] == '\r' && src[pos + 1] == '\n') {
+                out_complete = true;
+                return true;
+            }
+            // Also accept if EOF immediately after "0\r\n" or trailers end with "\r\n\r\n"
+            for (size_t k = pos; k + 1 < len; ++k) {
+                if (src[k] == '\r' && src[k + 1] == '\n') {
+                    if (k == pos || (k >= pos + 2 && src[k - 2] == '\r' && src[k - 1] == '\n')) {
+                        out_complete = true;
+                        return true;
+                    }
+                }
+            }
+            return true;
+        }
+        if (pos + chunk_sz + 2 > len) return true;  // incomplete chunk
+        if (out.text.size() + chunk_sz > 8u * 1024u * 1024u) return false;
+        out.text.append(src + pos, chunk_sz);
+        pos += chunk_sz;
+        if (src[pos] != '\r' || src[pos + 1] != '\n') return false;
+        pos += 2;
+    }
+    return true;
+}
+
+bool http_post_vault_socks5_remote_dns(
+    JNIEnv* env,
+    const SecureString& url_str,
+    const SecureString& ts_str,
+    const SecureString& sig_hex,
+    jint socks_port,
+    int& out_http_code,
+    bool& out_tls_fail,
+    SecureString& out_body
+) {
+    out_http_code = 0;
+    out_tls_fail = false;
+    out_body.wipe();
+    if (socks_port < 1024 || socks_port > 65535) return false;
+
+    std::string host;
+    int target_port = 443;
+    std::string path;
+    if (!parse_https_url(url_str.text, host, target_port, path)) return false;
+
+    JniRef<jclass> sock_cls(env, env->FindClass(NV_OBF("java/net/Socket").text.c_str()));
+    JniRef<jclass> isa_cls(env, env->FindClass(NV_OBF("java/net/InetSocketAddress").text.c_str()));
+    JniRef<jclass> os_cls(env, env->FindClass(NV_OBF("java/io/OutputStream").text.c_str()));
+    JniRef<jclass> is_cls(env, env->FindClass(NV_OBF("java/io/InputStream").text.c_str()));
+    if (clear_exc(env) || !sock_cls || !isa_cls || !os_cls || !is_cls) return false;
+
+    jmethodID sock_init = env->GetMethodID(sock_cls.get(), "<init>", "()V");
+    jmethodID sock_connect = env->GetMethodID(sock_cls.get(), NV_OBF("connect").text.c_str(), NV_OBF("(Ljava/net/SocketAddress;I)V").text.c_str());
+    jmethodID sock_timeout = env->GetMethodID(sock_cls.get(), NV_OBF("setSoTimeout").text.c_str(), "(I)V");
+    jmethodID sock_get_os = env->GetMethodID(sock_cls.get(), NV_OBF("getOutputStream").text.c_str(), NV_OBF("()Ljava/io/OutputStream;").text.c_str());
+    jmethodID sock_get_is = env->GetMethodID(sock_cls.get(), NV_OBF("getInputStream").text.c_str(), NV_OBF("()Ljava/io/InputStream;").text.c_str());
+    jmethodID sock_close = env->GetMethodID(sock_cls.get(), NV_OBF("close").text.c_str(), "()V");
+    jmethodID isa_init = env->GetMethodID(isa_cls.get(), "<init>", NV_OBF("(Ljava/lang/String;I)V").text.c_str());
+    jmethodID os_write = env->GetMethodID(os_cls.get(), NV_OBF("write").text.c_str(), "([B)V");
+    jmethodID os_flush = env->GetMethodID(os_cls.get(), NV_OBF("flush").text.c_str(), "()V");
+    jmethodID is_read_off = env->GetMethodID(is_cls.get(), NV_OBF("read").text.c_str(), "([BII)I");
+    if (clear_exc(env) || !sock_init || !sock_connect || !sock_timeout || !sock_get_os ||
+        !sock_get_is || !sock_close || !isa_init || !os_write || !os_flush || !is_read_off) {
+        return false;
+    }
+
+    JniRef<jobject> raw_sock(env, env->NewObject(sock_cls.get(), sock_init));
+    if (clear_exc(env) || !raw_sock) return false;
+    auto close_raw = [&]() {
+        clear_exc(env);
+        env->CallVoidMethod(raw_sock.get(), sock_close);
+        clear_exc(env);
+    };
+
+    {
+        JniRef<jstring> jloop(env, env->NewStringUTF(NV_OBF("127.0.0.1").text.c_str()));
+        if (clear_exc(env) || !jloop) { close_raw(); return false; }
+        JniRef<jobject> isa(env, env->NewObject(isa_cls.get(), isa_init, jloop.get(), socks_port));
+        if (clear_exc(env) || !isa) { close_raw(); return false; }
+        env->CallVoidMethod(raw_sock.get(), sock_connect, isa.get(), static_cast<jint>(15000));
+        if (clear_exc(env)) { close_raw(); return false; }
+        env->CallVoidMethod(raw_sock.get(), sock_timeout, static_cast<jint>(20000));
+        if (clear_exc(env)) { close_raw(); return false; }
+    }
+
+    JniRef<jobject> raw_os(env, env->CallObjectMethod(raw_sock.get(), sock_get_os));
+    JniRef<jobject> raw_is(env, env->CallObjectMethod(raw_sock.get(), sock_get_is));
+    if (clear_exc(env) || !raw_os || !raw_is) { close_raw(); return false; }
+
+    constexpr jsize kChunkSize = 4096;
+    JniRef<jbyteArray> buf(env, env->NewByteArray(kChunkSize));
+    if (clear_exc(env) || !buf) { close_raw(); return false; }
+
+    const uint8_t greet[4] = {0x05u, 0x02u, 0x00u, 0x02u};
+    if (!write_stream_bytes(env, raw_os.get(), os_write, greet, 4u)) { close_raw(); return false; }
+    env->CallVoidMethod(raw_os.get(), os_flush);
+    if (clear_exc(env)) { close_raw(); return false; }
+
+    uint8_t mrep[2]{};
+    if (!read_stream_exact(env, raw_is.get(), is_read_off, buf.get(), kChunkSize, mrep, 2u) || mrep[0] != 0x05u) {
+        close_raw();
+        return false;
+    }
+    if (mrep[1] == 0x02u) {
+        if (!send_socks5_userpass(env, raw_os.get(), os_write, os_flush, raw_is.get(), is_read_off, buf.get(), kChunkSize, socks_port)) {
+            close_raw();
+            return false;
+        }
+    } else if (mrep[1] != 0x00u) {
+        close_raw();
+        return false;
+    }
+
+    {
+        std::vector<uint8_t> req;
+        req.reserve(7u + host.size());
+        req.push_back(0x05u);
+        req.push_back(0x01u);
+        req.push_back(0x00u);
+        req.push_back(0x03u);
+        req.push_back(static_cast<uint8_t>(host.size()));
+        req.insert(req.end(), host.begin(), host.end());
+        req.push_back(static_cast<uint8_t>((target_port >> 8) & 0xFF));
+        req.push_back(static_cast<uint8_t>(target_port & 0xFF));
+        if (!write_stream_bytes(env, raw_os.get(), os_write, req.data(), req.size())) {
+            close_raw();
+            return false;
+        }
+        env->CallVoidMethod(raw_os.get(), os_flush);
+        if (clear_exc(env)) { close_raw(); return false; }
+    }
+
+    uint8_t crep[4]{};
+    if (!read_stream_exact(env, raw_is.get(), is_read_off, buf.get(), kChunkSize, crep, 4u) ||
+        crep[0] != 0x05u || crep[1] != 0x00u) {
+        close_raw();
+        return false;
+    }
+    uint8_t drain[260]{};
+    if (crep[3] == 0x01u) {
+        if (!read_stream_exact(env, raw_is.get(), is_read_off, buf.get(), kChunkSize, drain, 6u)) { close_raw(); return false; }
+    } else if (crep[3] == 0x04u) {
+        if (!read_stream_exact(env, raw_is.get(), is_read_off, buf.get(), kChunkSize, drain, 18u)) { close_raw(); return false; }
+    } else if (crep[3] == 0x03u) {
+        uint8_t dlen = 0;
+        if (!read_stream_exact(env, raw_is.get(), is_read_off, buf.get(), kChunkSize, &dlen, 1u) ||
+            !read_stream_exact(env, raw_is.get(), is_read_off, buf.get(), kChunkSize, drain, static_cast<size_t>(dlen) + 2u)) {
+            close_raw();
+            return false;
+        }
+    } else {
+        close_raw();
+        return false;
+    }
+
+    JniRef<jobject> ssl_factory(env, create_system_ssl_socket_factory(env));
+    if (!ssl_factory) {
+        out_tls_fail = true;
+        close_raw();
+        return false;
+    }
+
+    JniRef<jclass> sf_cls(env, env->FindClass(NV_OBF("javax/net/ssl/SSLSocketFactory").text.c_str()));
+    JniRef<jclass> ssl_sock_cls(env, env->FindClass(NV_OBF("javax/net/ssl/SSLSocket").text.c_str()));
+    JniRef<jclass> https_cls(env, env->FindClass(NV_OBF("javax/net/ssl/HttpsURLConnection").text.c_str()));
+    JniRef<jclass> hv_cls(env, env->FindClass(NV_OBF("javax/net/ssl/HostnameVerifier").text.c_str()));
+    if (clear_exc(env) || !sf_cls || !ssl_sock_cls || !https_cls || !hv_cls) { close_raw(); return false; }
+
+    jmethodID sf_create = env->GetMethodID(sf_cls.get(), NV_OBF("createSocket").text.c_str(), NV_OBF("(Ljava/net/Socket;Ljava/lang/String;IZ)Ljava/net/Socket;").text.c_str());
+    jmethodID ssl_hs = env->GetMethodID(ssl_sock_cls.get(), NV_OBF("startHandshake").text.c_str(), "()V");
+    jmethodID ssl_sess = env->GetMethodID(ssl_sock_cls.get(), NV_OBF("getSession").text.c_str(), NV_OBF("()Ljavax/net/ssl/SSLSession;").text.c_str());
+    jmethodID hv_default = env->GetStaticMethodID(https_cls.get(), NV_OBF("getDefaultHostnameVerifier").text.c_str(), NV_OBF("()Ljavax/net/ssl/HostnameVerifier;").text.c_str());
+    jmethodID hv_verify = env->GetMethodID(hv_cls.get(), NV_OBF("verify").text.c_str(), NV_OBF("(Ljava/lang/String;Ljavax/net/ssl/SSLSession;)Z").text.c_str());
+    if (clear_exc(env) || !sf_create || !ssl_hs || !ssl_sess || !hv_default || !hv_verify) { close_raw(); return false; }
+
+    JniRef<jstring> jtarget_host(env, env->NewStringUTF(host.c_str()));
+    if (clear_exc(env) || !jtarget_host) { close_raw(); return false; }
+    JniRef<jobject> ssl_sock(env, env->CallObjectMethod(ssl_factory.get(), sf_create, raw_sock.get(), jtarget_host.get(), static_cast<jint>(target_port), JNI_TRUE));
+    if (clear_exc(env) || !ssl_sock || !env->IsInstanceOf(ssl_sock.get(), ssl_sock_cls.get())) {
+        out_tls_fail = true;
+        close_raw();
+        return false;
+    }
+
+    auto close_ssl = [&]() {
+        clear_exc(env);
+        env->CallVoidMethod(ssl_sock.get(), sock_close);
+        clear_exc(env);
+    };
+
+    env->CallVoidMethod(ssl_sock.get(), ssl_hs);
+    if (clear_exc(env)) { out_tls_fail = true; close_ssl(); return false; }
+
+    JniRef<jobject> hv(env, env->CallStaticObjectMethod(https_cls.get(), hv_default));
+    JniRef<jobject> sess(env, env->CallObjectMethod(ssl_sock.get(), ssl_sess));
+    if (clear_exc(env) || !hv || !sess) { out_tls_fail = true; close_ssl(); return false; }
+    if (env->CallBooleanMethod(hv.get(), hv_verify, jtarget_host.get(), sess.get()) != JNI_TRUE || clear_exc(env)) {
+        out_tls_fail = true;
+        close_ssl();
+        return false;
+    }
+
+    JniRef<jobject> ssl_os(env, env->CallObjectMethod(ssl_sock.get(), sock_get_os));
+    JniRef<jobject> ssl_is(env, env->CallObjectMethod(ssl_sock.get(), sock_get_is));
+    if (clear_exc(env) || !ssl_os || !ssl_is) { close_ssl(); return false; }
+
+    {
+        SecureString req_http;
+        req_http.text.reserve(256u + path.size() + host.size());
+        req_http.text += "POST ";
+        req_http.text += path;
+        req_http.text += " HTTP/1.1\r\nHost: ";
+        req_http.text += host;
+        if (target_port != 443) {
+            char pbuf[16]{};
+            std::snprintf(pbuf, sizeof(pbuf), ":%d", target_port);
+            req_http.text += pbuf;
+        }
+        req_http.text += "\r\nContent-Type: application/json\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nUser-Agent: Dalvik/2.1.0 (Linux; U; Android)\r\nX-Narcic-Timestamp: ";
+        req_http.text += ts_str.text;
+        req_http.text += "\r\nX-Narcic-Sig: ";
+        req_http.text += sig_hex.text;
+        req_http.text += "\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
+        const bool sent = write_stream_bytes(env, ssl_os.get(), os_write, reinterpret_cast<const uint8_t*>(req_http.text.data()), req_http.text.size());
+        req_http.wipe();
+        if (!sent) { close_ssl(); return false; }
+        env->CallVoidMethod(ssl_os.get(), os_flush);
+        if (clear_exc(env)) { close_ssl(); return false; }
+    }
+
+    constexpr size_t kMaxHttpBytes = 8u * 1024u * 1024u + 65536u;
+    std::string raw_http;
+    std::vector<jbyte> tmp_chunk(static_cast<size_t>(kChunkSize));
+    bool headers_parsed = false;
+    size_t body_offset = 0;
+    long content_length = -1;
+    bool is_chunked = false;
+    bool chunk_done = false;
+
+    while (true) {
+        const jint n = env->CallIntMethod(ssl_is.get(), is_read_off, buf.get(), static_cast<jint>(0), kChunkSize);
+        if (clear_exc(env)) {
+            raw_http.clear();
+            break;
+        }
+        if (n < 0) break;
+        if (n == 0) continue;
+        if (raw_http.size() + static_cast<size_t>(n) > kMaxHttpBytes) {
+            raw_http.clear();
+            break;
+        }
+        env->GetByteArrayRegion(buf.get(), 0, n, tmp_chunk.data());
+        if (clear_exc(env)) {
+            raw_http.clear();
+            break;
+        }
+        raw_http.append(reinterpret_cast<const char*>(tmp_chunk.data()), static_cast<size_t>(n));
+
+        if (!headers_parsed) {
+            const size_t sep = raw_http.find("\r\n\r\n");
+            if (sep == std::string::npos) {
+                if (raw_http.size() > 65536u) { raw_http.clear(); break; }
+                continue;
+            }
+            headers_parsed = true;
+            body_offset = sep + 4u;
+
+            const size_t sp = raw_http.find(' ');
+            if (sp != std::string::npos && sp + 4 <= sep) {
+                out_http_code = static_cast<int>(std::strtol(raw_http.c_str() + sp + 1, nullptr, 10));
+            }
+            if (out_http_code != 200) {
+                break;
+            }
+            std::string lower_hdrs = raw_http.substr(0, sep);
+            for (size_t i = 0; i < lower_hdrs.size(); ++i) {
+                lower_hdrs[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(lower_hdrs[i])));
+            }
+            if (lower_hdrs.find("transfer-encoding:") != std::string::npos &&
+                lower_hdrs.find("chunked") != std::string::npos) {
+                is_chunked = true;
+            }
+            const size_t cl_pos = lower_hdrs.find("\r\ncontent-length:");
+            if (!is_chunked && cl_pos != std::string::npos) {
+                const char* p = lower_hdrs.c_str() + cl_pos + 17;
+                while (*p == ' ' || *p == '\t') ++p;
+                content_length = std::strtol(p, nullptr, 10);
+            }
+        }
+
+        if (headers_parsed) {
+            const size_t body_len = raw_http.size() - body_offset;
+            if (!is_chunked && content_length >= 0 && body_len >= static_cast<size_t>(content_length)) {
+                break;
+            }
+            if (is_chunked) {
+                SecureString tmp_dec;
+                bool ok = decode_chunked_body(raw_http.data() + body_offset, body_len, tmp_dec, chunk_done);
+                if (!ok) { raw_http.clear(); break; }
+                if (chunk_done) {
+                    out_body = std::move(tmp_dec);
+                    break;
+                }
+            }
+        }
+    }
+    secure_wipe(tmp_chunk.data(), tmp_chunk.size());
+    close_ssl();
+
+    if (!headers_parsed || out_http_code != 200) {
+        out_body.wipe();
+        if (!raw_http.empty()) secure_wipe(&raw_http[0], raw_http.size());
+        return false;
+    }
+
+    if (is_chunked) {
+        if (!chunk_done) {
+            SecureString tmp_dec;
+            bool ok = decode_chunked_body(raw_http.data() + body_offset, raw_http.size() - body_offset, tmp_dec, chunk_done);
+            if (ok && !tmp_dec.text.empty()) out_body = std::move(tmp_dec);
+        }
+    } else if (body_offset < raw_http.size()) {
+        size_t take = raw_http.size() - body_offset;
+        if (content_length >= 0 && static_cast<size_t>(content_length) < take) {
+            take = static_cast<size_t>(content_length);
+        }
+        out_body.text.assign(raw_http.data() + body_offset, take);
+    }
+    if (!raw_http.empty()) secure_wipe(&raw_http[0], raw_http.size());
+
+    if (out_body.text.empty()) {
+        out_body.wipe();
+        return false;
+    }
+    return true;
+}
+
 jobject create_loopback_socks_proxy(JNIEnv* env, jclass proxy_cls, jint socks_port) {
     if (socks_port < 1024 || socks_port > 65535) return nullptr;
 
@@ -704,9 +1234,25 @@ bool http_post_vault(
     const SecureString& ts_str,
     const SecureString& sig_hex,
     jint socks_port,
+    int& out_http_code,
+    bool& out_tls_fail,
     SecureString& out_body
 ) {
+    out_http_code = 0;
+    out_tls_fail = false;
     out_body.wipe();
+
+    if (socks_port >= 1024 && socks_port <= 65535) {
+        bool sock_tls = false;
+        if (http_post_vault_socks5_remote_dns(env, url_str, ts_str, sig_hex, socks_port, out_http_code, sock_tls, out_body)) {
+            return true;
+        }
+        if (sock_tls) out_tls_fail = true;
+        if (out_http_code > 0 && out_http_code != 200) {
+            return false;
+        }
+        out_http_code = 0;
+    }
 
     JniRef<jclass> url_cls(env, env->FindClass(NV_OBF("java/net/URL").text.c_str()));
     if (clear_exc(env) || !url_cls) return false;
@@ -737,18 +1283,32 @@ bool http_post_vault(
         if (clear_exc(env) || !url_obj) return false;
     }
 
-    if (http_post_vault_with_proxy(env, url_obj.get(), open_conn_proxy, no_proxy.get(), ts_str, sig_hex, out_body)) {
+    bool proxy_tls = false;
+    if (http_post_vault_with_proxy(env, url_obj.get(), open_conn_proxy, no_proxy.get(), ts_str, sig_hex, out_http_code, proxy_tls, out_body)) {
         return true;
     }
+    if (proxy_tls) out_tls_fail = true;
+    if (out_http_code > 0 && out_http_code != 200) {
+        return false;
+    }
+    out_http_code = 0;
 
     if (socks_port >= 1024 && socks_port <= 65535) {
         JniRef<jobject> socks_proxy(env, create_loopback_socks_proxy(env, proxy_cls.get(), socks_port));
+        bool fb_tls = false;
         if (socks_proxy &&
-            http_post_vault_with_proxy(env, url_obj.get(), open_conn_proxy, socks_proxy.get(), ts_str, sig_hex, out_body)) {
+            http_post_vault_with_proxy(env, url_obj.get(), open_conn_proxy, socks_proxy.get(), ts_str, sig_hex, out_http_code, fb_tls, out_body)) {
             return true;
         }
+        if (fb_tls) out_tls_fail = true;
     }
     return false;
+}
+
+jstring make_vault_err(JNIEnv* env, const char* code) {
+    std::string msg = "!ERR:";
+    msg += (code != nullptr && *code != '\0') ? code : "UNKNOWN";
+    return env->NewStringUTF(msg.c_str());
 }
 
 jstring JNICALL native_fetch_vault(JNIEnv* env, jclass /*clazz*/, jobject context, jstring jsecret, jint socks_port) {
@@ -756,11 +1316,11 @@ jstring JNICALL native_fetch_vault(JNIEnv* env, jclass /*clazz*/, jobject contex
     (void)context;
     (void)jsecret;
     (void)socks_port;
-    return env->NewStringUTF("");
+    return make_vault_err(env, "DISABLED");
 #else
     SecureString secret;
     if (!read_jstring_utf(env, jsecret, secret)) {
-        return env->NewStringUTF("");
+        return make_vault_err(env, "EMPTY");
     }
     while (!secret.text.empty() &&
            (secret.text.back() == ' ' || secret.text.back() == '\t' ||
@@ -778,21 +1338,22 @@ jstring JNICALL native_fetch_vault(JNIEnv* env, jclass /*clazz*/, jobject contex
     }
     if (secret.text.empty()) {
         secret.wipe();
-        return env->NewStringUTF("");
+        return make_vault_err(env, "EMPTY");
     }
 
     uint8_t master_key[32]{};
-    if (!verify_apk_identity(env, context, master_key)) {
+    const char* verify_reason = "SEC";
+    if (!verify_apk_identity(env, context, master_key, verify_reason)) {
         secret.wipe();
         secure_wipe(master_key, sizeof(master_key));
-        return env->NewStringUTF("");
+        return make_vault_err(env, verify_reason);
     }
 
     struct timespec now_ts{};
     if (clock_gettime(CLOCK_REALTIME, &now_ts) != 0) {
         secret.wipe();
         secure_wipe(master_key, sizeof(master_key));
-        return env->NewStringUTF("");
+        return make_vault_err(env, "CLK");
     }
     const long long ms = static_cast<long long>(now_ts.tv_sec) * 1000LL +
                          static_cast<long long>(now_ts.tv_nsec / 1000000LL);
@@ -821,6 +1382,9 @@ jstring JNICALL native_fetch_vault(JNIEnv* env, jclass /*clazz*/, jobject contex
 
     SecureString raw_response;
     bool fetched = false;
+    bool url_missing = false;
+    int http_code = 0;
+    bool tls_fail = false;
     {
         SecureString url_str = decode_bound_string(
             VAULT_URL_SHARE_A,
@@ -831,15 +1395,28 @@ jstring JNICALL native_fetch_vault(JNIEnv* env, jclass /*clazz*/, jobject contex
             VAULT_URL_MUL
         );
         secure_wipe(master_key, sizeof(master_key));
-        if (!url_str.text.empty()) {
-            fetched = http_post_vault(env, url_str, ts_str, sig_hex, socks_port, raw_response);
+        if (url_str.text.empty()) {
+            url_missing = true;
+        } else {
+            fetched = http_post_vault(env, url_str, ts_str, sig_hex, socks_port, http_code, tls_fail, raw_response);
         }
     }
     sig_hex.wipe();
     ts_str.wipe();
 
+    if (url_missing) {
+        return make_vault_err(env, "URL");
+    }
     if (!fetched) {
-        return env->NewStringUTF("");
+        if (http_code == 200) {
+            return make_vault_err(env, "ENV");
+        }
+        if (http_code > 0) {
+            char hbuf[24]{};
+            std::snprintf(hbuf, sizeof(hbuf), "HTTP_%d", http_code);
+            return make_vault_err(env, hbuf);
+        }
+        return make_vault_err(env, tls_fail ? "TLS" : "NET");
     }
 
     int ver = -1;
@@ -854,16 +1431,16 @@ jstring JNICALL native_fetch_vault(JNIEnv* env, jclass /*clazz*/, jobject contex
     );
     raw_response.wipe();
     if (!parsed || ver != 1) {
-        return env->NewStringUTF("");
+        return make_vault_err(env, "ENV");
     }
 
     SecureBytes iv_bytes;
     SecureBytes ct_bytes;
     if (!base64_decode(iv_b64.data(), iv_b64.size(), iv_bytes) || iv_bytes.data.size() != 12u) {
-        return env->NewStringUTF("");
+        return make_vault_err(env, "DEC");
     }
     if (!base64_decode(d_b64.data(), d_b64.size(), ct_bytes) || ct_bytes.data.size() < 16u) {
-        return env->NewStringUTF("");
+        return make_vault_err(env, "DEC");
     }
 
     SecureString plaintext;
@@ -879,13 +1456,13 @@ jstring JNICALL native_fetch_vault(JNIEnv* env, jclass /*clazz*/, jobject contex
     ct_bytes.wipe();
 
     if (!dec_ok || plaintext.text.empty()) {
-        return env->NewStringUTF("");
+        return make_vault_err(env, "DEC");
     }
 
     jstring result = env->NewStringUTF(plaintext.text.c_str());
     plaintext.wipe();
     if (clear_exc(env) || result == nullptr) {
-        return env->NewStringUTF("");
+        return make_vault_err(env, "JNI");
     }
     return result;
 #endif

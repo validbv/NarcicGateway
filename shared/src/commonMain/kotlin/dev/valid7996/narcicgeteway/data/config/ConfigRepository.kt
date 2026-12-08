@@ -3225,13 +3225,23 @@ class ConfigRepository(private val store: KeyValueStore) {
     ): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val fetcher = VaultSyncBridge.fetcher
-                ?: throw IllegalStateException("vault sync unavailable")
+                ?: throw VaultFetchException("UNAVAILABLE")
             val secret = (secretOverride ?: savedVaultSecret())
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
-                ?: throw IllegalStateException("vault secret missing")
-            val rawJson = fetcher(secret)?.takeIf { it.isNotBlank() }
-                ?: throw SubscriptionUnreachableException(IllegalStateException("empty vault response"))
+                ?: throw VaultFetchException("EMPTY")
+            val rawJson = try {
+                fetcher(secret)?.takeIf { it.isNotBlank() }
+                    ?: throw SubscriptionUnreachableException(VaultFetchException("EMPTY"))
+            } catch (e: Throwable) {
+                val diag = (e as? VaultFetchException)?.code ?: e.message ?: "error"
+                dev.valid7996.narcicgeteway.core.LogBus.append("W/Vault fetch failed: $diag")
+                throw e
+            }
+            if (VaultPayloadCodec.parse(rawJson) == null) {
+                dev.valid7996.narcicgeteway.core.LogBus.append("W/Vault payload parse failed")
+                throw VaultFetchException("PAYLOAD")
+            }
             val counts = syncVaultSubscriptions(rawJson).getOrThrow()
             if (targetSubId != null) counts[targetSubId] ?: 0 else counts.values.sum()
         }

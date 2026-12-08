@@ -88,6 +88,13 @@ class DesktopDefaultSubsIsolationTest {
         assertTrue(envelope.contains("\"d\""))
         assertEquals(plain, JvmVaultClient.decryptEnvelope(envelope, secret))
         assertNull(JvmVaultClient.decryptEnvelope(envelope, "wrong-secret"))
+        val badDec = runCatching {
+            val envObj = Json.parseToJsonElement(envelope)
+            requireNotNull(envObj)
+            JvmVaultClient.decryptEnvelope(envelope, "wrong-secret")
+                ?: throw dev.valid7996.narcicgeteway.data.config.VaultFetchException("DEC")
+        }.exceptionOrNull() as? dev.valid7996.narcicgeteway.data.config.VaultFetchException
+        assertEquals("DEC", badDec?.code)
         val sigA = JvmVaultClient.hmacSha256Hex(secret, "1700000000")
         val sigB = JvmVaultClient.hmacSha256Hex("wrong-secret", "1700000000")
         assertEquals(64, sigA.length)
