@@ -42,4 +42,12 @@ class GoleNargesSeedTest {
         assertTrue(auto!!.name.contains(GoleNargesRegion.Auto.label()))
         assertTrue(seeded.all { it.name.startsWith("Daffodil · ") })
     }
+
+    @Test
+    fun desktopRegionCodesMatchSurfEasyCodes() {
+        assertEquals("EU", GoleNargesRegion.Europe.desktopCountry())
+        assertEquals("AM", GoleNargesRegion.Americas.desktopCountry())
+        assertEquals("AS", GoleNargesRegion.Asia.desktopCountry())
+        assertEquals(null, GoleNargesRegion.Auto.desktopCountry())
+    }
 }

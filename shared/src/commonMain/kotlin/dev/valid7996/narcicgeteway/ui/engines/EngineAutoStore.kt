@@ -236,6 +236,7 @@ internal data class PersistedAutoEngines(
             EngineChoiceKind.Outline.id,
             EngineChoiceKind.Proton.id,
             EngineChoiceKind.Argo.id,
+            EngineChoiceKind.GoleNarges.id,
         )
     }
 }

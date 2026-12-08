@@ -165,6 +165,9 @@ jobs:
             for lib in libtor libwebtunnel libsnispoof libhev-socks5-tunnel libopenconnect libzeptun-jni libstormdns_client libcottendns_client libsoar_client libnarcissus liburnetwork libgeph libwarp; do
               [ -f "app/src/main/jniLibs/$abi/$lib.so" ] || echo "::warning::$abi/$lib.so is missing; that protocol will not work"
             done
+            if [ "$abi" = "arm64-v8a" ] || [ "$abi" = "armeabi-v7a" ]; then
+              [ -f "app/src/main/jniLibs/$abi/libopera.so" ] || { echo "::error::$abi/libopera.so is missing; Daffodil will not work"; exit 1; }
+            fi
             for lib in libhev-socks5-tunnel libopenconnect libzeptun-jni; do
               so="app/src/main/jniLibs/$abi/$lib.so"
               [ -f "$so" ] || continue

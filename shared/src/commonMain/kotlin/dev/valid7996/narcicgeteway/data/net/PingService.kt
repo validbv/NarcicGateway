@@ -112,6 +112,10 @@ object PingService {
     @kotlin.concurrent.Volatile
     var warpProbe: (suspend (VpnProfile) -> Long)? = null
 
+    /** Measures real HTTP RTT through Daffodil (`opera-proxy`). */
+    @kotlin.concurrent.Volatile
+    var goleNargesProbe: (suspend (VpnProfile) -> Long)? = null
+
     private const val TUNNELBEAR_PROBE_CONCURRENCY = 8
 
     private val DNS_TUNNEL_KINDS = setOf(VpnManager.KIND_DNS_TUNNEL, VpnManager.KIND_MASTERDNS, VpnManager.KIND_WHITEDNS)
@@ -258,7 +262,7 @@ object PingService {
         val targets = profiles.filterNot {
             ((it.isManagedTunnel && !it.isSingBoxConfig && !it.isSniSpoof && !it.isNoRootSniSpoof &&
                 !it.isMhrvRelay && !it.isSstp && !it.isDnsBasedTunnel && !it.isIkev2 &&
-                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork || it.isTunnelBear || it.isWindscribe || it.isGeph || it.isWarp || it.isProton || it.isArgo
+                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork || it.isTunnelBear || it.isWindscribe || it.isGeph || it.isWarp || it.isGoleNarges || it.isProton || it.isArgo
         }
         val aetherTargets = profiles.filter { it.isAether }
         val narcissusTargets = profiles.filter { it.isNarcissus }
@@ -267,6 +271,7 @@ object PingService {
         val windscribeTargets = profiles.filter { it.isWindscribe }
         val gephTargets = profiles.filter { it.isGeph }
         val warpTargets = profiles.filter { it.isWarp }
+        val goleNargesTargets = profiles.filter { it.isGoleNarges }
         val protonTargets = profiles.filter { it.isProton }
         val argoTargets = profiles.filter { it.isArgo }
         val aetherPermits = Semaphore(1)
@@ -274,9 +279,10 @@ object PingService {
         val windscribePermits = Semaphore(3)
         val gephPermits = Semaphore(1)
         val warpPermits = Semaphore(1)
+        val goleNargesPermits = Semaphore(1)
         val protonPermits = Semaphore(minOf(realPermits, 3))
         val argoPermits = Semaphore(minOf(realPermits, 4))
-        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size + gephTargets.size + warpTargets.size + protonTargets.size + argoTargets.size
+        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size + gephTargets.size + warpTargets.size + goleNargesTargets.size + protonTargets.size + argoTargets.size
         var done = 0
         val doneLock = Semaphore(1)
         onProgress(0, total)
@@ -316,6 +322,13 @@ object PingService {
                 val warpJobs = warpTargets.map { profile ->
                     launch(Dispatchers.IO) {
                         val ms = warpPermits.withPermit { warpDelay(profile, url) }
+                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
+                    }
+                }
+                val goleNargesJobs = goleNargesTargets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        val ms = goleNargesPermits.withPermit { goleNargesDelay(profile, url) }
                         onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
                         doneLock.withPermit { onProgress(++done, total) }
                     }
@@ -442,7 +455,7 @@ object PingService {
                         }
                     }
                 }
-                (aetherJobs + narcissusJobs + urnetworkJobs + tunnelBearJobs + windscribeJobs + gephJobs + warpJobs + protonJobs + argoJobs + targetJobs).joinAll()
+                (aetherJobs + narcissusJobs + urnetworkJobs + tunnelBearJobs + windscribeJobs + gephJobs + warpJobs + goleNargesJobs + protonJobs + argoJobs + targetJobs).joinAll()
             }
         } finally {
             batchLease?.invoke()
@@ -679,6 +692,7 @@ object PingService {
         if (effective.isWindscribe) return windscribeDelay(effective, url)
         if (effective.isGeph) return gephDelay(effective, url)
         if (effective.isWarp) return warpDelay(effective, url)
+        if (effective.isGoleNarges) return goleNargesDelay(effective, url)
         if (effective.isOutline) return outlineDelay(effective, url)
         if (effective.isProton) return protonDelay(effective, url)
         if (effective.isArgo) return argoDelay(effective)
@@ -983,6 +997,25 @@ object PingService {
             if (ms > 0) return ms
         }
         return -1L
+    }
+
+    private suspend fun goleNargesDelay(profile: VpnProfile, url: String): Long {
+        if (VpnManager.activeKind.value == VpnManager.KIND_GOLE_NARGES && VpnManager.deviceVpnActive()) {
+            val activeMs = realDelayOfActiveConnection(url)
+            if (activeMs > 0) return activeMs
+        }
+        val probe = goleNargesProbe ?: return -1L
+        val ms = withTimeoutOrNull(70_000L) {
+            try {
+                probe(profile)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                currentCoroutineContext().ensureActive()
+                -1L
+            }
+        } ?: -1L
+        return if (ms > 0) ms else -1L
     }
 
     private suspend fun outlineDelay(profile: VpnProfile, url: String): Long {

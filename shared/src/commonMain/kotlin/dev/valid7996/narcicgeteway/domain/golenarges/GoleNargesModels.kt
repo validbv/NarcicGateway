@@ -33,6 +33,14 @@ enum class GoleNargesRegion(val cliValue: String) {
         Auto -> trRuntime("Fastest exit", "سریع‌ترین خروجی", "أسرع خروج", "Salida más rápida", "Быстрейший выход", "最快出口")
     }
 
+    /** Region code expected by desktop `opera-proxy` (`AM` rather than `us`); null lets Auto use its default. */
+    fun desktopCountry(): String? = when (this) {
+        Europe -> "EU"
+        Americas -> "AM"
+        Asia -> "AS"
+        Auto -> null
+    }
+
     companion object {
         fun of(value: String?): GoleNargesRegion =
             entries.firstOrNull { it.cliValue.equals(value?.trim(), ignoreCase = true) }

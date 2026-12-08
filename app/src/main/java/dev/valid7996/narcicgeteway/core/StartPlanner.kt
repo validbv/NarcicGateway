@@ -144,6 +144,20 @@ class StartPlanner(context: Context) {
                 return Plan.Failure(dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.MSG_MISSING_BINARY)
             }
         }
+        effective.goleNargesSettings()?.let {
+            if (!GoleNargesSupport.isBinaryAvailable(appContext)) {
+                return Plan.Failure(
+                    trRuntime(
+                        en = "The Daffodil core (libopera.so) is not bundled in this build.",
+                        fa = "هسته دافودیل (libopera.so) در این نسخه موجود نیست.",
+                        ar = "نواة Daffodil (libopera.so) غير مضمنة في هذا الإصدار.",
+                        es = "El núcleo de Daffodil (libopera.so) no está incluido en esta compilación.",
+                        ru = "Ядро Daffodil (libopera.so) не входит в эту сборку.",
+                        zh = "此版本未内置 Daffodil（libopera.so）核心。",
+                    ),
+                )
+            }
+        }
         effective.mhrvRelaySettings()?.let {
             if (!it.isValid) return Plan.Failure(appContext.getString(R.string.mhrv_missing_creds))
         }
@@ -225,6 +239,7 @@ class StartPlanner(context: Context) {
         profile.urNetworkSettings() != null -> VpnManager.KIND_URNW
         profile.gephSettings() != null -> VpnManager.KIND_GEPH
         profile.warpSettings() != null -> VpnManager.KIND_WARP
+        profile.goleNargesSettings() != null -> VpnManager.KIND_GOLE_NARGES
         profile.protonSettings() != null -> VpnManager.KIND_PROTON
         profile.argoSettings() != null -> VpnManager.KIND_ARGO
         profile.isTor -> VpnManager.KIND_TOR
@@ -341,6 +356,11 @@ class StartPlanner(context: Context) {
         profile.warpSettings()?.let {
             return kotlinx.serialization.json.Json.encodeToString(
                 dev.valid7996.narcicgeteway.domain.config.WarpProfile.serializer(), it,
+            )
+        }
+        profile.goleNargesSettings()?.let {
+            return kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesProfile.serializer(), it,
             )
         }
         profile.dnsTunnelSettings()?.let { dnsTunnel ->
@@ -556,6 +576,7 @@ class StartPlanner(context: Context) {
             VpnManager.KIND_URNW,
             VpnManager.KIND_GEPH,
             VpnManager.KIND_WARP,
+            VpnManager.KIND_GOLE_NARGES,
         )
     }
 }

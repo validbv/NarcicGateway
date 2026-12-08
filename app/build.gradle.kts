@@ -338,6 +338,15 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            all {
+                // Point Robolectric at Google's Maven Central mirror so runtime android-all
+                // artifact resolution does not trip Maven Central rate limits in CI.
+                it.systemProperty(
+                    "robolectric.dependency.repo.url",
+                    "https://maven-central.storage-download.googleapis.com/maven2",
+                )
+                it.systemProperty("robolectric.dependency.repo.id", "google-mirror")
+            }
         }
     }
 

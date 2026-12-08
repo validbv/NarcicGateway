@@ -225,6 +225,11 @@ class DesktopContainer {
             val wp = profile.warpSettings() ?: dev.valid7996.narcicgeteway.domain.config.WarpProfile()
             dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.measureDelay(wp)
         }
+        PingService.goleNargesProbe = { profile ->
+            val region = profile.goleNargesSettings()?.region
+                ?: dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRegion.Europe
+            goleNargesDriver.measureRegion(region)
+        }
 
         AutoSelect.supportsPinning = false
 

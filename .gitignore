@@ -11,6 +11,7 @@ key.properties
 !tools/narcissus-core/mobile/extra-roots.pem
 !tools/warp-core/**/*.pem
 !tools/warp-core/**/*.key
+!app/src/main/assets/ca_roots.pem
 local.properties
 google-services.json
 play-service-account*.json
@@ -65,6 +66,7 @@ ref*.png
 !/app/src/main/jniLibs/*/libandroidasdd_jni.so
 !/app/src/main/jniLibs/*/libsnispf.so
 !/app/src/main/jniLibs/*/libmhrv_rs.so
+!/app/src/main/jniLibs/*/libopera.so
 
 __pycache__/
 *.pyc

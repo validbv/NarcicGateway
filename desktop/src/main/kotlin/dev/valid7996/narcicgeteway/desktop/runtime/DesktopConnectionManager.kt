@@ -484,12 +484,14 @@ class DesktopConnectionManager(
 
             is DesktopPlanner.Plan.GoleNarges -> {
                 VpnManager.setActiveKind(VpnManager.KIND_GOLE_NARGES)
-                goleNargesDriver.start(plan.profile, plan.socksPort).flatMap { socks ->
+                val backendPort = PortAllocator.allocateTcp()
+                goleNargesDriver.start(plan.profile, backendPort).flatMap { socks ->
                     wrapWithHttpAndStatsBridge(
                         remark = plan.remark,
                         backendSocksPort = socks,
                         preferredFrontPort = plan.socksPort,
                         settings = settings,
+                        bypassHosts = goleNargesDriver.currentBypassHosts(),
                     )
                 }
             }

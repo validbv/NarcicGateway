@@ -58,6 +58,7 @@ class AppContainer(context: Context) {
         ensureBuiltInWarpServers()
         ensureBuiltInOutlineServers()
         ensureBuiltInArgoServers()
+        ensureBuiltInGoleNargesServers()
         ensureBuiltInTorServers()
         // The shipped subscriptions land on the first start and fetch their servers once.
         if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
@@ -112,6 +113,9 @@ class AppContainer(context: Context) {
         AppInfo.versionName = BuildConfig.VERSION_NAME
         dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.setCoreAvailable(
             dev.valid7996.narcicgeteway.core.NarcissusSupport.isBinaryAvailable(appContext),
+        )
+        dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRuntime.setCoreAvailable(
+            dev.valid7996.narcicgeteway.core.GoleNargesSupport.isBinaryAvailable(appContext),
         )
         dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.setCoreAvailable(
             dev.valid7996.narcicgeteway.core.UrnetworkSupport.isBinaryAvailable(appContext),
@@ -224,6 +228,11 @@ class AppContainer(context: Context) {
             dev.valid7996.narcicgeteway.core.WarpSupport.install(appContext)
             val wp = profile.warpSettings() ?: dev.valid7996.narcicgeteway.domain.config.WarpProfile()
             dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.measureDelay(wp)
+        }
+        dev.valid7996.narcicgeteway.data.net.PingService.goleNargesProbe = { profile ->
+            val region = profile.goleNargesSettings()?.region
+                ?: dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRegion.Europe
+            dev.valid7996.narcicgeteway.core.GoleNargesSupport.measureRegion(appContext, region)
         }
 
         dev.valid7996.narcicgeteway.core.AutoSelect.readStatus = {
