@@ -149,7 +149,12 @@ jobs:
              && src=$(find "/tmp/nat/gole-narges-linux" -type f -name "gole-narges*" | head -1) && [ -n "$src" ]; then
             cp "$src" "$dest/gole-narges"
           else
-            echo "::warning::the Gole Narges core (gole-narges-linux) is not in the natives run"
+            # The natives workflow only started building this core after the run this
+            # release pulls from, so build it here rather than shipping a client without it.
+            echo "::warning::gole-narges-linux artifact missing; building the Daffodil core from source"
+            git clone --depth 1 https://github.com/Snawoot/opera-proxy.git "$RUNNER_TEMP/opera-proxy"
+            ( cd "$RUNNER_TEMP/opera-proxy" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+                go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$dest/gole-narges" . )
           fi
           ( cd tools/narcissus-core && go test -mod=readonly ./internal/proxy ./internal/service && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
             go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
@@ -406,7 +411,10 @@ jobs:
              && src=$(find "/tmp/nat/gole-narges-windows" -type f -name "gole-narges*" | head -1) && [ -n "$src" ]; then
             cp "$src" "$dest/gole-narges.exe"
           else
-            echo "::warning::the Gole Narges core (gole-narges-windows) is not in the natives run"
+            echo "::warning::gole-narges-windows artifact missing; building the Daffodil core from source"
+            git clone --depth 1 https://github.com/Snawoot/opera-proxy.git "$RUNNER_TEMP/opera-proxy"
+            ( cd "$RUNNER_TEMP/opera-proxy" && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+                go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$dest/gole-narges.exe" . )
           fi
           ( cd tools/narcissus-core && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
             go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
@@ -610,7 +618,11 @@ jobs:
              && src=$(find "/tmp/nat/gole-narges-macos-$ARCH" -type f -name "gole-narges*" | head -1) && [ -n "$src" ]; then
             cp "$src" "$dest/gole-narges"
           else
-            echo "::warning::the Gole Narges core (gole-narges-macos-$ARCH) is not in the natives run"
+            echo "::warning::gole-narges-macos-$ARCH artifact missing; building the Daffodil core from source"
+            WG_ARCH="$ARCH"; [ "$WG_ARCH" = "x86_64" ] && WG_ARCH="amd64"
+            git clone --depth 1 https://github.com/Snawoot/opera-proxy.git "$RUNNER_TEMP/opera-proxy"
+            ( cd "$RUNNER_TEMP/opera-proxy" && CGO_ENABLED=0 GOOS=darwin GOARCH="$WG_ARCH" \
+                go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$dest/gole-narges" . )
           fi
           GO_ARCH="$ARCH"
           if [ "$GO_ARCH" = "x86_64" ]; then

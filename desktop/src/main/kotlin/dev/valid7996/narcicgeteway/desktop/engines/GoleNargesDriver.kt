@@ -51,7 +51,7 @@ class GoleNargesDriver {
         if (!proc.waitForTcpPort(socksPort, timeoutMs = 60_000L)) {
             val out = proc.recentOutput(12)
             stop()
-            return Result.failure(IllegalStateException("Gole Narges did not become ready: $out"))
+            return Result.failure(IllegalStateException("Daffodil did not become ready: $out"))
         }
 
         LogBus.append("I/GoleNarges ready on socks=$socksPort region=${profile.region.cliValue}")
@@ -67,6 +67,6 @@ class GoleNargesDriver {
 
     companion object {
         val MISSING_BINARY: String
-            get() = "Gole Narges core (opera-proxy) is missing from this build; the native workflow bundles it."
+            get() = "Daffodil core (opera-proxy) is missing from this build; the native workflow bundles it."
     }
 }

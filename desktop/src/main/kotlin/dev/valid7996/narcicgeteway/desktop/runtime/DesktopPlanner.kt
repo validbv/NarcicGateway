@@ -293,12 +293,12 @@ class DesktopPlanner(
             if (!isCarrier && !goleNargesAvailable()) {
                 return Plan.Failure(
                     trRuntime(
-                        "Gole Narges core (Opera free proxy) is not available in this desktop build",
-                        "هسته گل نرگس (پروکسی رایگان اپرا) در این نسخه دسکتاپ موجود نیست",
-                        "نواة Gole Narges (بروكسي Opera المجاني) غير متوفرة في هذا الإصدار المكتبي",
-                        "El núcleo de Gole Narges (proxy gratuito de Opera) no está disponible en escritorio",
-                        "Ядро Gole Narges (бесплатный прокси Opera) недоступно в этой сборке для ПК",
-                        "此桌面版不包含 Gole Narges（Opera 免费代理）核心",
+                        "Daffodil core (Opera free proxy) is not available in this desktop build",
+                        "هسته دافودیل (پروکسی رایگان اپرا) در این نسخه دسکتاپ موجود نیست",
+                        "نواة Daffodil (بروكسي Opera المجاني) غير متوفرة في هذا الإصدار المكتبي",
+                        "El núcleo de Daffodil (proxy gratuito de Opera) no está disponible en escritorio",
+                        "Ядро Daffodil (бесплатный прокси Opera) недоступно в этой сборке для ПК",
+                        "此桌面版不包含 Daffodil（Opera 免费代理）核心",
                     ),
                 )
             }

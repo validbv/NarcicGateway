@@ -25,6 +25,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -149,6 +150,7 @@ internal fun ServerCard(
     isSelected: Boolean = false,
     @Suppress("UNUSED_PARAMETER") onPingTcp: () -> Unit = {},
     onPingReal: () -> Unit = {},
+    onTogglePin: (() -> Unit)? = null,
     onDelete: () -> Unit,
     personalization: Personalization = Personalization.Default,
     columns: Int = 1,
@@ -287,6 +289,21 @@ internal fun ServerCard(
                             modifier = Modifier.size(13.dp),
                         )
                     }
+                    if (profile.pinned) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_bolt),
+                            contentDescription = tr(
+                                en = "Pinned",
+                                fa = "سنجاق‌شده",
+                                ar = "مثبت",
+                                es = "Fijado",
+                                ru = "Закреплён",
+                                zh = "已置顶",
+                            ),
+                            tint = palette.accent,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
                 }
 
                 Spacer(Modifier.width(6.dp))
@@ -400,6 +417,31 @@ internal fun ServerCard(
                                 leadingIcon = { Icon(painterResource(Res.drawable.ic_bolt), null, Modifier.size(18.dp)) },
                                 onClick = { menuOpen = false; onPingReal() },
                             )
+                            onTogglePin?.let { toggle ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            tr(
+                                                en = if (profile.pinned) "Unpin from top" else "Pin to top",
+                                                fa = if (profile.pinned) "برداشتن سنجاق" else "سنجاق به بالا",
+                                                ar = if (profile.pinned) "إلغاء التثبيت" else "تثبيت في الأعلى",
+                                                es = if (profile.pinned) "Quitar de fijados" else "Fijar arriba",
+                                                ru = if (profile.pinned) "Открепить" else "Закрепить сверху",
+                                                zh = if (profile.pinned) "取消置顶" else "置顶",
+                                            ),
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(Res.drawable.ic_key),
+                                            contentDescription = null,
+                                            tint = if (profile.pinned) palette.accent else LocalContentColor.current,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = { menuOpen = false; toggle() },
+                                )
+                            }
                             HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text(stringResource(Res.string.action_delete), color = MaterialTheme.colorScheme.error) },

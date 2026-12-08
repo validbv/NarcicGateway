@@ -45,4 +45,11 @@ class WarpMasqueSniTest {
             WarpProfile.MASQUE_SNI_SUGGESTIONS.contains("chatgpt.com"),
         )
     }
+
+    @Test
+    fun theDefaultProfileUsesTheWhiteNameThatStillAnswers() {
+        // www.cloudflare.com is filtered on IPv4, so a fresh profile must not ask for it.
+        assertEquals("chatgpt.com", WarpProfile.DEFAULT_MASQUE_SNI)
+        assertEquals("chatgpt.com", WarpProfile().masqueSni)
+    }
 }

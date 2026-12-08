@@ -151,6 +151,9 @@ data class VpnProfile(
 
     val note: String? = null,
     val expiresAt: Long? = null,
+
+    /** Pinned servers stay at the top of the list regardless of ping or recency. */
+    val pinned: Boolean = false,
 ) {
     val isCustom: Boolean get() = source is ProfileSource.RawJson
 
@@ -711,7 +714,7 @@ data class VpnProfile(
             }
         }
         is ProfileSource.Tor -> throw IllegalStateException("Tor profiles do not build Xray config")
-        is ProfileSource.GoleNarges -> throw IllegalStateException("Gole Narges profiles do not build Xray config")
+        is ProfileSource.GoleNarges -> throw IllegalStateException("Daffodil profiles do not build Xray config")
         is ProfileSource.Ssh -> throw IllegalStateException("SSH profiles do not build Xray config")
 
         is ProfileSource.ProxyChain ->
@@ -799,7 +802,7 @@ data class VpnProfile(
             is ProfileSource.Outline -> "Outline"
             is ProfileSource.Proton -> "Proton VPN"
             is ProfileSource.Argo -> "Argo VPN"
-            is ProfileSource.GoleNarges -> "Gole Narges"
+            is ProfileSource.GoleNarges -> "Daffodil"
             is ProfileSource.MhrvRelay -> "MHRV"
             is ProfileSource.CrossChain -> ENGINE_CHAIN
             is ProfileSource.AutoSelect -> ENGINE_AUTO
@@ -1244,7 +1247,7 @@ data class VpnProfile(
             addedAt = addedAt,
         )
 
-        /** One entry per Gole Narges region; the region is the only per-server setting. */
+        /** One entry per Daffodil region; the region is the only per-server setting. */
         fun fromGoleNarges(
             id: String,
             addedAt: Long,

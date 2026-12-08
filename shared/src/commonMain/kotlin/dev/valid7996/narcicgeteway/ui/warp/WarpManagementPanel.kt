@@ -495,19 +495,19 @@ fun WarpManagementPanel(
                             },
                             label = { Text(sniTitle) },
                             placeholder = {
-                                Text(tr("www.cloudflare.com", "www.cloudflare.com", "www.cloudflare.com", "www.cloudflare.com", "www.cloudflare.com", "www.cloudflare.com"))
+                                Text(WarpProfile.DEFAULT_MASQUE_SNI)
                             },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text(
                             text = tr(
-                                "Filtered on some carriers: try chatgpt.com. Empty keeps the built-in name. IPv6 still works with any SNI.",
-                                "روی بعضی اپراتورها بسته شده؛ chatgpt.com را امتحان کنید. خالی یعنی نام پیش‌فرض. روی IPv6 هر SNI جواب می‌دهد.",
-                                "محجوب على بعض المشغلين: جرّب chatgpt.com. تركه فارغًا يعني الاسم الافتراضي. IPv6 يعمل مع أي SNI.",
-                                "Bloqueado en algunos operadores: prueba chatgpt.com. Vacío usa el nombre integrado. IPv6 funciona con cualquier SNI.",
-                                "На части операторов закрыт: попробуйте chatgpt.com. Пусто = встроенное имя. В IPv6 работает любой SNI.",
-                                "部分运营商会封锁：可尝试 chatgpt.com；留空使用内置域名。IPv6 下任意 SNI 均可。",
+                                "Defaults to chatgpt.com. www.cloudflare.com is filtered on IPv4; IPv6 works with any SNI.",
+                                "پیش‌فرض chatgpt.com است. www.cloudflare.com روی IPv4 بسته شده؛ IPv6 با هر SNI کار می‌کند.",
+                                "الافتراضي chatgpt.com. www.cloudflare.com محجوب على IPv4؛ IPv6 يعمل مع أي SNI.",
+                                "Por defecto chatgpt.com. www.cloudflare.com está bloqueado en IPv4; IPv6 funciona con cualquier SNI.",
+                                "По умолчанию chatgpt.com. www.cloudflare.com закрыт на IPv4; в IPv6 работает любой SNI.",
+                                "默认 chatgpt.com。www.cloudflare.com 在 IPv4 上已被封锁；IPv6 下任意 SNI 均可。",
                             ),
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

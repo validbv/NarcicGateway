@@ -25,7 +25,7 @@ data class WarpProfile(
      * `www.cloudflare.com`; a carrier that started dropping that name accepts
      * a white one such as `chatgpt.com` instead.
      */
-    val masqueSni: String = "",
+    val masqueSni: String = DEFAULT_MASQUE_SNI,
     val optimizedMode: Boolean = true,
     val quicTuned: Boolean = false,
     val h2LargeWindows: Boolean = true,
@@ -207,6 +207,13 @@ data class WarpProfile(
         val MASQUE_SNI_SUGGESTIONS = listOf("chatgpt.com", "cloudflareaccess.com")
 
         /**
+         * Default ClientHello name. Cloudflare filtered `www.cloudflare.com` on IPv4
+         * (2026-12) while `chatgpt.com` still completed both handshakes, so it ships
+         * as the built-in name instead of an override.
+         */
+        const val DEFAULT_MASQUE_SNI = "chatgpt.com"
+
+        /**
          * A bare host name, lowercase, or empty for the built-in name. The MASQUE
          * edge answers a different certificate per SNI, so anything that is not a
          * plausible host name would only break the handshake.
@@ -218,7 +225,6 @@ data class WarpProfile(
                 host.all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' || it == '_' }
             return if (valid) host else ""
         }
-
 
         fun normalizeRecipe(raw: String?): String =
             raw?.trim()?.lowercase()?.takeIf { it in RECIPES } ?: RECIPE_MASQUE_H2

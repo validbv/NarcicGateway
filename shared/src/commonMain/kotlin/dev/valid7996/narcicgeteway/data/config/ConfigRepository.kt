@@ -1530,6 +1530,15 @@ class ConfigRepository(private val store: KeyValueStore) {
         return runCatching { profile.toXrayConfigJson() }.isSuccess
     }
 
+    /** Flips the pin marker so the user can keep a server above the rest of the list. */
+    fun togglePinned(profileId: String): Boolean {
+        val current = profile(profileId) ?: return false
+        val next = !current.pinned
+        _profiles.value = _profiles.value.map { if (it.id == profileId) it.copy(pinned = next) else it }
+        persistProfiles()
+        return next
+    }
+
     fun sortByTestResults() {
         _profiles.value = _profiles.value.sortedWith(
             compareBy { it.lastPingMs?.takeIf { ms -> ms > 0 } ?: Int.MAX_VALUE },
@@ -3066,7 +3075,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         return seeded.size
     }
 
-    /** Seeds the four Gole Narges region entries (idempotent). */
+    /** Seeds the four Daffodil region entries (idempotent). */
     fun ensureBuiltInGoleNargesServers(): Int {
         val existingSubs = loadSubscriptions().toMutableList()
         val hasSub = existingSubs.any { it.id == DEFAULT_SUB_GOLE_NARGES }

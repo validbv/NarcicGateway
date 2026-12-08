@@ -1636,12 +1636,12 @@ private fun EngineDetailSubPage(
                                             )
                                         } else {
                                             tr(
-                                                "The Gole Narges core (Opera proxy) is not bundled in this build.",
-                                                "هسته گل نرگس (پروکسی اپرا) در این نسخه موجود نیست.",
-                                                "نواة Gole Narges (بروكسي Opera) غير مضمنة في هذا الإصدار.",
-                                                "El núcleo de Gole Narges (proxy de Opera) no está incluido en esta compilación.",
-                                                "Ядро Gole Narges (прокси Opera) не входит в эту сборку.",
-                                                "此版本未内置 Gole Narges（Opera 代理）核心。",
+                                                "The Daffodil core (Opera proxy) is not bundled in this build.",
+                                                "هسته دافودیل (پروکسی اپرا) در این نسخه موجود نیست.",
+                                                "نواة Daffodil (بروكسي Opera) غير مضمنة في هذا الإصدار.",
+                                                "El núcleo de Daffodil (proxy de Opera) no está incluido en esta compilación.",
+                                                "Ядро Daffodil (прокси Opera) не входит в эту сборку.",
+                                                "此版本未内置 Daffodil（Opera 代理）核心。",
                                             )
                                         },
                                         fontSize = 12.5.sp,

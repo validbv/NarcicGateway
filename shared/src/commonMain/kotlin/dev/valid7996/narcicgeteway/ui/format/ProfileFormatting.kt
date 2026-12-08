@@ -138,7 +138,7 @@ fun formatProfileProtocol(profile: VpnProfile): String {
     if (profile.isArgo) {
         return profile.transportLabel.trim().ifBlank { "Argo VPN · TLS" }
     }
-    if (profile.isGoleNarges) return "Gole Narges · Opera"
+    if (profile.isGoleNarges) return "Daffodil · Opera"
 
     val rawProto = profile.protocol.trim()
     val prettyProto = when (rawProto.uppercase()) {

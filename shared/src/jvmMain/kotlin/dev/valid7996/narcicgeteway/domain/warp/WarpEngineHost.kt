@@ -434,7 +434,11 @@ object WarpEngineHost {
      */
     private fun applyMasqueSniEnv(builder: ProcessBuilder, profile: WarpProfile) {
         val sni = WarpProfile.normalizeMasqueSni(profile.masqueSni)
-        if (sni.isNotEmpty()) builder.environment()["AETHER_MASQUE_SNI"] = sni
+        // The core's built-in name is chatgpt.com; only a different name is an override,
+        // which is what keeps certificate pinning on the default path.
+        if (sni.isNotEmpty() && sni != WarpProfile.DEFAULT_MASQUE_SNI) {
+            builder.environment()["AETHER_MASQUE_SNI"] = sni
+        }
     }
 
     private fun handleRawLine(raw: String,

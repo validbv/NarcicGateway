@@ -8,7 +8,7 @@ import dev.valid7996.narcicgeteway.domain.config.VpnProfile
  */
 object GoleNargesBuiltInServers {
     const val SUBSCRIPTION_ID = "builtin-gole-narges"
-    const val SUBSCRIPTION_NAME = "Gole Narges"
+    const val SUBSCRIPTION_NAME = "Daffodil"
 
     const val ENTRY_ID = "builtin-gole-narges"
 
@@ -26,7 +26,7 @@ object GoleNargesBuiltInServers {
             VpnProfile.fromGoleNarges(
                 id = entryId(region),
                 addedAt = addedAt,
-                name = "Gole Narges · ${region.label()}",
+                name = "Daffodil · ${region.label()}",
                 region = region,
                 subscriptionId = subscriptionId,
             )

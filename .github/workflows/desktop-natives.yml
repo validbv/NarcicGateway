@@ -412,8 +412,9 @@ jobs:
         with: { name: "warp-${{ matrix.name }}", path: "out/*", retention-days: 30 }
 
   gole-narges:
-    # Gole Narges = Opera's free SurfEasy proxy, driven by Snawoot's MIT-licensed opera-proxy core.
-    continue-on-error: true
+    # Daffodil = Opera's free SurfEasy proxy, driven by Snawoot's MIT-licensed opera-proxy core.
+    # It is not continue-on-error any more: the desktop release needs this artifact, and a
+    # silent failure used to ship clients whose engine reported a missing core.
     strategy:
       fail-fast: false
       matrix:
@@ -428,7 +429,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version: "1.27" }
-      - name: Build opera-proxy as the Gole Narges core
+      - name: Build opera-proxy as the Daffodil core
         shell: bash
         run: |
           set -e

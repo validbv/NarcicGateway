@@ -82,7 +82,7 @@ internal enum class EngineChoiceKind(
     ),
     GoleNarges(
         id = "golenarges",
-        title = "Gole Narges",
+        title = "Daffodil",
     ),
     ;
 
@@ -97,12 +97,12 @@ internal enum class EngineChoiceKind(
             zh = "Tor + WebTunnel",
         )
         GoleNarges -> dev.valid7996.narcicgeteway.domain.i18n.tr(
-            en = "Gole Narges",
-            fa = "گل نرگس",
-            ar = "Gole Narges",
-            es = "Gole Narges",
-            ru = "Gole Narges",
-            zh = "Gole Narges",
+            en = "Daffodil",
+            fa = "دافودیل",
+            ar = "Daffodil",
+            es = "Daffodil",
+            ru = "Daffodil",
+            zh = "Daffodil",
         )
         else -> title
     }

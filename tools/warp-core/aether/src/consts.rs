@@ -1,13 +1,14 @@
 pub const API_URL: &str = "https://api.cloudflareclient.com";
 pub const API_VERSION: &str = "v0a4471";
 
-pub const CONNECT_SNI: &str = "www.cloudflare.com";
-pub const L4_CONNECT_SNI: &str = "www.cloudflare.com";
+/// Default ClientHello name for every MASQUE handshake. Cloudflare filtered the old
+/// `www.cloudflare.com` on IPv4 (2026-12), while `chatgpt.com` kept completing both
+/// HTTP/3 and HTTP/2 CONNECT, so it is the default the core ships with.
+pub const CONNECT_SNI: &str = "chatgpt.com";
+pub const L4_CONNECT_SNI: &str = "chatgpt.com";
 
-/// White names that still answered on the MASQUE edge after the built-in name was
-/// filtered on IPv4 (2026-12): `chatgpt.com` kept completing HTTP/2 CONNECT while
-/// `www.cloudflare.com` was dropped. Kept here so the core documents the fallback.
-pub const MASQUE_SNI_ALTERNATES: &[&str] = &["chatgpt.com"];
+/// Other white names that answered on the MASQUE edge, offered as alternates.
+pub const MASQUE_SNI_ALTERNATES: &[&str] = &["www.cloudflare.com", "cloudflareaccess.com"];
 
 /// Name of the environment variable the app sets to override the MASQUE SNI.
 pub const MASQUE_SNI_ENV: &str = "AETHER_MASQUE_SNI";
@@ -110,6 +111,8 @@ pub const QUIC_PORT: u16 = 443;
 ///
 /// Format: raw 32-byte hex (no base64, no colons).
 pub const MASQUE_PINS: &[&[u8]] = &[
+    // chatgpt.com — the built-in SNI; signed by Google Trust Services WE1
+    b"\x0f\x56\xd8\xf6\xd9\x10\x52\xe0\x1c\x99\x3c\x57\x07\x6d\x02\x12\x09\xb9\x6e\x7d\x90\x9b\x6a\x20\x17\x08\x7f\x6e\x7b\xe1\x61\xf8",
     // masque.cloudflareclient.com — self-signed by Cloudflare (2024-02-27 Self-Signed Root)
     // Returned when SNI is empty or unrecognized
     b"\xeb\x59\x1b\x36\xab\x26\xba\x61\x7e\x98\x37\x19\x18\xc1\x0b\xcd\xea\xe3\x74\x2d\xb6\xe7\x65\x43\xf9\x4b\xe5\x24\xdc\xe1\xd5\x55",

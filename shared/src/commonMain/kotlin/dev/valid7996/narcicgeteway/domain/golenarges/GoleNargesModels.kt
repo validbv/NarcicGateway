@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 
 /**
- * Gole Narges is Opera's free "VPN" (a SurfEasy HTTP/SOCKS proxy) driven by the
+ * Daffodil is Opera's free "VPN" (a SurfEasy HTTP/SOCKS proxy) driven by the
  * `opera-proxy` core. The engine takes a region, never a per-server config, so the
  * three regions are the selectable entries in Servers.
  */
@@ -77,7 +77,7 @@ object GoleNargesRuntime {
 
     fun profile(): GoleNargesProfile = GoleNargesProfile(region = _region.value)
 
-    /** Cookie/link name so a saved entry reads "Gole Narges · Europe". */
+    /** Cookie/link name so a saved entry reads "Daffodil · Europe". */
     fun displayName(region: GoleNargesRegion = _region.value): String =
-        "Gole Narges · ${region.label()}"
+        "Daffodil · ${region.label()}"
 }

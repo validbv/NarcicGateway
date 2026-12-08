@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The Gole Narges engine has no per-server config: its "servers" are the four
+ * The Daffodil engine has no per-server config: its "servers" are the four
  * region entries (Europe, Americas, Asia, Auto), so the seed must be stable and
  * round-trip through [dev.valid7996.narcicgeteway.domain.config.VpnProfile].
  */
@@ -40,6 +40,6 @@ class GoleNargesSeedTest {
         val auto = seeded.firstOrNull { it.goleNargesSettings()?.region == GoleNargesRegion.Auto }
         assertNotNull(auto)
         assertTrue(auto!!.name.contains(GoleNargesRegion.Auto.label()))
-        assertTrue(seeded.all { it.name.startsWith("Gole Narges · ") })
+        assertTrue(seeded.all { it.name.startsWith("Daffodil · ") })
     }
 }

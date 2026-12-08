@@ -618,7 +618,7 @@ fun ServersScreen(
         } ?: servers
     }
     val trimmedQuery = serverSearchQuery.trim()
-    val shown = if (!platform.isComputer && trimmedQuery.isNotEmpty()) {
+    val filtered = if (!platform.isComputer && trimmedQuery.isNotEmpty()) {
         groupFiltered.filter { p ->
             p.name.contains(trimmedQuery, ignoreCase = true) ||
                 p.address.contains(trimmedQuery, ignoreCase = true) ||
@@ -627,6 +627,8 @@ fun ServersScreen(
     } else {
         groupFiltered
     }
+    // Stable partition keeps the requested order inside each half while lifting pins.
+    val shown = filtered.filter { it.pinned } + filtered.filterNot { it.pinned }
 
     val headerCount = shown.size
 
@@ -735,6 +737,7 @@ fun ServersScreen(
             onMoveGroup = { moveTarget = profile },
             onPingTcp = { pingSingleProfile(profile, useRealOnly = false) },
             onPingReal = { pingSingleProfile(profile, useRealOnly = true) },
+            onTogglePin = { repository.togglePinned(profile.id) },
             onDelete = {
                 if (confirmRemove) deleteTarget = profile else repository.remove(profile.id)
             },
@@ -1669,6 +1672,7 @@ fun ServersScreen(
                         onMoveGroup = { moveTarget = profile },
                         onPingTcp = { pingSingleProfile(profile, useRealOnly = false) },
                         onPingReal = { pingSingleProfile(profile, useRealOnly = true) },
+                        onTogglePin = { repository.togglePinned(profile.id) },
                         onDelete = {
                             if (confirmRemove) deleteTarget = profile else repository.remove(profile.id)
                         },
