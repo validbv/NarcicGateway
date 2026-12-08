@@ -61,26 +61,9 @@ abstract class GenerateDefaultSubscriptionCatalogTask : DefaultTask() {
             return encoded.joinToString(", ") { b -> "(${b.toInt()}).toByte()" }
         }
 
-        val specs = listOf(
-            Triple("surfshark-ikev2", "Surfshark IKEv2", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_ikev2_locked.txt"),
-            Triple("surfshark-ovpn-tcp", "Surfshark OpenVPN TCP", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_openvpn_tcp_locked.json"),
-            Triple("surfshark-ovpn-udp", "Surfshark OpenVPN UDP", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_openvpn_udp_locked.json"),
-            Triple("surfshark-wireguard", "Surfshark WireGuard", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/surfshark_wireguard_locked.json"),
-            Triple("default-windscribe-ikev2", "Windscribe IKEv2", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_ikev2_locked.txt"),
-            Triple("default-windscribe-wg-443", "Windscribe WG (443)", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribewg_443_locked.txt"),
-            Triple("default-windscribe-wg-80", "Windscribe WG (80)", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribewg_80_locked.txt"),
-            Triple("default-windscribe-wg-53", "Windscribe WG (53)", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribewg_53_locked.txt"),
-            Triple("default-windscribe-wg-1194", "Windscribe WG (1194)", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribewg_1194_locked.txt"),
-            Triple("default-windscribe-wg-65142", "Windscribe WG (65142)", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribewg_65142_locked.txt"),
-            Triple("default-windscribe-ovpn-udp-443", "Windscribe OpenVPN UDP (443)", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_openvpn_udp_443_locked.json"),
-            Triple("default-windscribe-ovpn-udp-80", "Windscribe OpenVPN UDP (80)", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_openvpn_udp_80_locked.json"),
-            Triple("default-windscribe-ovpn-udp-53", "Windscribe OpenVPN UDP (53)", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_openvpn_udp_53_locked.json"),
-            Triple("default-windscribe-ovpn-udp-1194", "Windscribe OpenVPN UDP (1194)", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_openvpn_udp_1194_locked.json"),
-            Triple("default-windscribe-ovpn-udp-54783", "Windscribe OpenVPN UDP (54783)", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_openvpn_udp_54783_locked.json"),
-            Triple("default-windscribe-ovpn-tcp-443", "Windscribe OpenVPN TCP (443)", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_openvpn_tcp_443_locked.json"),
-            Triple("default-windscribe-ovpn-tcp-80", "Windscribe OpenVPN TCP (80)", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_openvpn_tcp_80_locked.json"),
-            Triple("default-windscribe-ovpn-tcp-1194", "Windscribe OpenVPN TCP (1194)", "https://raw.githubusercontent.com/nargesbv/hew/refs/heads/main/windscribe_openvpn_tcp_1194_locked.json"),
-        )
+        // Built-in GitHub subscription URLs are intentionally removed from source and binaries;
+        // locked subscriptions are redeemed only on demand via user-supplied secret code.
+        val specs = emptyList<Triple<String, String, String>>()
 
         val obsolete = listOf(
             "default-narcic-irancell",
@@ -91,25 +74,50 @@ abstract class GenerateDefaultSubscriptionCatalogTask : DefaultTask() {
             "default-spoof",
             "default-hamedvpns",
             "default-windscribe",
-            // Rotated to a fresh Surfshark account; the old entries shipped dead credentials.
             "default-surfshark-ikev2",
             "default-surfshark-ovpn-tcp",
             "default-surfshark-ovpn-udp",
             "default-surfshark-wireguard",
+            "surfshark-ikev2",
+            "surfshark-ovpn-tcp",
+            "surfshark-ovpn-udp",
+            "surfshark-wireguard",
+            "default-windscribe-ikev2",
+            "default-windscribe-wg-443",
+            "default-windscribe-wg-80",
+            "default-windscribe-wg-53",
+            "default-windscribe-wg-1194",
+            "default-windscribe-wg-65142",
+            "default-windscribe-ovpn-udp-443",
+            "default-windscribe-ovpn-udp-80",
+            "default-windscribe-ovpn-udp-53",
+            "default-windscribe-ovpn-udp-1194",
+            "default-windscribe-ovpn-udp-54783",
+            "default-windscribe-ovpn-tcp-443",
+            "default-windscribe-ovpn-tcp-80",
+            "default-windscribe-ovpn-tcp-1194",
         )
 
-        val entriesBlock = specs.mapIndexed { idx, (id, name, url) ->
-            """
-            Subscription(
-                id = decode(byteArrayOf(${encodeLiteral(id)})),
-                name = decode(byteArrayOf(${encodeLiteral(name)})),
-                url = decode(byteArrayOf(${encodeLiteral(url)})),
-            )
-            """.trimIndent().prependIndent("        ")
-        }.joinToString(",\n")
+        val entriesBlock = if (specs.isEmpty()) {
+            ""
+        } else {
+            specs.mapIndexed { _, (id, name, url) ->
+                """
+                Subscription(
+                    id = decode(byteArrayOf(${encodeLiteral(id)})),
+                    name = decode(byteArrayOf(${encodeLiteral(name)})),
+                    url = decode(byteArrayOf(${encodeLiteral(url)})),
+                )
+                """.trimIndent().prependIndent("        ")
+            }.joinToString(",\n")
+        }
 
-        val idsBlock = specs.joinToString(",\n") { (id, _, _) ->
-            "        decode(byteArrayOf(${encodeLiteral(id)}))"
+        val idsBlock = if (specs.isEmpty()) {
+            ""
+        } else {
+            specs.joinToString(",\n") { (id, _, _) ->
+                "        decode(byteArrayOf(${encodeLiteral(id)}))"
+            }
         }
 
         val obsoleteBlock = obsolete.joinToString(",\n") { id ->

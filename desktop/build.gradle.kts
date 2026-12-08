@@ -31,6 +31,9 @@ abstract class GenerateDesktopBuildConfigTask : DefaultTask() {
     @get:Input
     abstract val includeDefaultSubs: Property<Boolean>
 
+    @get:Input
+    abstract val vaultWorkerUrl: Property<String>
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -38,6 +41,45 @@ abstract class GenerateDesktopBuildConfigTask : DefaultTask() {
     fun generate() {
         val dir = outputDir.get().asFile.resolve("dev/valid7996/narcicgeteway/desktop")
         dir.mkdirs()
+
+        val rawUrl = vaultWorkerUrl.get().trim()
+        val normalizedUrl = if (includeDefaultSubs.get() && rawUrl.isNotEmpty()) {
+            rawUrl.trimEnd('/').let { if (it.endsWith("/api/app/vault")) it else "$it/api/app/vault" }
+        } else {
+            ""
+        }
+
+        val urlBlock = if (normalizedUrl.isEmpty()) {
+            "    fun vaultWorkerUrl(): String = \"\""
+        } else {
+            val mask = byteArrayOf(
+                0x49.toByte(), 0xB3.toByte(), 0x2C.toByte(), 0x7E.toByte(),
+                0x15.toByte(), 0x9A.toByte(), 0x61.toByte(), 0xD4.toByte(),
+                0x3B.toByte(), 0x87.toByte(), 0xE2.toByte(), 0x50.toByte(),
+                0xA6.toByte(), 0x1F.toByte(), 0x6C.toByte(), 0x94.toByte(),
+            )
+            val raw = normalizedUrl.toByteArray(Charsets.UTF_8)
+            val encoded = ByteArray(raw.size) { i ->
+                val keyByte = mask[i % mask.size].toInt() xor ((i * 41) and 0xFF)
+                (raw[i].toInt() xor keyByte).toByte()
+            }
+            val maskLit = mask.joinToString(", ") { b -> "(${b.toInt()}).toByte()" }
+            val encLit = encoded.joinToString(", ") { b -> "(${b.toInt()}).toByte()" }
+            """
+                private val VAULT_MASK = byteArrayOf($maskLit)
+                private val VAULT_URL_ENC = byteArrayOf($encLit)
+
+                fun vaultWorkerUrl(): String {
+                    val out = ByteArray(VAULT_URL_ENC.size)
+                    for (i in VAULT_URL_ENC.indices) {
+                        val keyByte = VAULT_MASK[i % VAULT_MASK.size].toInt() xor ((i * 41) and 0xFF)
+                        out[i] = (VAULT_URL_ENC[i].toInt() xor keyByte).toByte()
+                    }
+                    return out.decodeToString()
+                }
+            """.trimIndent().prependIndent("    ")
+        }
+
         dir.resolve("DesktopBuildConfig.kt").writeText(
             """
             package dev.valid7996.narcicgeteway.desktop
@@ -46,6 +88,7 @@ abstract class GenerateDesktopBuildConfigTask : DefaultTask() {
                 const val VERSION_NAME: String = "${versionName.get()}"
                 const val VERSION_CODE: Int = ${versionCode.get()}
                 const val INCLUDE_DEFAULT_SUBSCRIPTIONS: Boolean = ${includeDefaultSubs.get()}
+            $urlBlock
             }
             """.trimIndent() + "\n",
         )
@@ -60,6 +103,11 @@ val generateDesktopBuildConfig = tasks.register<GenerateDesktopBuildConfigTask>(
     versionName.set(versionNameProp)
     versionCode.set(versionCodeProp)
     includeDefaultSubs.set(includeDefaultSubsProp)
+    vaultWorkerUrl.set(
+        (project.findProperty("narcicgeteway.vaultWorkerUrl") as? String)
+            ?: System.getenv("VAULT_WORKER_URL")
+            ?: "",
+    )
     outputDir.set(layout.buildDirectory.dir("generated/source/buildConfig/main/kotlin"))
 }
 

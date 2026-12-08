@@ -196,7 +196,7 @@ fun SubscriptionsSheet(
                 ) { Text(stringResource(Res.string.action_add), fontWeight = FontWeight.Bold) }
             }
 
-            if (subs.isNotEmpty() || dev.valid7996.narcicgeteway.data.config.VaultSyncBridge.fetcher != null) {
+            if (subs.isNotEmpty() || (dev.valid7996.narcicgeteway.data.config.VaultSyncBridge.fetcher != null && repository.hasRedeemedVaultSecret())) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

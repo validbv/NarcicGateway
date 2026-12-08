@@ -751,20 +751,46 @@ bool http_post_vault(
     return false;
 }
 
-jstring JNICALL native_fetch_vault(JNIEnv* env, jclass /*clazz*/, jobject context, jint socks_port) {
+jstring JNICALL native_fetch_vault(JNIEnv* env, jclass /*clazz*/, jobject context, jstring jsecret, jint socks_port) {
 #if !VAULT_CFG_ENABLED
     (void)context;
+    (void)jsecret;
     (void)socks_port;
     return env->NewStringUTF("");
 #else
+    SecureString secret;
+    if (!read_jstring_utf(env, jsecret, secret)) {
+        return env->NewStringUTF("");
+    }
+    while (!secret.text.empty() &&
+           (secret.text.back() == ' ' || secret.text.back() == '\t' ||
+            secret.text.back() == '\r' || secret.text.back() == '\n')) {
+        secret.text.pop_back();
+    }
+    size_t lead = 0;
+    while (lead < secret.text.size() &&
+           (secret.text[lead] == ' ' || secret.text[lead] == '\t' ||
+            secret.text[lead] == '\r' || secret.text[lead] == '\n')) {
+        ++lead;
+    }
+    if (lead > 0) {
+        secret.text.erase(0, lead);
+    }
+    if (secret.text.empty()) {
+        secret.wipe();
+        return env->NewStringUTF("");
+    }
+
     uint8_t master_key[32]{};
     if (!verify_apk_identity(env, context, master_key)) {
+        secret.wipe();
         secure_wipe(master_key, sizeof(master_key));
         return env->NewStringUTF("");
     }
 
     struct timespec now_ts{};
     if (clock_gettime(CLOCK_REALTIME, &now_ts) != 0) {
+        secret.wipe();
         secure_wipe(master_key, sizeof(master_key));
         return env->NewStringUTF("");
     }
@@ -779,18 +805,6 @@ jstring JNICALL native_fetch_vault(JNIEnv* env, jclass /*clazz*/, jobject contex
     SecureBytes aes_key(32);
     SecureString sig_hex;
     {
-        SecureString secret = decode_bound_string(
-            VAULT_SECRET_SHARE_A,
-            VAULT_SECRET_SHARE_B,
-            VAULT_SECRET_SHARE_C,
-            master_key,
-            VAULT_SECRET_SALT,
-            VAULT_SECRET_MUL
-        );
-        if (secret.text.empty()) {
-            secure_wipe(master_key, sizeof(master_key));
-            return env->NewStringUTF("");
-        }
         Sha256::hash(
             reinterpret_cast<const uint8_t*>(secret.text.data()),
             secret.text.size(),
@@ -802,6 +816,7 @@ jstring JNICALL native_fetch_vault(JNIEnv* env, jclass /*clazz*/, jobject contex
             reinterpret_cast<const uint8_t*>(ts_str.text.data()),
             ts_str.text.size()
         );
+        secret.wipe();
     }
 
     SecureString raw_response;
@@ -895,7 +910,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
     }
 
     SecureString m_name = NV_OBF("a");
-    SecureString m_sig = NV_OBF("(Landroid/content/Context;I)Ljava/lang/String;");
+    SecureString m_sig = NV_OBF("(Landroid/content/Context;Ljava/lang/String;I)Ljava/lang/String;");
     const JNINativeMethod method = {
         const_cast<char*>(m_name.text.c_str()),
         const_cast<char*>(m_sig.text.c_str()),

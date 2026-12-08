@@ -60,19 +60,23 @@ class AppContainer(context: Context) {
         ensureBuiltInArgoServers()
         ensureBuiltInGoleNargesServers()
         ensureBuiltInTorServers()
-        // The shipped subscriptions land on the first start and fetch their servers once.
+        // Sync only user-redeemed Vault subscriptions; no GitHub subscriptions or secrets ship in the binary.
         if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
-            dev.valid7996.narcicgeteway.data.config.VaultSyncBridge.fetcher = {
+            dev.valid7996.narcicgeteway.data.config.VaultSyncBridge.isAvailable = {
+                dev.valid7996.narcicgeteway.vault.NarcicVaultBridge.isLoaded()
+            }
+            dev.valid7996.narcicgeteway.data.config.VaultSyncBridge.fetcher = { secret ->
                 val activeSocks = VpnManager.activeSocksPort?.takeIf { port ->
                     port in 1024..65535 &&
                         VpnManager.status.value.state == ConnectionState.Connected
                 } ?: 0
                 dev.valid7996.narcicgeteway.vault.NarcicVaultBridge.fetchVaultJson(
                     context.applicationContext,
+                    secret,
                     activeSocks,
                 )
             }
-            ensureDefaultSubscriptions(autoFetch = true)
+            ensureDefaultSubscriptions(autoFetch = hasRedeemedVaultSecret())
         }
     }
     val windscribeActions = dev.valid7996.narcicgeteway.domain.windscribe.JvmWindscribeActions(configRepository)
@@ -289,7 +293,7 @@ class AppContainer(context: Context) {
                         val hasVault = configRepository.subscriptions.value.any {
                             ConfigRepository.isVaultSubscription(it.id)
                         }
-                        if (!hasVault) {
+                        if (!hasVault && configRepository.hasRedeemedVaultSecret()) {
                             runCatching { configRepository.refreshVaultSubscriptions() }
                         }
                         val emptyDefaults = configRepository.subscriptions.value.filter { sub ->

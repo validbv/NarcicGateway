@@ -155,7 +155,43 @@ class DesktopContainer {
         configRepository.ensureBuiltInGoleNargesServers()
         configRepository.ensureBuiltInTorServers()
         if (DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
-            configRepository.ensureDefaultSubscriptions(autoFetch = true)
+            val workerUrl = DesktopBuildConfig.vaultWorkerUrl()
+            if (workerUrl.isNotEmpty()) {
+                dev.valid7996.narcicgeteway.data.config.VaultSyncBridge.isAvailable = { true }
+                dev.valid7996.narcicgeteway.data.config.VaultSyncBridge.fetcher = { secret ->
+                    val activeSocks = VpnManager.activeSocksPort?.takeIf { port ->
+                        port in 1024..65535 &&
+                            VpnManager.status.value.state == ConnectionState.Connected
+                    } ?: 0
+                    dev.valid7996.narcicgeteway.crypto.JvmVaultClient.fetch(
+                        workerUrl = workerUrl,
+                        secret = secret,
+                        socksPort = activeSocks,
+                    )
+                }
+                scope.launch(Dispatchers.IO) {
+                    var wasConnected = false
+                    VpnManager.status.collect { status ->
+                        val nowConnected = status.state == ConnectionState.Connected &&
+                            (VpnManager.activeSocksPort ?: 0) in 1024..65535
+                        if (nowConnected && !wasConnected) {
+                            wasConnected = true
+                            kotlinx.coroutines.delay(800L)
+                            val hasVault = configRepository.subscriptions.value.any {
+                                dev.valid7996.narcicgeteway.data.config.ConfigRepository.isVaultSubscription(it.id)
+                            }
+                            if (!hasVault && configRepository.hasRedeemedVaultSecret()) {
+                                runCatching { configRepository.refreshVaultSubscriptions() }
+                            }
+                        } else if (!nowConnected) {
+                            wasConnected = false
+                        }
+                    }
+                }
+            }
+            configRepository.ensureDefaultSubscriptions(
+                autoFetch = configRepository.hasRedeemedVaultSecret(),
+            )
         }
         dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.setCoreAvailable(narcissusDriver.isAvailable())
         dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRuntime.setCoreAvailable(goleNargesDriver.isAvailable())

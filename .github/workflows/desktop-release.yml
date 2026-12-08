@@ -240,9 +240,13 @@ jobs:
 
       - name: Run desktop unit tests
         shell: bash
+        env:
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
         run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Build .deb, .rpm and the application directory
+        env:
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
         run: bash gradlew --no-daemon :desktop:packageDeb :desktop:packageRpm :desktop:createDistributable -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Assemble the release files
@@ -468,10 +472,14 @@ jobs:
 
       - name: Run desktop unit tests
         shell: bash
+        env:
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
         run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Build the installer and the portable build
         shell: bash
+        env:
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
         run: |
           for i in 1 2 3; do
             ./gradlew --no-daemon :desktop:packageMsi :desktop:createDistributable -Pnarcicgeteway.includeDefaultSubs=true && break || {
@@ -662,9 +670,13 @@ jobs:
 
       - name: Run desktop unit tests
         shell: bash
+        env:
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
         run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Build the disk image
+        env:
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
         run: bash gradlew --no-daemon :desktop:packageDmg -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Assemble the release files

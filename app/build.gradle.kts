@@ -48,7 +48,6 @@ val vaultGeneratedIncludeDir = layout.buildDirectory.dir("generated/vaultNative/
 abstract class GenerateVaultNativeConfigTask : DefaultTask() {
     @get:Input abstract val vaultEnabled: Property<Boolean>
     @get:Input abstract val workerUrl: Property<String>
-    @get:Input abstract val appSecret: Property<String>
     @get:Input abstract val extraAllowedSha256s: Property<String>
     @get:InputFile
     @get:Optional
@@ -84,11 +83,6 @@ abstract class GenerateVaultNativeConfigTask : DefaultTask() {
         }
         val normalizedUrl = rawUrl.trimEnd('/').let {
             if (it.endsWith("/api/app/vault")) it else "$it/api/app/vault"
-        }
-
-        val secret = appSecret.get().trim()
-        if (secret.isEmpty()) {
-            throw GradleException("VAULT_APP_SECRET (-Pnarcicgeteway.vaultAppSecret or env) must be set when includeDefaultSubs=true")
         }
 
         val allowedHexToBytes = linkedMapOf<String, ByteArray>()
@@ -163,7 +157,6 @@ abstract class GenerateVaultNativeConfigTask : DefaultTask() {
         fun formatBytes(arr: ByteArray): String =
             arr.joinToString(", ") { "0x%02Xu".format(it.toInt() and 0xFF) }
 
-        val (secSalt, secMul, secShares) = encodeBound(secret.toByteArray(Charsets.UTF_8))
         val (urlSalt, urlMul, urlShares) = encodeBound(normalizedUrl.toByteArray(Charsets.UTF_8))
 
         val certEntries = allowedHexToBytes.values.map { certDigest ->
@@ -197,11 +190,6 @@ abstract class GenerateVaultNativeConfigTask : DefaultTask() {
                 appendLine("#include <cstdint>")
                 appendLine("#define VAULT_CFG_ENABLED 1")
                 appendLine("struct VaultBoundCert { uint8_t tag_salt[16]; uint8_t cert_tag[32]; uint8_t unwrap_salt[16]; uint8_t unwrap[32]; };")
-                appendLine("static constexpr uint8_t VAULT_SECRET_SALT = 0x%02Xu;".format(secSalt))
-                appendLine("static constexpr uint8_t VAULT_SECRET_MUL = 0x%02Xu;".format(secMul))
-                appendLine("static constexpr uint8_t VAULT_SECRET_SHARE_A[${secShares[0].size}] = { ${formatArray(secShares[0])} };")
-                appendLine("static constexpr uint8_t VAULT_SECRET_SHARE_B[${secShares[1].size}] = { ${formatArray(secShares[1])} };")
-                appendLine("static constexpr uint8_t VAULT_SECRET_SHARE_C[${secShares[2].size}] = { ${formatArray(secShares[2])} };")
                 appendLine("static constexpr uint8_t VAULT_URL_SALT = 0x%02Xu;".format(urlSalt))
                 appendLine("static constexpr uint8_t VAULT_URL_MUL = 0x%02Xu;".format(urlMul))
                 appendLine("static constexpr uint8_t VAULT_URL_SHARE_A[${urlShares[0].size}] = { ${formatArray(urlShares[0])} };")
@@ -222,12 +210,6 @@ val generateVaultNativeConfig = tasks.register<GenerateVaultNativeConfigTask>("g
         (project.findProperty("narcicgeteway.vaultWorkerUrl") as? String)
             ?: System.getenv("VAULT_WORKER_URL")
             ?: localProperties.getProperty("vault.worker.url")
-            ?: "",
-    )
-    appSecret.set(
-        (project.findProperty("narcicgeteway.vaultAppSecret") as? String)
-            ?: System.getenv("VAULT_APP_SECRET")
-            ?: localProperties.getProperty("vault.app.secret")
             ?: "",
     )
     extraAllowedSha256s.set(

@@ -13,6 +13,7 @@ class VaultSubscriptionsSyncTest {
 
     @After
     fun tearDown() {
+        VaultSyncBridge.isAvailable = null
         VaultSyncBridge.fetcher = null
     }
 
@@ -59,8 +60,20 @@ class VaultSubscriptionsSyncTest {
             }
         """.trimIndent()
 
-        VaultSyncBridge.fetcher = { json }
-        val total = repo.refreshVaultSubscriptions().getOrThrow()
+        var receivedSecret: String? = null
+        VaultSyncBridge.isAvailable = { true }
+        VaultSyncBridge.fetcher = { secret ->
+            receivedSecret = secret
+            json
+        }
+        assertFalse(repo.hasRedeemedVaultSecret())
+        assertTrue(repo.refreshVaultSubscriptions().isFailure)
+        assertTrue(repo.redeemVaultSecret("   ").isFailure)
+
+        val total = repo.redeemVaultSecret("  secret-code-123  ").getOrThrow()
+        assertEquals("secret-code-123", receivedSecret)
+        assertEquals("secret-code-123", repo.savedVaultSecret())
+        assertTrue(repo.hasRedeemedVaultSecret())
         assertEquals(3, total)
 
         val alphaSub = repo.subscriptions.value.firstOrNull { it.id == "vault:pack_alpha" }
@@ -115,7 +128,10 @@ class VaultSubscriptionsSyncTest {
               ]
             }
         """.trimIndent()
-        VaultSyncBridge.fetcher = { refreshedJson }
+        VaultSyncBridge.fetcher = { secret ->
+            assertEquals("secret-code-123", secret)
+            refreshedJson
+        }
         val refreshedCount = repo.updateSubscription("vault:pack_alpha").getOrThrow()
         assertEquals(1, refreshedCount)
 
@@ -129,20 +145,36 @@ class VaultSubscriptionsSyncTest {
         assertEquals(42, keptProfile.lastPingMs)
         assertEquals(firstAlphaId, repo.activeId.value)
 
+        // Failed redeem with wrong code must keep previous valid code & cached packs intact.
+        VaultSyncBridge.fetcher = { secret ->
+            if (secret == "wrong-code") null else refreshedJson
+        }
+        assertTrue(repo.redeemVaultSecret("wrong-code").isFailure)
+        assertEquals("secret-code-123", repo.savedVaultSecret())
+        assertEquals(1, repo.profiles.value.count { it.subscriptionId == "vault:pack_alpha" })
+
         // Empty/failed native response must keep existing cached vault pack intact.
         VaultSyncBridge.fetcher = { "" }
         assertTrue(repo.updateSubscription("vault:pack_alpha").isFailure)
         assertEquals(1, repo.profiles.value.count { it.subscriptionId == "vault:pack_alpha" })
 
-        // updateAllSubscriptions calls the vault fetcher once and refreshes vault packs + custom subs.
+        // updateAllSubscriptions calls the vault fetcher once with the saved secret.
         var fetcherCalls = 0
-        VaultSyncBridge.fetcher = {
+        VaultSyncBridge.fetcher = { secret ->
+            assertEquals("secret-code-123", secret)
             fetcherCalls++
             refreshedJson
         }
         repo.updateAllSubscriptions()
         assertEquals(1, fetcherCalls)
         assertEquals(1, repo.profiles.value.count { it.subscriptionId == "vault:pack_alpha" })
+
+        // Clearing active code wipes vault subscriptions & servers while leaving user subs untouched.
+        val cleared = repo.clearVaultSecret(removeVaultSubscriptions = true)
+        assertEquals(1, cleared)
+        assertFalse(repo.hasRedeemedVaultSecret())
+        assertTrue(repo.subscriptions.value.none { ConfigRepository.isVaultSubscription(it.id) })
+        assertTrue(repo.subscriptions.value.any { it.name == "User Custom" && it.url == "https://example.com/sub.txt" })
     }
 
     @Test
@@ -150,10 +182,13 @@ class VaultSubscriptionsSyncTest {
         val store = InMemoryKeyValueStore()
         val seed = ConfigRepository(store)
         seed.addSubscription("Legacy", "https://example.com/sub.txt")
-        val rawSubs = store.getString("subscriptions")!!.replace(
-            seed.subscriptions.value.single().id,
-            "default-narcic-irancell",
-        )
+        seed.addSubscription("SS", "https://example.com/ss.txt")
+        seed.addSubscription("WS", "https://example.com/ws.txt")
+        val ids = seed.subscriptions.value.map { it.id }
+        val rawSubs = store.getString("subscriptions")!!
+            .replace(ids[0], "default-narcic-irancell")
+            .replace(ids[1], "surfshark-ikev2")
+            .replace(ids[2], "default-windscribe-wg-443")
         store.putString("subscriptions", rawSubs)
 
         VaultSyncBridge.fetcher = { null }
@@ -161,10 +196,9 @@ class VaultSubscriptionsSyncTest {
         upgraded.ensureDefaultSubscriptions(autoFetch = false)
         if (dev.valid7996.narcicgeteway.BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             assertTrue(upgraded.subscriptions.value.none { it.id == "default-narcic-irancell" })
-            assertTrue(upgraded.subscriptions.value.any { it.id == "surfshark-ikev2" })
-            assertTrue(upgraded.subscriptions.value.any { it.id == "default-windscribe-wg-443" })
-        } else {
-            assertTrue(upgraded.subscriptions.value.none { ConfigRepository.isDefaultSubscription(it.id) })
+            assertTrue(upgraded.subscriptions.value.none { it.id == "surfshark-ikev2" })
+            assertTrue(upgraded.subscriptions.value.none { it.id == "default-windscribe-wg-443" })
         }
+        assertTrue(upgraded.subscriptions.value.none { ConfigRepository.isDefaultSubscription(it.id) })
     }
 }

@@ -1988,7 +1988,7 @@ class ConfigRepository(private val store: KeyValueStore) {
 
     suspend fun updateAllSubscriptions(): Int {
         var total = 0
-        if (VaultSyncBridge.fetcher != null) {
+        if (VaultSyncBridge.fetcher != null && hasRedeemedVaultSecret()) {
             refreshVaultSubscriptions().onSuccess { total += it }
         }
         _subscriptions.value.filter {
@@ -3193,11 +3193,44 @@ class ConfigRepository(private val store: KeyValueStore) {
         return expiredIds.size
     }
 
-    suspend fun refreshVaultSubscriptions(targetSubId: String? = null): Result<Int> = withContext(Dispatchers.IO) {
+    fun isVaultCodeEntryAvailable(): Boolean =
+        VaultSyncBridge.fetcher != null && (VaultSyncBridge.isAvailable?.invoke() != false)
+
+    fun savedVaultSecret(): String? =
+        store.getString(KEY_VAULT_SECRET)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun hasRedeemedVaultSecret(): Boolean = savedVaultSecret() != null
+
+    suspend fun redeemVaultSecret(rawSecret: String): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val clean = rawSecret.trim()
+            require(clean.isNotEmpty()) { "vault secret cannot be blank" }
+            val importedCount = refreshVaultSubscriptions(secretOverride = clean).getOrThrow()
+            store.putString(KEY_VAULT_SECRET, clean)
+            importedCount
+        }
+    }
+
+    fun clearVaultSecret(removeVaultSubscriptions: Boolean = true): Int {
+        store.remove(KEY_VAULT_SECRET)
+        if (!removeVaultSubscriptions) return 0
+        val vaultIds = _subscriptions.value.filter { isVaultSubscription(it.id) }.map { it.id }
+        vaultIds.forEach { removeSubscription(it, alsoRemoveServers = true) }
+        return vaultIds.size
+    }
+
+    suspend fun refreshVaultSubscriptions(
+        targetSubId: String? = null,
+        secretOverride: String? = null,
+    ): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val fetcher = VaultSyncBridge.fetcher
                 ?: throw IllegalStateException("vault sync unavailable")
-            val rawJson = fetcher()?.takeIf { it.isNotBlank() }
+            val secret = (secretOverride ?: savedVaultSecret())
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: throw IllegalStateException("vault secret missing")
+            val rawJson = fetcher(secret)?.takeIf { it.isNotBlank() }
                 ?: throw SubscriptionUnreachableException(IllegalStateException("empty vault response"))
             val counts = syncVaultSubscriptions(rawJson).getOrThrow()
             if (targetSubId != null) counts[targetSubId] ?: 0 else counts.values.sum()
@@ -3358,7 +3391,7 @@ class ConfigRepository(private val store: KeyValueStore) {
 
     fun ensureDefaultSubscriptions(autoFetch: Boolean) {
         val defaults = defaultSubscriptions()
-        val vaultEnabled = VaultSyncBridge.fetcher != null
+        val vaultEnabled = VaultSyncBridge.fetcher != null && hasRedeemedVaultSecret()
         val obsolete = DefaultSubscriptionCatalog.obsoleteIds
         if (defaults.isEmpty() && obsolete.isEmpty() && !vaultEnabled) return
 
@@ -3432,6 +3465,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         private const val KEY_NRG_DEVICE = "nrg_device_id"
         private const val KEY_NRG_RELAY_URL = "nrg_relay_url"
         private const val KEY_NRG_RELAY_TOKEN = "nrg_relay_token"
+        private const val KEY_VAULT_SECRET = "vault_redeemed_secret"
         const val KEY_SNISPOOF_IP = "snispoof_default_ip"
         const val KEY_SNISPOOF_PORT = "snispoof_default_port"
         const val KEY_SNISPOOF_SNI = "snispoof_default_sni"
@@ -3472,6 +3506,7 @@ class ConfigRepository(private val store: KeyValueStore) {
             DEFAULT_SUB_OUTLINE,
             DEFAULT_SUB_PROTON,
             DEFAULT_SUB_ARGO,
+            DEFAULT_SUB_GOLE_NARGES,
         )
 
         val DEFAULT_SUB_IDS: Set<String> by lazy {

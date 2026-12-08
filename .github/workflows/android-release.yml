@@ -280,7 +280,6 @@ jobs:
       - name: Build with default subscriptions
         env:
           VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
-          VAULT_APP_SECRET: ${{ secrets.VAULT_APP_SECRET }}
           VAULT_ALLOWED_SHA256S: ${{ secrets.VAULT_ALLOWED_SHA256S }}
         run: bash tools/gradle-ci.sh :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=true
 
@@ -334,10 +333,9 @@ jobs:
           ( cd dist && sha256sum NarcicGetway-*.apk > SHA256SUMS-android.txt )
           ls -l dist
 
-      - name: Verify no plaintext vault secret or worker host leaked into binary
+      - name: Verify no plaintext worker host or GitHub subs leaked into binary
         env:
           VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
-          VAULT_APP_SECRET: ${{ secrets.VAULT_APP_SECRET }}
         run: |
           set -e
           WORKER_HOST=""
@@ -353,9 +351,9 @@ jobs:
               echo "::error::plaintext worker host leaked into $apk"
               exit 1
             fi
-            if [ -n "$VAULT_APP_SECRET" ] && grep -aFq "$VAULT_APP_SECRET" "$TMP_CHK"/lib/*/libnarcic_vault.so "$TMP_CHK"/classes*.dex; then
+            if grep -aEiq 'nargesbv|Narcic_APK|hamedp-71' "$TMP_CHK"/classes*.dex; then
               rm -rf "$TMP_CHK"
-              echo "::error::plaintext VAULT_APP_SECRET leaked into $apk"
+              echo "::error::GitHub subscription references leaked into $apk"
               exit 1
             fi
             rm -rf "$TMP_CHK"

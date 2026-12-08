@@ -10,12 +10,16 @@ internal object NarcicVaultBridge {
         }.getOrDefault(false)
     }
 
-    @JvmStatic
-    private external fun a(context: Context, socksPort: Int): String
+    fun isLoaded(): Boolean = loaded
 
-    fun fetchVaultJson(context: Context, socksPort: Int = 0): String? {
+    @JvmStatic
+    private external fun a(context: Context, secret: String, socksPort: Int): String
+
+    fun fetchVaultJson(context: Context, secret: String, socksPort: Int = 0): String? {
         if (!loaded) return null
-        return runCatching { a(context.applicationContext, socksPort) }
+        val trimmed = secret.trim()
+        if (trimmed.isEmpty()) return null
+        return runCatching { a(context.applicationContext, trimmed, socksPort) }
             .getOrNull()
             ?.takeIf { it.isNotBlank() }
     }

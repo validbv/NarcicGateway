@@ -272,8 +272,10 @@ fun EnginesScreen(
         }
     }
 
+    val subscriptions by repository.subscriptions.collectAsStateWithLifecycle()
     var showIpScanner by rememberSaveable { mutableStateOf(false) }
     var showTgProxySheet by rememberSaveable { mutableStateOf(false) }
+    var showSubCodeDialog by rememberSaveable { mutableStateOf(false) }
     var testingAllEngines by remember { mutableStateOf(false) }
 
     fun openSubPage(key: String?) {
@@ -584,6 +586,46 @@ fun EnginesScreen(
                                     onClick = ::onMeasureFastestAndSelect,
                                 )
                                 EngineRowDivider(palette = palette, inset = 64.dp)
+                                if (repository.isVaultCodeEntryAvailable()) {
+                                    val vaultActive = repository.hasRedeemedVaultSecret()
+                                    val vaultSubCount = subscriptions.count {
+                                        ConfigRepository.isVaultSubscription(it.id)
+                                    }
+                                    BlackdeyToolRow(
+                                        icon = EngineIcons.VpnKey,
+                                        title = tr(
+                                            "Redeem subscription code",
+                                            "دریافت کد اشتراک",
+                                            "استرداد رمز الاشتراك",
+                                            "Canjear código de suscripción",
+                                            "Активировать код подписки",
+                                            "兑换订阅代码",
+                                        ),
+                                        subtitle = if (vaultActive) {
+                                            tr(
+                                                "Active ($vaultSubCount locked subscriptions)",
+                                                "کد فعال ($vaultSubCount اشتراک قفل‌شده)",
+                                                "الرمز نشط ($vaultSubCount اشتراكات مقفلة)",
+                                                "Código activo ($vaultSubCount suscripciones bloqueadas)",
+                                                "Код активен ($vaultSubCount закрытых подписок)",
+                                                "代码已激活（$vaultSubCount 个锁定订阅）",
+                                            )
+                                        } else {
+                                            tr(
+                                                "Enter a code to fetch locked subscriptions",
+                                                "برای دریافت اشتراک‌های قفل‌شده کد را وارد کنید",
+                                                "أدخل الرمز لجلب الاشتراكات المقفلة",
+                                                "Ingresa un código para obtener suscripciones bloqueadas",
+                                                "Введите код для загрузки закрытых подписок",
+                                                "输入代码以获取锁定订阅",
+                                            )
+                                        },
+                                        palette = palette,
+                                        motion = motion,
+                                        onClick = { showSubCodeDialog = true },
+                                    )
+                                    EngineRowDivider(palette = palette, inset = 64.dp)
+                                }
                                 BlackdeyToolRow(
                                     icon = EngineIcons.Cloud,
                                     title = tr(
@@ -694,6 +736,14 @@ fun EnginesScreen(
     }
     if (showTgProxySheet) {
         TelegramProxySheet(onDismiss = { showTgProxySheet = false }, initialBuilderTab = true)
+    }
+    if (showSubCodeDialog) {
+        SubscriptionCodeDialog(
+            repository = repository,
+            palette = palette,
+            onDismiss = { showSubCodeDialog = false },
+            onToast = { toastMessage = it },
+        )
     }
 }
 

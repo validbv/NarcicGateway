@@ -6,7 +6,10 @@ import kotlinx.serialization.json.Json
 
 object VaultSyncBridge {
     @Volatile
-    var fetcher: (() -> String?)? = null
+    var isAvailable: (() -> Boolean)? = null
+
+    @Volatile
+    var fetcher: ((secret: String) -> String?)? = null
 }
 
 @Serializable
