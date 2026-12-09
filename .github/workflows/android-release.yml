@@ -295,6 +295,17 @@ jobs:
           echo "fingerprint=$FP" >> "$GITHUB_OUTPUT"
           echo "signing certificate SHA-256: $FP"
 
+      - name: Drop any CMake output that was built against an older certificate table
+        run: |
+          set -e
+          # The bound-certificate header is regenerated on every run with fresh random salts.
+          # Gradle's CMake tasks have been seen to keep an object file that was compiled
+          # against a previous header, which ships a table bound to the previous build's
+          # certificate and makes the Vault reject its own signed APK with CERT.
+          rm -rf app/.cxx app/build/intermediates/cxx app/build/intermediates/cmake \
+                 app/build/generated/vaultNative
+          echo "removed stale CMake output"
+
       - name: Build with default subscriptions
         env:
           VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
