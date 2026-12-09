@@ -351,6 +351,15 @@ jobs:
           ( cd dist && sha256sum NarcicGetway-*.apk > SHA256SUMS-android.txt )
           ls -l dist
 
+      - name: Verify the Vault accepts the certificate this build was signed with
+        run: |
+          set -e
+          V='${{ steps.v.outputs.name }}'
+          python3 tools/verify_vault_binding.py '${{ steps.vaultcert.outputs.fingerprint }}' \
+            "dist/NarcicGetway-$V-arm64-v8a.apk" \
+            "dist/NarcicGetway-$V-armeabi-v7a.apk" \
+            "dist/NarcicGetway-$V-x86_64.apk"
+
       - name: Verify no plaintext worker host or GitHub subs leaked into binary
         env:
           VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}

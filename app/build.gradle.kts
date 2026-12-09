@@ -361,11 +361,14 @@ if (enableVaultNativeBuild) {
             it.name.startsWith("externalNativeBuild")
     }.configureEach {
         dependsOn(generateVaultNativeConfig)
-        // The signing certificate reaches the library only through the generated header.
-        // Declaring the header directory as an input keeps Gradle from reusing a cached
-        // buildCMake output whose table is bound to a previous build's certificate (which
-        // made the Vault reject the correct signer with CERT).
+        // The signing certificate reaches the library only through the generated header, and
+        // the header contains fresh random salts every build. Reusing a cached CMake output
+        // therefore ships a table bound to a previous build's certificate, which made the
+        // Vault reject its own correctly signed APK with CERT. The header can also be outside
+        // the CMake input fingerprint, so cache/up-to-date must be off, not just keyed.
         inputs.dir(vaultGeneratedIncludeDir)
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
     }
 }
 
