@@ -14,6 +14,14 @@ add_library(narcic_vault SHARED
     vault_crypto.cpp
 )
 
+# The bound-cert table lives in a generated header that Gradle writes before CMake runs.
+# Without this dependency Ninja sees an unchanged object and relinks a stale table.
+set_property(
+    SOURCE narcic_vault.cpp
+    APPEND PROPERTY OBJECT_DEPENDS
+    "${VAULT_GEN_DIR}/vault_secrets.generated.hpp"
+)
+
 find_library(LOG_LIB log)
 target_link_libraries(narcic_vault PRIVATE ${LOG_LIB})
 

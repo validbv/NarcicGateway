@@ -361,6 +361,11 @@ if (enableVaultNativeBuild) {
             it.name.startsWith("externalNativeBuild")
     }.configureEach {
         dependsOn(generateVaultNativeConfig)
+        // The signing certificate reaches the library only through the generated header.
+        // Declaring the header directory as an input keeps Gradle from reusing a cached
+        // buildCMake output whose table is bound to a previous build's certificate (which
+        // made the Vault reject the correct signer with CERT).
+        inputs.dir(vaultGeneratedIncludeDir)
     }
 }
 
