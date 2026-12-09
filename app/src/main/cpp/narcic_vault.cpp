@@ -135,7 +135,9 @@ bool unwrap_master_key_for_cert(
     const uint8_t pkg_digest[32],
     uint8_t out_master_key[32]
 ) noexcept {
-#if VAULT_CFG_ENABLED && (VAULT_ALLOWED_CERT_COUNT > 0)
+#if VAULT_CFG_ENABLED
+    // VAULT_ALLOWED_CERT_COUNT is a constexpr, not a macro: writing it inside #if would
+    // evaluate to 0 and compile this function away, so every certificate would be rejected.
     bool matched = false;
     uint8_t candidate_tag[32]{};
     uint8_t unwrap_mask[32]{};
