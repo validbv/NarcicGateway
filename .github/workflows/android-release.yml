@@ -277,10 +277,28 @@ jobs:
             rm -rf "$TMP_DEX"
           done
 
+      - name: Bind the Vault to the certificate this run actually signs with
+        id: vaultcert
+        run: |
+          set -e
+          prop() { grep "^$1=" keystore.properties 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r'; }
+          KS_FILE="$(prop storeFile)"
+          STORE_PW="$(prop storePassword)"
+          ALIAS="$(prop keyAlias)"
+          STORE_TYPE="$(prop storeType)"
+          ARGS=(-list -v -keystore "$KS_FILE" -storepass "$STORE_PW")
+          [ -n "$STORE_TYPE" ] && ARGS+=(-storetype "$STORE_TYPE")
+          [ -n "$ALIAS" ] && ARGS+=(-alias "$ALIAS")
+          FP=$("$JAVA_HOME/bin/keytool" "${ARGS[@]}" \
+            | sed -n 's/.*SHA256: //p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+          if [ -z "$FP" ]; then echo "::error::could not read the signing certificate fingerprint"; exit 1; fi
+          echo "fingerprint=$FP" >> "$GITHUB_OUTPUT"
+          echo "signing certificate SHA-256: $FP"
+
       - name: Build with default subscriptions
         env:
           VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
-          VAULT_ALLOWED_SHA256S: ${{ secrets.VAULT_ALLOWED_SHA256S }}
+          VAULT_ALLOWED_SHA256S: ${{ secrets.VAULT_ALLOWED_SHA256S }},${{ steps.vaultcert.outputs.fingerprint }}
         run: bash tools/gradle-ci.sh :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Name the with-config APKs

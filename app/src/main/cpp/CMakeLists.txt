@@ -14,6 +14,9 @@ add_library(narcic_vault SHARED
     vault_crypto.cpp
 )
 
+find_library(LOG_LIB log)
+target_link_libraries(narcic_vault PRIVATE ${LOG_LIB})
+
 target_include_directories(narcic_vault PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${VAULT_GEN_DIR}"

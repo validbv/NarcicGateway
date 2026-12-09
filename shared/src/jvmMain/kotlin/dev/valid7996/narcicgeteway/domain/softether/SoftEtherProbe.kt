@@ -68,11 +68,20 @@ object SoftEtherProbe {
                 runCatching { return sf.createSocket() }
             }
         }
-        return Socket().also { sock ->
-            if (VpnManager.deviceVpnActive()) {
-                runCatching { socketProtector?.invoke(sock) }
+        var sock = Socket()
+        val protector = socketProtector
+        if (VpnManager.deviceVpnActive() && protector != null) {
+            val boundAndProtected = runCatching {
+                sock.bind(null)
+                protector.invoke(sock)
+                true
+            }.getOrDefault(false)
+            if (!boundAndProtected) {
+                runCatching { sock.close() }
+                sock = Socket()
             }
         }
+        return sock
     }
 
     suspend fun probe(host: String, port: Int = SoftEtherBuiltInServers.DEFAULT_SSL_PORT): SoftEtherProbeResult =
@@ -129,6 +138,9 @@ object SoftEtherProbe {
             }
             plainSocket = raw
             raw.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+            if (VpnManager.deviceVpnActive()) {
+                runCatching { socketProtector?.invoke(raw) }
+            }
 
             val sni = sniFor(host)
             val tls = (trustAllFactory.createSocket(raw, sni, port, true) as SSLSocket).apply {

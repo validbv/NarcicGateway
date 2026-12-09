@@ -83,8 +83,8 @@ internal class SoftEtherClient(private val bridge: SoftEtherBridge) {
         pack.intProperties[SoftEtherWire.SEP_CLIENT_ID] = 0
         pack.asciiProperties[SoftEtherWire.SEP_CLIENT_STR] = appName
         pack.intProperties[SoftEtherWire.SEP_CLIENT_VER] = SoftEtherWire.COMPATIBLE_VERSION
-        pack.asciiProperties[SoftEtherWire.SEP_CLIENT_HOSTNAME] = bridge.socket.localAddress.hostName
-        pack.addressProperties[SoftEtherWire.SEP_CLIENT_IP_ADDRESS] = bridge.socket.localAddress.address.copyOf()
+        pack.asciiProperties[SoftEtherWire.SEP_CLIENT_HOSTNAME] = bridge.socket.localAddress.hostAddress ?: "localhost"
+        pack.addressProperties[SoftEtherWire.SEP_CLIENT_IP_ADDRESS] = ipv4BytesOf(bridge.socket.localAddress)
         pack.asciiProperties[SoftEtherWire.SEP_CLIENT_OS_NAME] = "Android"
         pack.asciiProperties[SoftEtherWire.SEP_CLIENT_OS_VER] = Build.VERSION.RELEASE ?: "14"
         pack.intProperties[SoftEtherWire.SEP_CLIENT_PORT] = bridge.socket.localPort
@@ -96,8 +96,8 @@ internal class SoftEtherClient(private val bridge: SoftEtherBridge) {
         pack.intProperties[SoftEtherWire.SEP_PROXY_PORT] = 0
         pack.addressProperties[SoftEtherWire.SEP_PROXY_IP_ADDRESS] = ByteArray(IPv4_ADDRESS_SIZE)
 
-        pack.asciiProperties[SoftEtherWire.SEP_SERVER_HOSTNAME] = bridge.socket.inetAddress.hostName
-        pack.addressProperties[SoftEtherWire.SEP_SERVER_IP_ADDRESS] = bridge.socket.inetAddress.address.copyOf()
+        pack.asciiProperties[SoftEtherWire.SEP_SERVER_HOSTNAME] = bridge.serverHost
+        pack.addressProperties[SoftEtherWire.SEP_SERVER_IP_ADDRESS] = ipv4BytesOf(bridge.socket.inetAddress)
         pack.intProperties[SoftEtherWire.SEP_SERVER_PORT2] = bridge.socket.port
         pack.intProperties[SoftEtherWire.SEP_SERVER_PRODUCT_BUILD] =
             receivedPack!!.intProperties[SoftEtherWire.SEP_BUILD] ?: 0
@@ -158,19 +158,44 @@ internal class SoftEtherClient(private val bridge: SoftEtherBridge) {
         assertAlways(pack.intProperties[SoftEtherWire.SEP_ERROR] == null)
 
         bridge.udpAccelerationConfig?.also { cfg ->
-            assertAlways(pack.intProperties[SoftEtherWire.SEP_UDP_VERSION] == 2)
-            assertAlways(pack.booleanProperties[SoftEtherWire.SEP_UDP_USE_ENCRYPTION] == true)
-            assertAlways(pack.booleanProperties[SoftEtherWire.SEP_UDP_ENABLE_FAST_DISCONNECT_DETECT] == true)
+            val udpVersion = pack.intProperties[SoftEtherWire.SEP_UDP_VERSION]
+            val udpEnc = pack.booleanProperties[SoftEtherWire.SEP_UDP_USE_ENCRYPTION] == true
+            val fastDetect = pack.booleanProperties[SoftEtherWire.SEP_UDP_ENABLE_FAST_DISCONNECT_DETECT] == true
+            val cCookie = pack.intProperties[SoftEtherWire.SEP_UDP_CLIENT_COOKIE]
+            val sAddrBytes = pack.addressProperties[SoftEtherWire.SEP_UDP_SERVER_IP]
+            val sPort = pack.intProperties[SoftEtherWire.SEP_UDP_SERVER_PORT]
+            val sCookie = pack.intProperties[SoftEtherWire.SEP_UDP_SERVER_COOKIE]
+            val sKeyBytes = pack.bytesProperties[SoftEtherWire.SEP_UDP_SERVER_KEY_V2]
 
-            cfg.clientCookie = pack.intProperties[SoftEtherWire.SEP_UDP_CLIENT_COOKIE] ?: throw AssertionError()
-            cfg.serverReportedAddress = (pack.addressProperties[SoftEtherWire.SEP_UDP_SERVER_IP]
-                ?.let { Inet4Address.getByAddress(it) as Inet4Address }) ?: throw AssertionError()
-            cfg.serverReportedPort = pack.intProperties[SoftEtherWire.SEP_UDP_SERVER_PORT] ?: throw AssertionError()
-            cfg.serverCookie = pack.intProperties[SoftEtherWire.SEP_UDP_SERVER_COOKIE] ?: throw AssertionError()
-            cfg.serverKey = pack.bytesProperties[SoftEtherWire.SEP_UDP_SERVER_KEY_V2]
-                ?.let { SecretKeySpec(it.copyOf(CHACHA20_POLY1305_KEY_SIZE), UDP_CIPHER_ALGORITHM) }
-                ?: throw AssertionError()
+            if (udpVersion == 2 && udpEnc && fastDetect &&
+                cCookie != null && sAddrBytes != null && sPort != null && sCookie != null &&
+                sKeyBytes != null && sKeyBytes.size >= CHACHA20_POLY1305_KEY_SIZE
+            ) {
+                cfg.clientCookie = cCookie
+                cfg.serverReportedAddress = Inet4Address.getByAddress(sAddrBytes) as Inet4Address
+                cfg.serverReportedPort = sPort
+                cfg.serverCookie = sCookie
+                cfg.serverKey = SecretKeySpec(sKeyBytes.copyOf(CHACHA20_POLY1305_KEY_SIZE), UDP_CIPHER_ALGORITHM)
+            } else {
+                dev.valid7996.narcicgeteway.core.LogBus.append(
+                    "I/SoftEther server declined UDP acceleration v2 (ver=$udpVersion, enc=$udpEnc); using TCP",
+                )
+                bridge.reportUdpStatus(UDPStatus.CLOSED)
+                bridge.udpAccelerationConfig = null
+                runCatching { bridge.udpTerminal?.close() }
+                bridge.udpTerminal = null
+            }
         }
+    }
+
+    private fun ipv4BytesOf(addr: java.net.InetAddress?): ByteArray {
+        val raw = addr?.address ?: return ByteArray(IPv4_ADDRESS_SIZE)
+        if (raw.size == IPv4_ADDRESS_SIZE) return raw.copyOf()
+        // IPv4-mapped IPv6 address (::ffff:a.b.c.d)
+        if (raw.size == 16 && (0..9).all { raw[it] == 0.toByte() } && raw[10] == 0xFF.toByte() && raw[11] == 0xFF.toByte()) {
+            return raw.copyOfRange(12, 16)
+        }
+        return ByteArray(IPv4_ADDRESS_SIZE)
     }
 
     fun cancel() {

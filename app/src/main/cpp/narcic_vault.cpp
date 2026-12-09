@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <android/log.h>
 #include <cctype>
 #include <cstdlib>
 #include <ctime>
@@ -191,17 +192,17 @@ bool check_signature_array(
 
     for (jsize i = 0; i < count; ++i) {
         JniRef<jobject> sig_obj(env, env->GetObjectArrayElement(sig_array, i));
-        if (clear_exc(env) || !sig_obj) return false;
+        if (clear_exc(env) || !sig_obj) continue;
         JniRef<jbyteArray> raw_arr(
             env,
             static_cast<jbyteArray>(env->CallObjectMethod(sig_obj.get(), to_byte_arr))
         );
-        if (clear_exc(env) || !raw_arr) return false;
+        if (clear_exc(env) || !raw_arr) continue;
 
         const jsize len = env->GetArrayLength(raw_arr.get());
-        if (clear_exc(env) || len <= 0) return false;
+        if (clear_exc(env) || len <= 0) continue;
         jbyte* ptr = env->GetByteArrayElements(raw_arr.get(), nullptr);
-        if (clear_exc(env) || ptr == nullptr) return false;
+        if (clear_exc(env) || ptr == nullptr) continue;
 
         uint8_t digest[32]{};
         Sha256::hash(reinterpret_cast<const uint8_t*>(ptr), static_cast<size_t>(len), digest);
@@ -209,18 +210,31 @@ bool check_signature_array(
 
         uint8_t candidate_key[32]{};
         const bool ok = unwrap_master_key_for_cert(digest, pkg_digest, candidate_key);
-        secure_wipe(digest, sizeof(digest));
         if (!ok) {
-            secure_wipe(candidate_key, sizeof(candidate_key));
-            secure_wipe(out_master_key, 32u);
-            return false;
+            // Diagnostic only: the certificate digest is public data (it is printed by
+            // `apksigner verify --print-certs`), and knowing which signer the installed APK
+            // carries is the only way to explain a CERT rejection.
+            const std::string hex = Sha256::to_lower_hex(digest, sizeof(digest));
+            __android_log_print(
+                ANDROID_LOG_WARN,
+                "NarcicVault",
+                "signer sha256 %s is not bound to this build",
+                hex.c_str()
+            );
         }
-        if (i == 0) {
+        secure_wipe(digest, sizeof(digest));
+        if (ok) {
+            // Signer lists can carry a rotated or extra certificate (apksigner re-signing, key
+            // lineage). One allowed certificate is enough: the extra ones never gain access,
+            // because only the matching entry unwraps the master key.
             std::memcpy(out_master_key, candidate_key, 32u);
+            secure_wipe(candidate_key, sizeof(candidate_key));
+            return true;
         }
         secure_wipe(candidate_key, sizeof(candidate_key));
     }
-    return true;
+    secure_wipe(out_master_key, 32u);
+    return false;
 }
 
 bool verify_apk_identity(
@@ -342,20 +356,33 @@ bool verify_apk_identity(
                 if (!clear_exc(env) && signing_info) {
                     JniRef<jclass> si_cls(env, env->FindClass(NV_OBF("android/content/pm/SigningInfo").text.c_str()));
                     if (!clear_exc(env) && si_cls) {
-                        jmethodID get_apk_signers = env->GetMethodID(
-                            si_cls.get(),
-                            NV_OBF("getApkContentsSigners").text.c_str(),
-                            NV_OBF("()[Landroid/content/pm/Signature;").text.c_str()
-                        );
-                        if (!clear_exc(env) && get_apk_signers != nullptr) {
+                        // The installer reports the signers of the APK that is actually on the device.
+                        // A v2/v3 rotation or an apksigner re-sign (as the release pipeline does) can
+                        // leave several certificates here, and a key rotation moves the current one,
+                        // so try the current signers first and then the certificate history before
+                        // declaring the install untrusted.
+                        SecureString current_name = NV_OBF("getApkContentsSigners");
+                        SecureString history_name = NV_OBF("getSigningCertificateHistory");
+                        SecureString signer_sig = NV_OBF("()[Landroid/content/pm/Signature;");
+                        const SecureString* attempts[] = {&current_name, &history_name};
+                        for (const SecureString* attempt : attempts) {
+                            if (verified) break;
+                            jmethodID method = env->GetMethodID(
+                                si_cls.get(),
+                                attempt->text.c_str(),
+                                signer_sig.text.c_str()
+                            );
+                            if (clear_exc(env) || method == nullptr) continue;
                             JniRef<jobjectArray> signers(
                                 env,
-                                static_cast<jobjectArray>(env->CallObjectMethod(signing_info.get(), get_apk_signers))
+                                static_cast<jobjectArray>(env->CallObjectMethod(signing_info.get(), method))
                             );
-                            if (!clear_exc(env) && signers) {
-                                verified = check_signature_array(env, signers.get(), pkg_digest, out_master_key);
-                            }
+                            if (clear_exc(env) || !signers) continue;
+                            verified = check_signature_array(env, signers.get(), pkg_digest, out_master_key);
                         }
+                        current_name.wipe();
+                        history_name.wipe();
+                        signer_sig.wipe();
                     }
                 }
             }

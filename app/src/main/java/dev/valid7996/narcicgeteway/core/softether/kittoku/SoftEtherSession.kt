@@ -41,8 +41,18 @@ internal class SoftEtherSession(private val bridge: SoftEtherBridge) {
             bridge.attachTCPTerminal()
 
             if (bridge.udpAccelerationConfig != null) {
-                bridge.attachUDPTerminal()
-                launch { bridge.udpAccelerationConfig?.initializeNATTAddress() }
+                val udpReady = runCatching {
+                    bridge.attachUDPTerminal()
+                    true
+                }.onFailure { err ->
+                    LogBus.append("W/SoftEther UDP acceleration unavailable (${err.message}); falling back to TCP")
+                    bridge.udpAccelerationConfig = null
+                    runCatching { bridge.udpTerminal?.close() }
+                    bridge.udpTerminal = null
+                }.getOrDefault(false)
+                if (udpReady) {
+                    launch { bridge.udpAccelerationConfig?.initializeNATTAddress() }
+                }
             }
 
             val incoming = IncomingManager(bridge).also { incomingManager = it }

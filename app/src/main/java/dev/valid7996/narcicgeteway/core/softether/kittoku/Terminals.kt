@@ -97,9 +97,22 @@ internal class TCPTerminal(private val bridge: SoftEtherBridge) {
             .socketFactory
 
         LogBus.append("D/SoftEther TLS connect ${bridge.serverHost}:${bridge.serverPort}")
-        val raw = Socket()
+        var raw = Socket()
+        val preProtected = runCatching {
+            raw.bind(null)
+            if (bridge.service.protect(raw)) {
+                true
+            } else {
+                runCatching { raw.close() }
+                raw = Socket()
+                false
+            }
+        }.getOrElse {
+            runCatching { raw.close() }
+            raw = Socket()
+            false
+        }
         plainSocket = raw
-        check(bridge.service.protect(raw)) { "Failed to protect SoftEther TCP socket" }
         runCatching {
             raw.receiveBufferSize = SOCKET_BUFFER_SIZE
             raw.sendBufferSize = SOCKET_BUFFER_SIZE
@@ -107,6 +120,11 @@ internal class TCPTerminal(private val bridge: SoftEtherBridge) {
         }
         raw.connect(InetSocketAddress(bridge.serverHost, bridge.serverPort), TCP_CONNECT_TIMEOUT)
         raw.soTimeout = TCP_HANDSHAKE_TIMEOUT
+        if (!preProtected) {
+            check(bridge.service.protect(raw)) { "Failed to protect SoftEther TCP socket" }
+        } else {
+            runCatching { bridge.service.protect(raw) }
+        }
 
         val sni = SoftEtherProbe.sniFor(bridge.serverHost)
         socket = (socketFactory.createSocket(raw, sni, bridge.serverPort, true) as SSLSocket).apply {
@@ -230,7 +248,10 @@ internal class UDPTerminal(private val bridge: SoftEtherBridge) {
         }
         config.clientReportedAddress = address
         config.clientReportedPort = socket.localPort
-        bridge.service.protect(socket)
+        if (!bridge.service.protect(socket)) {
+            runCatching { socket.close() }
+            throw IllegalStateException("Failed to protect SoftEther UDP socket")
+        }
     }
 
     private fun expectPacket(): Boolean = try {
