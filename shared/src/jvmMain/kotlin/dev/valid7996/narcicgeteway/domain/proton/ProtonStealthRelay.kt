@@ -132,6 +132,7 @@ class ProtonStealthRelay(
 
     @Volatile private var activeLane: Lane? = null
     @Volatile private var racing = false
+    @Volatile private var pendingDials = 0
     @Volatile private var lastRaceAt = 0L
     private val racers = ArrayList<Lane>()
     private val dialingSockets: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
@@ -202,30 +203,57 @@ class ProtonStealthRelay(
                 }
             }
         }
+        if (targets.isEmpty()) {
+            racing = false
+            return
+        }
+        pendingDials = targets.size
 
         for ((id, dialFn) in targets) {
             thread(name = "proton-dial-$id", isDaemon = true) {
-                if (id.startsWith("udp-") && mode == ProtonTransportMode.AUTO) {
-                    // Slight head-start for TLS Stealth when AUTO so blackholed UDP does not race-eat first handshake
-                    runCatching { Thread.sleep(150) }
-                }
-                if (closed || !racing || raceSeq.get() != raceId) return@thread
-                val lane = dialFn() ?: return@thread
-                val joined = synchronized(lock) {
-                    if (closed || !racing || raceSeq.get() != raceId) {
-                        false
-                    } else {
-                        racers += lane
-                        recentPackets.forEach { lane.offer(it.second) }
-                        true
+                try {
+                    if (id.startsWith("udp-") && mode == ProtonTransportMode.AUTO) {
+                        // Slight head-start for TLS Stealth when AUTO so blackholed UDP does not race-eat first handshake
+                        runCatching { Thread.sleep(150) }
                     }
-                }
-                if (!joined) {
-                    lane.close()
-                } else {
-                    lane.start()
+                    if (closed || !racing || raceSeq.get() != raceId) return@thread
+                    val lane = dialFn() ?: return@thread
+                    val joined = synchronized(lock) {
+                        if (closed || !racing || raceSeq.get() != raceId) {
+                            false
+                        } else {
+                            racers += lane
+                            recentPackets.forEach { lane.offer(it.second) }
+                            true
+                        }
+                    }
+                    if (!joined) {
+                        lane.close()
+                    } else {
+                        lane.start()
+                    }
+                } finally {
+                    finishDial(raceId)
                 }
             }
+        }
+    }
+
+    private fun finishDial(raceId: Int) {
+        synchronized(lock) {
+            if (raceSeq.get() != raceId) return
+            if (pendingDials > 0) pendingDials--
+            maybeEndRaceLocked()
+        }
+    }
+
+    private fun maybeEndRaceLocked() {
+        // Every lane can fail before the carrier has a data path. Without this reset
+        // `racing` stayed true forever and the relay never tried again, even after
+        // WARP came up: one early failure poisoned the whole session.
+        if (racing && pendingDials == 0 && racers.isEmpty()) {
+            racing = false
+            LogBus.append("W/ProtonStealth no lane survived; will retry on the next packet")
         }
     }
 
@@ -342,6 +370,7 @@ class ProtonStealthRelay(
         synchronized(lock) {
             if (activeLane === lane) activeLane = null
             racers.remove(lane)
+            maybeEndRaceLocked()
         }
         lane.close()
     }
