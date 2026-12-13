@@ -121,7 +121,7 @@ class WarpController(
             }
 
             if (!chain) {
-                Log.i(TAG, "Cloudflare WARP SOCKS listening on $warpPort")
+                Log.i(TAG, "Cloudflare WARP carrier ready on $warpPort (${running.protocol}, ${running.transport})")
                 onEstablished(warpPort)
                 monitorOuter(running)
                 return@launch

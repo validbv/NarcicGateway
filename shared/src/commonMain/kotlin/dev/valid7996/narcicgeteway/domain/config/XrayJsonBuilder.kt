@@ -78,6 +78,14 @@ object XrayJsonBuilder {
 
     const val CHAIN_OUT_TAG = "chain-out"
 
+    /**
+     * An exit WireGuard tunnel nested inside Cloudflare WARP has to fit its packets in the
+     * carrier's 1280-byte TUN. WireGuard adds 60 bytes of IP/UDP/WG header, so a 1280-byte
+     * inner MTU produces 1340-byte datagrams that the carrier silently drops: the handshake
+     * succeeds, then every data packet is black-holed. Aether's own warp-in-warp uses 1200.
+     */
+    const val CARRIER_INNER_WG_MTU = 1200
+
     private const val TAG_DNS_MODULE = "dns-module"
     private const val TAG_DOMESTIC_DNS = "domestic-dns"
 
@@ -1694,7 +1702,11 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
                         val addresses = s.localAddresses.ifEmpty { listOf("172.16.0.2/32") }
                         addresses.forEach { add(it) }
                     }
-                    put("mtu", s.wireguardMtu ?: DEFAULT_WIREGUARD_MTU)
+                    val wgMtu = s.wireguardMtu ?: DEFAULT_WIREGUARD_MTU
+                    put(
+                        "mtu",
+                        if (options.dialerSocksPort != null) minOf(wgMtu, CARRIER_INNER_WG_MTU) else wgMtu,
+                    )
 
                     s.reserved
                         ?.takeIf { it.isNotBlank() }
@@ -2117,14 +2129,40 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
 
                         if (tag == "fragment") return@forEach
 
-                        if (ob == null || ob !== entry) { add(element); return@forEach }
-                        add(withCarrierDialer(ob))
+                        if (ob == null) { add(element); return@forEach }
+                        var patchedOb = withCarrierMtu(ob)
+                        if (ob === entry) patchedOb = withCarrierDialer(patchedOb)
+                        if (patchedOb === ob) add(element) else add(patchedOb)
                     }
                     add(chainOutOutbound(carrierPort))
                 }
             }
         }
         return prettyJson.encodeToString(JsonObject.serializer(), patched)
+    }
+
+    /**
+     * The carrier TUN is 1280 bytes. A nested WireGuard exit must keep its own MTU below that
+     * after adding WG/IP/UDP overhead, otherwise its handshake works and its payload does not.
+     * Every WireGuard outbound in the chain is nested, including one wrapped by a junk hop.
+     */
+    private fun withCarrierMtu(outbound: JsonObject): JsonObject {
+        val protocol = outbound["protocol"]?.jsonPrimitiveOrNull()?.content
+        if (protocol != "wireguard") return outbound
+        val settings = outbound["settings"] as? JsonObject ?: return outbound
+        val mtu = settings["mtu"]?.jsonPrimitiveOrNull()?.content?.toIntOrNull() ?: return outbound
+        if (mtu <= CARRIER_INNER_WG_MTU) return outbound
+
+        val newSettings = buildJsonObject {
+            settings.forEach { (k, v) ->
+                if (k == "mtu") put(k, JsonPrimitive(CARRIER_INNER_WG_MTU)) else put(k, v)
+            }
+        }
+        return buildJsonObject {
+            outbound.forEach { (k, v) ->
+                if (k == "settings") put(k, newSettings) else put(k, v)
+            }
+        }
     }
 
     private fun withCarrierDialer(outbound: JsonObject): JsonObject {

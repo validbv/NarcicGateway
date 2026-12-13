@@ -479,8 +479,11 @@ object WarpEngineHost {
             }
         }
         recordLogLine(raw, session)
-        return raw.contains("SOCKS5 listening", ignoreCase = true) ||
-            raw.contains("tunnel established", ignoreCase = true) ||
+        // A SOCKS listener says nothing about the carrier: MASQUE starts it before the HTTP/2
+        // or QUIC tunnel exists. Reporting ready on that line made the chain start the exit
+        // engine against a carrier that could not pass a single packet yet. Only the core's
+        // explicit connected event — or a real tunnel-ready line — counts as readiness.
+        return raw.contains("tunnel established", ignoreCase = true) ||
             raw.contains("H2 tunnel ready", ignoreCase = true)
     }
 

@@ -162,4 +162,51 @@ class CarrierChainTest {
         assertEquals(XrayJsonBuilder.CHAIN_OUT_TAG, dialerOf(patched.getValue("proxy")))
         assertNull(dialerOf(patched.getValue("direct")))
     }
+
+    @Test
+    fun `the carrier caps a nested WireGuard MTU to the WARP packet budget`() {
+        val windscribe = """
+            {"outbounds":[
+              {"tag":"proxy","protocol":"wireguard","settings":{"mtu":1280}},
+              {"tag":"direct","protocol":"freedom"}
+            ]}
+        """.trimIndent()
+
+        val proxy = byTag(XrayJsonBuilder.withCarrierProxy(windscribe, 10950)).getValue("proxy")
+        val mtu = proxy["settings"]!!.jsonObject["mtu"]!!.jsonPrimitive.content.toInt()
+        assertEquals(XrayJsonBuilder.CARRIER_INNER_WG_MTU, mtu)
+        assertEquals(1200, mtu)
+    }
+
+    @Test
+    fun `a smaller WireGuard MTU survives the carrier patch`() {
+        val windscribe = """
+            {"outbounds":[
+              {"tag":"proxy","protocol":"wireguard","settings":{"mtu":1100}},
+              {"tag":"direct","protocol":"freedom"}
+            ]}
+        """.trimIndent()
+
+        val proxy = byTag(XrayJsonBuilder.withCarrierProxy(windscribe, 10950)).getValue("proxy")
+        assertEquals(1100, proxy["settings"]!!.jsonObject["mtu"]!!.jsonPrimitive.content.toInt())
+    }
+
+    @Test
+    fun `a junk hop still leaves the WireGuard MTU capped`() {
+        val windscribe = """
+            {"outbounds":[
+              {"tag":"proxy","protocol":"wireguard","settings":{"mtu":1420},
+               "streamSettings":{"sockopt":{"dialerProxy":"wg-junk"}}},
+              {"tag":"wg-junk","protocol":"freedom","settings":{}},
+              {"tag":"direct","protocol":"freedom"}
+            ]}
+        """.trimIndent()
+
+        val out = byTag(XrayJsonBuilder.withCarrierProxy(windscribe, 10950))
+        assertEquals(
+            XrayJsonBuilder.CARRIER_INNER_WG_MTU,
+            out.getValue("proxy")["settings"]!!.jsonObject["mtu"]!!.jsonPrimitive.content.toInt(),
+        )
+        assertEquals(XrayJsonBuilder.CHAIN_OUT_TAG, dialerOf(out.getValue("wg-junk")))
+    }
 }
