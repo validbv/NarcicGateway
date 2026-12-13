@@ -44,8 +44,8 @@ object HevTunCore {
             TProxyService.TProxyStartService(file.absolutePath, tun.fd)
             running = true
             true
-        } catch (e: Exception) {
-            Log.e(TAG, "start failed", e)
+        } catch (t: Throwable) {
+            Log.e(TAG, "start failed", t)
             false
         }
     }
@@ -61,7 +61,7 @@ object HevTunCore {
         val worker = Thread(
             { runCatching { TProxyService.TProxyStopService() }.onFailure { Log.e(TAG, "stop failed", it) } },
             "hev-stop",
-        )
+        ).apply { isDaemon = true }
         worker.start()
         val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
         worker.join(if (onMain) STOP_JOIN_MS else STOP_JOIN_WORKER_MS)

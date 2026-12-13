@@ -13,6 +13,8 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -63,7 +65,14 @@ class AetherController(
 
     fun stop() {
         stopped = true
-        runCatching { process?.destroy() }
+        val p = process
+        process = null
+        if (p != null) {
+            runCatching { p.outputStream.close() }
+            runCatching { p.inputStream.close() }
+            runCatching { p.errorStream.close() }
+            runCatching { p.destroy() }
+        }
         runCatching { worker?.interrupt() }
     }
 
@@ -706,14 +715,28 @@ object AetherScanner {
             }, "scan-reader").apply { isDaemon = true }
             reader.start()
 
-            val deadline = System.currentTimeMillis() + SCAN_TIMEOUT_MS
-            while (found == null && System.currentTimeMillis() < deadline && p.isAlive) {
-                Thread.sleep(250)
+            try {
+                val deadline = System.currentTimeMillis() + SCAN_TIMEOUT_MS
+                while (isActive && found == null && System.currentTimeMillis() < deadline && p.isAlive) {
+                    delay(250)
+                }
+            } finally {
+                if (activeProcess === p) activeProcess = null
+                runCatching { p.outputStream.close() }
+                runCatching { p.inputStream.close() }
+                runCatching { p.errorStream.close() }
+                runCatching { p.destroy() }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val exited = runCatching {
+                        p.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    }.getOrDefault(false)
+                    if (!exited) runCatching { p.destroyForcibly() }
+                } else {
+                    runCatching { p.waitFor() }
+                }
+                runCatching { reader.interrupt() }
+                AetherSupport.reapStale(context, null)
             }
-            p.destroy()
-            runCatching { p.waitFor() }
-            activeProcess = null
-            AetherSupport.reapStale(context, null)
             found
         } finally {
             AetherSupport.stopExitProxy()

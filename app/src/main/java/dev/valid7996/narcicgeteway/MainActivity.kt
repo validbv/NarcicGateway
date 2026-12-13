@@ -108,12 +108,16 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             val pending = imagePickPending
             imagePickPending = null
-            pending?.complete(
-                uri?.let {
-                    runCatching { contentResolver.openInputStream(it)?.use { s -> s.readBytes() } }
-                        .getOrNull()
-                },
-            )
+            if (uri == null) {
+                pending?.complete(null)
+                return@registerForActivityResult
+            }
+            lifecycleScope.launch(Dispatchers.IO) {
+                val bytes = runCatching {
+                    contentResolver.openInputStream(uri)?.use { s -> s.readBytes() }
+                }.getOrNull()
+                pending?.complete(bytes)
+            }
         }
 
     private suspend fun pickImage(): ByteArray? {
@@ -176,7 +180,7 @@ class MainActivity : ComponentActivity() {
             }
     }
 
-    private val androidPlatform by lazy { AndroidPlatform(this, ::pickFile, ::scanQr, ::pickImage) }
+    private val androidPlatform by lazy { AndroidPlatform(this, ::pickFile, ::scanQr, ::pickImage, lifecycleScope) }
 
     override fun attachBaseContext(newBase: Context) {
         val tag = SettingsRepository.readLanguageTag(newBase)
@@ -323,10 +327,15 @@ class MainActivity : ComponentActivity() {
                 fontScale = settings.uiFontScale.scale,
             ) {
                 val aetherActions = androidx.compose.runtime.remember { dev.valid7996.narcicgeteway.ui.AetherActionsAndroid(applicationContext) }
+                val urnetworkActions = androidx.compose.runtime.remember { dev.valid7996.narcicgeteway.ui.UrnetworkActionsAndroid(applicationContext) }
                 CompositionLocalProvider(
                     LocalPlatform provides androidPlatform,
                     dev.valid7996.narcicgeteway.ui.servers.LocalAetherActions provides aetherActions,
                     dev.valid7996.narcicgeteway.ui.servers.LocalNarcissusActions provides (application as NrgSecureApp).container.narcissusControlHost.actions,
+                    dev.valid7996.narcicgeteway.ui.servers.LocalUrnetworkActions provides urnetworkActions,
+                    dev.valid7996.narcicgeteway.domain.windscribe.LocalWindscribeActions provides (application as NrgSecureApp).container.windscribeActions,
+                    dev.valid7996.narcicgeteway.domain.geph.LocalGephActions provides (application as NrgSecureApp).container.gephActions,
+                    dev.valid7996.narcicgeteway.domain.warp.LocalWarpActions provides (application as NrgSecureApp).container.warpActions,
                 ) {
                     val aiBridge = androidx.compose.runtime.remember {
                         dev.valid7996.narcicgeteway.ai.AndroidAiBridge.create(
@@ -379,6 +388,8 @@ class MainActivity : ComponentActivity() {
                     )
                     dev.valid7996.narcicgeteway.ui.OpenConnectSsoDialog()
                     dev.valid7996.narcicgeteway.ui.NarcissusWebSignInDialog()
+                    dev.valid7996.narcicgeteway.ui.TunnelBearWebSignUpDialog()
+                    dev.valid7996.narcicgeteway.ui.ProtonWebAuthDialog()
                 }
             }
         }
@@ -433,6 +444,30 @@ class MainActivity : ComponentActivity() {
                 is StartPlanner.Plan.Ikev2 -> startIkev2(plan.remark, plan.profile)
                 is StartPlanner.Plan.NeedsNarcissusAuth -> {
                     dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                }
+                is StartPlanner.Plan.NeedsUrnetworkAuth -> {
+                    dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                }
+                is StartPlanner.Plan.NeedsTunnelBearAuth -> {
+                    dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                }
+                is StartPlanner.Plan.NeedsWindscribeAuth -> {
+                    dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.requestAuth(
                         profileId = plan.profileId,
                         serverName = plan.remark,
                         autoConnectAfterAuth = true,

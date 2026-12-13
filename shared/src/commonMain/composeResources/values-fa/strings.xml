@@ -3,6 +3,7 @@
 
     <string name="nav_home">خانه</string>
     <string name="nav_servers">سرورها</string>
+    <string name="nav_engines">موتورها</string>
 
     <string name="servers_count">%1$d سرور</string>
     <string name="servers_add">افزودن سرور</string>
@@ -14,7 +15,7 @@
     <string name="servers_add_manual">افزودن دستی (Xray)</string>
     <string name="servers_add_custom">کانفیگ سفارشی (JSON)</string>
     <string name="servers_imported">%1$d سرور اضافه شد</string>
-    <string name="servers_add_file">از فایل (.ovpn، .conf، .json)</string>
+    <string name="servers_add_file">از فایل (.ovpn، .ovpn.txt، .conf، .json)</string>
     <string name="ovpn_credentials_title">ورود OpenVPN</string>
     <string name="ovpn_credentials_body">%1$s نام کاربری و رمز عبور می‌خواهد.</string>
     <string name="ovpn_username">نام کاربری</string>
@@ -1081,18 +1082,8 @@
     <string name="mtu_vpn_active">VPN روشن است. اول قطع کنید و دوباره تلاش کنید.</string>
     <string name="mtu_not_measurable">این شبکه ICMP را فیلتر می‌کند و مسیر قابل اندازه‌گیری نبود. ۱۲۸۰ گزینهٔ امن است.</string>
     <string name="mtu_apply">اعمال %1$d</string>
-    <string name="connect_style_title">دکمهٔ اتصال</string>
-    <string name="connect_style_sub">شکل دکمهٔ اصلی در صفحهٔ خانه</string>
-    <string name="connect_style_pill">کلید</string>
-    <string name="connect_style_hero">ضربه روی هسته</string>
-    <string name="connect_style_ring">حلقه</string>
-    <string name="connect_style_bar">نوار</string>
-    <string name="connect_style_icon">آیکون</string>
-    <string name="connect_style_switch">کلید</string>
-    <string name="connect_style_swipe">کشیدنی</string>
     <string name="slide_to_connect">برای اتصال بکشید</string>
     <string name="slide_to_disconnect">برای قطع بکشید</string>
-    <string name="connect_style_hero_note">دکمهٔ جدا ندارد — خودِ هستهٔ Z وصل می‌کند.</string>
     <string name="theme_profile_title">تم‌های آماده</string>
     <string name="theme_profile_sub">یک ست رنگ آماده. بعدش هر رنگ را می‌توانید جدا تغییر دهید.</string>
     <string name="theme_profile_none">پیش‌فرض</string>
@@ -1274,9 +1265,6 @@
     <string name="onb_back">قبلی</string>
     <string name="onb_theme_title">روشن یا تیره؟</string>
     <string name="onb_theme_body">انتخاب کن Narcic Getway چطور دیده شود. هر وقت خواستی در تنظیمات عوضش کن.</string>
-    <string name="onb_preset_title">یک پوسته انتخاب کن</string>
-    <string name="onb_preset_body">یک ست رنگ آماده. بعداً همهٔ رنگ‌ها قابل تغییرند.</string>
-    <string name="onb_preset_stock">پیش‌فرض</string>
     <string name="onb_lang_title">زبان تو</string>
     <string name="onb_lang_body">کل برنامه همان لحظه عوض می‌شود.</string>
     <string name="onb_traffic_title">کارت‌های سرعت</string>
@@ -1331,16 +1319,6 @@
     <string name="monitor_heat_headroom">از فاصله تا حد throttle، به سنجش خود گوشی</string>
     <string name="monitor_heat_unavailable">این گوشی سطح حرارتی را به برنامه‌ها گزارش نمی‌دهد</string>
     <string name="monitor_battery_temp">دمای باتری</string>
-    <string name="transition_title">انیمیشن صفحه‌ها</string>
-    <string name="transition_sub">این‌که هر صفحه چطور به صفحه‌ی بعد تبدیل شود. بزن تا ببینی.</string>
-    <string name="transition_reduced">«کاهش حرکت» روشن است، پس صفحه‌ها هرچه اینجا انتخاب شود با محو ساده عوض می‌شوند.</string>
-    <string name="transition_fade">محو</string>
-    <string name="transition_slide">لغزش</string>
-    <string name="transition_push">هل دادن</string>
-    <string name="transition_depth">عمق</string>
-    <string name="transition_elastic">کشسان</string>
-    <string name="transition_curtain">پرده</string>
-    <string name="transition_flip">چرخش</string>
     <string name="monitor_cpu_of_phone">از کل توان این گوشی</string>
     <string name="monitor_battery">باتری</string>
     <string name="monitor_memory">حافظه‌ی برنامه</string>
@@ -1602,10 +1580,33 @@
     <string name="tools_backup_sub">پشتیبان‌گیری کامل از تنظیمات و سرورها و بازیابی سریع اطلاعات</string>
 
     
-    <string name="settings_animation_mode">حالت انیمیشن</string>
-    <string name="settings_anim_normal">حالت معمولی</string>
-    <string name="settings_anim_slow">حالت آهسته</string>
-    <string name="settings_anim_off">حالت خاموش (صرفه‌جویی باتری)</string>
+    <string name="settings_animation_mode">سطح انیمیشن و حرکت</string>
+    <string name="settings_anim_level_sub">کنترل فنرها، جابه‌جایی‌ها، ژست‌ها و پس‌زمینه متحرک</string>
+    <string name="settings_anim_normal">معمولی (فیزیک کامل و انیمه)</string>
+    <string name="settings_anim_medium">متعادل (بهینه، حداکثر ۱۵۰ms)</string>
+    <string name="settings_anim_off">خاموش (صرفه‌جویی باتری، ۰ms)</string>
+    <string name="settings_hero_custom_bg_title">تصویر پس‌زمینه اتصال</string>
+    <string name="settings_hero_custom_bg_pick">انتخاب تصویر از گالری</string>
+    <string name="settings_hero_custom_bg_reset">بازگشت به پس‌زمینه انیمیشن پیش‌فرض</string>
+    <string name="settings_hero_custom_bg_active">تصویر سفارشی گالری فعال است</string>
+    <string name="settings_hero_custom_bg_default">نمای پنجره انیمیشن روز و شب پیش‌فرض</string>
+    <string name="settings_connection_lines_title">خطوط دکمه اتصال</string>
+    <string name="settings_connection_lines_sub">نمایش خطوط عمودی و افقی پیرامون دکمه اتصال</string>
+    <string name="settings_cat_all">همه</string>
+    <string name="settings_cat_network">شبکه و VPN</string>
+    <string name="settings_cat_anticensorship">ضدفیلتر و سرویس‌ها</string>
+    <string name="settings_cat_appearance">ظاهر و کاربری</string>
+    <string name="settings_cat_system">ابزار و سیستم</string>
+    <string name="settings_search_empty">تنظیم مرتبطی پیدا نشد</string>
+    <string name="home_server_placeholder">برای انتخاب سرور بزنید</string>
+    <string name="home_exit_ip_label">آی‌پی خروجی و موقعیت</string>
+    <string name="home_ping_label">پینگ</string>
+    <string name="home_download_label">دانلود</string>
+    <string name="home_upload_label">آپلود</string>
+    <string name="home_status_ready">آماده اتصال</string>
+    <string name="home_status_connecting">در حال اتصال…</string>
+    <string name="home_status_connected">متصل</string>
+    <string name="home_status_stopping">در حال قطع…</string>
     <string name="settings_import_target_mode">حالت ایمپورت</string>
     <string name="settings_import_mode_ask">پرسش هنگام افزودن کانفیگ</string>
     <string name="settings_import_mode_sub">افزودن به سابسکرپشن شخصی</string>
@@ -1891,12 +1892,7 @@
     <string name="scanner_error_label">خطا</string>
     <string name="mhrv_ids_count">%1$d شناسه</string>
     <string name="mhrv_connection_error">خطا در اتصال</string>
-    <string name="theme_noir_name">Noir (سیاه و سفید)</string>
-    <string name="theme_blossom_name">Blossom (دخترونه صورتی)</string>
     <string name="theme_android8_name">کلاسیک اندروید ۸ (کم‌مصرف)</string>
-    <string name="onboarding_theme_noir_desc">مشکی مونوکروم دارک و مینیمال</string>
-    <string name="onboarding_theme_blossom_desc">صورتی و رز پاستلی دخترونه</string>
-    <string name="onboarding_theme_default_desc">سبز زمردی کلاسیک نارسیس</string>
     <string name="onboarding_dark_system_desc">هماهنگ با حالت تیره یا روشن تنظیمات گوشی شما</string>
     <string name="onboarding_dark_dark_desc">رنگ‌های تیره برای راحتی چشم و مصرف باتری کمتر</string>
     <string name="onboarding_dark_light_desc">رنگ‌های روشن برای دید واضح در نور روز</string>
@@ -2058,8 +2054,6 @@
     <string name="settings_admin_remember_body">Narcic Getway در هر اجرا یک‌بار رمز را می‌پرسد. با روشن کردن این گزینه روی این کامپیوتر دیگر نمی‌پرسد. این دسترسی فقط به ابزار تونل Narcic Getway داده می‌شود و بعد از هر به‌روزرسانی یک‌بار دیگر پرسیده می‌شود.</string>
     
     <string name="settings_admin_remember_failed">تغییر دسترسی مدیر انجام نشد</string>
-    
-    <string name="settings_hero_tagline">به سلیقهٔ خودت</string>
     
     <string name="settings_group_personal">شخصی‌سازی</string>
     
@@ -2247,189 +2241,11 @@
     
     <string name="action_clear">پاک کردن</string>
     
-    <string name="bento_slide_on">بکشید تا وصل شود</string>
-    
-    <string name="bento_slide_off">بکشید تا قطع شود</string>
-    
-    <string name="bento_slide_retry">بکشید تا دوباره امتحان شود</string>
-    
-    <string name="bento_tap_cancel">برای لغو بزنید</string>
-    
-    <string name="bento_search_settings">جستجوی تنظیمات</string>
-    
-    <string name="bento_all_settings">همه تنظیمات</string>
-    
-    <string name="bento_edit_tiles">ویرایش کاشی‌ها</string>
-    
-    <string name="bento_done">تمام</string>
-    
-    <string name="bento_edit_hint">کاشی را یک لحظه نگه دارید و هر جا خواستید بکشید؛ همان‌جا که رها کنید می‌نشیند. دکمهٔ گوشه اندازه‌اش را عوض می‌کند.</string>
-    
-    <string name="bento_add_tile">افزودن کاشی</string>
-    
-    <string name="bento_add_tile_empty">همه کاشی‌ها روی صفحه هستند</string>
-    
-    <string name="bento_reset">بازنشانی</string>
-    
-    <string name="bento_hide_tile">پنهان کردن %1$s</string>
-    
-    <string name="bento_resize_tile">تغییر اندازه %1$s</string>
-    
-    <string name="bento_size_small">کوچک</string>
-    
-    <string name="bento_size_wide">پهن</string>
-    
-    <string name="bento_size_tall">بلند</string>
-    
-    <string name="bento_hidden_title">کاشی‌های پنهان</string>
-    
-    <string name="bento_no_results">تنظیمی پیدا نشد</string>
-    
     <string name="bento_move_earlier">جابه‌جایی به قبل</string>
     
     <string name="bento_move_later">جابه‌جایی به بعد</string>
     
-    <string name="bento_current_server">سرور فعلی</string>
-    
-    <string name="bento_connected_for">مدت اتصال</string>
-    
-    <string name="bento_data_session">حجم این اتصال</string>
-    
-    <string name="bento_fastest">سریع‌ترین سرورها</string>
-    
-    <string name="bento_no_server">هنوز سروری نیست</string>
-    
-    <string name="bento_no_server_hint">بزنید تا سروری اضافه یا انتخاب کنید</string>
-    
-    <string name="bento_sub_meta">%1$d سرور</string>
-    
-    <string name="bento_updated_now">همین حالا به‌روز شد</string>
-    
-    <string name="bento_updated_minutes">%1$d دقیقه پیش به‌روز شد</string>
-    
-    <string name="bento_updated_hours">%1$d ساعت پیش به‌روز شد</string>
-    
-    <string name="bento_updated_days">%1$d روز پیش به‌روز شد</string>
-    
-    <string name="bento_group_look">ظاهر بنتو</string>
-    
-    <string name="bento_palette_title">پالت رنگ</string>
-    
-    <string name="bento_palette_brand">ZedLime</string>
-    
-    <string name="bento_palette_accent">رنگ تأکیدی</string>
-    
-    <string name="bento_palette_pastel">پاستلی</string>
-    
-    <string name="bento_palette_vivid">پررنگ</string>
-    
-    <string name="bento_palette_mono">تک‌رنگ</string>
-    
-    <string name="bento_corners_title">گوشه‌ها</string>
-    
-    <string name="bento_corners_leaf">برگی</string>
-    
-    <string name="bento_corners_round">گرد</string>
-    
-    <string name="bento_corners_soft">ملایم</string>
-    
-    <string name="bento_title_title">عنوان صفحه‌ها</string>
-    
-    <string name="bento_title_huge">خیلی بزرگ</string>
-    
-    <string name="bento_title_large">بزرگ</string>
-    
-    <string name="bento_title_compact">جمع‌وجور</string>
-    
-    <string name="bento_density_title">فاصله‌ها</string>
-    
-    <string name="bento_density_comfortable">جادار</string>
-    
-    <string name="bento_density_compact">جمع‌وجور</string>
-    
-    <string name="bento_motifs">نقش شکل‌ها</string>
-    
-    <string name="bento_motifs_sum">شکل‌های بزرگ و کم‌رنگ پشت کاشی‌ها و کارت‌ها</string>
-    
-    <string name="bento_playful">لمس بازیگوش</string>
-    
-    <string name="bento_playful_sum">کاشی‌ها موقع لمس فشرده می‌شوند و نشان‌ها می‌چرخند</string>
-    
-    <string name="bento_group_board">صفحه تنظیمات</string>
-    
-    <string name="bento_indexes">شماره کاشی‌ها</string>
-    
-    <string name="bento_indexes_sum">نمایش ۰۱، ۰۲… روی کاشی‌ها و سرصفحه‌ها</string>
-    
-    <string name="bento_live_tiles">خلاصه زنده</string>
-    
-    <string name="bento_live_tiles_sum">کاشی‌ها مقدار فعلی، مثل MTU یا DNS، را نشان می‌دهند</string>
-    
-    <string name="bento_reset_tiles">بازنشانی چیدمان کاشی‌ها</string>
-    
-    <string name="bento_group_dock">نوار ناوبری</string>
-    
-    <string name="bento_dock_labels_title">برچسب‌ها</string>
-    
-    <string name="bento_dock_labels_active">فقط فعلی</string>
-    
-    <string name="bento_dock_labels_always">همیشه</string>
-    
-    <string name="bento_dock_labels_never">هیچ‌وقت</string>
-    
-    <string name="bento_dock_autohide">پنهان هنگام پیمایش</string>
-    
-    <string name="bento_dock_autohide_sum">با پیمایش به پایین کنار می‌رود و با پیمایش به بالا برمی‌گردد</string>
-    
-    <string name="bento_group_home">صفحه اصلی</string>
-    
-    <string name="bento_connect_title">کنترل اتصال</string>
-    
-    <string name="bento_connect_slide">کشیدن</string>
-    
-    <string name="bento_connect_button">دکمه</string>
-    
-    <string name="bento_wave">موج روی نوار</string>
-    
-    <string name="bento_wave_sum">فقط هنگام اتصال حرکت می‌کند</string>
-    
-    <string name="bento_home_speed">کاشی‌های سرعت</string>
-    
-    <string name="bento_home_session">کاشی‌های اتصال</string>
-    
-    <string name="bento_home_quick">سریع‌ترین سرورها</string>
-    
-    <string name="bento_home_chips">میانبرها</string>
-    
-    <string name="bento_reset_look">بازنشانی ظاهر بنتو</string>
-    
     <string name="home_design_bento">بنتو</string>
-    
-    <string name="bento_search_servers">جستجوی سرورها</string>
-    
-    <string name="bento_live_mode_vpn">حالت VPN</string>
-    
-    <string name="bento_live_mode_proxy">فقط پروکسی</string>
-    
-    <string name="bento_live_mode_system">پروکسی سیستم</string>
-    
-    <string name="bento_live_vpn">MTU %1$d · %2$s</string>
-    
-    <string name="bento_live_kill">کیل‌سوییچ روشن</string>
-    
-    <string name="bento_live_rules">%1$d قانون</string>
-    
-    <string name="bento_detect_location_title">نمایش موقعیت سرورها</string>
-    
-    <string name="bento_detect_location_sum">هنگام تست، کشور هر سرور پیدا می‌شود و پرچمش در فهرست سرورها نشان داده می‌شود. آدرس سرورها به یک سرویس جستجو فرستاده می‌شود.</string>
-    
-    <string name="bento_net_change_title">ساخت دوباره هنگام تغییر شبکه</string>
-    
-    <string name="bento_net_change_sum">با جابه‌جایی بین وای‌فای و دیتا، تونل هم جابه‌جا می‌شود تا WireGuard و Hysteria قطع نشوند.</string>
-    
-    <string name="bento_proxy_auth_title">رمز روی پروکسی محلی</string>
-    
-    <string name="bento_proxy_auth_sum">برنامه‌های دیگر گوشی نمی‌توانند از پورت SOCKS تونل استفاده کنند و با آن VPN را لو بدهند. حالت فقط پروکسی تغییری نمی‌کند.</string>
     
     <string name="sb_snell_psk">کلید PSK</string>
     
@@ -2492,24 +2308,6 @@
     <string name="scale_apply">اعمال</string>
     
     <string name="scale_note">کارت‌ها، دکمه‌ها، آیکون‌ها و متن با هم بزرگ یا کوچک می‌شوند. هر عددی از %1$s تا %2$s. «اندازهٔ متن» بالا هم جداگانه اعمال می‌شود.</string>
-    
-    <string name="bento_connect_morph">شکل‌دار</string>
-    
-    <string name="bento_connect_rail">کلید</string>
-    
-    <string name="bento_connect_hold">نگه‌داشتن</string>
-    
-    <string name="bento_connect_tile">کاشی بزرگ</string>
-    
-    <string name="bento_tap_connect">بزنید تا وصل شود</string>
-    
-    <string name="bento_tap_disconnect">بزنید تا قطع شود</string>
-    
-    <string name="bento_hold_connect">نگه دارید تا وصل شود</string>
-    
-    <string name="bento_hold_disconnect">نگه دارید تا قطع شود</string>
-    
-    <string name="bento_hold_note">زودتر رها کنید، لغو می‌شود</string>
     
     <string name="notif_style_title">ظاهر نوتیفیکیشن</string>
     
@@ -2758,20 +2556,6 @@
     <string name="ipd_ipv6_off">ندارد</string>
     
     <string name="manual_edit_title">ویرایش سرور</string>
-    
-    <string name="bento_palette_citrus">سیتروس</string>
-    
-    <string name="bento_palette_matcha">ماچا</string>
-    
-    <string name="bento_palette_neon">نئون</string>
-    
-    <string name="bento_palette_pistachio">پسته‌ای</string>
-    
-    <string name="bento_palette_ocean">اقیانوس</string>
-    
-    <string name="bento_palette_sunset">غروب</string>
-    
-    <string name="bento_palette_berry">توت</string>
 
 
     <!-- Settings Tiles & Pages -->
@@ -2817,40 +2601,13 @@
     <string name="tile_about_sub">نسخه %s • ارتباط با کانال و توسعه‌دهندگان</string>
 
     <!-- Appearance Switches & Colors -->
-    <string name="pref_always_show_dashboard">نمایش دائمی کادرهای داشبورد صفحه اصلی</string>
-    <string name="pref_always_show_dashboard_sub">حتی در زمان قطع اتصال، کادرهای آمار، ترافیک و مسیر روی صفحه اصلی باز بمانند</string>
     <string name="pref_traffic_above_hero">آوردن کادر ترافیک به بالای صفحه اصلی</string>
     <string name="pref_traffic_above_hero_sub">نمایش آمار دانلود و آپلود بالای نشانگر وضعیت اتصال</string>
     <string name="pref_advanced_color_customization">🎨 شخصی‌سازی پیشرفته رنگ‌ها</string>
     <string name="pref_custom_tag">شخصی</string>
     <string name="pref_collapse_palette">برای بستن پالت کلیک کنید</string>
-    <string name="pref_color_fine_tune">تغییر جزئی رنگ تک‌تک اجزا (۳۲ رنگ با فیلتر)</string>
-    <string name="pref_color_text_title">رنگ متن و عنوان‌ها</string>
-    <string name="pref_color_text_sub">انتخاب رنگ اصلی متون از میان ۳۲ رنگ نئونی با فیلتر</string>
-    <string name="pref_color_connect_title">رنگ دکمه اتصال</string>
-    <string name="pref_color_connect_sub">شخصی‌سازی رنگ دکمه اتصال امن</string>
-    <string name="pref_color_nav_active_title">رنگ تب فعال نوار ناوبری</string>
-    <string name="pref_color_nav_active_sub">رنگ آیکون و کپسول فعال در نوار پایین</string>
-    <string name="pref_color_nav_bg_title">رنگ پس‌زمینه نوار ناوبری</string>
-    <string name="pref_color_nav_bg_sub">رنگ شیشه‌ای داک نوار ناوبری پایین</string>
-    <string name="pref_color_nav_border_title">رنگ حاشیه نوار ناوبری</string>
-    <string name="pref_color_nav_border_sub">خط درخشان و حاشیه نوار پایین صفحه</string>
-    <string name="pref_color_server_border_title">رنگ کادر سرورها</string>
-    <string name="pref_color_server_border_sub">شخصی‌سازی حاشیه کارت‌های سرور</string>
-    <string name="pref_color_server_water_title">رنگ موج آب داخل کادر سرورها</string>
-    <string name="pref_color_server_water_sub">تغییر رنگ طرح موج آب در کارت سرور</string>
-    <string name="pref_color_server_bg_title">رنگ زمینه کارت‌های سرور</string>
-    <string name="pref_color_server_bg_sub">انتخاب رنگ پس‌زمینه کارت‌های سرور</string>
-    <string name="pref_color_dash_border_title">رنگ کادر داشبورد اتصال</string>
-    <string name="pref_color_dash_border_sub">حاشیه و درخشش کادر داشبورد صفحه اصلی</string>
-    <string name="pref_color_dash_bg_title">رنگ زمینه داشبورد اتصال</string>
-    <string name="pref_color_dash_bg_sub">رنگ پس‌زمینه کادرهای داشبورد صفحه اصلی</string>
-    <string name="pref_color_dash_text_title">رنگ متن داشبورد اتصال</string>
-    <string name="pref_color_dash_text_sub">رنگ نوشته‌ها و آمار سرعت و حجم در داشبورد</string>
 
     <!-- Appearance Pickers -->
-    <string name="appearance_master_themes_title">طراحی‌های جامع برگزیده</string>
-    <string name="appearance_master_themes_sub">ترکیب رنگ، فونت و استایل‌های آماده متناسب با حال‌وهوای مختلف</string>
     <string name="appearance_traffic_styles_title">سبک کارت‌های ترافیک (۸ سبک)</string>
     <string name="appearance_traffic_styles_sub">سبک نمایش سرعت و حجم مصرفی را شخصی‌سازی کنید</string>
     <string name="traffic_style_cards_title">کارت‌های دوگانه</string>
@@ -3024,4 +2781,28 @@
     <string name="tile_firefox_vpn_title">Firefox VPN (نرسیسوس)</string>
     <string name="tile_firefox_vpn_sub">مدیریت پروفایل حساب فایرفاکس، سهمیه و تنظیمات Relay / HTTP3</string>
     <string name="firefox_vpn_settings_subtitle">مدیریت پروفایل‌های حساب Firefox، سهمیه و تنظیمات اتصال Narcissus</string>
+    <string name="tile_urnetwork_title">URnetwork</string>
+    <string name="tile_urnetwork_sub">حساب رایگان، ۳۰ گیگ در روز، مکان و مصرف</string>
+    <string name="urnetwork_settings_subtitle">حساب URnetwork، سهمیه روزانه و مکان خروج</string>
+    <string name="tile_tunnelbear_title">TunnelBear (OpenVPN)</string>
+    <string name="tile_tunnelbear_sub">افزودن پروفایل حساب، ساخت حساب و تنظیمات اتصال TCP 7011</string>
+    <string name="tunnelbear_settings_subtitle">افزودن پروفایل حساب TunnelBear، احراز هویت و حالت ضدفیلتر TCP 7011</string>
+    <string name="tunnelbear_profile_add_title">پروفایل حساب TunnelBear</string>
+    <string name="tunnelbear_add_sub">افزودن یا ساخت حساب کاربری برای فعال‌سازی ۴۷ کانفیگ TunnelBear</string>
+    <string name="home_brand_title">نارسیس</string>
+    <string name="home_change_server">تغییر</string>
+    <string name="home_server_ping_title">پینگ سرور</string>
+    <string name="home_ping_test_btn">تست</string>
+    <string name="home_ip_disconnected">اتصال برقرار نیست</string>
+    <string name="home_ip_loading">در حال دریافت IP…</string>
+    <string name="home_ip_copied">کپی شد: %1$s</string>
+    <string name="servers_header_summary">%1$d سرور · %2$d گروه</string>
+    <string name="servers_add_short">افزودن</string>
+    <string name="auto_select_title_clean">انتخاب هوشمند خودکار (سریع‌ترین)</string>
+    <string name="auto_select_fastest_sub">%1$d سرور · سریع‌ترین: %2$s (%3$d ms)</string>
+    <string name="auto_select_count_sub">%1$d سرور</string>
+    <string name="server_locked_sub_label">سرور اشتراک قفل‌شده</string>
+    <string name="servers_view_list">نمای ۱ ستونه</string>
+    <string name="servers_view_grid">نمای ۲ ستونه</string>
+    <string name="tor_webtunnel_name">تور + وب تانل</string>
 </resources>

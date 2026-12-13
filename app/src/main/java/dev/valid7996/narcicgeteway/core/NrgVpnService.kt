@@ -14,6 +14,7 @@ import dev.valid7996.narcicgeteway.domain.config.AetherProfile
 import dev.amirzr.flutter_v2ray_client.v2ray.core.HevTunCore
 import dev.valid7996.narcicgeteway.R
 import dev.valid7996.narcicgeteway.data.settings.SettingsRepository
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.SniSpoofConfig
 import dev.valid7996.narcicgeteway.domain.config.SniSpoofProfile
@@ -78,7 +79,15 @@ private var bentoCard: Boolean = false
     private var rstaHeld = false
     private var openConnect: OpenConnectController? = null
     private var sstp: dev.valid7996.narcicgeteway.core.sstp.SstpController? = null
+    private var softEther: dev.valid7996.narcicgeteway.core.softether.SoftEtherController? = null
     private var narcissus: NarcissusController? = null
+    private var urnetwork: UrnetworkController? = null
+    private var geph: GephController? = null
+    private var warp: WarpController? = null
+    private var goleNarges: GoleNargesController? = null
+    @Volatile private var tunnelBearRelay: dev.valid7996.narcicgeteway.domain.tunnelbear.OpenVpnSplitRelay? = null
+    @Volatile private var protonRelay: dev.valid7996.narcicgeteway.domain.proton.ProtonRelayHandle? = null
+    @Volatile private var argoKeepaliveJob: kotlinx.coroutines.Job? = null
     private var singBox: SingBoxEngine? = null
 
     private var singBoxLastUp = 0L
@@ -130,6 +139,7 @@ private var bentoCard: Boolean = false
         XrayController.warmUp(this)
         XrayController.onCoreShutdown = { onTunnelFailed(null) }
         FrontCore.onLost = { onTunnelFailed(null) }
+        dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbe.socketProtector = { sock -> protect(sock) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -175,7 +185,7 @@ private var bentoCard: Boolean = false
                 startInForeground(connectingNotification())
                 scope.launch {
                     startLock.withLock {
-                        if (tun != null) stopEngines()
+                        if (tun != null || urnetwork != null || geph != null || warp != null || goleNarges != null || protonRelay != null) stopEngines()
                         startTunnel(config, socksPort, kind)
                     }
                 }
@@ -228,7 +238,73 @@ private var bentoCard: Boolean = false
                         autoConnectAfterAuth = true,
                         reason = plan.reason,
                     )
-                    VpnManager.onError("ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید")
+                    VpnManager.onError(
+                        trRuntime(
+                            en = "Create and authenticate a Firefox VPN profile first",
+                            fa = "ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید",
+                            ar = "أنشئ ملف Firefox VPN وصادق عليه أولًا",
+                            es = "Crea y autentica un perfil de Firefox VPN primero",
+                            ru = "Сначала создайте и авторизуйте профиль Firefox VPN",
+                            zh = "请先创建并认证 Firefox VPN 配置",
+                        ),
+                    )
+                    stopEverything()
+                }
+                is StartPlanner.Plan.NeedsUrnetworkAuth -> {
+                    dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                    VpnManager.onError(
+                        trRuntime(
+                            en = "Create or sign in to a URnetwork account first",
+                            fa = "ابتدا حساب URnetwork را بسازید و وارد شوید",
+                            ar = "أنشئ حساب URnetwork أو سجّل الدخول أولًا",
+                            es = "Crea o inicia sesión en una cuenta URnetwork primero",
+                            ru = "Сначала создайте или войдите в аккаунт URnetwork",
+                            zh = "请先创建并登录 URnetwork 账号",
+                        ),
+                    )
+                    stopEverything()
+                }
+                is StartPlanner.Plan.NeedsTunnelBearAuth -> {
+                    dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                    VpnManager.onError(
+                        trRuntime(
+                            en = "Enter your TunnelBear username and password first",
+                            fa = "ابتدا نام کاربری و رمز TunnelBear را وارد کنید",
+                            ar = "أدخل اسم مستخدم TunnelBear وكلمة المرور أولًا",
+                            es = "Ingresa primero tu usuario y contraseña de TunnelBear",
+                            ru = "Сначала введите логин и пароль TunnelBear",
+                            zh = "请先输入 TunnelBear 用户名和密码",
+                        ),
+                    )
+                    stopEverything()
+                }
+                is StartPlanner.Plan.NeedsWindscribeAuth -> {
+                    dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                    VpnManager.onError(
+                        trRuntime(
+                            en = "Sign in to your Windscribe account first",
+                            fa = "ابتدا وارد حساب Windscribe شوید",
+                            ar = "سجّل الدخول إلى حساب Windscribe أولًا",
+                            es = "Inicia sesión en tu cuenta de Windscribe primero",
+                            ru = "Сначала войдите в аккаунт Windscribe",
+                            zh = "请先登录 Windscribe 账号",
+                        ),
+                    )
                     stopEverything()
                 }
                 is StartPlanner.Plan.Failure -> {
@@ -257,7 +333,16 @@ private var bentoCard: Boolean = false
         hevRwTimeout = settings.hevTunRwTimeout
 
         if (proxyOnly) {
-            if (kind == VpnManager.KIND_XRAY) { startProxyOnly(configJson, socksPort); return }
+            if (kind == VpnManager.KIND_XRAY || kind == VpnManager.KIND_ARGO) {
+                startProxyOnly(configJson, socksPort)
+                if (kind == VpnManager.KIND_ARGO) startArgoKeepaliveLoop(socksPort)
+                return
+            }
+            if (kind == VpnManager.KIND_PROTON) {
+                val prepared = prepareProtonRuntimeConfig(configJson) ?: return
+                startProxyOnly(prepared, socksPort)
+                return
+            }
             if (kind in StartPlanner.PROXY_ENGINES) { startEngineProxyOnly(configJson, settings); return }
             proxyOnly = false
         }
@@ -266,7 +351,11 @@ private var bentoCard: Boolean = false
 
         if (kind == VpnManager.KIND_SSTP) { startSstp(configJson, settings); return }
 
+        if (kind == VpnManager.KIND_SOFTETHER) { startSoftEther(configJson, settings); return }
+
         if (kind == VpnManager.KIND_SINGBOX) { startSingBox(configJson, settings); return }
+
+        if (kind == VpnManager.KIND_URNW) { startUrnetworkBeforeTun(configJson, settings); return }
 
         val dnsInChain = kind == VpnManager.KIND_DNS_TUNNEL || kind == VpnManager.KIND_MASTERDNS ||
             kind == VpnManager.KIND_WHITEDNS ||
@@ -290,37 +379,7 @@ private var bentoCard: Boolean = false
         }
 
         sniSpoofEdge = spoofBypassIp
-        val descriptor = try {
-            Builder().apply {
-                setSession(remark.ifBlank { "Narcic Getway" })
-                setMtu(tunMtu)
-
-                addAddress(iface.ipv4Router, 30)
-                if (settings.enableIpv6) addAddress(iface.ipv6Router, 126)
-                addLanAwareRoutes(bypassLan, settings.enableIpv6, excludeIp = spoofBypassIp)
-                applyAppRules(settings)
-
-                if (kind == VpnManager.KIND_XRAY) {
-                    val vpnDns = if (settings.localDnsEnabled) emptyList()
-                    else vpnDnsServers(settings.vpnDns, settings.enableIpv6)
-                    if (vpnDns.isNotEmpty()) vpnDns.forEach { runCatching { addDnsServer(it) } }
-                    else addDnsServersFrom(configJson)
-                } else {
-                    val primary = if (settings.remoteDnsMode == "custom") {
-                        settings.remoteDnsPrimary.ifBlank { "8.8.8.8" }
-                    } else "8.8.8.8"
-                    val fallback = if (settings.remoteDnsMode == "custom") {
-                        settings.remoteDnsFallback.ifBlank { "1.1.1.1" }
-                    } else "1.1.1.1"
-                    runCatching { addDnsServer(primary) }
-                    runCatching { addDnsServer(fallback) }
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setMetered(false)
-            }.establish()
-        } catch (e: Exception) {
-            Log.e(TAG, "establish failed", e)
-            null
-        }
+        val descriptor = buildTunDescriptor(configJson, settings, kind, tunMtu, bypassLan, spoofBypassIp)
         if (descriptor == null) {
             VpnManager.onError(getString(R.string.engine_no_interface))
             stopEverything()
@@ -335,6 +394,9 @@ private var bentoCard: Boolean = false
             VpnManager.KIND_PSIPHON -> startPsiphon(configJson, descriptor, tunMtu)
             VpnManager.KIND_AETHER -> startAether(configJson, descriptor, tunMtu)
             VpnManager.KIND_NARCISSUS -> startNarcissus(configJson, descriptor, tunMtu)
+            VpnManager.KIND_GEPH -> startGeph(configJson, descriptor, tunMtu)
+            VpnManager.KIND_WARP -> startWarp(configJson, descriptor, tunMtu)
+            VpnManager.KIND_GOLE_NARGES -> startGoleNarges(configJson, descriptor, tunMtu)
             VpnManager.KIND_DNS_TUNNEL -> startDnsTunnel(configJson, descriptor, tunMtu, settings)
             VpnManager.KIND_MASTERDNS -> startMasterDns(configJson, descriptor, tunMtu, settings)
             VpnManager.KIND_WHITEDNS -> startWhiteDns(configJson, descriptor, tunMtu, settings)
@@ -342,6 +404,14 @@ private var bentoCard: Boolean = false
             VpnManager.KIND_TOR -> startTor(settings, descriptor, tunMtu)
             VpnManager.KIND_SSH -> startSsh(configJson, descriptor, tunMtu, settings)
             VpnManager.KIND_SNISPOOF -> startSniSpoof(configJson, socksPort, descriptor, tunMtu)
+            VpnManager.KIND_PROTON -> {
+                val prepared = prepareProtonRuntimeConfig(configJson) ?: return
+                startXray(prepared, socksPort, descriptor, tunMtu)
+            }
+            VpnManager.KIND_ARGO -> {
+                startXray(configJson, socksPort, descriptor, tunMtu)
+                startArgoKeepaliveLoop(socksPort)
+            }
             VpnManager.KIND_CROSS_CHAIN -> startCrossChain(configJson, descriptor, tunMtu, settings)
             else -> startXray(configJson, socksPort, descriptor, tunMtu)
         }
@@ -892,6 +962,35 @@ private var bentoCard: Boolean = false
         if (!controller.start()) stopEverything()
     }
 
+    private fun startSoftEther(configJson: String, appSettings: AppSettings) {
+        VpnManager.setActiveKind(kind)
+        advance(VpnNotifications.Stage.Engine)
+        val profile = try {
+            kotlinx.serialization.json.Json.decodeFromString(
+                dev.valid7996.narcicgeteway.domain.softether.SoftEtherProfile.serializer(),
+                configJson,
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "bad SoftEther config", e)
+            VpnManager.onError("Invalid SoftEther config: ${e.message}")
+            stopEverything(); return
+        }
+        val controller = dev.valid7996.narcicgeteway.core.softether.SoftEtherController(
+            service = this,
+            profile = profile,
+            configureBuilder = { b -> b.applyAppRules(appSettings, selfInTunnel = true) },
+            fallbackDns = appSettings.vpnDns.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() },
+            userMtu = appSettings.vpnMtu,
+            onUp = {
+                advance(VpnNotifications.Stage.Tunnel)
+                finishConnected()
+            },
+            onDown = { reason -> onTunnelFailed(reason) },
+        )
+        softEther = controller
+        if (!controller.start()) stopEverything()
+    }
+
     private fun startSingBox(configJson: String, appSettings: AppSettings) {
         VpnManager.setActiveKind(kind)
         advance(VpnNotifications.Stage.Engine)
@@ -956,6 +1055,10 @@ private var bentoCard: Boolean = false
             VpnManager.KIND_TOR -> startTor(settings, null, mtu)
             VpnManager.KIND_SSH -> startSsh(configJson, null, mtu, settings)
             VpnManager.KIND_NARCISSUS -> startNarcissus(configJson, null, mtu)
+            VpnManager.KIND_URNW -> startUrnetworkCore(configJson, mtu, openTun = null)
+            VpnManager.KIND_GEPH -> startGeph(configJson, null, mtu)
+            VpnManager.KIND_WARP -> startWarp(configJson, null, mtu)
+            VpnManager.KIND_GOLE_NARGES -> startGoleNarges(configJson, null, mtu)
         }
     }
 
@@ -1008,11 +1111,86 @@ private var bentoCard: Boolean = false
         finishConnected()
     }
 
+    private fun prepareTunnelBearRuntimeConfig(configJson: String): String {
+        val tbPrepared = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearSessionHelper.prepareSession(
+            xrayConfigJson = configJson,
+            protectSocket = { sock -> protect(sock) },
+        )
+        if (tbPrepared.relay != null) {
+            runCatching { tunnelBearRelay?.close() }
+            tunnelBearRelay = tbPrepared.relay
+        }
+        return tbPrepared.configJson
+    }
+
+    private fun prepareProtonRuntimeConfig(configJson: String, carrierPort: Int? = null): String? {
+        return try {
+            val wrapper = JSONObject(configJson)
+            val protonRaw = wrapper.getJSONObject("proton").toString()
+            val xrayRaw = wrapper.getJSONObject("xray").toString()
+            val profile = kotlinx.serialization.json.Json {
+                ignoreUnknownKeys = true
+                isLenient = true
+            }.decodeFromString(
+                dev.valid7996.narcicgeteway.domain.proton.ProtonProfile.serializer(),
+                protonRaw,
+            )
+            runCatching { protonRelay?.close() }
+            protonRelay = null
+            val relay = dev.valid7996.narcicgeteway.domain.proton.ProtonStealthRelay(
+                proton = profile,
+                mode = dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.settings.value.transportMode,
+                socksProxyPort = carrierPort,
+                carrierOnly = carrierPort != null,
+                protectUdp = { sock -> protect(sock) },
+                protectTcp = { sock -> protect(sock) },
+            )
+            protonRelay = relay
+            val sentinel = "127.0.0.1:${StartPlanner.PROTON_RELAY_SENTINEL_PORT}"
+            val replaced = xrayRaw.contains(sentinel)
+            Log.i(TAG, "Proton relay udp=${relay.localUdpPort} carrier=${carrierPort ?: "direct"} sentinelReplaced=$replaced")
+            xrayRaw.replace(sentinel, "127.0.0.1:${relay.localUdpPort}")
+        } catch (e: Exception) {
+            Log.e(TAG, "Proton Stealth relay startup failed", e)
+            val internalErr = trRuntime(
+                en = "internal error",
+                fa = "خطای داخلی",
+                ar = "خطأ داخلي",
+                es = "error interno",
+                ru = "внутренняя ошибка",
+                zh = "内部错误",
+            )
+            VpnManager.onError(
+                trRuntime(
+                    en = "Failed to start Proton Stealth tunnel: ${e.message ?: internalErr}",
+                    fa = "راه‌اندازی تونل Stealth Proton ناموفق بود: ${e.message ?: internalErr}",
+                    ar = "فشل تشغيل نفق Stealth Proton: ${e.message ?: internalErr}",
+                    es = "No se pudo iniciar el túnel Stealth de Proton: ${e.message ?: internalErr}",
+                    ru = "Не удалось запустить туннель Proton Stealth: ${e.message ?: internalErr}",
+                    zh = "启动 Proton Stealth 隧道失败：${e.message ?: internalErr}",
+                ),
+            )
+            stopEverything()
+            null
+        }
+    }
+
+    private fun startArgoKeepaliveLoop(socksPort: Int) {
+        argoKeepaliveJob?.cancel()
+        argoKeepaliveJob = scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(10L * 60_000L)
+                dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.sendKeepaliveAction?.invoke(socksPort)
+            }
+        }
+    }
+
     private fun startProxyOnly(configJson: String, socksPort: Int) {
         killSwitchEnabled = false
         VpnManager.setActiveKind(kind)
         advance(VpnNotifications.Stage.Engine)
-        if (!XrayController.start(ported(configJson, socksPort))) {
+        val effectiveConfig = prepareTunnelBearRuntimeConfig(ported(configJson, socksPort))
+        if (!XrayController.start(effectiveConfig)) {
             VpnManager.onError(coreStartError())
             stopEverything()
             return
@@ -1048,6 +1226,7 @@ private var bentoCard: Boolean = false
                 xrayObj.toString()
             }.getOrDefault(configJson)
         }
+        effectiveConfig = prepareTunnelBearRuntimeConfig(effectiveConfig)
         val tunFd = if (useHevTun) 0 else descriptor.fd
         if (!XrayController.start(effectiveConfig, tunFd)) {
             VpnManager.onError(coreStartError())
@@ -1208,6 +1387,148 @@ private var bentoCard: Boolean = false
         if (!controller.start()) stopEverything()
     }
 
+    private fun startGeph(configJson: String, descriptor: ParcelFileDescriptor?, tunMtu: Int) {
+        val bridged = java.util.concurrent.atomic.AtomicBoolean(false)
+        val controller = GephController(
+            context = this,
+            profileJson = configJson,
+            onEstablished = { port ->
+                if (bridged.compareAndSet(false, true)) {
+                    bridgeEngine(descriptor, port, tunMtu)
+                }
+            },
+            onStopped = { reason ->
+                onTunnelFailed(reason)
+            },
+        )
+        geph = controller
+        if (!controller.start()) stopEverything()
+    }
+
+    private fun startWarp(configJson: String, descriptor: ParcelFileDescriptor?, tunMtu: Int) {
+        val bridged = java.util.concurrent.atomic.AtomicBoolean(false)
+        val controller = WarpController(
+            service = this,
+            profileJson = configJson,
+            onEstablished = { port ->
+                if (bridged.compareAndSet(false, true)) {
+                    bridgeEngine(descriptor, port, tunMtu)
+                }
+            },
+            onStopped = { reason ->
+                onTunnelFailed(reason)
+            },
+        )
+        warp = controller
+        if (!controller.start()) stopEverything()
+    }
+
+    private fun startGoleNarges(configJson: String, descriptor: ParcelFileDescriptor?, tunMtu: Int) {
+        val bridged = java.util.concurrent.atomic.AtomicBoolean(false)
+        val controller = GoleNargesController(
+            context = this,
+            profileJson = configJson,
+            onEstablished = { port ->
+                if (bridged.compareAndSet(false, true)) {
+                    bridgeEngine(descriptor, port, tunMtu)
+                }
+            },
+            onStopped = { reason ->
+                onTunnelFailed(reason)
+            },
+        )
+        goleNarges = controller
+        if (!controller.start()) stopEverything()
+    }
+
+    private fun buildTunDescriptor(
+        configJson: String,
+        settings: AppSettings,
+        kind: String,
+        tunMtu: Int,
+        bypassLan: Boolean,
+        spoofBypassIp: String? = null,
+    ): ParcelFileDescriptor? {
+        val iface = settings.vpnInterfaceAddress
+        return try {
+            Builder().apply {
+                setSession(remark.ifBlank { "Narcic Getway" })
+                setMtu(tunMtu)
+
+                addAddress(iface.ipv4Router, 30)
+                if (settings.enableIpv6) addAddress(iface.ipv6Router, 126)
+                addLanAwareRoutes(bypassLan, settings.enableIpv6, excludeIp = spoofBypassIp)
+                applyAppRules(settings)
+
+                if (kind == VpnManager.KIND_XRAY) {
+                    val vpnDns = if (settings.localDnsEnabled) emptyList()
+                    else vpnDnsServers(settings.vpnDns, settings.enableIpv6)
+                    if (vpnDns.isNotEmpty()) vpnDns.forEach { runCatching { addDnsServer(it) } }
+                    else addDnsServersFrom(configJson)
+                } else {
+                    val primary = if (settings.remoteDnsMode == "custom") {
+                        settings.remoteDnsPrimary.ifBlank { "8.8.8.8" }
+                    } else "8.8.8.8"
+                    val fallback = if (settings.remoteDnsMode == "custom") {
+                        settings.remoteDnsFallback.ifBlank { "1.1.1.1" }
+                    } else "1.1.1.1"
+                    runCatching { addDnsServer(primary) }
+                    runCatching { addDnsServer(fallback) }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setMetered(false)
+            }.establish()
+        } catch (e: Exception) {
+            Log.e(TAG, "establish failed", e)
+            null
+        }
+    }
+
+    private fun startUrnetworkBeforeTun(configJson: String, settings: AppSettings) {
+        val tunMtu = settings.vpnMtu.coerceIn(1000, 9000)
+        val bypassLan = shouldBypassLan(settings, configJson, VpnManager.KIND_URNW)
+        VpnManager.setActiveKind(VpnManager.KIND_URNW)
+        advance(VpnNotifications.Stage.Engine)
+        startUrnetworkCore(configJson, tunMtu) {
+            if (userStop) null
+            else buildTunDescriptor(configJson, settings, VpnManager.KIND_URNW, tunMtu, bypassLan)
+        }
+    }
+
+    private fun startUrnetworkCore(
+        configJson: String,
+        tunMtu: Int,
+        openTun: (() -> ParcelFileDescriptor?)?,
+    ) {
+        val bridged = java.util.concurrent.atomic.AtomicBoolean(false)
+        val controller = UrnetworkController(
+            context = this,
+            profileJson = configJson,
+            onEstablished = { port ->
+                if (!bridged.compareAndSet(false, true)) return@UrnetworkController
+                if (userStop) return@UrnetworkController
+                val descriptor = if (openTun == null) {
+                    null
+                } else {
+                    openTun().also {
+                        if (it == null) {
+                            if (!userStop) VpnManager.onError(getString(R.string.engine_no_interface))
+                            stopEverything()
+                            return@UrnetworkController
+                        }
+                        tun = it
+                        advance(VpnNotifications.Stage.Interface)
+                    }
+                }
+                bridgeEngine(descriptor, port, tunMtu)
+            },
+            onStopped = { reason ->
+                onTunnelFailed(reason)
+            },
+        )
+        urnetwork = controller
+        if (!controller.start()) stopEverything()
+    }
+
     private fun bridge(
         descriptor: ParcelFileDescriptor,
         socksPort: Int,
@@ -1311,10 +1632,17 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_SSH -> "SSH"
         VpnManager.KIND_OPENCONNECT -> "OpenConnect"
         VpnManager.KIND_SSTP -> "MS-SSTP"
+        VpnManager.KIND_SOFTETHER -> "SoftEther"
         VpnManager.KIND_NARCISSUS -> "Firefox VPN"
+        VpnManager.KIND_URNW -> "URnetwork"
+        VpnManager.KIND_GEPH -> "Geph"
+        VpnManager.KIND_WARP -> "Cloudflare WARP"
+        VpnManager.KIND_GOLE_NARGES -> "Daffodil"
         VpnManager.KIND_SINGBOX -> "sing-box"
         VpnManager.KIND_IKEV2 -> "IKEv2"
         VpnManager.KIND_SNISPOOF -> "Xray · SNI"
+        VpnManager.KIND_PROTON -> "Proton VPN"
+        VpnManager.KIND_ARGO -> "Argo VPN"
 
         VpnManager.KIND_CROSS_CHAIN ->
             "${engineLabel(crossInnerKind)} → ${engineLabel(crossOuterKind)}"
@@ -1330,6 +1658,13 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_TOR -> "Tor"
         VpnManager.KIND_SSH -> "SSH"
         VpnManager.KIND_NARCISSUS -> "Firefox VPN"
+        VpnManager.KIND_URNW -> "URnetwork"
+        VpnManager.KIND_GEPH -> "Geph"
+        VpnManager.KIND_WARP -> "Cloudflare WARP"
+        VpnManager.KIND_GOLE_NARGES -> "Daffodil"
+        VpnManager.KIND_SOFTETHER -> "SoftEther"
+        VpnManager.KIND_PROTON -> "Proton VPN"
+        VpnManager.KIND_ARGO -> "Argo VPN"
         else -> "Xray"
     }
 
@@ -1495,11 +1830,16 @@ private var bentoCard: Boolean = false
                         VpnManager.KIND_SSH -> ssh?.isRunning == true
                         VpnManager.KIND_OPENCONNECT -> openConnect?.isRunning == true
                         VpnManager.KIND_SSTP -> sstp?.isRunning == true
+                        VpnManager.KIND_SOFTETHER -> softEther?.isRunning == true
                         VpnManager.KIND_SINGBOX -> singBox?.isRunning == true
                         // Aether had no branch here and fell through to Xray's: with the exit proxy down (or a command
                         // that dials out on its own) Xray never runs, so the tunnel was torn down at the first tick.
                         VpnManager.KIND_AETHER -> aether?.isRunning == true
                         VpnManager.KIND_NARCISSUS -> narcissus?.isRunning == true
+                        VpnManager.KIND_URNW -> urnetwork?.isRunning == true
+                        VpnManager.KIND_GEPH -> geph?.isRunning == true
+                        VpnManager.KIND_WARP -> warp?.isRunning == true
+                        VpnManager.KIND_GOLE_NARGES -> goleNarges?.isRunning == true
 
                         VpnManager.KIND_CROSS_CHAIN ->
                             engineAlive(crossInnerKind, outer = false) && engineAlive(crossOuterKind, outer = true)
@@ -1565,12 +1905,13 @@ private var bentoCard: Boolean = false
                     val spanMs = (now - lastSampleAt).coerceAtLeast(1L)
                     lastSampleAt = now
                     val (down, up) = if (FrontCore.isRunning) FrontCore.readTrafficDelta() else when (kind) {
-                        VpnManager.KIND_XRAY, VpnManager.KIND_SNISPOOF -> XrayController.readTrafficDelta()
+                        VpnManager.KIND_XRAY, VpnManager.KIND_SNISPOOF, VpnManager.KIND_PROTON, VpnManager.KIND_ARGO -> XrayController.readTrafficDelta()
 
                         // The core and its carriers are processes of this app, so their sockets are the tunnel's own traffic.
-                        VpnManager.KIND_PSIPHON, VpnManager.KIND_AETHER, VpnManager.KIND_NARCISSUS -> uidTrafficDelta()
+                        VpnManager.KIND_PSIPHON, VpnManager.KIND_AETHER, VpnManager.KIND_NARCISSUS, VpnManager.KIND_URNW, VpnManager.KIND_GEPH, VpnManager.KIND_WARP, VpnManager.KIND_GOLE_NARGES -> uidTrafficDelta()
                         VpnManager.KIND_OPENCONNECT -> { openConnect?.pokeStats(); openConnect?.trafficDelta() ?: (0L to 0L) }
                         VpnManager.KIND_SSTP -> sstp?.trafficDelta() ?: (0L to 0L)
+                        VpnManager.KIND_SOFTETHER -> softEther?.trafficDelta() ?: (0L to 0L)
                         VpnManager.KIND_MHRV -> socksShim?.readDelta() ?: (0L to 0L)
 
                         VpnManager.KIND_SINGBOX -> singBox?.let { engine ->
@@ -1731,7 +2072,7 @@ private var bentoCard: Boolean = false
             VpnBypassLan.Bypass -> true
             VpnBypassLan.NotBypass -> false
             VpnBypassLan.FollowConfig ->
-                if (kind == VpnManager.KIND_XRAY || kind == VpnManager.KIND_SNISPOOF) {
+                if (kind == VpnManager.KIND_XRAY || kind == VpnManager.KIND_SNISPOOF || kind == VpnManager.KIND_PROTON || kind == VpnManager.KIND_ARGO) {
                     configRoutesPrivateDirect(configJson)
                 } else {
                     RoutingMigration.effectiveRulesets(settings).any { rule ->
@@ -1800,7 +2141,16 @@ private var bentoCard: Boolean = false
         if (rstaHeld) { RstaSpoofClient.release(this); rstaHeld = false } else RstaSpoofClient.stop(this)
         openConnect?.stop(); openConnect = null
         sstp?.stop(); sstp = null
+        softEther?.stop(); softEther = null
         narcissus?.stop(); narcissus = null
+        urnetwork?.stop(); urnetwork = null
+        geph?.stop(); geph = null
+        warp?.stop(); warp = null
+        goleNarges?.stop(); goleNarges = null
+        runCatching { tunnelBearRelay?.close() }; tunnelBearRelay = null
+        runCatching { protonRelay?.close() }; protonRelay = null
+        argoKeepaliveJob?.cancel(); argoKeepaliveJob = null
+        dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.setActiveSession(null)
         singBox?.stop(); singBox = null
         socksShim?.stop(); socksShim = null
         outerPsiphon?.stop(); outerPsiphon = null
@@ -1912,6 +2262,7 @@ private var bentoCard: Boolean = false
 
     override fun onDestroy() {
         XrayController.onCoreShutdown = null
+        dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbe.socketProtector = null
         unregisterScreenReceiver()
         scope.cancel()
         super.onDestroy()
@@ -1942,6 +2293,7 @@ private var bentoCard: Boolean = false
 
     private fun engineAlive(k: String?, outer: Boolean): Boolean = when (k) {
         VpnManager.KIND_PSIPHON -> (if (outer) outerPsiphon else psiphon)?.isRunning == true
+        VpnManager.KIND_WARP -> warp?.isRunning == true
         VpnManager.KIND_DNS_TUNNEL -> (if (outer) outerDnsTunnel else dnsTunnel)?.isRunning == true
         VpnManager.KIND_MASTERDNS -> masterDns?.isRunning == true
         VpnManager.KIND_WHITEDNS -> whiteDns?.isRunning == true
@@ -1974,6 +2326,11 @@ private var bentoCard: Boolean = false
                 stopEverything()
             } else {
                 Log.i(TAG, "cross chain: carrier up on $carrierPort")
+                scope.launch {
+                    val ok = TunnelReadiness.verifyAny(carrierPort, 5_000)
+                    Log.i(TAG, "cross chain: carrier data probe ${if (ok) "ok" else "FAILED"} on $carrierPort")
+                    LogBus.append("I/cross chain: carrier data probe ${if (ok) "ok" else "FAILED"} on $carrierPort")
+                }
                 startCrossInner(innerKind, innerConfig, carrierPort, descriptor, tunMtu, settings)
             }
         }
@@ -1986,6 +2343,18 @@ private var bentoCard: Boolean = false
         onReady: (Int) -> Unit,
     ) {
         when (outerKind) {
+            VpnManager.KIND_WARP -> {
+                // Cloudflare WARP as the outer hop of an engine chain: it only needs to
+                // expose its SOCKS listener, the exit Xray/relay bridges the tun.
+                val c = WarpController(
+                    service = this,
+                    profileJson = config,
+                    onEstablished = { port -> onReady(if (port > 0) port else -1) },
+                    onStopped = { reason -> onTunnelFailed(reason) },
+                )
+                warp = c
+                if (!c.start()) onReady(-1)
+            }
             VpnManager.KIND_PSIPHON -> {
                 val bridged = java.util.concurrent.atomic.AtomicBoolean(false)
                 val c = PsiphonController(
@@ -2008,7 +2377,7 @@ private var bentoCard: Boolean = false
                     settings = settings,
                     onBootstrapped = {
                         if (bridged.compareAndSet(false, true)) {
-                            onReady(dev.valid7996.narcicgeteway.core.tor.TorConfigBuilder.SOCKS_PORT)
+                            onReady(dev.valid7996.narcicgeteway.domain.tor.TorEngineSettings.SOCKS_PORT)
                         }
                     },
                     onProgress = { pct -> LogBus.append("I/Tor bootstrap $pct%") },
@@ -2141,7 +2510,7 @@ private var bentoCard: Boolean = false
                     settings = settings,
                     onBootstrapped = {
                         if (bridged.compareAndSet(false, true)) {
-                            bridgeThroughShim(dev.valid7996.narcicgeteway.core.tor.TorConfigBuilder.SOCKS_PORT)
+                            bridgeThroughShim(dev.valid7996.narcicgeteway.domain.tor.TorEngineSettings.SOCKS_PORT)
                         }
                     },
                     onProgress = { pct -> LogBus.append("I/Tor bootstrap $pct%") },
@@ -2150,6 +2519,20 @@ private var bentoCard: Boolean = false
                 )
                 tor = c
                 if (!c.start()) stopEverything() else armTorBootstrapDeadline(bridged)
+            }
+            VpnManager.KIND_PROTON -> {
+                // Proton's WireGuard lives behind its local Stealth relay; starting it with
+                // the carrier port makes every TLS lane dial through the WARP SOCKS.
+                val prepared = prepareProtonRuntimeConfig(config, carrierPort) ?: return
+                if (!XrayController.start(prepared)) {
+                    VpnManager.onError(coreStartError()); stopEverything(); return
+                }
+                if (bridge(descriptor, LocalPorts.XRAY_SOCKS, tunMtu, pipeline = true)) {
+                    VpnManager.activeSocksPort = LocalPorts.XRAY_SOCKS
+                    finishConnected()
+                } else {
+                    stopEverything()
+                }
             }
             VpnManager.KIND_PSIPHON -> {
                 val patched = runCatching {
@@ -2225,7 +2608,7 @@ private var bentoCard: Boolean = false
 
         private const val WHITEDNS_MAX_WAIT_MS = 600_000L
 
-        private const val TOR_BOOTSTRAP_TIMEOUT_MS = 120_000L
+        private const val TOR_BOOTSTRAP_TIMEOUT_MS = 180_000L
 
         /** How long an unresponsive engine is tolerated before the tunnel is torn down. */
         private const val ENGINE_LOST_AFTER_MS = 5_000L

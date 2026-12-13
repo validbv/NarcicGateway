@@ -1,6 +1,9 @@
 package dev.valid7996.narcicgeteway.platform
 
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import java.net.HttpURLConnection
+import java.net.Socket
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
@@ -135,9 +138,26 @@ internal actual suspend fun httpJson(
     readTimeoutMs: Int,
     socksPort: Int?,
 ): HttpTextResponse = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val job = coroutineContext[Job]
     if (socksPort != null && JvmRuntime.resolvesThroughProxy) {
-        val response = rawHttpViaSocks(method, url, headers, body?.encodeToByteArray(), socksPort, connectTimeoutMs, readTimeoutMs)
-        return@withContext HttpTextResponse(response.code, response.body, response.headers)
+        var activeSocket: Socket? = null
+        return@withContext withImmediateCancel(onCancel = { activeSocket.closeQuietly() }) {
+            val response = rawHttpViaSocks(
+                method = method,
+                url = url,
+                headers = headers,
+                body = body?.encodeToByteArray(),
+                socksPort = socksPort,
+                connectTimeoutMs = connectTimeoutMs,
+                readTimeoutMs = readTimeoutMs,
+                onOpenSocket = { sock ->
+                    activeSocket = sock
+                    if (job?.isActive == false) runCatching { sock.close() }
+                },
+            )
+            ensureActive()
+            HttpTextResponse(response.code, response.body, response.headers)
+        }
     }
     val target = URL(url)
 
@@ -153,6 +173,7 @@ internal actual suspend fun httpJson(
         connectTimeout = connectTimeoutMs
         readTimeout = readTimeoutMs
         instanceFollowRedirects = true
+        setRequestProperty("Connection", "close")
         headers.forEach { (k, v) -> setRequestProperty(k, v) }
     }
     if (connection is HttpsURLConnection) {
@@ -160,23 +181,26 @@ internal actual suspend fun httpJson(
         connection.hostnameVerifier = permissiveHostnameVerifier
     }
     try {
-        if (body != null) {
-            connection.doOutput = true
-            connection.outputStream.use { it.write(body.encodeToByteArray()) }
-        }
-        val code = connection.responseCode
-
-        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-        val responseHeaders = connection.headerFields.orEmpty().entries
-            .mapNotNull { (name, values) ->
-                val key = name?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                val value = values?.firstOrNull() ?: return@mapNotNull null
-                key to value
+        withImmediateCancel(onCancel = { connection.disconnectAsync() }) {
+            if (body != null) {
+                connection.doOutput = true
+                connection.outputStream.use { it.write(body.encodeToByteArray()) }
             }
-            .toMap()
-        HttpTextResponse(code, text, responseHeaders)
+            val code = connection.responseCode
+
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val responseHeaders = connection.headerFields.orEmpty().entries
+                .mapNotNull { (name, values) ->
+                    val key = name?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                    val value = values?.firstOrNull() ?: return@mapNotNull null
+                    key to value
+                }
+                .toMap()
+            HttpTextResponse(code, text, responseHeaders)
+        }
     } catch (e: NullPointerException) {
+        ensureActive()
         throw platformHttpFailure(e)
     } finally {
         connection.disconnectQuietly()

@@ -9,10 +9,12 @@ import dev.valid7996.narcicgeteway.core.XrayController
 import dev.valid7996.narcicgeteway.data.assets.GeoAssetsRepository
 import dev.valid7996.narcicgeteway.data.config.ConfigRepository
 import dev.valid7996.narcicgeteway.data.settings.SettingsRepository
+import dev.valid7996.narcicgeteway.domain.config.effectiveLocalProxyPort
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.platform.AndroidKeyValueStore
 import dev.valid7996.narcicgeteway.platform.AppInfo
 import dev.valid7996.narcicgeteway.platform.DeviceIdentity
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,25 +28,132 @@ import libv2ray.Libv2ray
 
 class AppContainer(context: Context) {
     val settingsRepository: SettingsRepository = SettingsRepository(context)
+    val tunnelBearStore = AndroidKeyValueStore(context, "nrg_tunnelbear").also {
+        dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.install(it)
+    }
+    val windscribeStore = AndroidKeyValueStore(context, "nrg_windscribe").also {
+        dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.install(it)
+    }
+    val outlineStore = AndroidKeyValueStore(context, "nrg_outline").also {
+        dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.install(it)
+    }
+    val protonStore = AndroidKeyValueStore(context, "nrg_proton").also {
+        dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.install(it)
+    }
+    val cloudStore = AndroidKeyValueStore(context, "nrg_cloud").also {
+        dev.valid7996.narcicgeteway.domain.cloud.CloudRuntime.install(it)
+    }
+    val tgProxyStore = AndroidKeyValueStore(context, "nrg_tgproxy").also {
+        dev.valid7996.narcicgeteway.domain.tgproxy.TgProxyRuntime.install(it)
+    }
+    val argoStore = AndroidKeyValueStore(context, "nrg_argo").also {
+        dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.install(it)
+    }
+    val vpnGateStore = AndroidKeyValueStore(context, "nrg_vpngate")
     val configRepository: ConfigRepository = ConfigRepository(AndroidKeyValueStore(context, "nrg_configs")).apply {
         ensureBuiltInNarcissusServers()
-        // The shipped subscriptions land on the first start and fetch their servers once.
+        ensureBuiltInUrnetworkServers()
+        ensureBuiltInTunnelBearServers()
+        ensureBuiltInWindscribeServers()
+        ensureBuiltInGephServers()
+        ensureBuiltInWarpServers()
+        ensureBuiltInOutlineServers()
+        ensureBuiltInArgoServers()
+        ensureBuiltInGoleNargesServers()
+        ensureBuiltInSoftEtherServers()
+        ensureBuiltInTorServers()
+        // Sync only user-redeemed Vault subscriptions; no GitHub subscriptions or secrets ship in the binary.
         if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
-            ensureDefaultSubscriptions(autoFetch = true)
+            dev.valid7996.narcicgeteway.data.config.VaultSyncBridge.isAvailable = {
+                dev.valid7996.narcicgeteway.vault.NarcicVaultBridge.isLoaded()
+            }
+            dev.valid7996.narcicgeteway.data.config.VaultSyncBridge.fetcher = { secret ->
+                val activeSocks = VpnManager.activeSocksPort?.takeIf { port ->
+                    port in 1024..65535 &&
+                        VpnManager.status.value.state == ConnectionState.Connected
+                } ?: 0
+                dev.valid7996.narcicgeteway.vault.NarcicVaultBridge.fetchVaultJson(
+                    context.applicationContext,
+                    secret,
+                    activeSocks,
+                )
+            }
+            ensureDefaultSubscriptions(autoFetch = hasRedeemedVaultSecret())
         }
     }
+    val windscribeActions = dev.valid7996.narcicgeteway.domain.windscribe.JvmWindscribeActions(configRepository)
+    val gephActions = dev.valid7996.narcicgeteway.domain.geph.JvmGephActions(configRepository)
+    val warpActions = dev.valid7996.narcicgeteway.domain.warp.JvmWarpActions(configRepository)
+    val outlineActions = dev.valid7996.narcicgeteway.domain.outline.JvmOutlineActions(
+        repository = configRepository,
+        socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+    ).apply { installHooks() }
+    val protonActions = dev.valid7996.narcicgeteway.domain.proton.JvmProtonActions(
+        repository = configRepository,
+        socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+    ).apply { installHooks() }
+    val argoActions = dev.valid7996.narcicgeteway.domain.argo.JvmArgoActions(
+        repository = configRepository,
+        socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+    ).apply { installHooks() }
     val narcissusControlHost: dev.valid7996.narcicgeteway.core.NarcissusControlHost =
         dev.valid7996.narcicgeteway.core.NarcissusControlHost(context)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scopeExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        android.util.Log.e("AppContainer", "Uncaught background coroutine error", throwable)
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + scopeExceptionHandler)
+
+    val cloudActions = dev.valid7996.narcicgeteway.domain.cloud.JvmCloudActions(
+        socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+    ).apply { installHooks() }
+
+    val tgProxyManager = dev.valid7996.narcicgeteway.domain.tgproxy.JvmTgProxyManager(
+        scope = scope,
+        socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+    ).apply { installHooks() }
 
     init {
+        val appContext = context.applicationContext
         AppInfo.versionName = BuildConfig.VERSION_NAME
         dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.setCoreAvailable(
-            dev.valid7996.narcicgeteway.core.NarcissusSupport.isBinaryAvailable(context),
+            dev.valid7996.narcicgeteway.core.NarcissusSupport.isBinaryAvailable(appContext),
         )
+        dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRuntime.setCoreAvailable(
+            dev.valid7996.narcicgeteway.core.GoleNargesSupport.isBinaryAvailable(appContext),
+        )
+        dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.setCoreAvailable(
+            dev.valid7996.narcicgeteway.core.UrnetworkSupport.isBinaryAvailable(appContext),
+        )
+        dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.setHasAccount(
+            dev.valid7996.narcicgeteway.core.UrnetworkSupport.hasAccount(appContext),
+        )
+        dev.valid7996.narcicgeteway.core.GephSupport.install(appContext)
+        dev.valid7996.narcicgeteway.domain.geph.GephRuntime.attachStore(
+            kv = AndroidKeyValueStore(appContext, "nrg_geph"),
+            actualHasCredential = dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.hasStoredCredential(),
+        )
+        dev.valid7996.narcicgeteway.domain.warp.WarpRuntime.attachStore(
+            kv = AndroidKeyValueStore(appContext, "nrg_warp"),
+        )
+        dev.valid7996.narcicgeteway.core.WarpSupport.install(appContext)
         scope.launch(Dispatchers.IO) {
-            narcissusControlHost.syncAccountsQuietly()
+            runCatching { narcissusControlHost.syncAccountsQuietly() }
+            runCatching {
+                val list = dev.valid7996.narcicgeteway.ui.UrnetworkActionsAndroid.fetchLocations(appContext)
+                if (list.isNotEmpty()) configRepository.syncUrnetworkServers(list)
+            }
+            if (gephActions.isBinaryAvailable()) {
+                runCatching {
+                    if (dev.valid7996.narcicgeteway.domain.geph.GephRuntime.exits.value.isEmpty()) {
+                        gephActions.syncExits()
+                    }
+                    if (dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.hasStoredCredential()) {
+                        gephActions.refreshAccountInfo()
+                    }
+                }
+            }
         }
 
         DeviceIdentity.id = runCatching {
@@ -57,22 +166,38 @@ class AppContainer(context: Context) {
         dev.valid7996.narcicgeteway.data.net.AndroidMtuProbe.install(context)
 
         val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val activeVpnNetwork: () -> android.net.Network? = {
+            if (VpnManager.status.value.state == ConnectionState.Connected) {
+                connectivity?.allNetworks?.firstOrNull { network ->
+                    connectivity.getNetworkCapabilities(network)
+                        ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+                }
+            } else {
+                null
+            }
+        }
         VpnManager.deviceVpnProbe = { connectivity != null && anyVpnNetwork(connectivity) }
         dev.valid7996.narcicgeteway.platform.VpnNet.urlOpener = { url ->
-            val vpnNetwork = connectivity?.allNetworks?.firstOrNull { network ->
-                connectivity.getNetworkCapabilities(network)
-                    ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
-            }
+            val vpnNetwork = activeVpnNetwork()
             if (vpnNetwork != null) {
                 vpnNetwork.openConnection(url) as java.net.HttpURLConnection
             } else {
                 url.openConnection() as java.net.HttpURLConnection
             }
         }
+        dev.valid7996.narcicgeteway.platform.VpnNet.socketFactoryProvider = {
+            activeVpnNetwork()?.socketFactory
+        }
+        dev.valid7996.narcicgeteway.platform.VpnNet.hostResolver = { host ->
+            activeVpnNetwork()?.let { runCatching { it.getAllByName(host) }.getOrNull() }
+        }
         CoreProbe.measureDelay = { url -> XrayController.measureDelay(url) }
         CoreProbe.measureDelayDetailed = { url -> XrayController.measureDelayDetailed(url) }
         CoreProbe.measureOutboundDelay = { cfg, url ->
             runCatching { Libv2ray.measureOutboundDelay(cfg, url) }.getOrDefault(-1L)
+        }
+        CoreProbe.startSocksCore = { cfg, port ->
+            startEphemeralSocksCore(appContext, cfg, port)
         }
         dev.valid7996.narcicgeteway.data.net.PingService.narcissusTunnelPing = { codes ->
             narcissusControlHost.actions.pingLocations(codes)
@@ -83,6 +208,62 @@ class AppContainer(context: Context) {
             narcissusControlHost.actions.testConnection()
                 .onFailure { dev.valid7996.narcicgeteway.core.LogBus.append("W/Narcissus connection test failed: ${it.message}") }
                 .getOrNull()
+        }
+        dev.valid7996.narcicgeteway.data.net.PingService.urnetworkLocations = {
+            dev.valid7996.narcicgeteway.ui.UrnetworkActionsAndroid.fetchLocations(context.applicationContext)
+        }
+        dev.valid7996.narcicgeteway.data.net.PingService.urnetworkProbe = { profiles ->
+            dev.valid7996.narcicgeteway.ui.UrnetworkActionsAndroid.probeProfiles(context.applicationContext, profiles)
+        }
+        dev.valid7996.narcicgeteway.data.net.PingService.tunnelBearProbe = { profile ->
+            dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearLatencyProbe.measure(
+                host = profile.address,
+                splitTcp = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.useSplitTcp.value,
+            )
+        }
+        dev.valid7996.narcicgeteway.data.net.PingService.windscribeProbe = { profile ->
+            dev.valid7996.narcicgeteway.domain.windscribe.WindscribeSessionManager.probeServer(profile)
+        }
+        dev.valid7996.narcicgeteway.data.net.PingService.gephProbe = { profile ->
+            dev.valid7996.narcicgeteway.core.GephSupport.install(appContext)
+            dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.measureCountry(
+                profile.gephSettings()?.normalizedCountry().orEmpty(),
+            )
+        }
+        dev.valid7996.narcicgeteway.data.net.PingService.warpProbe = { profile ->
+            dev.valid7996.narcicgeteway.core.WarpSupport.install(appContext)
+            val wp = profile.warpSettings() ?: dev.valid7996.narcicgeteway.domain.config.WarpProfile()
+            dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.measureDelay(wp)
+        }
+        dev.valid7996.narcicgeteway.data.net.PingService.goleNargesProbe = { profile ->
+            val region = profile.goleNargesSettings()?.region
+                ?: dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRegion.Europe
+            dev.valid7996.narcicgeteway.core.GoleNargesSupport.measureRegion(appContext, region)
+        }
+        val vpnGateRepository = dev.valid7996.narcicgeteway.domain.softether.VpnGateRepository.install(
+            dev.valid7996.narcicgeteway.domain.softether.VpnGateRepository(
+                dataDir = java.io.File(context.filesDir, "vpngate"),
+                store = vpnGateStore,
+                onMyListUpdated = { servers, fetchedAt ->
+                    configRepository.syncSoftEtherServers(servers, fetchedAt)
+                },
+            ),
+        )
+        dev.valid7996.narcicgeteway.data.net.PingService.softEtherProbe = { profile ->
+            val se = profile.softEtherSettings()
+            if (se == null) {
+                dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbeResult.Failed(
+                    dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbeResult.Failure.UNREACHABLE,
+                )
+            } else {
+                dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbe.probe(
+                    host = se.dialHost(),
+                    port = se.effectivePort(),
+                )
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            runCatching { vpnGateRepository.loadOfflineOnly() }
         }
 
         dev.valid7996.narcicgeteway.core.AutoSelect.readStatus = {
@@ -96,6 +277,7 @@ class AppContainer(context: Context) {
         }
         dev.valid7996.narcicgeteway.core.AutoSelect.supportsPinning = true
         TrafficAccountant(configRepository, scope)
+        dev.valid7996.narcicgeteway.core.tor.TorController.wireRuntime(context, settingsRepository)
 
         LogcatTail.register(scope)
 
@@ -124,6 +306,37 @@ class AppContainer(context: Context) {
                         dev.valid7996.narcicgeteway.core.SubscriptionUpdateScheduler.sync(context, s, subs)
                     }
                 }
+        }
+
+        if (BuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
+            scope.launch(Dispatchers.IO) {
+                var wasConnected = false
+                VpnManager.status.collect { status ->
+                    val nowConnected = status.state == ConnectionState.Connected &&
+                        (VpnManager.activeSocksPort ?: 0) in 1024..65535
+                    if (nowConnected && !wasConnected) {
+                        wasConnected = true
+                        kotlinx.coroutines.delay(800L)
+                        val hasVault = configRepository.subscriptions.value.any {
+                            ConfigRepository.isVaultSubscription(it.id)
+                        }
+                        if (!hasVault && configRepository.hasRedeemedVaultSecret()) {
+                            runCatching { configRepository.refreshVaultSubscriptions() }
+                        }
+                        val emptyDefaults = configRepository.subscriptions.value.filter { sub ->
+                            ConfigRepository.isDefaultSubscription(sub.id) &&
+                                !ConfigRepository.isEngineSubscription(sub.id) &&
+                                !ConfigRepository.isVaultSubscription(sub.id) &&
+                                sub.serverCount == 0
+                        }
+                        emptyDefaults.forEach { sub ->
+                            runCatching { configRepository.updateSubscription(sub.id) }
+                        }
+                    } else if (!nowConnected) {
+                        wasConnected = false
+                    }
+                }
+            }
         }
 
         scope.launch {
@@ -217,4 +430,44 @@ private class TrafficAccountant(
             }
         }
     }
+}
+
+private fun startEphemeralSocksCore(
+    appContext: Context,
+    configJson: String,
+    port: Int,
+): (() -> Unit)? {
+    dev.valid7996.narcicgeteway.core.XrayController.init(appContext)
+    val controller = Libv2ray.newCoreController(object : libv2ray.CoreCallbackHandler {
+        override fun onEmitStatus(status: Long, message: String?): Long = 0
+        override fun startup(): Long = 0
+        override fun shutdown(): Long = 0
+    })
+    val running = runCatching {
+        controller.startLoop(configJson, 0)
+        controller.isRunning
+    }.getOrDefault(false)
+    if (!running) {
+        runCatching { controller.stopLoop() }
+        return null
+    }
+    val deadline = System.currentTimeMillis() + 4_000L
+    while (controller.isRunning && System.currentTimeMillis() < deadline) {
+        val open = runCatching {
+            java.net.Socket(java.net.Proxy.NO_PROXY).use { sock ->
+                sock.connect(java.net.InetSocketAddress("127.0.0.1", port), 120)
+            }
+            true
+        }.getOrDefault(false)
+        if (open) {
+            return { runCatching { controller.stopLoop() } }
+        }
+        try {
+            Thread.sleep(25L)
+        } catch (_: InterruptedException) {
+            break
+        }
+    }
+    runCatching { controller.stopLoop() }
+    return null
 }

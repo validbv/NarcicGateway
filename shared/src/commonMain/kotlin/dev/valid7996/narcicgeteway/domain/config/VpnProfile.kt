@@ -96,6 +96,42 @@ sealed interface ProfileSource {
     @Serializable
     @SerialName("narcissus")
     data class Narcissus(val settings: NarcissusProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("urnetwork")
+    data class Urnetwork(val settings: UrnetworkProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("windscribe")
+    data class Windscribe(val settings: WindscribeProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("geph")
+    data class Geph(val settings: GephProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("warp")
+    data class Warp(val settings: WarpProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("outline")
+    data class Outline(val settings: dev.valid7996.narcicgeteway.domain.outline.OutlineProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("proton")
+    data class Proton(val settings: dev.valid7996.narcicgeteway.domain.proton.ProtonProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("argo")
+    data class Argo(val settings: dev.valid7996.narcicgeteway.domain.argo.ArgoProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("gole_narges")
+    data class GoleNarges(val settings: dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("softether")
+    data class SoftEther(val settings: dev.valid7996.narcicgeteway.domain.softether.SoftEtherProfile) : ProfileSource
 }
 
 @Serializable
@@ -119,6 +155,9 @@ data class VpnProfile(
 
     val note: String? = null,
     val expiresAt: Long? = null,
+
+    /** Pinned servers stay at the top of the list regardless of ping or recency. */
+    val pinned: Boolean = false,
 ) {
     val isCustom: Boolean get() = source is ProfileSource.RawJson
 
@@ -167,6 +206,27 @@ data class VpnProfile(
     val isSstp: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Sstp)
 
     val isNarcissus: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Narcissus)
+
+    val isUrnetwork: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Urnetwork)
+
+    val isWindscribe: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Windscribe)
+
+    val isGeph: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Geph)
+
+    val isWarp: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Warp)
+
+    val isOutline: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Outline)
+
+    val isProton: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Proton)
+
+    val isArgo: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Argo)
+
+    val isGoleNarges: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.GoleNarges)
+
+    val isSoftEther: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.SoftEther)
+
+    val isTunnelBear: Boolean
+        get() = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.isTunnelBearProfile(this)
 
     val isProxyChain: Boolean get() = source is ProfileSource.ProxyChain
 
@@ -220,7 +280,7 @@ data class VpnProfile(
 
     val isManagedTunnel: Boolean
         get() = isPsiphon || isDnsTunnel || isMasterDns || isWhiteDns || isMhrvRelay || isTor || isSsh || isSniSpoof ||
-            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus
+            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork || isWindscribe || isGeph || isWarp || isProton || isArgo || isSoftEther
 
     val isDnsBasedTunnel: Boolean get() = isDnsTunnel || isMasterDns || isWhiteDns
 
@@ -244,6 +304,29 @@ data class VpnProfile(
 
     fun narcissusSettings(): NarcissusProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Narcissus)?.settings
 
+    fun urNetworkSettings(): UrnetworkProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Urnetwork)?.settings
+
+    fun windscribeSettings(): WindscribeProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Windscribe)?.settings
+
+    fun gephSettings(): GephProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Geph)?.settings
+
+    fun warpSettings(): WarpProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Warp)?.settings
+
+    fun outlineSettings(): dev.valid7996.narcicgeteway.domain.outline.OutlineProfile? =
+        ((resolveUnsealed() ?: this).source as? ProfileSource.Outline)?.settings
+
+    fun protonSettings(): dev.valid7996.narcicgeteway.domain.proton.ProtonProfile? =
+        ((resolveUnsealed() ?: this).source as? ProfileSource.Proton)?.settings
+
+    fun argoSettings(): dev.valid7996.narcicgeteway.domain.argo.ArgoProfile? =
+        ((resolveUnsealed() ?: this).source as? ProfileSource.Argo)?.settings
+
+    fun goleNargesSettings(): dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesProfile? =
+        ((resolveUnsealed() ?: this).source as? ProfileSource.GoleNarges)?.settings
+
+    fun softEtherSettings(): dev.valid7996.narcicgeteway.domain.softether.SoftEtherProfile? =
+        ((resolveUnsealed() ?: this).source as? ProfileSource.SoftEther)?.settings
+
     fun proxyChainSettings(): List<String>? = (source as? ProfileSource.ProxyChain)?.memberIds
 
     val isCrossChain: Boolean get() = source is ProfileSource.CrossChain
@@ -252,7 +335,8 @@ data class VpnProfile(
         get() = when (source) {
             is ProfileSource.Link, is ProfileSource.RawJson, is ProfileSource.Sealed,
             is ProfileSource.ProxyChain, is ProfileSource.SingBox,
-            is ProfileSource.Psiphon, is ProfileSource.Tor -> true
+            is ProfileSource.Psiphon, is ProfileSource.Tor,
+            is ProfileSource.Outline -> true
             else -> false
         }
 
@@ -260,14 +344,16 @@ data class VpnProfile(
         get() = when (source) {
             is ProfileSource.Tor, is ProfileSource.Psiphon -> true
             is ProfileSource.Link, is ProfileSource.RawJson, is ProfileSource.Sealed,
-            is ProfileSource.ProxyChain, is ProfileSource.SingBox -> true
+            is ProfileSource.ProxyChain, is ProfileSource.SingBox,
+            is ProfileSource.Outline -> true
             else -> false
         }
 
     val carrierRelaysUdp: Boolean
         get() = when (source) {
             is ProfileSource.Link, is ProfileSource.RawJson, is ProfileSource.Sealed,
-            is ProfileSource.ProxyChain, is ProfileSource.SingBox, is ProfileSource.Psiphon -> true
+            is ProfileSource.ProxyChain, is ProfileSource.SingBox, is ProfileSource.Psiphon,
+            is ProfileSource.Outline -> true
             else -> false
         }
 
@@ -340,6 +426,13 @@ data class VpnProfile(
                         port = 0,
                         transportLabel = "IKEv2",
                     )
+                    is ProfileSource.SoftEther -> copy(
+                        source = src,
+                        protocol = "SOFTETHER",
+                        address = src.settings.dialHost(),
+                        port = src.settings.effectivePort(),
+                        transportLabel = "SoftEther · SSL-VPN",
+                    )
                     else -> copy(source = src)
                 }
             }
@@ -359,6 +452,18 @@ data class VpnProfile(
                     transportLabel = "SSTP",
                 )
             }
+        }
+
+        // 1.55 SoftEther link
+        dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.parse(payload)?.let { (profName, settings) ->
+            return copy(
+                source = ProfileSource.SoftEther(settings),
+                protocol = "SOFTETHER",
+                address = settings.dialHost(),
+                port = settings.effectivePort(),
+                name = profName?.ifBlank { null } ?: name,
+                transportLabel = "SoftEther · SSL-VPN",
+            )
         }
 
         // 1.6 Aether link
@@ -491,6 +596,15 @@ data class VpnProfile(
         is ProfileSource.Aether -> AetherLink.build(src.settings, name)
         is ProfileSource.Sstp -> src.settings.toLink(name)
         is ProfileSource.Narcissus -> NrgLink.build(name, src)
+        is ProfileSource.Urnetwork -> NrgLink.build(name, src)
+        is ProfileSource.Windscribe -> NrgLink.build(name, src)
+        is ProfileSource.Geph -> NrgLink.build(name, src)
+        is ProfileSource.Warp -> NrgLink.build(name, src)
+        is ProfileSource.Outline -> src.settings.uri
+        is ProfileSource.Proton -> NrgLink.build(name, src)
+        is ProfileSource.Argo -> NrgLink.build(name, src)
+        is ProfileSource.GoleNarges -> null
+        is ProfileSource.SoftEther -> dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.format(src.settings, name)
 
         is ProfileSource.ProxyChain -> null
         is ProfileSource.CrossChain -> null
@@ -600,7 +714,37 @@ data class VpnProfile(
         is ProfileSource.Ikev2 -> throw IllegalStateException("IKEv2 profiles do not build Xray config")
         is ProfileSource.Sstp -> throw IllegalStateException("SSTP profiles do not build Xray config")
         is ProfileSource.Narcissus -> throw IllegalStateException("Firefox VPN profiles do not build Xray config")
+        is ProfileSource.Urnetwork -> throw IllegalStateException("URnetwork profiles do not build Xray config")
+        is ProfileSource.Windscribe -> throw IllegalStateException("Windscribe profiles require active account session preparation")
+        is ProfileSource.Geph -> throw IllegalStateException("Geph profiles do not build Xray config")
+        is ProfileSource.Warp -> throw IllegalStateException("Cloudflare WARP profiles do not build Xray config")
+        is ProfileSource.Outline -> dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.buildXrayConfigJson(
+            outline = src.settings,
+            options = options,
+            forSpeedtest = forSpeedtest,
+        )
+        is ProfileSource.Proton -> dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.buildWireGuardXrayJson(
+            proton = src.settings,
+            endpointHost = src.settings.entryIp,
+            endpointPort = src.settings.wgPort,
+            options = options,
+            forSpeedtest = forSpeedtest,
+        )
+        is ProfileSource.Argo -> {
+            val action = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.prepareXrayConfigAction
+            if (action != null) {
+                kotlinx.coroutines.runBlocking { action(src.settings, options, emptyList()) }
+            } else {
+                dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.buildXrayConfigJson(
+                    profile = src.settings,
+                    options = options,
+                    forSpeedtest = forSpeedtest,
+                )
+            }
+        }
         is ProfileSource.Tor -> throw IllegalStateException("Tor profiles do not build Xray config")
+        is ProfileSource.GoleNarges -> throw IllegalStateException("Daffodil profiles do not build Xray config")
+        is ProfileSource.SoftEther -> throw IllegalStateException("SoftEther profiles do not build Xray config")
         is ProfileSource.Ssh -> throw IllegalStateException("SSH profiles do not build Xray config")
 
         is ProfileSource.ProxyChain ->
@@ -681,6 +825,15 @@ data class VpnProfile(
             is ProfileSource.Aether -> "Aether"
             is ProfileSource.Sstp -> "SSTP"
             is ProfileSource.Narcissus -> "Firefox VPN"
+            is ProfileSource.Urnetwork -> "URnetwork"
+            is ProfileSource.Windscribe -> "Windscribe"
+            is ProfileSource.Geph -> "Geph"
+            is ProfileSource.Warp -> "Cloudflare WARP"
+            is ProfileSource.Outline -> "Outline"
+            is ProfileSource.Proton -> "Proton VPN"
+            is ProfileSource.Argo -> "Argo VPN"
+            is ProfileSource.GoleNarges -> "Daffodil"
+            is ProfileSource.SoftEther -> "SoftEther"
             is ProfileSource.MhrvRelay -> "MHRV"
             is ProfileSource.CrossChain -> ENGINE_CHAIN
             is ProfileSource.AutoSelect -> ENGINE_AUTO
@@ -711,6 +864,9 @@ data class VpnProfile(
             }
             if (text.startsWith("sstp://", ignoreCase = true)) {
                 return SstpProfile.fromLink(text)?.second?.let { ProfileSource.Sstp(it) }
+            }
+            dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.parse(text)?.second?.let {
+                return ProfileSource.SoftEther(it)
             }
             if (text.startsWith(MhrvRelayProfile.SHARE_PREFIX, ignoreCase = true)) {
                 return MhrvRelayProfile.fromText(text)?.let { ProfileSource.MhrvRelay(it) }
@@ -957,6 +1113,108 @@ data class VpnProfile(
             )
         }
 
+        fun fromUrnetwork(
+            settings: UrnetworkProfile,
+            id: String,
+            addedAt: Long,
+            name: String,
+            subscriptionId: String = "",
+            countryCode: String? = null,
+        ): VpnProfile {
+            val iso = (countryCode ?: settings.countryCode).trim().uppercase()
+                .takeIf { it.length == 2 }
+            return VpnProfile(
+                id = id,
+                name = name.ifBlank { settings.countryName.ifBlank { "URnetwork" } },
+                protocol = "URNW",
+                address = "urnetwork",
+                port = 0,
+                transportLabel = "URnetwork · 30 GB/day",
+                source = ProfileSource.Urnetwork(settings),
+                addedAt = addedAt,
+                subscriptionId = subscriptionId,
+                countryCode = iso?.lowercase(),
+            )
+        }
+
+        fun fromWindscribe(
+            settings: WindscribeProfile,
+            id: String = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.profileIdFor(settings.serverId),
+            addedAt: Long,
+            name: String = "",
+            subscriptionId: String = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.SUBSCRIPTION_ID,
+            protocol: WindscribeProtocol = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.protocol.value,
+        ): VpnProfile = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.toProfile(
+            settings = settings,
+            addedAt = addedAt,
+            subscriptionId = subscriptionId,
+            protocol = protocol,
+        ).let { base -> if (id.isNotBlank() && id != base.id) base.copy(id = id) else base }
+            .let { base -> if (name.isNotBlank()) base.copy(name = name) else base }
+
+        fun fromGeph(
+            settings: GephProfile,
+            id: String = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.profileIdFor(settings.countryCode),
+            addedAt: Long,
+            name: String = "",
+            subscriptionId: String = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.SUBSCRIPTION_ID,
+        ): VpnProfile {
+            val base = if (settings.isAuto) {
+                dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.toAutoProfile(
+                    addedAt = addedAt,
+                    subscriptionId = subscriptionId,
+                    allowDirect = settings.allowDirect,
+                )
+            } else {
+                val iso = settings.normalizedCountry()
+                val label = settings.countryName.ifBlank {
+                    dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.countryDisplayName(iso)
+                }
+                VpnProfile(
+                    id = id,
+                    name = name.ifBlank { "$label · Geph" },
+                    protocol = "GEPH",
+                    address = "exit-${iso.lowercase()}.geph.io",
+                    port = 443,
+                    transportLabel = if (settings.cityName.isNotBlank()) "Geph5 · ${settings.cityName}" else "Geph5",
+                    source = ProfileSource.Geph(settings.copy(countryCode = iso, countryName = label)),
+                    addedAt = addedAt,
+                    subscriptionId = subscriptionId,
+                    countryCode = iso.lowercase(),
+                )
+            }
+            return base
+                .let { if (id.isNotBlank() && id != it.id) it.copy(id = id) else it }
+                .let { if (name.isNotBlank()) it.copy(name = name) else it }
+        }
+
+        fun fromWarp(
+            settings: WarpProfile,
+            id: String = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.profileIdFor(settings.exitCountryCode),
+            addedAt: Long,
+            name: String = "",
+            subscriptionId: String = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.SUBSCRIPTION_ID,
+        ): VpnProfile {
+            val clean = settings.validated()
+            val base = if (clean.isChainExit && clean.normalizedCountry().isNotEmpty()) {
+                dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.toChainProfile(
+                    countryCode = clean.normalizedCountry(),
+                    settings = clean,
+                    addedAt = addedAt,
+                    subscriptionId = subscriptionId,
+                )
+            } else {
+                dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.toDirectProfile(
+                    settings = clean,
+                    addedAt = addedAt,
+                    subscriptionId = subscriptionId,
+                )
+            }
+            return base
+                .let { if (id.isNotBlank() && id != it.id) it.copy(id = id) else it }
+                .let { if (name.isNotBlank()) it.copy(name = name) else it }
+        }
+
         fun fromAutoSelect(subscriptionId: String?, groupName: String, members: Int): VpnProfile = VpnProfile(
             id = AutoSelectIds.of(subscriptionId),
             name = groupName,
@@ -976,6 +1234,7 @@ data class VpnProfile(
             subscriptionId: String = "",
             name: String? = null,
             link: String? = null,
+            countryCode: String? = null,
         ): VpnProfile = VpnProfile(
             id = id,
             name = name?.takeIf { it.isNotBlank() } ?: server.tag,
@@ -987,6 +1246,7 @@ data class VpnProfile(
             source = ProfileSource.SingBox(json = server.fragment, carrier = server.tag, link = link),
             addedAt = addedAt,
             subscriptionId = subscriptionId,
+            countryCode = countryCode,
         )
 
         fun fromSingBoxConfig(
@@ -1019,6 +1279,48 @@ data class VpnProfile(
             transportLabel = "Tor",
             source = ProfileSource.Tor,
             addedAt = addedAt,
+        )
+
+        /** One entry per Daffodil region; the region is the only per-server setting. */
+        fun fromGoleNarges(
+            id: String,
+            addedAt: Long,
+            name: String,
+            region: dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRegion,
+            subscriptionId: String = "",
+        ): VpnProfile = VpnProfile(
+            id = id,
+            name = name,
+            protocol = "GOLE-NARGES",
+            address = "opera-proxy",
+            port = 0,
+            transportLabel = "Opera proxy",
+            source = ProfileSource.GoleNarges(
+                dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesProfile(region = region),
+            ),
+            addedAt = addedAt,
+            subscriptionId = subscriptionId,
+        )
+
+        fun fromSoftEther(
+            settings: dev.valid7996.narcicgeteway.domain.softether.SoftEtherProfile,
+            id: String,
+            addedAt: Long,
+            name: String? = null,
+            subscriptionId: String = "",
+        ): VpnProfile = VpnProfile(
+            id = id,
+            name = name?.trim()?.takeIf { it.isNotEmpty() }
+                ?: settings.countryLong.trim().takeIf { it.isNotEmpty() }
+                ?: settings.displayHost(),
+            protocol = "SOFTETHER",
+            address = settings.dialHost(),
+            port = settings.effectivePort(),
+            transportLabel = if (settings.officialRelay) "SoftEther · Official" else "SoftEther · SSL-VPN",
+            source = ProfileSource.SoftEther(settings),
+            addedAt = addedAt,
+            subscriptionId = subscriptionId,
+            countryCode = settings.countryCode.trim().takeIf { it.length == 2 }?.lowercase(),
         )
 
         fun fromProxyChain(

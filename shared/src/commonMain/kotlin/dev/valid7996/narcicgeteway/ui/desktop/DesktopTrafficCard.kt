@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.domain.model.TrafficCardStyle
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.traffic_download_label
@@ -249,12 +250,26 @@ private fun DesktopWaveGraphBody(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "دریافت کل: ${formatBytes(totalDownload)}",
+                text = tr(
+                    "Total RX: ${formatBytes(totalDownload)}",
+                    "دریافت کل: ${formatBytes(totalDownload)}",
+                    "إجمالي التنزيل: ${formatBytes(totalDownload)}",
+                    "Descarga total: ${formatBytes(totalDownload)}",
+                    "Всего получено: ${formatBytes(totalDownload)}",
+                    "总下载: ${formatBytes(totalDownload)}",
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.subInk,
             )
             Text(
-                text = "ارسال کل: ${formatBytes(totalUpload)}",
+                text = tr(
+                    "Total TX: ${formatBytes(totalUpload)}",
+                    "ارسال کل: ${formatBytes(totalUpload)}",
+                    "إجمالي الرفع: ${formatBytes(totalUpload)}",
+                    "Subida total: ${formatBytes(totalUpload)}",
+                    "Всего отправлено: ${formatBytes(totalUpload)}",
+                    "总上传: ${formatBytes(totalUpload)}",
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.subInk,
             )
@@ -293,7 +308,18 @@ private fun DesktopSplitCardsBody(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(stringResource(Res.string.traffic_download_label), style = MaterialTheme.typography.labelSmall, color = palette.subInk)
                     Text("↓ $downVal $downUnit", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = downColor)
-                    Text("مجموع: ${formatBytes(totalDownload)}", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.subInk)
+                    Text(
+                        tr(
+                            "Total: ${formatBytes(totalDownload)}",
+                            "مجموع: ${formatBytes(totalDownload)}",
+                            "المجموع: ${formatBytes(totalDownload)}",
+                            "Total: ${formatBytes(totalDownload)}",
+                            "Итого: ${formatBytes(totalDownload)}",
+                            "总计: ${formatBytes(totalDownload)}",
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = palette.subInk,
+                    )
                 }
             }
             Surface(
@@ -305,7 +331,18 @@ private fun DesktopSplitCardsBody(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(stringResource(Res.string.traffic_upload_label), style = MaterialTheme.typography.labelSmall, color = palette.subInk)
                     Text("↑ $upVal $upUnit", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = upColor)
-                    Text("مجموع: ${formatBytes(totalUpload)}", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.subInk)
+                    Text(
+                        tr(
+                            "Total: ${formatBytes(totalUpload)}",
+                            "مجموع: ${formatBytes(totalUpload)}",
+                            "المجموع: ${formatBytes(totalUpload)}",
+                            "Total: ${formatBytes(totalUpload)}",
+                            "Итого: ${formatBytes(totalUpload)}",
+                            "总计: ${formatBytes(totalUpload)}",
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = palette.subInk,
+                    )
                 }
             }
         }

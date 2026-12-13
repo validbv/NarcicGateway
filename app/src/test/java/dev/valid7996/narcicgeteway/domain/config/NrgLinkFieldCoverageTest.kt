@@ -81,6 +81,65 @@ class NrgLinkFieldCoverageTest {
         assertAllFieldsPresent("NarcissusProfile.kt", "NarcissusProfile", ProfileSource.Narcissus(NarcissusProfile()))
 
     @Test
+    fun `urnetwork carries every field`() =
+        assertAllFieldsPresent("UrnetworkProfile.kt", "UrnetworkProfile", ProfileSource.Urnetwork(UrnetworkProfile()))
+
+    @Test
+    fun `geph carries every field`() =
+        assertAllFieldsPresent(
+            "GephProfile.kt",
+            "GephProfile",
+            ProfileSource.Geph(GephProfile(countryCode = "NL", countryName = "Netherlands", cityName = "Amsterdam", allowDirect = false)),
+        )
+
+    @Test
+    fun `warp carries every field`() =
+        assertAllFieldsPresent(
+            "WarpProfile.kt",
+            "WarpProfile",
+            ProfileSource.Warp(WarpProfile(exitCountryCode = "DE")),
+        )
+
+    @Test
+    fun `windscribe carries every field`() =
+        assertAllFieldsPresent(
+            "WindscribeProfile.kt",
+            "WindscribeProfile",
+            ProfileSource.Windscribe(
+                WindscribeProfile(
+                    serverId = "113",
+                    dcId = "113",
+                    locationId = "16",
+                    countryCode = "DE",
+                    cityName = "Frankfurt",
+                    nick = "Sausage Party",
+                    hostname = "de-040.whiskergalaxy.com",
+                    ip = "146.70.62.66",
+                    ip2 = "146.70.62.67",
+                    ip3 = "146.70.62.68",
+                    wgPublicKey = "e1kA4Tn1REdBHHo3BZsApwhCybD+VpGQ9FoUxUq4mzY=",
+                    ovpnX509 = "fra-113.windscribe.com",
+                    load = 3,
+                    weight = 1,
+                    wgPort = 443,
+                    ovpnTcpPort = 443,
+                    ovpnUdpPort = 443,
+                    premiumOnly = false,
+                    protocolOverride = WindscribeProtocol.WIREGUARD,
+                    inlinePrivateKey = "priv",
+                    inlineAddresses = "100.64.0.2/32",
+                    inlinePresharedKey = "psk",
+                    inlineAllowedIps = "0.0.0.0/0",
+                    inlineDns = "10.255.255.1",
+                    inlineMtu = 1280,
+                    inlineReserved = "1,2,3",
+                    inlineKeepAlive = 25,
+                    isManualImport = true,
+                ),
+            ),
+        )
+
+    @Test
     fun `a fully populated openconnect profile is byte-for-byte identical after a round trip`() {
         val p = OpenConnectProfile(
             server = "https://vpn.example.com:8443/grp", protocol = OpenConnectProfile.PROTO_PULSE,
@@ -94,4 +153,69 @@ class NrgLinkFieldCoverageTest {
         val back = NrgLink.parse(NrgLink.build("n", ProfileSource.OpenConnect(p))!!)!!
         assertTrue("every field must survive", (back.source as ProfileSource.OpenConnect).settings == p)
     }
+
+    @Test
+    fun `a fully populated urnetwork profile is identical after a round trip`() {
+        val p = UrnetworkProfile(
+            countryCode = "de",
+            countryName = "Germany",
+            locationJson = UrnetworkProfile.locationJsonFor(
+                id = "018bab1d-5b38-1698-e335-d5ad3a486f25",
+                code = "de",
+                name = "Germany",
+            ),
+            blockerEnabled = true,
+        )
+        val back = NrgLink.parse(NrgLink.build("Germany · URnetwork", ProfileSource.Urnetwork(p))!!)!!
+        assertTrue("every urnetwork field must survive", (back.source as ProfileSource.Urnetwork).settings == p)
+    }
+
+    @Test
+    fun `proton carries every field`() =
+        assertAllFieldsPresent(
+            "../proton/ProtonProfile.kt",
+            "ProtonProfile",
+            ProfileSource.Proton(
+                dev.valid7996.narcicgeteway.domain.proton.ProtonProfile(
+                    logicalName = "NL-FREE#1",
+                    countryCode = "NL",
+                    entryIp = "185.159.157.1",
+                    entryIpv6 = "2a07:b944::1",
+                    wgPublicKey = "WgPubKeyBase64Value=",
+                    privateKey = "WgPrivKeyBase64Value=",
+                    localAddress = "10.2.0.2/32",
+                    dns = "10.2.0.1",
+                    wgPort = 51820,
+                    label = "0",
+                    score = 1.25,
+                    load = 42,
+                    transportMode = dev.valid7996.narcicgeteway.domain.proton.ProtonTransportMode.AUTO,
+                    preferredVia = "stealth-v4",
+                ),
+            ),
+        )
+
+    @Test
+    fun `argo carries every field`() =
+        assertAllFieldsPresent(
+            "../argo/ArgoModels.kt",
+            "ArgoProfile",
+            ProfileSource.Argo(
+                dev.valid7996.narcicgeteway.domain.argo.ArgoProfile(
+                    host = "ssam.lybsijm.com",
+                    port = 443,
+                    kind = dev.valid7996.narcicgeteway.domain.argo.ArgoProfile.KIND_PUBLIC,
+                    protocol = "B",
+                    src = "bundled",
+                    from = "lib.br",
+                    seen = 1_700_000_000L,
+                    userAdded = true,
+                    profileScope = "global",
+                    cc0 = "DE",
+                    v0 = 206L,
+                    ip0 = "104.21.1.2",
+                    headers = mapOf("x-custom" to "1"),
+                ),
+            ),
+        )
 }

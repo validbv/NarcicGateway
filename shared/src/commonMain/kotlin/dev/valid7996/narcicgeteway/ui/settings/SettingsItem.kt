@@ -11,11 +11,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -606,6 +609,9 @@ fun SettingsPageScaffold(
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val pageBg = if (isDark) Color(0xFF000000) else Color(0xFFF2F2F7)
+    val layoutDir = LocalLayoutDirection.current
+    val topInset = contentPadding.calculateTopPadding()
+    val topBarMod = if (topInset > 0.dp) Modifier.padding(top = topInset) else Modifier.statusBarsPadding()
 
     Box(
         modifier
@@ -615,8 +621,13 @@ fun SettingsPageScaffold(
         Column(
             Modifier
                 .fillMaxSize()
+                .then(topBarMod)
                 .verticalScroll(rememberScrollState())
-                .padding(contentPadding),
+                .padding(
+                    start = contentPadding.calculateStartPadding(layoutDir),
+                    end = contentPadding.calculateEndPadding(layoutDir),
+                    bottom = contentPadding.calculateBottomPadding(),
+                ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Spacer(Modifier.height(8.dp))

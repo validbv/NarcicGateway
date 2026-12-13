@@ -34,7 +34,7 @@ unpack() {
 
 tor_tree() {
   unpack "$1" "$2"
-  cp "$ROOT/app/src/main/assets/tor/bridges_default.lst" "$2/"
+  cp "$ROOT/app/src/main/assets/tor/bridges-webtunnel.txt" "$2/"
   ( cd "$2" && find . -type f ! -name files.txt | sed 's#^\./##' | sort > files.txt )
 }
 

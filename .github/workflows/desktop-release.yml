@@ -6,7 +6,7 @@ on:
       tag_name:
         description: "Release tag"
         required: false
-        default: "4.3.1-desk"
+        default: "4.3.4-desk"
   workflow_call:
   push:
     tags:
@@ -17,9 +17,17 @@ permissions:
   actions: read
 
 jobs:
+  natives:
+    # Build the desktop engine binaries in this same run. The per-OS jobs used to pull
+    # the newest successful desktop-natives artifacts, but those expire after 30 days,
+    # so a release that ran without a fresh natives build failed with "artifact 'xray'
+    # is missing" before it compiled anything.
+    uses: ./.github/workflows/desktop-natives.yml
+
   prepare-release:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    needs: natives
     outputs:
       tag: ${{ steps.info.outputs.tag }}
       version: ${{ steps.info.outputs.version }}
@@ -78,10 +86,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          NATIVES_RUN=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow desktop-natives.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-          if [ -z "$NATIVES_RUN" ]; then
-            NATIVES_RUN="$GITHUB_RUN_ID"
-          fi
+          # The natives job in this run produced the artifacts a moment ago, so read them
+          # from here instead of looking up an older run whose artifacts may have expired.
+          NATIVES_RUN="$GITHUB_RUN_ID"
           echo "engines from run $NATIVES_RUN"
           dest=desktop/src/main/resources/bin/linux
           mkdir -p "$dest" /tmp/nat
@@ -104,6 +111,58 @@ jobs:
           else
             echo "::warning::the Aether core (aether-linux) is not in the natives run"
           fi
+          rm -rf "/tmp/nat/geph-linux"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "geph-linux" --dir "/tmp/nat/geph-linux" \
+             && src=$(find "/tmp/nat/geph-linux" -type f -name "geph*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/geph"
+          else
+            echo "::warning::geph-linux not in natives run; building cached fallback"
+            (
+              set +e
+              export PATH="$HOME/.cargo/bin:$PATH"
+              sudo apt-get update -qq && sudo apt-get install -y -qq pkg-config libssl-dev
+              rustup toolchain install stable --profile minimal && rustup default stable
+              git clone --depth 1 --branch geph5-client-v0.5.5 https://github.com/geph-official/geph5.git "$RUNNER_TEMP/geph5" &&
+              ( cd "$RUNNER_TEMP/geph5" && cargo build --release --locked -p geph5-client --bin geph5-client ) &&
+              cp "$RUNNER_TEMP/geph5/target/release/geph5-client" "$dest/geph"
+            ) || echo "::warning::geph Linux fallback build failed"
+          fi
+          # The WARP core is built from tools/warp-core first: the release must carry the
+          # core from this commit (SNI handling changes there), and the cached artifact of an
+          # older desktop-natives run would silently ship the old behaviour.
+          rm -rf tools/warp-core/aether/target/release/aether
+          if (
+            set +e
+            export PATH="$HOME/.cargo/bin:$PATH"
+            sudo apt-get update -qq && sudo apt-get install -y -qq clang libclang-dev cmake ninja-build pkg-config
+            export LIBCLANG_PATH="$(dirname "$(find /usr/lib /usr/lib/llvm-* -name 'libclang.so*' 2>/dev/null | head -1)")"
+            rustup toolchain install stable --profile minimal && rustup default stable
+            ( cd tools/warp-core/aether && cargo build --release --locked --bin aether ) &&
+            cp tools/warp-core/aether/target/release/aether "$dest/warp"
+          ); then
+            echo "warp core built from source"
+          else
+            echo "::warning::warp source build failed; falling back to the natives artifact"
+            rm -rf "/tmp/nat/warp-linux"
+            if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "warp-linux" --dir "/tmp/nat/warp-linux" \
+               && src=$(find "/tmp/nat/warp-linux" -type f -name "warp*" | head -1) && [ -n "$src" ]; then
+              cp "$src" "$dest/warp"
+            else
+              echo "::warning::no WARP core for linux (source build and artifact both failed)"
+            fi
+          fi
+          rm -rf "/tmp/nat/gole-narges-linux"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "gole-narges-linux" --dir "/tmp/nat/gole-narges-linux" \
+             && src=$(find "/tmp/nat/gole-narges-linux" -type f -name "gole-narges*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/gole-narges"
+          else
+            # The natives workflow only started building this core after the run this
+            # release pulls from, so build it here rather than shipping a client without it.
+            echo "::warning::gole-narges-linux artifact missing; building the Daffodil core from source"
+            git clone --depth 1 https://github.com/Alexey71/opera-proxy.git "$RUNNER_TEMP/opera-proxy"
+            ( cd "$RUNNER_TEMP/opera-proxy" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+                go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$dest/gole-narges" . )
+          fi
           ( cd tools/narcissus-core && go test -mod=readonly ./internal/proxy ./internal/service && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
             go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
             -o "$GITHUB_WORKSPACE/$dest/narcissus" ./cmd/arman-vpn-core )
@@ -113,7 +172,7 @@ jobs:
           gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "tor-linux" --dir "/tmp/nat/tor-linux" \
             || { echo "::error::artifact 'tor-linux' is missing; run the desktop-natives workflow first"; exit 1; }
           cp -r "/tmp/nat/tor-linux" "$dest/tor"
-          cp app/src/main/assets/tor/bridges_default.lst "$dest/tor/"
+          cp app/src/main/assets/tor/bridges-webtunnel.txt "$dest/tor/"
           ( cd "$dest/tor" && find . -type f ! -name files.txt | sed 's#^\./##' | sort > files.txt && cat files.txt )
           ls -l "$dest"
 
@@ -181,9 +240,13 @@ jobs:
 
       - name: Run desktop unit tests
         shell: bash
+        env:
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
         run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Build .deb, .rpm and the application directory
+        env:
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
         run: bash gradlew --no-daemon :desktop:packageDeb :desktop:packageRpm :desktop:createDistributable -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Assemble the release files
@@ -243,6 +306,12 @@ jobs:
           V: ${{ needs.prepare-release.outputs.version }}
         run: |
           set -e
+          # The release can be missing (tag pushed before the release existed), which
+          # used to fail every OS job at the very last step. Create it on demand.
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Narcic Getway Desktop $TAG" \
+              --notes "Release $TAG for Desktop (Windows, Linux, macOS)."
           for i in 1 2 3; do
             gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber && break || {
               if [ "$i" -eq 3 ]; then exit 1; fi
@@ -278,10 +347,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          NATIVES_RUN=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow desktop-natives.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-          if [ -z "$NATIVES_RUN" ]; then
-            NATIVES_RUN="$GITHUB_RUN_ID"
-          fi
+          # The natives job in this run produced the artifacts a moment ago, so read them
+          # from here instead of looking up an older run whose artifacts may have expired.
+          NATIVES_RUN="$GITHUB_RUN_ID"
           echo "engines from run $NATIVES_RUN"
           dest=desktop/src/main/resources/bin/windows
           mkdir -p "$dest" /tmp/nat
@@ -310,6 +378,54 @@ jobs:
           else
             echo "::warning::the Aether core (aether-windows) is not in the natives run"
           fi
+          rm -rf "/tmp/nat/geph-windows"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "geph-windows" --dir "/tmp/nat/geph-windows" \
+             && src=$(find "/tmp/nat/geph-windows" -type f -name "geph*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/geph.exe"
+          else
+            echo "::warning::geph-windows not in natives run; building fallback"
+            (
+              set +e
+              export PATH="$HOME/.cargo/bin:$PATH"
+              rustup toolchain install stable --profile minimal && rustup default stable
+              git clone --depth 1 --branch geph5-client-v0.5.5 https://github.com/geph-official/geph5.git "$RUNNER_TEMP/geph5" &&
+              ( cd "$RUNNER_TEMP/geph5" && cargo build --release --locked -p geph5-client --bin geph5-client ) &&
+              cp "$RUNNER_TEMP/geph5/target/release/geph5-client.exe" "$dest/geph.exe"
+            ) || echo "::warning::geph Windows fallback build failed"
+          fi
+          # Built from source first so the release carries this commit's WARP core; the
+          # natives artifact is only a fallback (see the Linux job for why).
+          rm -rf tools/warp-core/aether/target/release/aether.exe
+          if (
+            set +e
+            export PATH="$HOME/.cargo/bin:$PATH"
+            if [ ! -f "/c/Program Files/LLVM/bin/libclang.dll" ] && command -v choco >/dev/null 2>&1; then choco install -y llvm >/dev/null 2>&1 || true; fi
+            if [ -d "/c/Program Files/LLVM/bin" ]; then export LIBCLANG_PATH="C:/Program Files/LLVM/bin"; fi
+            rustup toolchain install stable --profile minimal && rustup default stable
+            ( cd tools/warp-core/aether && cargo build --release --locked --bin aether ) &&
+            cp tools/warp-core/aether/target/release/aether.exe "$dest/warp.exe"
+          ); then
+            echo "warp core built from source"
+          else
+            echo "::warning::warp source build failed; falling back to the natives artifact"
+            rm -rf "/tmp/nat/warp-windows"
+            if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "warp-windows" --dir "/tmp/nat/warp-windows" \
+               && src=$(find "/tmp/nat/warp-windows" -type f -name "warp*" | head -1) && [ -n "$src" ]; then
+              cp "$src" "$dest/warp.exe"
+            else
+              echo "::warning::no WARP core for windows (source build and artifact both failed)"
+            fi
+          fi
+          rm -rf "/tmp/nat/gole-narges-windows"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "gole-narges-windows" --dir "/tmp/nat/gole-narges-windows" \
+             && src=$(find "/tmp/nat/gole-narges-windows" -type f -name "gole-narges*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/gole-narges.exe"
+          else
+            echo "::warning::gole-narges-windows artifact missing; building the Daffodil core from source"
+            git clone --depth 1 https://github.com/Alexey71/opera-proxy.git "$RUNNER_TEMP/opera-proxy"
+            ( cd "$RUNNER_TEMP/opera-proxy" && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+                go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$dest/gole-narges.exe" . )
+          fi
           ( cd tools/narcissus-core && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
             go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
             -o "$GITHUB_WORKSPACE/$dest/narcissus.exe" ./cmd/arman-vpn-core )
@@ -317,7 +433,7 @@ jobs:
           gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "tor-windows" --dir "/tmp/nat/tor-windows" \
             || { echo "::error::artifact 'tor-windows' is missing; run the desktop-natives workflow first"; exit 1; }
           cp -r "/tmp/nat/tor-windows" "$dest/tor"
-          cp app/src/main/assets/tor/bridges_default.lst "$dest/tor/"
+          cp app/src/main/assets/tor/bridges-webtunnel.txt "$dest/tor/"
           ( cd "$dest/tor" && find . -type f ! -name files.txt | sed 's#^\./##' | sort > files.txt && cat files.txt )
           ls -l "$dest"
 
@@ -356,10 +472,14 @@ jobs:
 
       - name: Run desktop unit tests
         shell: bash
+        env:
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
         run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Build the installer and the portable build
         shell: bash
+        env:
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
         run: |
           for i in 1 2 3; do
             ./gradlew --no-daemon :desktop:packageMsi :desktop:createDistributable -Pnarcicgeteway.includeDefaultSubs=true && break || {
@@ -389,6 +509,12 @@ jobs:
           V: ${{ needs.prepare-release.outputs.version }}
         run: |
           set -e
+          # The release can be missing (tag pushed before the release existed), which
+          # used to fail every OS job at the very last step. Create it on demand.
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Narcic Getway Desktop $TAG" \
+              --notes "Release $TAG for Desktop (Windows, Linux, macOS)."
           for i in 1 2 3; do
             gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber && break || {
               if [ "$i" -eq 3 ]; then exit 1; fi
@@ -429,10 +555,9 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           set -e
-          NATIVES_RUN=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow desktop-natives.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-          if [ -z "$NATIVES_RUN" ]; then
-            NATIVES_RUN="$GITHUB_RUN_ID"
-          fi
+          # The natives job in this run produced the artifacts a moment ago, so read them
+          # from here instead of looking up an older run whose artifacts may have expired.
+          NATIVES_RUN="$GITHUB_RUN_ID"
           echo "engines from run $NATIVES_RUN"
           dest=desktop/src/main/resources/bin/macos
           mkdir -p "$dest" /tmp/nat
@@ -457,6 +582,61 @@ jobs:
           else
             echo "::warning::the Aether core (aether-macos-$ARCH) is not in the natives run"
           fi
+          rm -rf "/tmp/nat/geph-macos-$ARCH"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "geph-macos-$ARCH" --dir "/tmp/nat/geph-macos-$ARCH" \
+             && src=$(find "/tmp/nat/geph-macos-$ARCH" -type f -name "geph*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/geph"
+          else
+            echo "::warning::geph-macos-$ARCH not in natives run; building fallback"
+            (
+              set +e
+              export PATH="$HOME/.cargo/bin:$PATH"
+              export MACOSX_DEPLOYMENT_TARGET="12.0"
+              rustup toolchain install stable --profile minimal && rustup default stable
+              RUST_TARGET="aarch64-apple-darwin"
+              [ "$ARCH" = "x86_64" ] && RUST_TARGET="x86_64-apple-darwin"
+              rustup target add "$RUST_TARGET" &&
+              git clone --depth 1 --branch geph5-client-v0.5.5 https://github.com/geph-official/geph5.git "$RUNNER_TEMP/geph5" &&
+              ( cd "$RUNNER_TEMP/geph5" && cargo build --release --locked --target "$RUST_TARGET" -p geph5-client --bin geph5-client ) &&
+              cp "$RUNNER_TEMP/geph5/target/$RUST_TARGET/release/geph5-client" "$dest/geph"
+            ) || echo "::warning::geph macOS fallback build failed"
+          fi
+          # Built from source first so the release carries this commit's WARP core (see Linux).
+          rm -rf "tools/warp-core/aether/target/$ARCH-release"
+          if (
+            set +e
+            export PATH="$HOME/.cargo/bin:$PATH"
+            export MACOSX_DEPLOYMENT_TARGET="12.0"
+            export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+            rustup toolchain install stable --profile minimal && rustup default stable
+            RUST_TARGET="aarch64-apple-darwin"
+            [ "$ARCH" = "x86_64" ] && RUST_TARGET="x86_64-apple-darwin"
+            rustup target add "$RUST_TARGET" &&
+            ( cd tools/warp-core/aether && cargo build --release --locked --target "$RUST_TARGET" --bin aether ) &&
+            cp "tools/warp-core/aether/target/$RUST_TARGET/release/aether" "$dest/warp"
+          ); then
+            echo "warp core built from source"
+          else
+            echo "::warning::warp source build failed; falling back to the natives artifact"
+            rm -rf "/tmp/nat/warp-macos-$ARCH"
+            if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "warp-macos-$ARCH" --dir "/tmp/nat/warp-macos-$ARCH" \
+               && src=$(find "/tmp/nat/warp-macos-$ARCH" -type f -name "warp*" | head -1) && [ -n "$src" ]; then
+              cp "$src" "$dest/warp"
+            else
+              echo "::warning::no WARP core for macOS $ARCH (source build and artifact both failed)"
+            fi
+          fi
+          rm -rf "/tmp/nat/gole-narges-macos-$ARCH"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "gole-narges-macos-$ARCH" --dir "/tmp/nat/gole-narges-macos-$ARCH" \
+             && src=$(find "/tmp/nat/gole-narges-macos-$ARCH" -type f -name "gole-narges*" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/gole-narges"
+          else
+            echo "::warning::gole-narges-macos-$ARCH artifact missing; building the Daffodil core from source"
+            WG_ARCH="$ARCH"; [ "$WG_ARCH" = "x86_64" ] && WG_ARCH="amd64"
+            git clone --depth 1 https://github.com/Alexey71/opera-proxy.git "$RUNNER_TEMP/opera-proxy"
+            ( cd "$RUNNER_TEMP/opera-proxy" && CGO_ENABLED=0 GOOS=darwin GOARCH="$WG_ARCH" \
+                go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$dest/gole-narges" . )
+          fi
           GO_ARCH="$ARCH"
           if [ "$GO_ARCH" = "x86_64" ]; then
             GO_ARCH="amd64"
@@ -469,7 +649,7 @@ jobs:
           gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "tor-macos-$ARCH" --dir "/tmp/nat/tor-macos-$ARCH" \
             || { echo "::error::artifact 'tor-macos-$ARCH' is missing; run the desktop-natives workflow first"; exit 1; }
           cp -r "/tmp/nat/tor-macos-$ARCH" "$dest/tor"
-          cp app/src/main/assets/tor/bridges_default.lst "$dest/tor/"
+          cp app/src/main/assets/tor/bridges-webtunnel.txt "$dest/tor/"
           ( cd "$dest/tor" && find . -type f ! -name files.txt | sed 's#^\./##' | sort > files.txt && cat files.txt )
           file "$dest"/*
 
@@ -490,9 +670,13 @@ jobs:
 
       - name: Run desktop unit tests
         shell: bash
+        env:
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
         run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Build the disk image
+        env:
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
         run: bash gradlew --no-daemon :desktop:packageDmg -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Assemble the release files
@@ -511,6 +695,12 @@ jobs:
           V: ${{ needs.prepare-release.outputs.version }}
         run: |
           set -e
+          # The release can be missing (tag pushed before the release existed), which
+          # used to fail every OS job at the very last step. Create it on demand.
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Narcic Getway Desktop $TAG" \
+              --notes "Release $TAG for Desktop (Windows, Linux, macOS)."
           for i in 1 2 3; do
             gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber && break || {
               if [ "$i" -eq 3 ]; then exit 1; fi

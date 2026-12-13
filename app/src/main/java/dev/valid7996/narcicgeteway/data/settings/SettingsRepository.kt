@@ -2,6 +2,8 @@ package dev.valid7996.narcicgeteway.data.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.provider.Settings as AndroidSettings
+import dev.valid7996.narcicgeteway.domain.model.AnimationMode
 import dev.valid7996.narcicgeteway.domain.model.AppLanguage
 import dev.valid7996.narcicgeteway.domain.ai.AiSettings
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
@@ -25,7 +27,8 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 class SettingsRepository(context: Context) {
-    private val prefs: SharedPreferences = context.applicationContext
+    private val appContext = context.applicationContext
+    private val prefs: SharedPreferences = appContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val _settings = MutableStateFlow(read())
@@ -33,6 +36,22 @@ class SettingsRepository(context: Context) {
 
     private fun read(): AppSettings {
         val d = AppSettings(useZepTun = false, useHevTun = true, enableIpv6 = true)
+        val systemScaleZero = runCatching {
+            AndroidSettings.Global.getFloat(
+                appContext.contentResolver,
+                AndroidSettings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+        }.getOrDefault(false)
+        val storedExplicit = prefs.getBoolean("animation_mode_explicit", false)
+        val storedAnimRaw = prefs.getString("animation_mode", null)
+        val resolvedAnimMode = when {
+            storedExplicit && storedAnimRaw != null -> AnimationMode.fromStorage(storedAnimRaw)
+            prefs.getBoolean("reduce_motion", false) -> AnimationMode.Off
+            storedAnimRaw != null && AnimationMode.fromStorage(storedAnimRaw) != AnimationMode.Normal -> AnimationMode.fromStorage(storedAnimRaw)
+            systemScaleZero -> AnimationMode.Off
+            else -> d.animationMode
+        }
         return AppSettings(
 
             themeMode = prefs.enum("theme_mode", d.themeMode),
@@ -80,10 +99,13 @@ class SettingsRepository(context: Context) {
             trafficCardStyle = prefs.enum("traffic_card_style", d.trafficCardStyle),
             doubleColumnDisplay = prefs.getBoolean("double_column", d.doubleColumnDisplay),
             serverGridColumns = prefs.getInt("server_grid_columns", d.serverGridColumns),
-            animationMode = prefs.enum("animation_mode", d.animationMode),
+            animationMode = resolvedAnimMode,
+            animationModeExplicit = storedExplicit,
+            heroCustomBackgroundPath = prefs.getString("hero_custom_bg_path", null)?.takeIf { it.isNotBlank() && java.io.File(it).exists() },
+            showConnectionLines = prefs.getBoolean("show_connection_lines", d.showConnectionLines),
             importTargetMode = prefs.enum("import_target_mode", d.importTargetMode),
             groupAllDisplay = prefs.getBoolean("group_all", d.groupAllDisplay),
-            reduceMotion = prefs.getBoolean("reduce_motion", d.reduceMotion),
+            reduceMotion = resolvedAnimMode == AnimationMode.Off || prefs.getBoolean("reduce_motion", d.reduceMotion),
             runMode = prefs.enum("run_mode", d.runMode),
 
             enableIpv6 = prefs.getBoolean("ipv6", d.enableIpv6),
@@ -194,35 +216,16 @@ class SettingsRepository(context: Context) {
             dnsWorkerMode = prefs.str("dns_worker_mode", d.dnsWorkerMode),
             preventDnsFallback = prefs.getBoolean("prevent_dns_fallback", d.preventDnsFallback),
 
-            torBridgesMode = prefs.str("tor_bridges_mode", d.torBridgesMode),
-            torBridgeTransport = prefs.str("tor_bridge_transport", d.torBridgeTransport),
-            torOwnBridges = prefs.str("tor_own_bridges", d.torOwnBridges),
-            torEntryNodes = prefs.str("tor_entry", d.torEntryNodes),
-            torExitNodes = prefs.str("tor_exit", d.torExitNodes),
-            torExcludeNodes = prefs.str("tor_exclude", d.torExcludeNodes),
-            torExcludeExitNodes = prefs.str("tor_exclude_exit", d.torExcludeExitNodes),
-            torStrictNodes = prefs.getBoolean("tor_strict", d.torStrictNodes),
-            torVirtualAddrNetwork = prefs.str("tor_vaddr", d.torVirtualAddrNetwork),
-            torHardwareAccel = prefs.getBoolean("tor_hwaccel", d.torHardwareAccel),
-            torAvoidDiskWrites = prefs.getBoolean("tor_avoiddisk", d.torAvoidDiskWrites),
-            torConnectionPadding = prefs.getBoolean("tor_padding", d.torConnectionPadding),
-            torReducedConnectionPadding = prefs.getBoolean("tor_reduced_padding", d.torReducedConnectionPadding),
-            torFascistFirewall = prefs.getBoolean("tor_fascist", d.torFascistFirewall),
-            torNewCircuitPeriod = prefs.getInt("tor_new_circuit", d.torNewCircuitPeriod),
-            torMaxCircuitDirtiness = prefs.getInt("tor_max_dirty", d.torMaxCircuitDirtiness),
-            torDormantClientTimeout = prefs.getInt("tor_dormant", d.torDormantClientTimeout),
-            torEnforceDistinctSubnets = prefs.getBoolean("tor_distinct", d.torEnforceDistinctSubnets),
-            torTrackHostExits = prefs.getBoolean("tor_track_host", d.torTrackHostExits),
-            torClientUseIPv4 = prefs.getBoolean("tor_ipv4", d.torClientUseIPv4),
-            torClientUseIPv6 = prefs.getBoolean("tor_ipv6", d.torClientUseIPv6),
-            torIsolateUid = prefs.getBoolean("tor_iso_uid", d.torIsolateUid),
-            torIsolateDestAddr = prefs.getBoolean("tor_iso_addr", d.torIsolateDestAddr),
-            torIsolateDestPort = prefs.getBoolean("tor_iso_port", d.torIsolateDestPort),
-            torSnowflakeRendezvous = prefs.str("tor_rendezvous", d.torSnowflakeRendezvous),
-            torSnowflakeStun = prefs.str("tor_stun", d.torSnowflakeStun),
-            torEnabledBridges = prefs.str("tor_enabled_bridges", d.torEnabledBridges),
-            torFakeSniEnabled = prefs.getBoolean("tor_fakesni", d.torFakeSniEnabled),
-            torFakeSniHosts = prefs.str("tor_fakesni_hosts", d.torFakeSniHosts),
+            tor = prefs.getString("tor_settings", null)
+                ?.let {
+                    runCatching {
+                        aiJson.decodeFromString(
+                            dev.valid7996.narcicgeteway.domain.tor.TorEngineSettings.serializer(),
+                            it,
+                        ).validated()
+                    }.getOrNull()
+                }
+                ?: d.tor,
 
             sshCipher = prefs.str("ssh_cipher", d.sshCipher),
             sshCompression = prefs.getBoolean("ssh_compression", d.sshCompression),
@@ -256,7 +259,6 @@ class SettingsRepository(context: Context) {
         }
     }
 
-    private val aiJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_settings.value)
@@ -305,6 +307,9 @@ class SettingsRepository(context: Context) {
             putBoolean("double_column", s.doubleColumnDisplay)
             putInt("server_grid_columns", s.serverGridColumns)
             putString("animation_mode", s.animationMode.name)
+            putBoolean("animation_mode_explicit", s.animationModeExplicit)
+            if (s.heroCustomBackgroundPath.isNullOrBlank()) remove("hero_custom_bg_path") else putString("hero_custom_bg_path", s.heroCustomBackgroundPath)
+            putBoolean("show_connection_lines", s.showConnectionLines)
             putString("import_target_mode", s.importTargetMode.name)
             putBoolean("group_all", s.groupAllDisplay)
             putBoolean("reduce_motion", s.reduceMotion)
@@ -421,35 +426,13 @@ class SettingsRepository(context: Context) {
             putString("dns_worker_mode", s.dnsWorkerMode)
             putBoolean("prevent_dns_fallback", s.preventDnsFallback)
 
-            putString("tor_bridges_mode", s.torBridgesMode)
-            putString("tor_bridge_transport", s.torBridgeTransport)
-            putString("tor_own_bridges", s.torOwnBridges)
-            putString("tor_entry", s.torEntryNodes)
-            putString("tor_exit", s.torExitNodes)
-            putString("tor_exclude", s.torExcludeNodes)
-            putString("tor_exclude_exit", s.torExcludeExitNodes)
-            putBoolean("tor_strict", s.torStrictNodes)
-            putString("tor_vaddr", s.torVirtualAddrNetwork)
-            putBoolean("tor_hwaccel", s.torHardwareAccel)
-            putBoolean("tor_avoiddisk", s.torAvoidDiskWrites)
-            putBoolean("tor_padding", s.torConnectionPadding)
-            putBoolean("tor_reduced_padding", s.torReducedConnectionPadding)
-            putBoolean("tor_fascist", s.torFascistFirewall)
-            putInt("tor_new_circuit", s.torNewCircuitPeriod)
-            putInt("tor_max_dirty", s.torMaxCircuitDirtiness)
-            putInt("tor_dormant", s.torDormantClientTimeout)
-            putBoolean("tor_distinct", s.torEnforceDistinctSubnets)
-            putBoolean("tor_track_host", s.torTrackHostExits)
-            putBoolean("tor_ipv4", s.torClientUseIPv4)
-            putBoolean("tor_ipv6", s.torClientUseIPv6)
-            putBoolean("tor_iso_uid", s.torIsolateUid)
-            putBoolean("tor_iso_addr", s.torIsolateDestAddr)
-            putBoolean("tor_iso_port", s.torIsolateDestPort)
-            putString("tor_rendezvous", s.torSnowflakeRendezvous)
-            putString("tor_stun", s.torSnowflakeStun)
-            putString("tor_enabled_bridges", s.torEnabledBridges)
-            putBoolean("tor_fakesni", s.torFakeSniEnabled)
-            putString("tor_fakesni_hosts", s.torFakeSniHosts)
+            putString(
+                "tor_settings",
+                aiJson.encodeToString(
+                    dev.valid7996.narcicgeteway.domain.tor.TorEngineSettings.serializer(),
+                    s.tor.validated(),
+                ),
+            )
 
             putString("ssh_cipher", s.sshCipher)
             putBoolean("ssh_compression", s.sshCompression)
@@ -498,6 +481,7 @@ class SettingsRepository(context: Context) {
         private const val PREFS_NAME = "nrg_settings"
 
         private val json = Json { ignoreUnknownKeys = true }
+        private val aiJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         private val RULESETS = ListSerializer(RulesetItem.serializer())
 
         fun readLanguageTag(context: Context): String? {

@@ -4,6 +4,7 @@ import android.content.Context
 import dev.valid7996.narcicgeteway.NrgSecureApp
 import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.NarcissusProfile
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusApiClient
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusStatusView
@@ -32,6 +33,7 @@ class NarcissusController(
     @Volatile private var process: Process? = null
     @Volatile private var stdinStream: OutputStream? = null
     @Volatile private var worker: Thread? = null
+    @Volatile private var reader: Thread? = null
     @Volatile private var apiClient: NarcissusApiClient? = null
     @Volatile private var lastErrorLine: String? = null
 
@@ -65,8 +67,18 @@ class NarcissusController(
         runCatching { apiClient?.exitApp() }
         runCatching { stdinStream?.close() }
         stdinStream = null
-        runCatching { process?.destroy() }
+        val proc = process
         process = null
+        if (proc != null) {
+            runCatching { proc.inputStream.close() }
+            runCatching { proc.errorStream.close() }
+            runCatching { proc.destroy() }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && proc.isAlive) {
+                runCatching { proc.destroyForcibly() }
+            }
+        }
+        runCatching { reader?.interrupt() }
+        reader = null
         runCatching { worker?.interrupt() }
     }
 
@@ -121,7 +133,7 @@ class NarcissusController(
                 process = spawned
                 stdinStream = spawned.outputStream
 
-                Thread({
+                val logReader = Thread({
                     runCatching {
                         BufferedReader(InputStreamReader(spawned.inputStream)).useLines { lines ->
                             lines.forEach { line ->
@@ -132,7 +144,9 @@ class NarcissusController(
                             }
                         }
                     }
-                }, "narcissus-vpn-log").apply { isDaemon = true }.start()
+                }, "narcissus-vpn-log").apply { isDaemon = true }
+                reader = logReader
+                logReader.start()
 
                 var retryLockHandoff = false
                 val apiDeadline = System.currentTimeMillis() + 8_000L
@@ -178,7 +192,14 @@ class NarcissusController(
                     status.proxy?.wakeError?.trim()?.takeIf { it.isNotEmpty() }?.let { lastWakeError = it }
                     when (val readiness = status.evaluateStartup(canConnectTcp("127.0.0.1", socksPort))) {
                         is NarcissusStatusView.StartupReadiness.NeedsAuth -> {
-                            val msg = "ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید"
+                            val msg = trRuntime(
+                                "Create and sign in to a Firefox VPN profile first",
+                                "ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید",
+                                "أنشئ ملف Firefox VPN وسجّل الدخول أولاً",
+                                "Crea e inicia sesión en un perfil de Firefox VPN primero",
+                                "Сначала создайте профиль Firefox VPN и войдите",
+                                "请先创建并登录 Firefox VPN 配置文件",
+                            )
                             NarcissusRuntime.requestAuth(
                                 profileId = "",
                                 serverName = profile.countryName.ifBlank { "Firefox VPN" },
@@ -208,7 +229,14 @@ class NarcissusController(
                 if (!stopped.get()) {
                     onStopped(
                         lastWakeError.ifBlank {
-                            lastErrorLine ?: "اتصال Firefox VPN به سرور برقرار نشد"
+                            lastErrorLine ?: trRuntime(
+                                "Could not connect Firefox VPN to server",
+                                "اتصال Firefox VPN به سرور برقرار نشد",
+                                "تعذر اتصال Firefox VPN بالخادم",
+                                "No se pudo conectar Firefox VPN al servidor",
+                                "Не удалось подключить Firefox VPN к серверу",
+                                "Firefox VPN 无法连接到服务器",
+                            )
                         },
                     )
                 }

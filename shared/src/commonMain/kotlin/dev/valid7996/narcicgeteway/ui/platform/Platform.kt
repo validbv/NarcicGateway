@@ -93,6 +93,16 @@ interface Platform {
 
     suspend fun pickFileBytes(): FilePick? = null
 
+    suspend fun pickVisualMediaBytes(): ByteArray? = null
+
+    suspend fun saveHeroBackground(bytes: ByteArray): String? = null
+
+    suspend fun loadInternalFileBytes(path: String): ByteArray? = null
+
+    fun deleteInternalFile(path: String?) {}
+
+    fun systemAnimatorScale(): Float = 1f
+
     val isIgnoringBatteryOptimizations: Boolean get() = true
 
     val supportsBatteryOptimization: Boolean get() = false

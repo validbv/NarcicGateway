@@ -31,6 +31,8 @@ class AndroidPlatform(
     private val qrScanner: ((String?) -> Unit) -> Unit = { it(null) },
 
     private val imagePicker: suspend () -> ByteArray? = { null },
+    private val uiScope: kotlinx.coroutines.CoroutineScope =
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate),
 ) : Platform {
     override fun scanQrCode(onResult: (String?) -> Unit) = qrScanner(onResult)
 
@@ -82,11 +84,18 @@ class AndroidPlatform(
     }.getOrNull()
 
     private fun memorySample(): Long? = runCatching {
-        java.io.File("/proc/self/status").useLines { lines ->
-            lines.firstOrNull { it.startsWith("VmRSS:") }
-                ?.filter { it.isDigit() }
-                ?.toLongOrNull()
-                ?.times(1024)
+        val info = android.os.Debug.MemoryInfo()
+        android.os.Debug.getMemoryInfo(info)
+        val pssKb = info.totalPss
+        if (pssKb > 0) {
+            pssKb * 1024L
+        } else {
+            java.io.File("/proc/self/status").useLines { lines ->
+                lines.firstOrNull { it.startsWith("VmRSS:") }
+                    ?.filter { it.isDigit() }
+                    ?.toLongOrNull()
+                    ?.times(1024)
+            }
         }
     }.getOrNull()
 
@@ -141,7 +150,7 @@ class AndroidPlatform(
         runCatching { dev.valid7996.narcicgeteway.core.XrayController.cryptoAcceleration() }.getOrDefault("")
 
     override fun scanQrFromImage(onResult: (String?) -> Unit) {
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+        uiScope.launch {
             val bytes = runCatching { imagePicker() }.getOrNull()
             if (bytes == null) {
                 onResult(null)
@@ -298,6 +307,94 @@ class AndroidPlatform(
 
     override suspend fun pickFileBytes(): FilePick? = filePicker()
 
+    override suspend fun pickVisualMediaBytes(): ByteArray? = imagePicker()
+
+    override suspend fun saveHeroBackground(bytes: ByteArray): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+            var sample = 1
+            while (maxDim / sample > HERO_BG_MAX_PX) sample *= 2
+
+            val decoded = android.graphics.BitmapFactory.decodeByteArray(
+                bytes,
+                0,
+                bytes.size,
+                android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                },
+            ) ?: return@withContext null
+
+            val rotated = applyExifOrientation(decoded, bytes)
+            val dir = java.io.File(context.filesDir, "backgrounds").apply { mkdirs() }
+            val outFile = java.io.File(dir, "hero_bg_${System.currentTimeMillis()}.jpg")
+            java.io.FileOutputStream(outFile).use { fos ->
+                rotated.compress(Bitmap.CompressFormat.JPEG, 88, fos)
+            }
+            if (rotated !== decoded) decoded.recycle()
+            rotated.recycle()
+
+            // Remove stale previous hero background files to keep app storage clean.
+            dir.listFiles()?.forEach { old ->
+                if (old.name != outFile.name) old.delete()
+            }
+            outFile.absolutePath
+        }.getOrNull()
+    }
+
+    override suspend fun loadInternalFileBytes(path: String): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = java.io.File(path)
+            val allowedRoot = java.io.File(context.filesDir, "backgrounds").canonicalPath
+            if (!file.canonicalPath.startsWith(allowedRoot)) return@withContext null
+            if (!file.exists() || !file.isFile) return@withContext null
+            file.readBytes()
+        }.getOrNull()
+    }
+
+    override fun deleteInternalFile(path: String?) {
+        if (path.isNullOrBlank()) return
+        runCatching {
+            val file = java.io.File(path)
+            val allowedRoot = java.io.File(context.filesDir, "backgrounds").canonicalPath
+            if (file.canonicalPath.startsWith(allowedRoot) && file.exists()) {
+                file.delete()
+            }
+        }
+    }
+
+    override fun systemAnimatorScale(): Float = runCatching {
+        AndroidSettings.Global.getFloat(
+            context.contentResolver,
+            AndroidSettings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        )
+    }.getOrDefault(1f)
+
+    private fun applyExifOrientation(bitmap: Bitmap, bytes: ByteArray): Bitmap {
+        val orientation = runCatching {
+            android.media.ExifInterface(java.io.ByteArrayInputStream(bytes))
+                .getAttributeInt(
+                    android.media.ExifInterface.TAG_ORIENTATION,
+                    android.media.ExifInterface.ORIENTATION_NORMAL,
+                )
+        }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
+        val matrix = android.graphics.Matrix()
+        when (orientation) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            else -> return bitmap
+        }
+        return runCatching {
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        }.getOrDefault(bitmap)
+    }
+
     override val supportsBatteryOptimization: Boolean get() = true
 
     override val isIgnoringBatteryOptimizations: Boolean
@@ -365,5 +462,6 @@ class AndroidPlatform(
 
     private companion object {
         const val ICON_PX = 128
+        const val HERO_BG_MAX_PX = 1440
     }
 }

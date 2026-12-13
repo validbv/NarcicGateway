@@ -41,10 +41,7 @@ import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.*
 import dev.valid7996.narcicgeteway.platform.AppInfo
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
-import dev.valid7996.narcicgeteway.ui.components.LiquidCircle
-import dev.valid7996.narcicgeteway.ui.theme.NrgCyan
-import dev.valid7996.narcicgeteway.ui.theme.NrgLime
-import dev.valid7996.narcicgeteway.ui.theme.NrgViolet
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 
 private const val TELEGRAM_URL = "https://t.me/Narcic_team"
 
@@ -72,10 +69,21 @@ fun AboutSheet(onDismiss: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            LiquidCircle(
-                colors = listOf(NrgViolet, NrgCyan, NrgLime),
-                modifier = Modifier.size(96.dp),
-            )
+            val palette = rememberNaturalPalette()
+            Box(
+                modifier = Modifier
+                    .size(92.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(palette.accentSoft),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_nrg_mark),
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(48.dp),
+                )
+            }
             Text(
                 stringResource(Res.string.app_name),
                 style = MaterialTheme.typography.headlineSmall,

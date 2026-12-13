@@ -12,10 +12,12 @@ import dev.valid7996.narcicgeteway.platform.httpTimedTransfer
 import dev.valid7996.narcicgeteway.platform.tcpConnectMillis
 import dev.valid7996.narcicgeteway.platform.udpProbeMillis
 import dev.valid7996.narcicgeteway.platform.tlsConnectMillis
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -86,6 +88,40 @@ object PingService {
 
     private const val NARCISSUS_PROBE_TIMEOUT_MS = 155_000L
 
+    /** Fetches live URnetwork provider countries (platform uses `liburnetwork.so -api locations` when available). */
+    @kotlin.concurrent.Volatile
+    var urnetworkLocations: (suspend () -> List<dev.valid7996.narcicgeteway.domain.config.UrnetworkLocation>)? = null
+
+    /** Measures URnetwork reachability + active countries for a batch of URnetwork profiles. */
+    @kotlin.concurrent.Volatile
+    var urnetworkProbe: (suspend (List<VpnProfile>) -> Map<String, Long>)? = null
+
+    /** Measures TunnelBear OpenVPN TLS-over-split reachability and caches healthy backend IPs. */
+    @kotlin.concurrent.Volatile
+    var tunnelBearProbe: (suspend (VpnProfile) -> Long)? = null
+
+    /** Measures Windscribe WireGuard/OpenVPN endpoint reachability/RTT across platforms. */
+    @kotlin.concurrent.Volatile
+    var windscribeProbe: (suspend (VpnProfile) -> Long)? = null
+
+    /** Measures real HTTP RTT through Geph5 (`geph5-client`) one country at a time. */
+    @kotlin.concurrent.Volatile
+    var gephProbe: (suspend (VpnProfile) -> Long)? = null
+
+    /** Measures real HTTP RTT through Cloudflare WARP (`tools/warp-core`). */
+    @kotlin.concurrent.Volatile
+    var warpProbe: (suspend (VpnProfile) -> Long)? = null
+
+    /** Measures real HTTP RTT through Daffodil (`opera-proxy`). */
+    @kotlin.concurrent.Volatile
+    var goleNargesProbe: (suspend (VpnProfile) -> Long)? = null
+
+    /** Performs real 4-step SoftEther SSL-VPN handshake probe (`/vpnsvc/connect.cgi`). */
+    @kotlin.concurrent.Volatile
+    var softEtherProbe: (suspend (VpnProfile) -> dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbeResult)? = null
+
+    private const val TUNNELBEAR_PROBE_CONCURRENCY = 8
+
     private val DNS_TUNNEL_KINDS = setOf(VpnManager.KIND_DNS_TUNNEL, VpnManager.KIND_MASTERDNS, VpnManager.KIND_WHITEDNS)
 
     private const val REAL_PING_CONCURRENCY = 16
@@ -105,8 +141,6 @@ object PingService {
     private const val REQUEST_PROBE_TIMEOUT_MS = 10_000
 
     private const val CUSTOM_PROBE_CONCURRENCY = 16
-
-    private val geoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     suspend fun tcpPing(host: String, port: Int, timeoutMs: Int = TCP_TIMEOUT_MS): Long =
         withContext(Dispatchers.IO) { tcpConnectMillis(host, port, timeoutMs) }
@@ -140,9 +174,15 @@ object PingService {
         if (VpnManager.activeKind.value == VpnManager.KIND_NARCISSUS) {
             val testHook = narcissusConnectionTest
             if (testHook != null) {
-                val res = runCatching { testHook() }
-                    .onFailure { LogBus.append("W/PingService Firefox VPN test failed: ${it.message}") }
-                    .getOrNull()
+                val res = try {
+                    testHook()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                    LogBus.append("W/PingService Firefox VPN test failed: ${e.message}")
+                    null
+                }
                 if (res != null) {
                     return if (res.ok) {
                         CoreProbe.DelayOutcome(res.effectiveDelayMs, null)
@@ -153,10 +193,16 @@ object PingService {
             }
         }
         if (runsXrayCore(VpnManager.activeKind.value)) {
-            return runCatching { CoreProbe.measureDelayDetailed(url) }
-                .getOrElse { CoreProbe.DelayOutcome(-1L, it.message) }
+            return try {
+                CoreProbe.measureDelayDetailed(url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                currentCoroutineContext().ensureActive()
+                CoreProbe.DelayOutcome(-1L, e.message)
+            }
         }
-        return runCatching {
+        return try {
             val timing = httpTimedTransfer(
                 url,
                 socksPort = VpnManager.activeSocksPort,
@@ -166,7 +212,12 @@ object PingService {
                 readTimeoutMs = 4_000,
             )
             CoreProbe.DelayOutcome((timing.ttfbNanos / 1_000_000).coerceAtLeast(1), null)
-        }.getOrElse { CoreProbe.DelayOutcome(-1L, it.message ?: it.toString()) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            currentCoroutineContext().ensureActive()
+            CoreProbe.DelayOutcome(-1L, e.message ?: e.toString())
+        }
     }
 
     fun runsXrayCore(kind: String?): Boolean =
@@ -215,81 +266,210 @@ object PingService {
         val targets = profiles.filterNot {
             ((it.isManagedTunnel && !it.isSingBoxConfig && !it.isSniSpoof && !it.isNoRootSniSpoof &&
                 !it.isMhrvRelay && !it.isSstp && !it.isDnsBasedTunnel && !it.isIkev2 &&
-                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus
+                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork || it.isTunnelBear || it.isWindscribe || it.isGeph || it.isWarp || it.isGoleNarges || it.isProton || it.isArgo || it.isSoftEther
         }
         val aetherTargets = profiles.filter { it.isAether }
         val narcissusTargets = profiles.filter { it.isNarcissus }
+        val urnetworkTargets = profiles.filter { it.isUrnetwork }
+        val tunnelBearTargets = profiles.filter { it.isTunnelBear }
+        val windscribeTargets = profiles.filter { it.isWindscribe }
+        val gephTargets = profiles.filter { it.isGeph }
+        val warpTargets = profiles.filter { it.isWarp }
+        val goleNargesTargets = profiles.filter { it.isGoleNarges }
+        val protonTargets = profiles.filter { it.isProton }
+        val argoTargets = profiles.filter { it.isArgo }
+        val softEtherTargets = profiles.filter { it.isSoftEther }
         val aetherPermits = Semaphore(1)
-        val total = targets.size + aetherTargets.size + narcissusTargets.size
+        val tunnelBearPermits = Semaphore(TUNNELBEAR_PROBE_CONCURRENCY)
+        val windscribePermits = Semaphore(3)
+        val gephPermits = Semaphore(1)
+        val warpPermits = Semaphore(1)
+        val goleNargesPermits = Semaphore(1)
+        val protonPermits = Semaphore(minOf(realPermits, 3))
+        val argoPermits = Semaphore(minOf(realPermits, 4))
+        val softEtherPermits = Semaphore(16)
+        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size + gephTargets.size + warpTargets.size + goleNargesTargets.size + protonTargets.size + argoTargets.size + softEtherTargets.size
         var done = 0
         val doneLock = Semaphore(1)
         onProgress(0, total)
-        val aetherJobs = aetherTargets.map { profile ->
-            launch(Dispatchers.IO) {
-                // One core at a time: the cores share the exit proxy and the key files.
-                val ms = aetherPermits.withPermit { aetherDelay(profile, url) }
-                onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
-                doneLock.withPermit { onProgress(++done, total) }
-            }
-        }
-        val narcissusJobs = if (narcissusTargets.isEmpty()) {
-            emptyList()
-        } else {
-            listOf(
-                launch(Dispatchers.IO) {
-                    val delays = narcissusBatchDelay(narcissusTargets)
-                    for (profile in narcissusTargets) {
-                        val ms = delays[profile.id] ?: -1L
+        val batchLease = if (targets.any { it.isSniSpoof || it.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(it.address, it.port) }) rstaSpoofLease?.invoke() else null
+        try {
+            coroutineScope {
+                val geoParent = this
+                val aetherJobs = aetherTargets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        // One core at a time: the cores share the exit proxy and the key files.
+                        val ms = aetherPermits.withPermit { aetherDelay(profile, url) }
                         onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
                         doneLock.withPermit { onProgress(++done, total) }
                     }
-                },
-            )
-        }
-        // The engine stays up for the whole batch when some profile points at it, instead of starting and stopping around each probe.
-        val batchLease = if (targets.any { it.isSniSpoof || it.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(it.address, it.port) }) rstaSpoofLease?.invoke() else null
-        try {
-        (aetherJobs + narcissusJobs + targets.map { profile ->
-            launch(Dispatchers.IO) {
-                val isSpoof = profile.isSniSpoof || profile.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(profile.address, profile.port)
-                val isSealed = profile.isLocked || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.Sealed
-                val isMhrv = profile.isMhrvRelay || (isSealed && profile.resolveUnsealed()?.isMhrvRelay == true)
-                val isSpecial = profile.isIkev2 || profile.isOpenConnect || profile.isOpenVpn || profile.isSstp || profile.isNarcissus
-                val heavy = useRealDelay || profile.isProxyChain || isSpoof || isSealed || isMhrv || profile.isDnsBasedTunnel || isSpecial
-                val pool = if (heavy && (profile.isCustom || isSealed || isMhrv)) customPermits else permits
-                val ms = pool.withPermit {
-                    if (heavy) measureProfile(profile, url, chainConfig)
-                    else tcpPing(profile.address, profile.port)
                 }
-
-                val latency = if (ms > 0) ms.toInt() else FAILED_PING
-
-                onResult(profile.id, latency, profile.countryCode)
-                doneLock.withPermit { onProgress(++done, total) }
-
-                val addressForGeo = when {
-                    profile.isIkev2 -> profile.ikev2Settings()?.server?.substringBefore(':') ?: profile.address
-                    profile.isOpenConnect -> profile.openConnectSettings()?.server?.removePrefix("https://")?.removePrefix("http://")?.substringBefore('/')?.substringBefore(':') ?: profile.address
-                    profile.isDnsTunnel -> profile.dnsTunnelSettings()?.domain?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
-                    profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
-                    else -> profile.address
-                }
-
-                if (detectCountry && latency > 0 && profile.countryCode == null) {
-                    geoScope.launch {
-                        val country = geoPermits.withPermit { GeoLookup.countryOf(addressForGeo) }
-                        if (country != null) onResult(profile.id, latency, country)
+                val tunnelBearJobs = tunnelBearTargets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        val ms = tunnelBearPermits.withPermit { tunnelBearDelay(profile, url) }
+                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
                     }
                 }
-
-                if (latency > 0 && profile.countryCode == null && !isSpoof && !isSealed) {
-                    geoScope.launch {
-                        val country = geoPermits.withPermit { GeoLookup.countryOf(addressForGeo) }
-                        if (country != null) onResult(profile.id, latency, country)
+                val windscribeJobs = windscribeTargets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        val ms = windscribePermits.withPermit { windscribeDelay(profile, url) }
+                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
                     }
                 }
+                val gephJobs = gephTargets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        val ms = gephPermits.withPermit { gephDelay(profile, url) }
+                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
+                    }
+                }
+                val warpJobs = warpTargets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        val ms = warpPermits.withPermit { warpDelay(profile, url) }
+                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
+                    }
+                }
+                val goleNargesJobs = goleNargesTargets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        val ms = goleNargesPermits.withPermit { goleNargesDelay(profile, url) }
+                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
+                    }
+                }
+                val softEtherJobs = softEtherTargets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        val ms = softEtherPermits.withPermit { softEtherDelay(profile) }
+                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
+                    }
+                }
+                val protonJobs = protonTargets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        val ms = protonPermits.withPermit { protonDelay(profile, url) }
+                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
+                    }
+                }
+                val argoBatch = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.probeBatchAction
+                val argoJobs = if (argoTargets.isEmpty()) {
+                    emptyList()
+                } else if (argoBatch != null) {
+                    listOf(
+                        launch(Dispatchers.IO) {
+                            val byEndpointId = HashMap<String, MutableList<VpnProfile>>()
+                            val unparsed = ArrayList<VpnProfile>()
+                            for (profile in argoTargets) {
+                                val ep = profile.argoSettings()
+                                if (ep != null) {
+                                    byEndpointId.getOrPut(ep.endpointId) { ArrayList() }.add(profile)
+                                } else {
+                                    unparsed += profile
+                                }
+                            }
+                            for (profile in unparsed) {
+                                onResult(profile.id, FAILED_PING, profile.countryCode)
+                                doneLock.withPermit { onProgress(++done, total) }
+                            }
+                            val endpoints = byEndpointId.values.mapNotNull { it.firstOrNull()?.argoSettings() }
+                            if (endpoints.isNotEmpty()) {
+                                val resolved = java.util.Collections.synchronizedSet(HashSet<String>())
+                                argoBatch(endpoints) { epId, ms, cc ->
+                                    val list = byEndpointId[epId].orEmpty()
+                                    if (list.isNotEmpty() && resolved.add(epId)) {
+                                        val latency = if (ms > 0L) ms.toInt() else FAILED_PING
+                                        for (vp in list) {
+                                            onResult(vp.id, latency, cc.ifBlank { vp.countryCode.orEmpty() }.ifBlank { null })
+                                            doneLock.withPermit { onProgress(++done, total) }
+                                        }
+                                    }
+                                }
+                                for ((epId, list) in byEndpointId) {
+                                    if (epId !in resolved) {
+                                        for (vp in list) {
+                                            onResult(vp.id, FAILED_PING, vp.countryCode)
+                                            doneLock.withPermit { onProgress(++done, total) }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                    )
+                } else {
+                    argoTargets.map { profile ->
+                        launch(Dispatchers.IO) {
+                            val ms = argoPermits.withPermit { argoDelay(profile) }
+                            onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                            doneLock.withPermit { onProgress(++done, total) }
+                        }
+                    }
+                }
+                val narcissusJobs = if (narcissusTargets.isEmpty()) {
+                    emptyList()
+                } else {
+                    listOf(
+                        launch(Dispatchers.IO) {
+                            val delays = narcissusBatchDelay(narcissusTargets)
+                            for (profile in narcissusTargets) {
+                                val ms = delays[profile.id] ?: -1L
+                                onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                                doneLock.withPermit { onProgress(++done, total) }
+                            }
+                        },
+                    )
+                }
+                val urnetworkJobs = if (urnetworkTargets.isEmpty()) {
+                    emptyList()
+                } else {
+                    listOf(
+                        launch(Dispatchers.IO) {
+                            val delays = urnetworkBatchDelay(urnetworkTargets)
+                            for (profile in urnetworkTargets) {
+                                val ms = delays[profile.id] ?: -1L
+                                onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                                doneLock.withPermit { onProgress(++done, total) }
+                            }
+                        },
+                    )
+                }
+                val targetJobs = targets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        val isSpoof = profile.isSniSpoof || profile.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(profile.address, profile.port)
+                        val isSealed = profile.isLocked || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.Sealed
+                        val isMhrv = profile.isMhrvRelay || (isSealed && profile.resolveUnsealed()?.isMhrvRelay == true)
+                        val isSpecial = profile.isIkev2 || profile.isOpenConnect || profile.isOpenVpn || profile.isSstp || profile.isNarcissus || profile.isUrnetwork
+                        val heavy = useRealDelay || profile.isProxyChain || isSpoof || isSealed || isMhrv || profile.isDnsBasedTunnel || isSpecial
+                        val pool = if (heavy && (profile.isCustom || isSealed || isMhrv)) customPermits else permits
+                        val ms = pool.withPermit {
+                            if (heavy) measureProfile(profile, url, chainConfig)
+                            else tcpPing(profile.address, profile.port)
+                        }
+
+                        val latency = if (ms > 0) ms.toInt() else FAILED_PING
+
+                        onResult(profile.id, latency, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
+
+                        val addressForGeo = when {
+                            profile.isIkev2 -> profile.ikev2Settings()?.server?.substringBefore(':') ?: profile.address
+                            profile.isOpenConnect -> profile.openConnectSettings()?.server?.removePrefix("https://")?.removePrefix("http://")?.substringBefore('/')?.substringBefore(':') ?: profile.address
+                            profile.isDnsTunnel -> profile.dnsTunnelSettings()?.domain?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
+                            profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
+                            else -> profile.address
+                        }
+
+                        if (detectCountry && latency > 0 && profile.countryCode == null) {
+                            geoParent.launch(Dispatchers.IO) {
+                                val country = geoPermits.withPermit { GeoLookup.countryOf(addressForGeo) }
+                                if (country != null) onResult(profile.id, latency, country)
+                            }
+                        }
+                    }
+                }
+                (aetherJobs + narcissusJobs + urnetworkJobs + tunnelBearJobs + windscribeJobs + gephJobs + warpJobs + goleNargesJobs + softEtherJobs + protonJobs + argoJobs + targetJobs).joinAll()
             }
-        }).joinAll()
         } finally {
             batchLease?.invoke()
         }
@@ -304,9 +484,14 @@ object PingService {
                 runner(settings) { port ->
                     var best = -1L
                     repeat(2) {
-                        val ms = runCatching {
+                        val ms = try {
                             httpTimedTransfer(url, port, false, 0, REQUEST_PROBE_TIMEOUT_MS, REQUEST_PROBE_TIMEOUT_MS).ttfbNanos / 1_000_000
-                        }.getOrDefault(-1L)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            currentCoroutineContext().ensureActive()
+                            -1L
+                        }
                         if (ms > 0 && (best < 0 || ms < best)) best = ms.coerceAtLeast(1)
                     }
                     best
@@ -426,9 +611,14 @@ object PingService {
                 runner(profile) { port ->
                     var best = -1L
                     repeat(2) {
-                        val t = runCatching {
+                        val t = try {
                             httpTimedTransfer(url, port, false, 0, REQUEST_PROBE_TIMEOUT_MS, REQUEST_PROBE_TIMEOUT_MS).ttfbNanos / 1_000_000
-                        }.getOrDefault(-1L)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            currentCoroutineContext().ensureActive()
+                            -1L
+                        }
                         if (t > 0 && (best < 0 || t < best)) best = t.coerceAtLeast(1)
                     }
                     best
@@ -511,6 +701,16 @@ object PingService {
         if (effective.isDnsTunnel || effective.isMasterDns || effective.isWhiteDns) return dnsEngineDelay(effective, url)
         if (effective.isIkev2) return ikev2Delay(effective)
         if (effective.isOpenConnect) return openConnectDelay(effective)
+        if (effective.isTunnelBear) return tunnelBearDelay(effective, url)
+        if (effective.isWindscribe) return windscribeDelay(effective, url)
+        if (effective.isGeph) return gephDelay(effective, url)
+        if (effective.isWarp) return warpDelay(effective, url)
+        if (effective.isGoleNarges) return goleNargesDelay(effective, url)
+        if (effective.isSoftEther) return softEtherDelay(effective)
+        if (effective.isOutline) return outlineDelay(effective, url)
+        if (effective.isProton) return protonDelay(effective, url)
+        if (effective.isArgo) return argoDelay(effective)
+        if (effective.isTor) return -1L
         if (effective.isOpenVpn) {
             val config = runCatching { effective.toXrayConfigJson(forSpeedtest = true) }.getOrNull()
             // A request through the real core is the answer; a port that happens to be open is not.
@@ -524,6 +724,13 @@ object PingService {
         }
         if (effective.isNarcissus) {
             return narcissusDelay(effective)
+        }
+        if (effective.isUrnetwork) {
+            if (VpnManager.activeKind.value == VpnManager.KIND_URNW && VpnManager.deviceVpnActive()) {
+                val activeMs = realDelayOfActiveConnection(url)
+                if (activeMs > 0) return activeMs
+            }
+            return urnetworkBatchDelay(listOf(effective))[effective.id] ?: -1L
         }
         if (effective.isMhrvRelay) {
             val mhrv = effective.mhrvRelaySettings()
@@ -557,6 +764,12 @@ object PingService {
         if (effective.isOpenVpn) return false
         if (effective.isSstp) return false
         if (effective.isNarcissus) return false
+        if (effective.isUrnetwork) return false
+        if (effective.isGeph) return false
+        if (effective.isWarp) return false
+        if (effective.isOutline) return false
+        if (effective.isProton) return false
+        if (effective.isArgo) return false
         if (effective.isProxyChain) return false
         if (effective.isSniSpoof || effective.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(effective.address, effective.port)) return false
         if (effective.address.isBlank() || effective.address == "-") return false
@@ -600,11 +813,15 @@ object PingService {
             withTimeoutOrNull(totalTimeout) {
                 val start = System.currentTimeMillis()
                 val firstMs = withTimeoutOrNull(firstTimeout) {
-                    runCatching { CoreProbe.measureOutboundDelay(config, url) }
-                        .onFailure {
-                            LogBus.append("W/PingService real delay failed for ${profile.name}: ${it.message}")
-                        }
-                        .getOrDefault(-1L)
+                    try {
+                        CoreProbe.measureOutboundDelay(config, url)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        currentCoroutineContext().ensureActive()
+                        LogBus.append("W/PingService real delay failed for ${profile.name}: ${e.message}")
+                        -1L
+                    }
                 } ?: -1L
 
                 if (firstMs > 0) return@withTimeoutOrNull firstMs
@@ -622,11 +839,15 @@ object PingService {
 
                 val fallbackTimeout = minOf(remainingTime, if (isHeavy) 5_000L else FALLBACK_PROBE_TIMEOUT_MS)
                 withTimeoutOrNull(fallbackTimeout) {
-                    runCatching { CoreProbe.measureOutboundDelay(config, fallbackUrl) }
-                        .onFailure {
-                            LogBus.append("W/PingService fallback delay failed for ${profile.name}: ${it.message}")
-                        }
-                        .getOrDefault(-1L)
+                    try {
+                        CoreProbe.measureOutboundDelay(config, fallbackUrl)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        currentCoroutineContext().ensureActive()
+                        LogBus.append("W/PingService fallback delay failed for ${profile.name}: ${e.message}")
+                        -1L
+                    }
                 } ?: -1L
             } ?: run {
                 LogBus.append("W/PingService real delay timed out for ${profile.name}")
@@ -661,14 +882,256 @@ object PingService {
         }
         val results = narcissusLock.withLock {
             withTimeoutOrNull(NARCISSUS_PROBE_TIMEOUT_MS) {
-                runCatching { pingFn(queryCodes) }
-                    .onFailure { LogBus.append("W/PingService Firefox VPN ping failed: ${it.message}") }
-                    .getOrElse { emptyMap() }
+                try {
+                    pingFn(queryCodes)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                    LogBus.append("W/PingService Firefox VPN ping failed: ${e.message}")
+                    emptyMap()
+                }
             }
         }.orEmpty()
         return profiles.associate { profile ->
             val np = profile.narcissusSettings()
             profile.id to if (np != null) resolveNarcissusDelay(np, results) else -1L
         }
+    }
+
+    private suspend fun urnetworkBatchDelay(profiles: List<VpnProfile>): Map<String, Long> {
+        if (profiles.isEmpty()) return emptyMap()
+        val hook = urnetworkProbe
+        if (hook != null) {
+            val probed = withTimeoutOrNull(45_000L) {
+                try {
+                    hook(profiles)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                    null
+                }
+            }
+            if (probed != null) return probed
+        }
+        val tls = tlsConnectMillis("api.bringyour.com", 443, 2_500)
+        return profiles.associate { it.id to tls }
+    }
+
+    private suspend fun tunnelBearDelay(profile: VpnProfile, url: String): Long {
+        if (VpnManager.activeKind.value == VpnManager.KIND_XRAY &&
+            VpnManager.deviceVpnActive() &&
+            VpnManager.status.value.serverName == profile.name
+        ) {
+            val activeMs = realDelayOfActiveConnection(url)
+            if (activeMs > 0) return activeMs
+        }
+        val probe = tunnelBearProbe
+        if (probe != null) {
+            val ms = withTimeoutOrNull(12_000L) {
+                try {
+                    probe(profile)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                    -1L
+                }
+            } ?: -1L
+            if (ms > 0) return ms
+        }
+        return -1L
+    }
+
+    private suspend fun windscribeDelay(profile: VpnProfile, url: String): Long {
+        if (VpnManager.activeKind.value == VpnManager.KIND_XRAY &&
+            VpnManager.deviceVpnActive() &&
+            VpnManager.status.value.serverName == profile.name
+        ) {
+            val activeMs = realDelayOfActiveConnection(url)
+            if (activeMs > 0) return activeMs
+        }
+        val probe = windscribeProbe
+        if (probe != null) {
+            val ms = withTimeoutOrNull(15_000L) {
+                try {
+                    probe(profile)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                    -1L
+                }
+            } ?: -1L
+            if (ms > 0) return ms
+        }
+        return -1L
+    }
+
+    private suspend fun gephDelay(profile: VpnProfile, url: String): Long {
+        if (VpnManager.activeKind.value == VpnManager.KIND_GEPH && VpnManager.deviceVpnActive()) {
+            val activeMs = realDelayOfActiveConnection(url)
+            if (activeMs > 0) return activeMs
+        }
+        val probe = gephProbe
+        if (probe != null) {
+            val ms = withTimeoutOrNull(55_000L) {
+                try {
+                    probe(profile)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                    -1L
+                }
+            } ?: -1L
+            if (ms > 0) return ms
+        }
+        return -1L
+    }
+
+    private suspend fun warpDelay(profile: VpnProfile, url: String): Long {
+        if (VpnManager.activeKind.value == VpnManager.KIND_WARP && VpnManager.deviceVpnActive()) {
+            val activeMs = realDelayOfActiveConnection(url)
+            if (activeMs > 0) return activeMs
+        }
+        val probe = warpProbe
+        if (probe != null) {
+            val ms = withTimeoutOrNull(95_000L) {
+                try {
+                    probe(profile)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                    -1L
+                }
+            } ?: -1L
+            if (ms > 0) return ms
+        }
+        return -1L
+    }
+
+    private suspend fun goleNargesDelay(profile: VpnProfile, url: String): Long {
+        if (VpnManager.activeKind.value == VpnManager.KIND_GOLE_NARGES && VpnManager.deviceVpnActive()) {
+            val activeMs = realDelayOfActiveConnection(url)
+            if (activeMs > 0) return activeMs
+        }
+        val probe = goleNargesProbe ?: return -1L
+        val ms = withTimeoutOrNull(70_000L) {
+            try {
+                probe(profile)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                currentCoroutineContext().ensureActive()
+                -1L
+            }
+        } ?: -1L
+        return if (ms > 0) ms else -1L
+    }
+
+    private suspend fun softEtherDelay(profile: VpnProfile): Long {
+        val se = profile.softEtherSettings() ?: return -1L
+        val probe = softEtherProbe
+        if (probe != null) {
+            val res = withTimeoutOrNull(25_000L) {
+                try {
+                    probe(profile)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                    null
+                }
+            }
+            if (res != null) {
+                if (se.hostName.isNotBlank()) {
+                    dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.putHandshake(se.hostName, res)
+                }
+                return when (res) {
+                    is dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbeResult.Ok -> res.ms.toLong()
+                    is dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbeResult.Failed -> -1L
+                }
+            }
+        }
+        return tcpPing(se.dialHost(), se.effectivePort(), timeoutMs = 3_000)
+    }
+
+    private suspend fun outlineDelay(profile: VpnProfile, url: String): Long {
+        val outline = profile.outlineSettings() ?: return -1L
+        val mode = dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.settings.value.carrierMode
+        val tryDirectFirst = mode != dev.valid7996.narcicgeteway.domain.outline.OutlineCarrierMode.ALWAYS_WARP && !outline.viaCf
+        if (tryDirectFirst) {
+            val tcpMs = tcpConnectMillis(outline.host, outline.port, timeoutMs = TCP_TIMEOUT_MS)
+            if (tcpMs > 0) {
+                val directCfg = runCatching {
+                    dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.buildXrayConfigJson(
+                        outline = outline,
+                        forSpeedtest = true,
+                        forceCarrier = false,
+                    )
+                }.getOrNull()
+                if (directCfg != null) {
+                    val directMs = probeWithTimeout(profile, directCfg, url)
+                    if (directMs > 0) {
+                        dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.viaCfUpdater?.invoke(profile.id, false, directMs.toInt())
+                        return directMs
+                    }
+                }
+            }
+        }
+        if (mode != dev.valid7996.narcicgeteway.domain.outline.OutlineCarrierMode.DIRECT_ONLY) {
+            if (dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.carrierServerConfig() == null) {
+                dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.ensureCarrierAction?.invoke()
+            }
+            if (dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.carrierServerConfig() != null) {
+                val warpCfg = runCatching {
+                    dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.buildXrayConfigJson(
+                        outline = outline,
+                        forSpeedtest = true,
+                        forceCarrier = true,
+                    )
+                }.getOrNull()
+                if (warpCfg != null) {
+                    val warpMs = probeWithTimeout(profile, warpCfg, url)
+                    if (warpMs > 0) {
+                        dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.viaCfUpdater?.invoke(profile.id, true, warpMs.toInt())
+                        return warpMs
+                    }
+                }
+            }
+        }
+        dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.viaCfUpdater?.invoke(profile.id, outline.viaCf, FAILED_PING)
+        return -1L
+    }
+
+    private suspend fun protonDelay(profile: VpnProfile, url: String): Long {
+        val proton = profile.protonSettings() ?: return -1L
+        val relay = runCatching {
+            dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.startRelayAction?.invoke(proton)
+        }.getOrNull()
+        return try {
+            val host = if (relay != null) "127.0.0.1" else proton.entryIp
+            val port = relay?.localUdpPort ?: proton.wgPort
+            val cfg = runCatching {
+                dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.buildWireGuardXrayJson(
+                    proton = proton,
+                    endpointHost = host,
+                    endpointPort = port,
+                    forSpeedtest = true,
+                )
+            }.getOrNull() ?: return -1L
+            probeWithTimeout(profile, cfg, url)
+        } finally {
+            runCatching { relay?.close() }
+        }
+    }
+
+    private suspend fun argoDelay(profile: VpnProfile): Long {
+        val argo = profile.argoSettings() ?: return -1L
+        val probe = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.probeProfileAction ?: return -1L
+        return runCatching { probe(argo) }.getOrDefault(-1L)
     }
 }

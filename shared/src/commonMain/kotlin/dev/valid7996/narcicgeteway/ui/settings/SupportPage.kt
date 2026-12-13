@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.*
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
@@ -83,7 +84,14 @@ fun SupportPage(
                     )
                 }
                 Text(
-                    "برای زنده نگه‌داشتن سرورها و آپدیت‌های مداوم نرسیس، می‌توانید از هر یک از راه‌های زیر حمایت کنید:",
+                    tr(
+                        en = "To help keep Narcic Gateway servers online and updated, you can support the project via any of the addresses below:",
+                        fa = "برای زنده نگه‌داشتن سرورها و آپدیت‌های مداوم نرسیس، می‌توانید از هر یک از راه‌های زیر حمایت کنید:",
+                        ar = "للمساعدة في إبقاء خوادم نرسيس متاحة ومحدّثة باستمرار، يمكنك الدعم عبر أي من الطرق التالية:",
+                        es = "Para ayudar a mantener los servidores activos y actualizados, puedes apoyar el proyecto mediante las siguientes direcciones:",
+                        ru = "Чтобы поддерживать серверы в сети и выпускать регулярные обновления, вы можете поддержать проект одним из способов ниже:",
+                        zh = "为了维持服务器稳定运行与持续更新，您可以通过以下任意方式支持我们：",
+                    ),
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                     color = if (isDark) Color(0xFFF2F2F7) else Color(0xFF000000),
                 )
@@ -117,7 +125,14 @@ fun SupportPage(
         }
 
         Text(
-            "با لمس هر آدرس، به راحتی در حافظه کپی می‌شود. صمیمانه از حمایت و همراهی شما سپاسگزاریم.",
+            tr(
+                en = "Tap any address to copy it to your clipboard. Thank you sincerely for your support.",
+                fa = "با لمس هر آدرس، به راحتی در حافظه کپی می‌شود. صمیمانه از حمایت و همراهی شما سپاسگزاریم.",
+                ar = "انقر على أي عنوان لنسخه بسهولة. شكرًا جزيلاً لدعمكم وتعاونكم.",
+                es = "Toca cualquier dirección para copiarla al portapapeles. Gracias de corazón por tu apoyo.",
+                ru = "Нажмите на любой адрес, чтобы скопировать его. Искренне благодарим за поддержку!",
+                zh = "轻触任意地址即可轻松复制。衷心感谢您的支持与陪伴。",
+            ),
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
             color = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),

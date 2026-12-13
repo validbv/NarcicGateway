@@ -6,9 +6,8 @@
 
 package dev.valid7996.narcicgeteway.ui.servers
 import androidx.compose.ui.unit.sp
-import dev.valid7996.narcicgeteway.ui.theme.NeonTheme
-import dev.valid7996.narcicgeteway.ui.theme.NeonWaveAccent
-import dev.valid7996.narcicgeteway.ui.theme.NeonAmbientBackground
+import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 
 import org.jetbrains.compose.resources.DrawableResource
 
@@ -41,7 +40,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -100,6 +102,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valid7996.narcicgeteway.shared.resources.Res
+import dev.valid7996.narcicgeteway.shared.resources.chain_search
+import dev.valid7996.narcicgeteway.shared.resources.chain_search_clear
+import dev.valid7996.narcicgeteway.shared.resources.ic_search
 import dev.valid7996.narcicgeteway.shared.resources.*
 import dev.valid7996.narcicgeteway.data.backup.BackupManager
 import dev.valid7996.narcicgeteway.data.config.ConfigRepository
@@ -115,11 +120,9 @@ import dev.valid7996.narcicgeteway.domain.config.VpnProfile
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
 import dev.valid7996.narcicgeteway.ui.format.formatBytes
 
-import dev.valid7996.narcicgeteway.ui.components.MorphingBlob
 import dev.valid7996.narcicgeteway.ui.components.PageHeader
 import dev.valid7996.narcicgeteway.ui.theme.Personalization
 import dev.valid7996.narcicgeteway.ui.theme.readableOn
-import dev.valid7996.narcicgeteway.ui.theme.NrgGradients
 import dev.valid7996.narcicgeteway.ui.theme.pingColor
 import dev.valid7996.narcicgeteway.ui.theme.NrgLime
 import kotlinx.coroutines.launch
@@ -161,6 +164,37 @@ fun ServersScreen(
     val personalSubTitle = stringResource(Res.string.sub_personal_title)
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val columnsCount = (settings?.serverGridColumns ?: if (twoColumns) 2 else 1).coerceIn(1, 3)
+    val mobileColumns = columnsCount.coerceIn(1, 2)
+
+    fun pingSingleProfile(profile: VpnProfile, useRealOnly: Boolean) {
+        scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            repository.clearPings(listOf(profile.id), persist = false)
+            val isSpoof = profile.isAether || profile.isNoRootSniSpoof || profile.isSniSpoof || profile.isSstp
+            val isSealed = profile.isLocked || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.Sealed
+            val isSpecial = isSpoof || isSealed || profile.isMhrvRelay || profile.isIkev2 || profile.isOpenConnect ||
+                profile.isOpenVpn || profile.isDnsTunnel || profile.isMasterDns || profile.isWhiteDns ||
+                profile.isNarcissus || profile.isUrnetwork
+            val resolvedDelayUrl = delayTestUrl.ifBlank { dev.valid7996.narcicgeteway.data.net.NetworkInfoRepository.DELAY_TEST_URL }
+            val ms = if (useRealOnly || isSpecial) {
+                PingService.realDelay(profile, url = resolvedDelayUrl)
+            } else {
+                PingService.tcpPing(profile.address, profile.port)
+            }
+            val addressForGeo = when {
+                profile.isIkev2 -> profile.ikev2Settings()?.server?.substringBefore(':') ?: profile.address
+                profile.isOpenConnect -> profile.openConnectSettings()?.server?.removePrefix("https://")?.removePrefix("http://")?.substringBefore('/')?.substringBefore(':') ?: profile.address
+                profile.isDnsTunnel -> profile.dnsTunnelSettings()?.domain?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
+                profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
+                else -> profile.address
+            }
+            val cc = if (ms > 0 && !isSpoof && !isSealed && !profile.isNarcissus && !profile.isUrnetwork && !profile.isTunnelBear) {
+                GeoLookup.countryOf(addressForGeo)
+            } else {
+                profile.countryCode
+            }
+            repository.setPing(profile.id, if (ms > 0) ms.toInt() else PingService.FAILED_PING, cc)
+        }
+    }
 
     fun toastImportFailure(e: Throwable) {
         if (e.message?.contains("قفل شده است") == true || e.message?.contains("locked", ignoreCase = true) == true) {
@@ -367,28 +401,24 @@ fun ServersScreen(
 
             if (tryHandleLocked(text)) return@launch
 
-            val fileName = picked.name.substringBeforeLast('.').takeIf { it.isNotBlank() }
-
-            val namedOvpn = picked.name.endsWith(".ovpn", ignoreCase = true)
-            val info = runCatching {
-                dev.valid7996.narcicgeteway.domain.config.OvpnConfig
-                    .takeIf { namedOvpn || it.looksLikeOvpn(text) }?.inspect(text)
-            }
-            info.onFailure {
-                toastImportFailure(it)
-
-                if (namedOvpn) return@launch
-            }
-            val ovpn = info.getOrNull()
-            if (ovpn != null && ovpn.needsCredentials && !ovpn.hasInlineCredentials) {
-                ovpnPrompt = OvpnPrompt(text = text, name = fileName ?: ovpn.name)
-                return@launch
-            }
-            if (ovpn != null) {
-                repository.addOvpn(text, name = fileName ?: ovpn.name)
-                    .onSuccess { platform.toast(getString(Res.string.servers_imported, 1)) }
-                    .onFailure { toastImportFailure(it) }
-                return@launch
+            when (val ovpnOutcome = dev.valid7996.narcicgeteway.ui.tunnelbear.tryImportOvpnOrTunnelBearFile(repository, picked.name, text)) {
+                is dev.valid7996.narcicgeteway.ui.tunnelbear.OvpnFileImportOutcome.Imported -> {
+                    platform.toast(getString(Res.string.servers_imported, 1))
+                    return@launch
+                }
+                is dev.valid7996.narcicgeteway.ui.tunnelbear.OvpnFileImportOutcome.PromptCredentials -> {
+                    ovpnPrompt = OvpnPrompt(text = ovpnOutcome.text, name = ovpnOutcome.name)
+                    return@launch
+                }
+                is dev.valid7996.narcicgeteway.ui.tunnelbear.OvpnFileImportOutcome.AddFailed -> {
+                    toastImportFailure(ovpnOutcome.error)
+                    return@launch
+                }
+                is dev.valid7996.narcicgeteway.ui.tunnelbear.OvpnFileImportOutcome.InspectFailed -> {
+                    toastImportFailure(ovpnOutcome.error)
+                    if (ovpnOutcome.abort) return@launch
+                }
+                dev.valid7996.narcicgeteway.ui.tunnelbear.OvpnFileImportOutcome.NotOvpn -> Unit
             }
             withContext(kotlinx.coroutines.Dispatchers.Default) { repository.importPasted(text) }
                 .onSuccess { r ->
@@ -405,8 +435,14 @@ fun ServersScreen(
         }
     }
 
-    val profiles by repository.profiles.collectAsStateWithLifecycle()
-    val subscriptions by repository.subscriptions.collectAsStateWithLifecycle()
+    val allProfiles by repository.profiles.collectAsStateWithLifecycle()
+    val allSubscriptions by repository.subscriptions.collectAsStateWithLifecycle()
+    val profiles = remember(allProfiles) {
+        allProfiles.filterNot { dev.valid7996.narcicgeteway.data.config.ConfigRepository.isEngineProfile(it) }
+    }
+    val subscriptions = remember(allSubscriptions) {
+        allSubscriptions.filterNot { dev.valid7996.narcicgeteway.data.config.ConfigRepository.isEngineSubscription(it.id) }
+    }
     val activeId by repository.activeId.collectAsStateWithLifecycle()
 
     var showAddSheet by remember { mutableStateOf(false) }
@@ -460,17 +496,21 @@ fun ServersScreen(
 
     val servers = profiles
 
-    val chainCandidates = servers.filter {
-        !it.isLocked && it.rawPayload() != null && (!it.isCustom || it.isServerless) && !it.isManagedTunnel && !it.isProxyChain &&
-            !it.isSingBoxConfig
+    val chainCandidates = remember(servers) {
+        servers.filter {
+            !it.isLocked && it.rawPayload() != null && (!it.isCustom || it.isServerless) && !it.isManagedTunnel && !it.isProxyChain &&
+                !it.isSingBoxConfig
+        }
     }
 
-    val spoofCandidates = servers.filter {
-        !it.isLocked && it.rawPayload() != null && !it.isManagedTunnel && !it.isProxyChain &&
-            !it.isCrossChain && !it.isSniSpoof
+    val spoofCandidates = remember(servers) {
+        servers.filter {
+            !it.isLocked && it.rawPayload() != null && !it.isManagedTunnel && !it.isProxyChain &&
+                !it.isCrossChain && !it.isSniSpoof
+        }
     }
-    val crossCarriers = servers.filter { !it.isLocked && it.canCarryChain && !it.isCrossChain }
-    val crossExits = servers.filter { !it.isLocked && it.canDialThroughProxy && !it.isCrossChain }
+    val crossCarriers = remember(servers) { servers.filter { !it.isLocked && it.canCarryChain && !it.isCrossChain } }
+    val crossExits = remember(servers) { servers.filter { !it.isLocked && it.canDialThroughProxy && !it.isCrossChain } }
 
     val udpMismatchTemplate = stringResource(Res.string.crosschain_udp_unsupported)
     val crossPairError: (VpnProfile, VpnProfile) -> String? = { inner, outer ->
@@ -573,13 +613,30 @@ fun ServersScreen(
         }
     }
 
-    val shown = when {
-        subscriptions.isEmpty() || (showAllGroup && groupIndex == 0) -> servers
-        groupIndex == 1 || (!showAllGroup && groupIndex == 0) -> servers.filter { it.subscriptionId.isEmpty() }
-        else -> subscriptions.getOrNull(groupIndex - 2)?.let { sub ->
-            servers.filter { it.subscriptionId == sub.id }
-        } ?: servers
+    var serverSearchQuery by rememberSaveable { mutableStateOf("") }
+    val groupFiltered = remember(servers, subscriptions, groupIndex, showAllGroup) {
+        when {
+            subscriptions.isEmpty() || (showAllGroup && groupIndex == 0) -> servers
+            groupIndex == 1 || (!showAllGroup && groupIndex == 0) -> servers.filter { it.subscriptionId.isEmpty() }
+            else -> subscriptions.getOrNull(groupIndex - 2)?.let { sub ->
+                servers.filter { it.subscriptionId == sub.id }
+            } ?: servers
+        }
     }
+    val trimmedQuery = serverSearchQuery.trim()
+    val filtered = remember(groupFiltered, trimmedQuery, platform.isComputer) {
+        if (!platform.isComputer && trimmedQuery.isNotEmpty()) {
+            groupFiltered.filter { p ->
+                p.name.contains(trimmedQuery, ignoreCase = true) ||
+                    p.address.contains(trimmedQuery, ignoreCase = true) ||
+                    p.protocol.contains(trimmedQuery, ignoreCase = true)
+            }
+        } else {
+            groupFiltered
+        }
+    }
+    // Stable partition keeps the requested order inside each half while lifting pins.
+    val shown = remember(filtered) { filtered.filter { it.pinned } + filtered.filterNot { it.pinned } }
 
     val headerCount = shown.size
 
@@ -684,54 +741,11 @@ fun ServersScreen(
                     ?.let { profile.name to it }
             },
             onRename = { renameTarget = profile }.takeUnless { profile.isLocked || repository.isDefaultSubscription(profile.subscriptionId) },
-            onEdit = { editTarget = profile }.takeUnless { profile.isLocked || (repository.isDefaultSubscription(profile.subscriptionId) && !profile.isNarcissus) },
+            onEdit = { editTarget = profile }.takeUnless { profile.isLocked || (repository.isDefaultSubscription(profile.subscriptionId) && !profile.isNarcissus && !profile.isUrnetwork && !profile.isTunnelBear) },
             onMoveGroup = { moveTarget = profile },
-            onPingTcp = {
-                scope.launch(kotlinx.coroutines.Dispatchers.Default) {
-                    repository.clearPings(listOf(profile.id), persist = false)
-                    val isSpoof = profile.isAether || profile.isNoRootSniSpoof || profile.isSniSpoof || profile.isSstp
-                    val isSealed = profile.isLocked || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.Sealed
-                    val isMhrv = profile.isMhrvRelay
-                    val isSpecial = isSpoof || isSealed || isMhrv || profile.isIkev2 || profile.isOpenConnect || profile.isOpenVpn || profile.isDnsTunnel || profile.isMasterDns || profile.isWhiteDns || profile.isNarcissus
-                    val ms = if (isSpecial) {
-                        PingService.realDelay(
-                            profile,
-                            url = delayTestUrl.ifBlank { dev.valid7996.narcicgeteway.data.net.NetworkInfoRepository.DELAY_TEST_URL },
-                        )
-                    } else {
-                        PingService.tcpPing(profile.address, profile.port)
-                    }
-                    val addressForGeo = when {
-                        profile.isIkev2 -> profile.ikev2Settings()?.server?.substringBefore(':') ?: profile.address
-                        profile.isOpenConnect -> profile.openConnectSettings()?.server?.removePrefix("https://")?.removePrefix("http://")?.substringBefore('/')?.substringBefore(':') ?: profile.address
-                        profile.isDnsTunnel -> profile.dnsTunnelSettings()?.domain?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
-                        profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
-                        else -> profile.address
-                    }
-                    val cc = if (ms > 0 && !isSpoof && !isSealed && !profile.isNarcissus) GeoLookup.countryOf(addressForGeo) else profile.countryCode
-                    repository.setPing(profile.id, if (ms > 0) ms.toInt() else PingService.FAILED_PING, cc)
-                }
-            },
-            onPingReal = {
-                scope.launch(kotlinx.coroutines.Dispatchers.Default) {
-                    repository.clearPings(listOf(profile.id), persist = false)
-                    val isSpoof = profile.isAether || profile.isNoRootSniSpoof || profile.isSniSpoof || profile.isSstp
-                    val isSealed = profile.isLocked || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.Sealed
-                    val ms = PingService.realDelay(
-                        profile,
-                        url = delayTestUrl.ifBlank { dev.valid7996.narcicgeteway.data.net.NetworkInfoRepository.DELAY_TEST_URL },
-                    )
-                    val addressForGeo = when {
-                        profile.isIkev2 -> profile.ikev2Settings()?.server?.substringBefore(':') ?: profile.address
-                        profile.isOpenConnect -> profile.openConnectSettings()?.server?.removePrefix("https://")?.removePrefix("http://")?.substringBefore('/')?.substringBefore(':') ?: profile.address
-                        profile.isDnsTunnel -> profile.dnsTunnelSettings()?.domain?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
-                        profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
-                        else -> profile.address
-                    }
-                    val cc = if (ms > 0 && !isSpoof && !isSealed && !profile.isNarcissus) GeoLookup.countryOf(addressForGeo) else profile.countryCode
-                    repository.setPing(profile.id, if (ms > 0) ms.toInt() else PingService.FAILED_PING, cc)
-                }
-            },
+            onPingTcp = { pingSingleProfile(profile, useRealOnly = false) },
+            onPingReal = { pingSingleProfile(profile, useRealOnly = true) },
+            onTogglePin = { repository.togglePinned(profile.id) },
             onDelete = {
                 if (confirmRemove) deleteTarget = profile else repository.remove(profile.id)
             },
@@ -966,485 +980,569 @@ fun ServersScreen(
             modifier = modifier.padding(contentPadding),
         )
     } else {
-    Box(modifier.fillMaxSize().background(if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) NeonTheme.Base else Color(0xFFF4F7FC))) {
-        NeonAmbientBackground(personalization = personalization)
-        Column(Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding())) {
-            Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier.fillMaxWidth().padding(end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+    val palette = rememberNaturalPalette(amoled = personalization.amoledBlack)
+    val motion = LocalMotionPolicy.current
+    val headerSurface = if (palette.isDark) Color(0xFF121317) else Color(0xFFF9F9FB)
+    val searchSurface = if (palette.isDark) Color(0x14FFFFFF) else Color(0x1F767680)
+    val groupCount = remember(servers, subscriptions) {
+        (if (servers.any { it.subscriptionId.isEmpty() }) 1 else 0) + subscriptions.size
+    }
+
+    Box(modifier.fillMaxSize().background(palette.bgCanvas)) {
+        Column(Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(headerSurface)
+                    .padding(top = contentPadding.calculateTopPadding()),
             ) {
-                // Right in RTL: Server Icon + Title + Count Subtitle
+                // Clean Header: Bold "سرورها" + inline count/group summary; ONLY list/grid toggle, ping bolt, overflow menu
                 Row(
-                    modifier = Modifier.weight(1f).padding(start = 18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    val isNoirHeader = personalization.themeProfileId == "noir"
-                    val serverIconAccent = personalization.serverBorderColor ?: personalization.connectColor ?: (if (isNoirHeader) Color(0xFFE2E8F0) else Color(0xFFF72585))
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(serverIconAccent.copy(alpha = 0.20f))
-                            .border(1.2.dp, serverIconAccent, RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_dns),
-                            contentDescription = null,
-                            tint = serverIconAccent,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Column {
                         Text(
                             text = stringResource(Res.string.nav_servers),
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 22.sp,
-                            ),
-                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF22C55E)),
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = if (servers.isEmpty()) "" else stringResource(Res.string.servers_count, headerCount),
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = Color(0xFF9CA3AF),
-                            )
+                        if (servers.isNotEmpty()) {
+                            Surface(
+                                shape = CircleShape,
+                                color = palette.accentSoft,
+                            ) {
+                                Text(
+                                    text = if (groupCount > 0) {
+                                        stringResource(Res.string.servers_header_summary, headerCount, groupCount)
+                                    } else {
+                                        stringResource(Res.string.servers_count, headerCount)
+                                    },
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.onAccentSoft,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                )
+                            }
                         }
                     }
-                }
 
-                if (servers.isNotEmpty()) {
-                    IosColumnSegmentedControl(
-                        selectedColumns = columnsCount,
-                        onColumnsSelected = { cols ->
-                            onUpdateSettings?.invoke { it.copy(serverGridColumns = cols, doubleColumnDisplay = (cols == 2)) }
-                        },
-                    )
-                    Spacer(Modifier.width(4.dp))
-                }
-
-                if (testing) {
-                    IconButton(
-                        onClick = { PingCoordinator.cancel() },
-                        modifier = Modifier.size(36.dp),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(
-                            painterResource(Res.drawable.ic_close),
-                            contentDescription = stringResource(Res.string.ping_stop),
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                } else {
-                    Box {
-                        IconButton(
-                            onClick = { pingMenu = true },
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Icon(
-                                painterResource(Res.drawable.ic_speed),
-                                contentDescription = stringResource(Res.string.ping_test),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = pingMenu,
-                            onDismissRequest = { pingMenu = false },
-                    shape = MaterialTheme.shapes.largeIncreased,
-                ) {
-                    val currentSub = if (groupIndex >= 2) subscriptions.getOrNull(groupIndex - 2) else null
-                    val currentScopeName = when {
-                        subscriptions.isEmpty() || (showAllGroup && groupIndex == 0) -> null
-                        groupIndex == 1 || (!showAllGroup && groupIndex == 0) -> stringResource(Res.string.group_manual)
-                        else -> currentSub?.name
-                    }
-                    val tcpPingLabel = if (currentScopeName != null) {
-                        stringResource(Res.string.toast_ping_tcp_scope, currentScopeName)
-                    } else {
-                        stringResource(Res.string.ping_tcp_all)
-                    }
-                    val realPingLabel = if (currentScopeName != null) {
-                        stringResource(Res.string.toast_real_delay_scope, currentScopeName)
-                    } else {
-                        stringResource(Res.string.ping_real_all)
-                    }
-                    if (ServersUiConfig.SHOW_TCP_PING) DropdownMenuItem(
-                        text = { Text(tcpPingLabel) },
-                        onClick = {
-                            pingMenu = false
-
-                            PingCoordinator.start(
-                                profiles = shown,
-                                useRealDelay = false,
-                                concurrency = realPingConcurrency,
-                                delayUrl = delayTestUrl,
-                                chainConfig = repository::chainProbeConfig,
-
-                                clearPings = { repository.clearPings(it, persist = false) },
-                                onResult = { id, ms, cc -> repository.setPing(id, ms, cc, persist = false) },
-                                flush = { repository.flushProfiles() },
-
-                                onFinished = { if (autoSortAfterTest) repository.sortByTestResults() },
-                            )
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(realPingLabel) },
-                        onClick = {
-                            pingMenu = false
-                            PingCoordinator.start(
-                                profiles = shown,
-                                useRealDelay = true,
-                                concurrency = realPingConcurrency,
-                                delayUrl = delayTestUrl,
-                                chainConfig = repository::chainProbeConfig,
-
-                                clearPings = { repository.clearPings(it, persist = false) },
-                                onResult = { id, ms, cc -> repository.setPing(id, ms, cc, persist = false) },
-                                flush = { repository.flushProfiles() },
-
-                                onFinished = { if (autoSortAfterTest) repository.sortByTestResults() },
-                            )
-                        },
-                        )
-                    }
-                }
-            }
-
-            IconButton(
-                        onClick = { showRealDelayNote = true },
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(
-                            painterResource(Res.drawable.ic_info),
-                            contentDescription = stringResource(Res.string.real_delay_note_title),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = { showSubs = true },
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(
-                            painterResource(Res.drawable.ic_add_link),
-                            contentDescription = stringResource(Res.string.subs_title),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Box {
-                        IconButton(
-                            onClick = { overflowOpen = true },
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Icon(
-                                painterResource(Res.drawable.ic_more_vert),
-                                contentDescription = stringResource(Res.string.servers_actions),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    DropdownMenu(
-                        expanded = overflowOpen,
-                        onDismissRequest = { overflowOpen = false },
-                        shape = MaterialTheme.shapes.largeIncreased,
-                    ) {
-                        val currentSub = if (groupIndex >= 2) subscriptions.getOrNull(groupIndex - 2) else null
-                        if (currentSub != null) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(Res.string.subs_update_this)) },
-                                leadingIcon = { Icon(painterResource(Res.drawable.ic_sync), null) },
-                                enabled = !updating,
-                                onClick = {
-                                    overflowOpen = false
-                                    updating = true
-
-                                    scope.launch(kotlinx.coroutines.Dispatchers.Default) {
-                                        val result = repository.updateSubscription(currentSub.id)
-                                        val n = result.getOrElse { 0 }
-
-                                        if (autoTestAfterUpdate && n > 0) {
-                                            val targetServers = repository.profiles.value.filter { it.subscriptionId == currentSub.id }
-                                            repository.clearPings(targetServers.map { it.id }, persist = false)
-                                            PingService.measureAll(
-                                                targetServers,
-                                                useRealDelay = true,
-                                                concurrency = realPingConcurrency,
-                                                delayUrl = delayTestUrl,
-                                                chainConfig = repository::chainProbeConfig,
-                                            ) { id, ms, cc ->
-                                                repository.setPing(id, ms, cc, persist = false)
-                                            }
-                                            repository.flushProfiles()
-                                            if (autoRemoveInvalidAfterTest) repository.removeInvalid()
-                                            if (autoSortAfterTest) repository.sortByTestResults()
-                                        }
-                                        updating = false
-                                        if (result.isSuccess) {
-                                            toastRes(Res.string.subs_updated, n)
-                                        } else {
-                                            toastRes(Res.string.subs_failed)
-                                        }
+                        if (servers.isNotEmpty()) {
+                            CompactColumnsToggle(
+                                selectedColumns = mobileColumns,
+                                palette = palette,
+                                motion = motion,
+                                onColumnsSelected = { cols ->
+                                    onUpdateSettings?.invoke {
+                                        it.copy(serverGridColumns = cols, doubleColumnDisplay = (cols == 2))
                                     }
                                 },
                             )
                         }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(if (currentSub != null) Res.string.subs_update_all else Res.string.subs_update_only)) },
-                            leadingIcon = { Icon(painterResource(Res.drawable.ic_schedule), null) },
-                            enabled = subscriptions.isNotEmpty() && !updating,
-                            onClick = {
-                                overflowOpen = false
-                                updating = true
 
-                                scope.launch(kotlinx.coroutines.Dispatchers.Default) {
-                                    val n = repository.updateAllSubscriptions()
-
-                                    if (autoTestAfterUpdate) {
-                                        val all = repository.profiles.value
-                                        repository.clearPings(all.map { it.id }, persist = false)
-                                        PingService.measureAll(
-                                            all,
-                                            useRealDelay = true,
-                                            concurrency = realPingConcurrency,
-                                            delayUrl = delayTestUrl,
-                                            chainConfig = repository::chainProbeConfig,
-                                        ) { id, ms, cc ->
-                                            repository.setPing(id, ms, cc, persist = false)
-                                        }
-                                        repository.flushProfiles()
-                                        if (autoRemoveInvalidAfterTest) repository.removeInvalid()
-                                        if (autoSortAfterTest) repository.sortByTestResults()
-                                    }
-                                    updating = false
-                                    toastRes(Res.string.subs_updated, n)
-                                }
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(Res.string.select_multiple)) },
-                            leadingIcon = { Icon(painterResource(Res.drawable.ic_check_circle), null) },
-                            enabled = shown.isNotEmpty(),
-                            onClick = {
-                                overflowOpen = false
-                                selecting = true
-                                selected = emptySet()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(Res.string.sort_by_results)) },
-                            leadingIcon = { Icon(painterResource(Res.drawable.ic_tune), null) },
-                            onClick = {
-                                overflowOpen = false
-                                repository.sortByTestResults()
-                            },
-                        )
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = { Text(stringResource(Res.string.del_duplicates)) },
-                            leadingIcon = { Icon(painterResource(Res.drawable.ic_delete), null) },
-                            onClick = {
-                                overflowOpen = false
-                                val n = repository.removeDuplicates()
-                                toastRes(Res.string.removed_count, n)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(Res.string.del_invalid)) },
-                            leadingIcon = { Icon(painterResource(Res.drawable.ic_delete), null) },
-                            onClick = {
-                                overflowOpen = false
-
-                                confirmDeleteInvalid = repository.invalidCount()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    stringResource(
-                                        if (currentSub != null) Res.string.del_this_subscription
-                                        else Res.string.del_subscriptions
+                        if (testing) {
+                            Surface(
+                                shape = CircleShape,
+                                color = palette.cardSurface,
+                                border = BorderStroke(1.dp, palette.danger.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .clickable { PingCoordinator.cancel() },
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        painter = painterResource(Res.drawable.ic_close),
+                                        contentDescription = stringResource(Res.string.ping_stop),
+                                        tint = palette.danger,
+                                        modifier = Modifier.size(17.dp),
                                     )
-                                )
-                            },
-                            leadingIcon = { Icon(painterResource(Res.drawable.ic_delete), null) },
-                            enabled = if (currentSub != null) {
-                                servers.any { it.subscriptionId == currentSub.id }
-                            } else {
-                                servers.any { it.subscriptionId.isNotBlank() }
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                confirmDeleteSubscriptions = true
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(Res.string.export_all)) },
-                            leadingIcon = { Icon(painterResource(Res.drawable.ic_ios_share), null) },
-                            onClick = {
-                                overflowOpen = false
-                                val payload = repository.exportAllPayloads()
-                                if (payload.isBlank()) {
-                                    toastRes(Res.string.nothing_to_export)
-                                } else {
-                                    platform.shareText(payload)
                                 }
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(Res.string.del_all)) },
-                            leadingIcon = { Icon(painterResource(Res.drawable.ic_delete), null) },
-                            onClick = {
-                                overflowOpen = false
-                                confirmDeleteAll = true
-                            },
-                        )
-                    }
-                }
-            }
-
-            pingProgress?.let { p ->
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-                    Text(
-                        stringResource(
-                            if (p.real) Res.string.ping_progress_real else Res.string.ping_progress_tcp,
-                            p.done,
-                            p.total,
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    LinearProgressIndicator(
-
-                        progress = { if (p.total <= 0) 0f else (p.done.toFloat() / p.total).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-
-            if (subscriptions.isNotEmpty()) {
-                val counts = remember(servers) { servers.groupingBy { it.subscriptionId }.eachCount() }
-
-                LaunchedEffect(showAllGroup) { if (!showAllGroup && groupIndex == 0) groupIndex = 1 }
-
-                val groupRow = androidx.compose.foundation.lazy.rememberLazyListState()
-                androidx.compose.foundation.lazy.LazyRow(
-                    state = groupRow,
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .mouseDragScroll(groupRow),
-                ) {
-                    if (showAllGroup) {
-                        item(key = "group-all") {
-                            GroupTab(
-                                label = stringResource(Res.string.group_all),
-                                count = servers.size,
-                                selected = groupIndex == 0,
-                                personalization = personalization,
-                                onClick = { groupIndex = 0 },
-                            )
-                        }
-                    }
-                    item(key = "group-manual") {
-                        GroupTab(
-                            label = stringResource(Res.string.group_manual),
-                            count = counts[""] ?: 0,
-                            selected = groupIndex == 1,
-                            personalization = personalization,
-                            onClick = { groupIndex = 1 },
-                        )
-                    }
-                    itemsIndexed(subscriptions, key = { _, sub -> sub.id }) { index, sub ->
-                        GroupTab(
-                            label = sub.name,
-                            count = counts[sub.id] ?: 0,
-                            selected = groupIndex == index + 2,
-                            badge = sub.formatQuotaBadge(),
-                            personalization = personalization,
-                            onClick = { groupIndex = index + 2 },
-                            onLongClick = { subActionTarget = sub },
-                        )
-                    }
-                }
-            }
-
-            // v2rayNG-style Active Subscription Quota Banner
-            val activeSub = subscriptions.getOrNull(groupIndex - 2)
-            if (activeSub != null && (activeSub.total != null || activeSub.expireAt != null || activeSub.used != null)) {
-                Surface(
-                    onClick = { subActionTarget = activeSub },
-                    color = personalization.cardBgColor ?: Color(0x1AFFFFFF),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, (personalization.serverBorderColor ?: Color.White).copy(alpha = 0.25f)),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = activeSub.name,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = personalization.textColor ?: Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                activeSub.formatQuotaBadge()?.let { badge ->
-                                    Surface(
-                                        color = Color(0x2610B981),
-                                        shape = CircleShape,
-                                        border = BorderStroke(0.5.dp, Color(0xFF10B981).copy(alpha = 0.5f)),
-                                    ) {
-                                        Text(
-                                            text = badge,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
-                                            color = Color(0xFF10B981),
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            }
+                        } else {
+                            Box {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = palette.cardSurface,
+                                    border = BorderStroke(1.dp, palette.hairline),
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .clickable { pingMenu = true },
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            painter = painterResource(Res.drawable.ic_bolt_outline),
+                                            contentDescription = stringResource(Res.string.ping_test),
+                                            tint = palette.textPrimary,
+                                            modifier = Modifier.size(17.dp),
                                         )
                                     }
                                 }
-                                IconButton(
-                                    onClick = { subActionTarget = activeSub },
-                                    modifier = Modifier.size(28.dp),
+                                DropdownMenu(
+                                    expanded = pingMenu,
+                                    onDismissRequest = { pingMenu = false },
+                                    shape = RoundedCornerShape(16.dp),
                                 ) {
-                                    Icon(
-                                        painterResource(Res.drawable.ic_more_vert),
-                                        contentDescription = "Subscription options",
-                                        tint = (personalization.textColor ?: Color.White).copy(alpha = 0.8f),
-                                        modifier = Modifier.size(18.dp),
+                                    val currentSub = if (groupIndex >= 2) subscriptions.getOrNull(groupIndex - 2) else null
+                                    val currentScopeName = when {
+                                        subscriptions.isEmpty() || (showAllGroup && groupIndex == 0) -> null
+                                        groupIndex == 1 || (!showAllGroup && groupIndex == 0) -> stringResource(Res.string.group_manual)
+                                        else -> currentSub?.name
+                                    }
+                                    val tcpPingLabel = if (currentScopeName != null) {
+                                        stringResource(Res.string.toast_ping_tcp_scope, currentScopeName)
+                                    } else {
+                                        stringResource(Res.string.ping_tcp_all)
+                                    }
+                                    val realPingLabel = if (currentScopeName != null) {
+                                        stringResource(Res.string.toast_real_delay_scope, currentScopeName)
+                                    } else {
+                                        stringResource(Res.string.ping_real_all)
+                                    }
+                                    if (ServersUiConfig.SHOW_TCP_PING) DropdownMenuItem(
+                                        text = { Text(tcpPingLabel) },
+                                        onClick = {
+                                            pingMenu = false
+                                            PingCoordinator.start(
+                                                profiles = shown,
+                                                useRealDelay = false,
+                                                concurrency = realPingConcurrency,
+                                                delayUrl = delayTestUrl,
+                                                chainConfig = repository::chainProbeConfig,
+                                                clearPings = { repository.clearPings(it, persist = false) },
+                                                onResult = { id, ms, cc -> repository.setPing(id, ms, cc, persist = false) },
+                                                flush = { repository.flushProfiles() },
+                                                onFinished = { if (autoSortAfterTest) repository.sortByTestResults() },
+                                            )
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(realPingLabel) },
+                                        onClick = {
+                                            pingMenu = false
+                                            PingCoordinator.start(
+                                                profiles = shown,
+                                                useRealDelay = true,
+                                                concurrency = realPingConcurrency,
+                                                delayUrl = delayTestUrl,
+                                                chainConfig = repository::chainProbeConfig,
+                                                clearPings = { repository.clearPings(it, persist = false) },
+                                                onResult = { id, ms, cc -> repository.setPing(id, ms, cc, persist = false) },
+                                                flush = { repository.flushProfiles() },
+                                                onFinished = { if (autoSortAfterTest) repository.sortByTestResults() },
+                                            )
+                                        },
                                     )
                                 }
                             }
                         }
-                        val subUsed = activeSub.used
-                        if (activeSub.total != null && activeSub.total > 0 && subUsed != null) {
-                            val fraction = (subUsed.toDouble() / activeSub.total).toFloat().coerceIn(0f, 1f)
-                            Spacer(Modifier.height(6.dp))
-                            androidx.compose.material3.LinearProgressIndicator(
-                                progress = { fraction },
-                                modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
-                                color = if (fraction > 0.9f) Color(0xFFEF4444) else if (fraction > 0.75f) Color(0xFFF59E0B) else Color(0xFF10B981),
-                                trackColor = Color(0x20FFFFFF),
+
+                        Box {
+                            Surface(
+                                shape = CircleShape,
+                                color = palette.cardSurface,
+                                border = BorderStroke(1.dp, palette.hairline),
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .clickable { overflowOpen = true },
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        painter = painterResource(Res.drawable.ic_more_vert),
+                                        contentDescription = stringResource(Res.string.servers_actions),
+                                        tint = palette.textPrimary,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = overflowOpen,
+                                onDismissRequest = { overflowOpen = false },
+                                shape = RoundedCornerShape(16.dp),
+                            ) {
+                                val currentSub = if (groupIndex >= 2) subscriptions.getOrNull(groupIndex - 2) else null
+                                if (currentSub != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(Res.string.subs_update_this)) },
+                                        leadingIcon = { Icon(painterResource(Res.drawable.ic_sync), null) },
+                                        enabled = !updating,
+                                        onClick = {
+                                            overflowOpen = false
+                                            updating = true
+                                            scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                                                val result = repository.updateSubscription(currentSub.id)
+                                                val n = result.getOrElse { 0 }
+                                                if (autoTestAfterUpdate && n > 0) {
+                                                    val targetServers = repository.profiles.value.filter { it.subscriptionId == currentSub.id }
+                                                    repository.clearPings(targetServers.map { it.id }, persist = false)
+                                                    PingService.measureAll(
+                                                        targetServers,
+                                                        useRealDelay = true,
+                                                        concurrency = realPingConcurrency,
+                                                        delayUrl = delayTestUrl,
+                                                        chainConfig = repository::chainProbeConfig,
+                                                    ) { id, ms, cc ->
+                                                        repository.setPing(id, ms, cc, persist = false)
+                                                    }
+                                                    repository.flushProfiles()
+                                                    if (autoRemoveInvalidAfterTest) repository.removeInvalid()
+                                                    if (autoSortAfterTest) repository.sortByTestResults()
+                                                }
+                                                updating = false
+                                                if (result.isSuccess) toastRes(Res.string.subs_updated, n)
+                                                else toastRes(Res.string.subs_failed)
+                                            }
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(if (currentSub != null) Res.string.subs_update_all else Res.string.subs_update_only)) },
+                                    leadingIcon = { Icon(painterResource(Res.drawable.ic_schedule), null) },
+                                    enabled = subscriptions.isNotEmpty() && !updating,
+                                    onClick = {
+                                        overflowOpen = false
+                                        updating = true
+                                        scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                                            val n = repository.updateAllSubscriptions()
+                                            if (autoTestAfterUpdate) {
+                                                val all = repository.profiles.value
+                                                repository.clearPings(all.map { it.id }, persist = false)
+                                                PingService.measureAll(
+                                                    all,
+                                                    useRealDelay = true,
+                                                    concurrency = realPingConcurrency,
+                                                    delayUrl = delayTestUrl,
+                                                    chainConfig = repository::chainProbeConfig,
+                                                ) { id, ms, cc ->
+                                                    repository.setPing(id, ms, cc, persist = false)
+                                                }
+                                                repository.flushProfiles()
+                                                if (autoRemoveInvalidAfterTest) repository.removeInvalid()
+                                                if (autoSortAfterTest) repository.sortByTestResults()
+                                            }
+                                            updating = false
+                                            toastRes(Res.string.subs_updated, n)
+                                        }
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(Res.string.subs_title)) },
+                                    leadingIcon = { Icon(painterResource(Res.drawable.ic_add_link), null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        showSubs = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(Res.string.select_multiple)) },
+                                    leadingIcon = { Icon(painterResource(Res.drawable.ic_check_circle), null) },
+                                    enabled = shown.isNotEmpty(),
+                                    onClick = {
+                                        overflowOpen = false
+                                        selecting = true
+                                        selected = emptySet()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(Res.string.sort_by_results)) },
+                                    leadingIcon = { Icon(painterResource(Res.drawable.ic_tune), null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        repository.sortByTestResults()
+                                    },
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(Res.string.del_duplicates)) },
+                                    leadingIcon = { Icon(painterResource(Res.drawable.ic_delete), null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        val n = repository.removeDuplicates()
+                                        toastRes(Res.string.removed_count, n)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(Res.string.del_invalid)) },
+                                    leadingIcon = { Icon(painterResource(Res.drawable.ic_delete), null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        confirmDeleteInvalid = repository.invalidCount()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                if (currentSub != null) Res.string.del_this_subscription
+                                                else Res.string.del_subscriptions,
+                                            ),
+                                        )
+                                    },
+                                    leadingIcon = { Icon(painterResource(Res.drawable.ic_delete), null) },
+                                    enabled = if (currentSub != null) {
+                                        servers.any { it.subscriptionId == currentSub.id }
+                                    } else {
+                                        servers.any { it.subscriptionId.isNotBlank() }
+                                    },
+                                    onClick = {
+                                        overflowOpen = false
+                                        confirmDeleteSubscriptions = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(Res.string.export_all)) },
+                                    leadingIcon = { Icon(painterResource(Res.drawable.ic_ios_share), null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        val payload = repository.exportAllPayloads()
+                                        if (payload.isBlank()) toastRes(Res.string.nothing_to_export)
+                                        else platform.shareText(payload)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(Res.string.real_delay_note_title)) },
+                                    leadingIcon = { Icon(painterResource(Res.drawable.ic_info), null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        showRealDelayNote = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(Res.string.del_all)) },
+                                    leadingIcon = { Icon(painterResource(Res.drawable.ic_delete), null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        confirmDeleteAll = true
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Slim filled search bar (no heavy border)
+                if (servers.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 8.dp)
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(searchSurface),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_search),
+                                contentDescription = null,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (serverSearchQuery.isEmpty()) {
+                                    Text(
+                                        text = stringResource(Res.string.chain_search),
+                                        fontSize = 12.5.sp,
+                                        color = palette.textTertiary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = serverSearchQuery,
+                                    onValueChange = { serverSearchQuery = it },
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        fontSize = 12.5.sp,
+                                        color = palette.textPrimary,
+                                    ),
+                                    cursorBrush = SolidColor(palette.accent),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            if (serverSearchQuery.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .clickable { serverSearchQuery = "" },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(Res.drawable.ic_close),
+                                        contentDescription = stringResource(Res.string.chain_search_clear),
+                                        tint = palette.textSecondary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Strictly single-line uniform-height group filter chips ("همه" + each group count)
+                if (subscriptions.isNotEmpty()) {
+                    val counts = remember(servers) { servers.groupingBy { it.subscriptionId }.eachCount() }
+                    LaunchedEffect(showAllGroup) { if (!showAllGroup && groupIndex == 0) groupIndex = 1 }
+
+                    val groupRow = androidx.compose.foundation.lazy.rememberLazyListState()
+                    androidx.compose.foundation.lazy.LazyRow(
+                        state = groupRow,
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                            .mouseDragScroll(groupRow),
+                    ) {
+                        if (showAllGroup) {
+                            item(key = "group-all") {
+                                GroupTab(
+                                    label = stringResource(Res.string.group_all),
+                                    count = servers.size,
+                                    selected = groupIndex == 0,
+                                    personalization = personalization,
+                                    onClick = { groupIndex = 0 },
+                                )
+                            }
+                        }
+                        item(key = "group-manual") {
+                            GroupTab(
+                                label = stringResource(Res.string.group_manual),
+                                count = counts[""] ?: 0,
+                                selected = groupIndex == 1,
+                                personalization = personalization,
+                                onClick = { groupIndex = 1 },
+                            )
+                        }
+                        itemsIndexed(subscriptions, key = { _, sub -> sub.id }) { index, sub ->
+                            GroupTab(
+                                label = sub.name,
+                                count = counts[sub.id] ?: 0,
+                                selected = groupIndex == index + 2,
+                                personalization = personalization,
+                                onClick = { groupIndex = index + 2 },
+                                onLongClick = { subActionTarget = sub },
                             )
                         }
                     }
                 }
+
+                pingProgress?.let { p ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
+                        Text(
+                            stringResource(
+                                if (p.real) Res.string.ping_progress_real else Res.string.ping_progress_tcp,
+                                p.done,
+                                p.total,
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textSecondary,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        LinearProgressIndicator(
+                            progress = { if (p.total <= 0) 0f else (p.done.toFloat() / p.total).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                            color = palette.accent,
+                            trackColor = palette.cardSecondary,
+                        )
+                    }
+                }
+
+                // Crisp 1dp hairline divider directly below the chips row
+                HorizontalDivider(thickness = 1.dp, color = palette.hairline)
+            }
+
+            // Clean Subscription Header Section with Quota Progress Bar
+            val activeSub = subscriptions.getOrNull(groupIndex - 2)
+            if (activeSub != null && (activeSub.total != null || activeSub.expireAt != null || activeSub.used != null)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.cardSurface)
+                        .clickable { subActionTarget = activeSub }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = activeSub.name,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        activeSub.formatQuotaBadge()?.let { quotaBadge ->
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = quotaBadge,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.onAccentSoft,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(7.dp))
+                    val subUsed = activeSub.used
+                    val barFraction = when {
+                        activeSub.total != null && activeSub.total > 0 && subUsed != null ->
+                            (subUsed.toDouble() / activeSub.total).toFloat().coerceIn(0.05f, 1f)
+                        activeSub.expireAt != null -> {
+                            val remDays = ((activeSub.expireAt - dev.valid7996.narcicgeteway.platform.currentTimeMillis()) / 86_400_000.0)
+                            (remDays / 30.0).toFloat().coerceIn(0.08f, 1f)
+                        }
+                        else -> 0.5f
+                    }
+                    val barColor = when {
+                        activeSub.total != null && activeSub.total > 0 && subUsed != null && (subUsed.toDouble() / activeSub.total) > 0.9 ->
+                            palette.danger
+                        activeSub.total != null && activeSub.total > 0 && subUsed != null && (subUsed.toDouble() / activeSub.total) > 0.75 ->
+                            palette.warning
+                        else -> palette.accent
+                    }
+                    LinearProgressIndicator(
+                        progress = { barFraction },
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                        color = barColor,
+                        trackColor = palette.cardSecondary,
+                    )
+                }
+                HorizontalDivider(thickness = 1.dp, color = palette.hairline)
             }
 
             androidx.compose.animation.AnimatedVisibility(visible = selecting) {
@@ -1538,18 +1636,19 @@ fun ServersScreen(
                 )
             } else {
                 val gridPadding = PaddingValues(
-                    start = 20.dp,
-                    end = 20.dp,
-                    bottom = contentPadding.calculateBottomPadding() + 88.dp,
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 6.dp,
+                    bottom = contentPadding.calculateBottomPadding() + 92.dp,
                 )
 
                 val card: @Composable (VpnProfile) -> Unit = { profile ->
                     ServerCard(
-                        modifier = if (columnsCount > 1) Modifier.fillMaxHeight() else Modifier,
+                        modifier = if (mobileColumns > 1) Modifier.fillMaxHeight() else Modifier,
                         profile = profile,
                         active = profile.id == activeId,
                         personalization = personalization,
-                        columns = columnsCount,
+                        columns = mobileColumns,
                         subscriptionName = subscriptions
                             .firstOrNull { it.id == profile.subscriptionId }?.name,
                         selecting = selecting,
@@ -1563,7 +1662,6 @@ fun ServersScreen(
                                 onServerActivated()
                             }
                         },
-
                         shareLink = runCatching { repository.shareLinkOf(profile) }.getOrNull(),
                         onShare = {
                             val pl = runCatching { repository.shareLinkOf(profile) }.getOrNull()
@@ -1578,65 +1676,25 @@ fun ServersScreen(
                                 ?.let { profile.name to it }
                         },
                         onRename = { renameTarget = profile }.takeUnless { profile.isLocked || repository.isDefaultSubscription(profile.subscriptionId) },
-                        onEdit = { editTarget = profile }.takeUnless { profile.isLocked || (repository.isDefaultSubscription(profile.subscriptionId) && !profile.isNarcissus) },
+                        onEdit = { editTarget = profile }.takeUnless { profile.isLocked || (repository.isDefaultSubscription(profile.subscriptionId) && !profile.isNarcissus && !profile.isUrnetwork && !profile.isTunnelBear) },
                         onMoveGroup = { moveTarget = profile },
-                        onPingTcp = {
-                            scope.launch(kotlinx.coroutines.Dispatchers.Default) {
-                                repository.clearPings(listOf(profile.id), persist = false)
-                                val isSpoof = profile.isAether || profile.isNoRootSniSpoof || profile.isSniSpoof || profile.isSstp
-                                val isSealed = profile.isLocked || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.Sealed
-                                val isMhrv = profile.isMhrvRelay
-                                val isSpecial = isSpoof || isSealed || isMhrv || profile.isIkev2 || profile.isOpenConnect || profile.isOpenVpn || profile.isDnsTunnel || profile.isMasterDns || profile.isWhiteDns || profile.isNarcissus
-                                val ms = if (isSpecial) {
-                                    PingService.realDelay(
-                                        profile,
-                                        url = delayTestUrl.ifBlank { dev.valid7996.narcicgeteway.data.net.NetworkInfoRepository.DELAY_TEST_URL },
-                                    )
-                                } else {
-                                    PingService.tcpPing(profile.address, profile.port)
-                                }
-                                val addressForGeo = when {
-                                    profile.isIkev2 -> profile.ikev2Settings()?.server?.substringBefore(':') ?: profile.address
-                                    profile.isOpenConnect -> profile.openConnectSettings()?.server?.removePrefix("https://")?.removePrefix("http://")?.substringBefore('/')?.substringBefore(':') ?: profile.address
-                                    profile.isDnsTunnel -> profile.dnsTunnelSettings()?.domain?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
-                                    profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
-                                    else -> profile.address
-                                }
-                                val cc = if (ms > 0 && !isSpoof && !isSealed && !profile.isNarcissus) GeoLookup.countryOf(addressForGeo) else profile.countryCode
-                                repository.setPing(profile.id, if (ms > 0) ms.toInt() else PingService.FAILED_PING, cc)
-                            }
-                        },
-                        onPingReal = {
-                            scope.launch(kotlinx.coroutines.Dispatchers.Default) {
-                                repository.clearPings(listOf(profile.id), persist = false)
-                                val isSpoof = profile.isAether || profile.isNoRootSniSpoof || profile.isSniSpoof || profile.isSstp
-                                val isSealed = profile.isLocked || profile.source is dev.valid7996.narcicgeteway.domain.config.ProfileSource.Sealed
-                                val ms = PingService.realDelay(
-                                    profile,
-                                    url = delayTestUrl.ifBlank { dev.valid7996.narcicgeteway.data.net.NetworkInfoRepository.DELAY_TEST_URL },
-                                )
-                                val addressForGeo = when {
-                                    profile.isIkev2 -> profile.ikev2Settings()?.server?.substringBefore(':') ?: profile.address
-                                    profile.isOpenConnect -> profile.openConnectSettings()?.server?.removePrefix("https://")?.removePrefix("http://")?.substringBefore('/')?.substringBefore(':') ?: profile.address
-                                    profile.isDnsTunnel -> profile.dnsTunnelSettings()?.domain?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
-                                    profile.isMasterDns -> profile.masterDnsSettings()?.domains?.split(',', '\n')?.firstOrNull()?.trim() ?: profile.address
-                                    else -> profile.address
-                                }
-                                val cc = if (ms > 0 && !isSpoof && !isSealed && !profile.isNarcissus) GeoLookup.countryOf(addressForGeo) else profile.countryCode
-                                repository.setPing(profile.id, if (ms > 0) ms.toInt() else PingService.FAILED_PING, cc)
-                            }
-                        },
+                        onPingTcp = { pingSingleProfile(profile, useRealOnly = false) },
+                        onPingReal = { pingSingleProfile(profile, useRealOnly = true) },
+                        onTogglePin = { repository.togglePinned(profile.id) },
                         onDelete = {
                             if (confirmRemove) deleteTarget = profile else repository.remove(profile.id)
                         },
                     )
                 }
 
+                val fastestMember = remember(autoMembers) {
+                    autoMembers.filter { (it.lastPingMs ?: 0) > 0 }.minByOrNull { it.lastPingMs ?: Int.MAX_VALUE }
+                }
+
                 val gridState = rememberLazyGridState()
                 var order by remember { mutableStateOf(shown) }
                 LaunchedEffect(shown) { order = shown }
                 val reorderState = rememberReorderableLazyGridState(gridState) { from, to ->
-
                     val fromIndex = order.indexOfFirst { it.id == from.key }
                     val toIndex = order.indexOfFirst { it.id == to.key }
                     if (fromIndex >= 0 && toIndex >= 0) {
@@ -1645,11 +1703,11 @@ fun ServersScreen(
                 }
                 LazyVerticalGrid(
                     state = gridState,
-                    columns = GridCells.Fixed(columnsCount),
+                    columns = GridCells.Fixed(mobileColumns),
                     modifier = Modifier.fillMaxSize().then(groupSwipe),
                     contentPadding = gridPadding,
-                    horizontalArrangement = Arrangement.spacedBy(personalization.density.gapDp.dp),
-                    verticalArrangement = Arrangement.spacedBy(personalization.density.gapDp.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (autoMembers.size >= 2) {
                         item(key = "auto-select", span = { GridItemSpan(maxLineSpan) }) {
@@ -1659,6 +1717,8 @@ fun ServersScreen(
                                 active = activeId == autoId,
                                 live = autoLive,
                                 memberName = { id -> profiles.firstOrNull { it.id == id }?.name },
+                                fastestLabel = fastestMember?.name,
+                                fastestPingMs = fastestMember?.lastPingMs,
                                 onSelect = {
                                     repository.setActive(autoId)
                                     onServerActivated()
@@ -1668,16 +1728,12 @@ fun ServersScreen(
                             )
                         }
                     }
-                    gridItemsIndexed(order, key = { _, p -> p.id }) { position, profile ->
+                    gridItemsIndexed(order, key = { _, p -> p.id }) { _, profile ->
                         ReorderableItem(reorderState, key = profile.id) {
                             Box(
-
                                 Modifier
-                                    .then(if (columnsCount > 1) Modifier.fillMaxHeight() else Modifier)
-
-                                    
+                                    .then(if (mobileColumns > 1) Modifier.fillMaxHeight() else Modifier)
                                     .then(
-
                                         if (selecting) Modifier
                                         else Modifier.longPressDraggableHandle(
                                             onDragStopped = { repository.reorder(order.map { it.id }) },
@@ -1694,8 +1750,8 @@ fun ServersScreen(
 
         androidx.compose.animation.AnimatedVisibility(
             visible = fanOpen,
-            enter = androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.fadeOut(),
+            enter = androidx.compose.animation.fadeIn(motion.easeSpec(180, 120)),
+            exit = androidx.compose.animation.fadeOut(motion.easeSpec(140, 100)),
             modifier = Modifier.align(Alignment.Center),
         ) {
             Box(
@@ -1714,7 +1770,7 @@ fun ServersScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = contentPadding.calculateBottomPadding() + 14.dp),
+                .padding(end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 14.dp),
         ) {
             SpeedDialAction(
                 visible = fanOpen,
@@ -1745,19 +1801,17 @@ fun ServersScreen(
             }
 
             val rotation by androidx.compose.animation.core.animateFloatAsState(
-                if (fanOpen) 45f else 0f, label = "fabRotation",
+                targetValue = if (fanOpen) 45f else 0f,
+                animationSpec = motion.easeSpec(180, 120),
+                label = "fabRotation",
             )
-            val isNoirFab = personalization.themeProfileId == "noir"
-            val fabAccent = personalization.connectColor ?: personalization.serverBorderColor ?: (if (isNoirFab) Color(0xFFE2E8F0) else Color(0xFFF72585))
-            val fabPlusTint = if (fabAccent.luminance() > 0.6f) Color.Black else Color.White
             Surface(
                 shape = CircleShape,
-                color = personalization.cardBgColor ?: Color(0xE6140A1C),
+                color = palette.accent,
                 contentColor = Color.White,
-                shadowElevation = 8.dp,
-                border = androidx.compose.foundation.BorderStroke(1.2.dp, fabAccent),
+                shadowElevation = 6.dp,
                 modifier = Modifier
-                    .height(48.dp)
+                    .height(42.dp)
                     .clip(CircleShape)
                     .combinedClickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -1767,34 +1821,33 @@ fun ServersScreen(
                     ),
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    modifier = Modifier.padding(start = 10.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    Text(
-                        text = stringResource(Res.string.servers_add),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp,
-                        ),
-                        color = Color.White,
-                    )
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(24.dp)
                             .clip(CircleShape)
-                            .background(fabAccent),
+                            .background(Color.White.copy(alpha = 0.22f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            painterResource(Res.drawable.ic_add),
-                            stringResource(Res.string.servers_add),
-                            tint = fabPlusTint,
+                            painter = painterResource(Res.drawable.ic_add),
+                            contentDescription = stringResource(Res.string.servers_add),
+                            tint = Color.White,
                             modifier = Modifier
-                                .size(18.dp)
+                                .size(15.dp)
                                 .graphicsLayer { rotationZ = rotation },
                         )
                     }
+                    Text(
+                        text = stringResource(Res.string.servers_add_short),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                    )
                 }
             }
         }
@@ -2582,8 +2635,8 @@ fun ServersScreen(
                 TextButton(
                     onClick = {
                         confirmDeleteAll = false
-                        val removed = servers.size
-                        repository.removeAll { !it.isLocked }
+                        val removed = servers.count { !it.isLocked }
+                        repository.removeAll { !it.isLocked && !dev.valid7996.narcicgeteway.data.config.ConfigRepository.isEngineProfile(it) }
                         toastRes(Res.string.removed_count, removed)
                     },
                     colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = Color(0xFFFF3B30)),
@@ -2715,34 +2768,22 @@ private fun GroupTab(
     label: String,
     count: Int,
     selected: Boolean,
-    badge: String? = null,
     personalization: Personalization = Personalization.Default,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
-    val isNoirTab = personalization.themeProfileId == "noir"
-    val chipPrimary = personalization.serverBorderColor ?: personalization.connectColor ?: (if (isNoirTab) Color(0xFFE2E8F0) else Color(0xFFF72585))
-    val chipSecondary = if (isNoirTab) Color(0xFF94A3B8) else (personalization.cardWaterColor ?: Color(0xFFC026D3))
-    val chipTextColor = if (chipPrimary.luminance() > 0.6f) Color.Black else Color.White
-
-    val bgModifier = if (selected) {
-        Modifier.background(Brush.horizontalGradient(listOf(chipPrimary, chipSecondary)))
-    } else {
-        Modifier.background(Color(0x20FFFFFF))
-    }
-    val borderModifier = if (selected) {
-        Modifier.border(1.dp, Color(0x60FFFFFF), CircleShape)
-    } else {
-        Modifier.border(1.dp, Color(0x20FFFFFF), CircleShape)
-    }
+    val palette = rememberNaturalPalette(amoled = personalization.amoledBlack)
+    val bgColor = if (selected) palette.accent else palette.cardSurface
+    val borderColor = if (selected) palette.accent else palette.hairline
+    val labelColor = if (selected) Color.White else palette.textSecondary
 
     Surface(
-        shape = CircleShape,
-        color = Color.Transparent,
+        shape = RoundedCornerShape(10.dp),
+        color = bgColor,
         modifier = Modifier
-            .clip(CircleShape)
-            .then(bgModifier)
-            .then(borderModifier)
+            .height(32.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
             .combinedClickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = androidx.compose.material3.ripple(),
@@ -2752,43 +2793,25 @@ private fun GroupTab(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 11.dp),
         ) {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 12.5.sp,
-                        ),
-                        color = if (selected) chipTextColor else Color(0xFF9CA3AF),
-                        maxLines = 1,
-                    )
-                    if (count > 0) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "$count",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                fontSize = 11.5.sp,
-                            ),
-                            color = if (selected) chipTextColor.copy(alpha = 0.9f) else Color(0xFF9CA3AF).copy(alpha = 0.75f),
-                        )
-                    }
-                }
-                if (!badge.isNullOrBlank()) {
-                    Text(
-                        text = badge,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = if (selected) chipTextColor.copy(alpha = 0.95f) else Color(0xFF10B981),
-                        maxLines = 1,
-                    )
-                }
-            }
+            Text(
+                text = label,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 12.sp,
+                color = labelColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = "$count",
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                color = if (selected) Color.White.copy(alpha = 0.9f) else palette.textTertiary,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -2801,16 +2824,31 @@ private fun SpeedDialAction(
     label: String,
     onClick: () -> Unit,
 ) {
+    val motion = LocalMotionPolicy.current
+    val effectiveDelay = if (motion.allowStagger) delayMs else 0
+    val enterSpec: androidx.compose.animation.core.FiniteAnimationSpec<Float> = when (motion.effectiveMode) {
+        dev.valid7996.narcicgeteway.domain.model.AnimationMode.Normal -> androidx.compose.animation.core.tween(
+            durationMillis = 180,
+            delayMillis = effectiveDelay,
+            easing = dev.valid7996.narcicgeteway.ui.theme.MotionPolicy.EaseOutExpo,
+        )
+        dev.valid7996.narcicgeteway.domain.model.AnimationMode.Medium -> androidx.compose.animation.core.tween(
+            durationMillis = 120,
+            easing = dev.valid7996.narcicgeteway.ui.theme.MotionPolicy.EaseOutExpo,
+        )
+        dev.valid7996.narcicgeteway.domain.model.AnimationMode.Off -> androidx.compose.animation.core.snap()
+    }
+    val exitSpec = motion.easeSpec<Float>(130, 90)
     androidx.compose.animation.AnimatedVisibility(
         visible = visible,
-        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200, delayMs)) +
+        enter = androidx.compose.animation.fadeIn(enterSpec) +
             androidx.compose.animation.scaleIn(
-                androidx.compose.animation.core.tween(200, delayMs),
-                initialScale = 0.6f,
+                enterSpec,
+                initialScale = 0.90f,
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f),
             ),
-        exit = androidx.compose.animation.fadeOut() +
-            androidx.compose.animation.scaleOut(targetScale = 0.6f),
+        exit = androidx.compose.animation.fadeOut(exitSpec) +
+            androidx.compose.animation.scaleOut(exitSpec, targetScale = 0.90f),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -2859,6 +2897,7 @@ internal fun AddServerSheet(
     onOpenConnect: () -> Unit,
     onIkev2: () -> Unit,
     onSstp: (() -> Unit)? = null,
+    onTunnelBear: (() -> Unit)? = null,
     onTor: () -> Unit,
     onSsh: () -> Unit,
     onSniSpoof: () -> Unit,
@@ -3098,6 +3137,9 @@ internal fun AddServerSheet(
                         onClick = onSstp,
                     )
                 }
+                if (onTunnelBear != null) {
+                    TunnelBearAddOptionCard(onClick = onTunnelBear)
+                }
 
                 OptionGroup(Res.string.add_group_chains)
                 GlassOptionCard(
@@ -3160,18 +3202,23 @@ internal fun AddServerSheet(
                         )
                     }
                 }
-                if (ServersUiConfig.SHOW_AETHER) {
+                if (ServersUiConfig.SHOW_AETHER || onTunnelBear != null) {
                     OptionGroup(Res.string.add_group_vpn)
-                    GlassOptionCard(
-                        title = stringResource(Res.string.aether_add_title),
-                        subtitle = stringResource(Res.string.aether_add_title_sub),
-                        icon = Res.drawable.ic_bolt,
-                        accentColor = Color(0xFF2088FF),
-                        iconTint = Color(0xFF38BDF8),
-                        gradientStart = Color(0xFF0C2442).copy(alpha = 0.90f),
-                        gradientEnd = Color(0xFF0A1A30).copy(alpha = 0.75f),
-                        onClick = onAether,
-                    )
+                    if (ServersUiConfig.SHOW_AETHER) {
+                        GlassOptionCard(
+                            title = stringResource(Res.string.aether_add_title),
+                            subtitle = stringResource(Res.string.aether_add_title_sub),
+                            icon = Res.drawable.ic_bolt,
+                            accentColor = Color(0xFF2088FF),
+                            iconTint = Color(0xFF38BDF8),
+                            gradientStart = Color(0xFF0C2442).copy(alpha = 0.90f),
+                            gradientEnd = Color(0xFF0A1A30).copy(alpha = 0.75f),
+                            onClick = onAether,
+                        )
+                    }
+                    if (onTunnelBear != null) {
+                        TunnelBearAddOptionCard(onClick = onTunnelBear)
+                    }
                 }
                 if (ServersUiConfig.SHOW_PROXY_CHAIN || ServersUiConfig.SHOW_CROSS_CHAIN) {
                     OptionGroup(Res.string.add_group_chains)
@@ -3282,6 +3329,20 @@ internal fun AddServerSheet(
 }
 
 @Composable
+private fun TunnelBearAddOptionCard(onClick: () -> Unit) {
+    GlassOptionCard(
+        title = stringResource(Res.string.tunnelbear_profile_add_title),
+        subtitle = stringResource(Res.string.tunnelbear_add_sub),
+        icon = Res.drawable.ic_key,
+        accentColor = Color(0xFFEA7E20),
+        iconTint = Color(0xFFFBBF24),
+        gradientStart = Color(0xFF361D09).copy(alpha = 0.90f),
+        gradientEnd = Color(0xFF1D1004).copy(alpha = 0.75f),
+        onClick = onClick,
+    )
+}
+
+@Composable
 private fun OptionGroup(labelRes: StringResource) {
     OptionGroup(stringResource(labelRes))
 }
@@ -3312,14 +3373,14 @@ private fun GlassOptionCard(
     gradientEnd: Color,
     onClick: () -> Unit,
 ) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val palette = rememberNaturalPalette()
     val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
-    val shape = RoundedCornerShape(14.dp)
-    val cardBg = if (isDark) Color(0xFF2C2C2E).copy(alpha = 0.45f) else Color(0xFFF2F2F7)
-    val cardBorder = if (isDark) Color(0xFF3A3A3C) else Color(0xFFE5E5EA)
-    val titleColor = if (isDark) Color(0xFFF2F2F7) else Color(0xFF000000)
-    val subtitleColor = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
-    val chevronColor = if (isDark) Color(0xFF545458) else Color(0xFFC7C7CC)
+    val shape = RoundedCornerShape(16.dp)
+    val cardBg = palette.cardSurface
+    val cardBorder = palette.hairline
+    val titleColor = palette.textPrimary
+    val subtitleColor = palette.textSecondary
+    val chevronColor = palette.textTertiary
 
     Surface(
         onClick = onClick,
@@ -3392,17 +3453,25 @@ private fun GlassOptionCard(
 
 @Composable
 private fun EmptyState(modifier: Modifier = Modifier) {
+    val palette = rememberNaturalPalette()
     Column(
         modifier = modifier.padding(horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        MorphingBlob(progress = 0.35f, brush = NrgGradients.idle, modifier = Modifier.size(136.dp)) {
+        Box(
+            modifier = Modifier
+                .size(112.dp)
+                .clip(CircleShape)
+                .background(palette.accentSoft)
+                .border(1.dp, palette.accent.copy(alpha = 0.25f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 painterResource(Res.drawable.ic_dns),
                 contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(50.dp),
+                tint = palette.accent,
+                modifier = Modifier.size(46.dp),
             )
         }
         Spacer(Modifier.height(22.dp))
@@ -3410,14 +3479,14 @@ private fun EmptyState(modifier: Modifier = Modifier) {
             stringResource(Res.string.servers_empty_title),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = palette.textPrimary,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
             stringResource(Res.string.servers_empty_body),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = palette.textSecondary,
             textAlign = TextAlign.Center,
         )
     }
@@ -3579,41 +3648,52 @@ private object JsonEditor {
 private data class OvpnPrompt(val text: String, val name: String)
 
 @Composable
-private fun IosColumnSegmentedControl(
+private fun CompactColumnsToggle(
     selectedColumns: Int,
+    palette: dev.valid7996.narcicgeteway.ui.theme.NaturalPalette,
+    motion: dev.valid7996.narcicgeteway.ui.theme.MotionPolicy,
     onColumnsSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val selectedBg = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.15f)
-    val selectedContent = MaterialTheme.colorScheme.primary
-    val unselectedContent = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = palette.cardSecondary,
+        border = BorderStroke(1.dp, palette.hairline),
+        modifier = modifier.height(34.dp),
     ) {
-        listOf(1, 2, 3).forEach { cols ->
-            val isSelected = selectedColumns == cols
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .then(
-                        if (isSelected) {
-                            Modifier.background(selectedBg)
-                        } else Modifier
-                    )
-                    .clickable { onColumnsSelected(cols) }
-                    .padding(horizontal = 7.dp, vertical = 3.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "$cols",
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isSelected) selectedContent else unselectedContent,
+        Row(
+            modifier = Modifier.padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf(1, 2).forEach { cols ->
+                val isSelected = selectedColumns == cols
+                val iconRes = if (cols == 1) Res.drawable.ic_view_list else Res.drawable.ic_view_grid
+                val descRes = if (cols == 1) Res.string.servers_view_list else Res.string.servers_view_grid
+                val thumbScale by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (isSelected && !motion.isOff) 1f else 0.96f,
+                    animationSpec = motion.easeSpec(150, 100),
+                    label = "col-thumb",
                 )
+                Box(
+                    modifier = Modifier
+                        .size(width = 28.dp, height = 28.dp)
+                        .graphicsLayer {
+                            scaleX = thumbScale
+                            scaleY = thumbScale
+                        }
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isSelected) palette.cardSurface else Color.Transparent)
+                        .clickable { onColumnsSelected(cols) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = stringResource(descRes),
+                        tint = if (isSelected) palette.textPrimary else palette.textTertiary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
             }
         }
     }

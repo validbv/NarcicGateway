@@ -54,6 +54,8 @@ import dev.valid7996.narcicgeteway.data.net.PingService
 import dev.valid7996.narcicgeteway.domain.config.VpnProfile
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.domain.model.RunMode
+import dev.valid7996.narcicgeteway.domain.i18n.tr
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.device_code_copied
 import dev.valid7996.narcicgeteway.shared.resources.device_code_label
@@ -163,7 +165,18 @@ fun DesktopHomeScreen(
             return
         }
         val target = activeProfile ?: run {
-            scope.launch { platform.toast("ابتدا یک سرور انتخاب کنید") }
+            scope.launch {
+                platform.toast(
+                    trRuntime(
+                        "Select a server first",
+                        "ابتدا یک سرور انتخاب کنید",
+                        "اختر خادمًا أولاً",
+                        "Selecciona un servidor primero",
+                        "Сначала выберите сервер",
+                        "请先选择一个服务器",
+                    ),
+                )
+            }
             return
         }
         testingPing = true
@@ -262,8 +275,15 @@ fun DesktopHomeScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         ActiveCountryServerCard(
-                            serverName = activeConfigName ?: "هیچ سروری انتخاب نشده است",
-                            serverDetail = activeConfigDetail ?: "برای انتخاب پیکربندی وارد بخش سرورها شوید",
+                            serverName = activeConfigName ?: tr("No server selected", "هیچ سروری انتخاب نشده است", "لم يتم اختيار خادم", "Ningún servidor seleccionado", "Сервер не выбран", "未选择服务器"),
+                            serverDetail = activeConfigDetail ?: tr(
+                                "Open Servers to pick a configuration",
+                                "برای انتخاب پیکربندی وارد بخش سرورها شوید",
+                                "افتح قسم الخوادم لاختيار إعداد",
+                                "Abre Servidores para elegir una configuración",
+                                "Откройте «Серверы», чтобы выбрать конфиг",
+                                "前往“服务器”页面选择配置",
+                            ),
                             countryCode = activeCountryCode,
                             locked = activeLocked,
                             pingMs = effectivePingMs,
@@ -366,12 +386,12 @@ private fun DesktopStatusHeader(
     )
 
     val titleText = when (state) {
-        ConnectionState.Connected -> "تونل فعال و ترافیک رمزگذاری شده"
-        ConnectionState.Connecting -> "در حال برقراری ارتباط با سرور..."
-        ConnectionState.Reconnecting -> "در حال اتصال مجدد..."
-        ConnectionState.Disconnecting -> "در حال قطع نشست..."
-        ConnectionState.Error -> "خطا در برقراری اتصال"
-        ConnectionState.Idle -> "آماده برای اتصال امن"
+        ConnectionState.Connected -> tr("Active tunnel & encrypted traffic", "تونل فعال و ترافیک رمزگذاری شده", "النفق نشط وحركة المرور مشفّرة", "Túnel activo y tráfico cifrado", "Туннель активен, трафик зашифрован", "隧道已激活，流量已加密")
+        ConnectionState.Connecting -> tr("Establishing connection...", "در حال برقراری ارتباط با سرور...", "جارٍ إنشاء الاتصال بالخادم...", "Estableciendo conexión...", "Установка соединения...", "正在建立连接...")
+        ConnectionState.Reconnecting -> tr("Reconnecting...", "در حال اتصال مجدد...", "جارٍ إعادة الاتصال...", "Reconectando...", "Переподключение...", "正在重连...")
+        ConnectionState.Disconnecting -> tr("Disconnecting...", "در حال قطع نشست...", "جارٍ إنهاء الجلسة...", "Desconectando...", "Отключение...", "正在断开...")
+        ConnectionState.Error -> tr("Connection failed", "خطا در برقراری اتصال", "تعذر إنشاء الاتصال", "Error de conexión", "Ошибка подключения", "连接建立失败")
+        ConnectionState.Idle -> tr("Ready for secure connection", "آماده برای اتصال امن", "جاهز لاتصال آمن", "Listo para conexión segura", "Готово к безопасному подключению", "准备进行安全连接")
     }
 
     Row(
@@ -517,7 +537,7 @@ private fun ActiveCountryServerCard(
                                     .padding(horizontal = 7.dp, vertical = 2.dp),
                             ) {
                                 Text(
-                                    text = if (pingMs > 0) "${pingMs} ms" else "خطا",
+                                    text = if (pingMs > 0) "${pingMs} ms" else tr("Error", "خطا", "خطأ", "Error", "Ошибка", "错误"),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.5.sp,
@@ -564,7 +584,11 @@ private fun ActiveCountryServerCard(
                             )
                         }
                         Text(
-                            text = if (isMeasuringPing) "در حال تست..." else "تست پینگ",
+                            text = if (isMeasuringPing) {
+                                tr("Testing...", "در حال تست...", "جارٍ الاختبار...", "Probando...", "Тест...", "测试中...")
+                            } else {
+                                tr("Test ping", "تست پینگ", "اختبار البينغ", "Probar ping", "Пинг", "测延迟")
+                            },
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = palette.ink,
                         )
@@ -590,7 +614,7 @@ private fun ActiveCountryServerCard(
                             modifier = Modifier.size(15.dp),
                         )
                         Text(
-                            text = "تغییر سرور",
+                            text = tr("Switch server", "تغییر سرور", "تبديل الخادم", "Cambiar servidor", "Сменить сервер", "切换服务器"),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = if (isDark) palette.ink else palette.accent,
                         )
@@ -621,21 +645,25 @@ private fun DesktopModeDashboard(
         DesktopModeOption(
             mode = RunMode.SystemProxy,
             titleRes = Res.string.mode_system_proxy,
-            subtitle = "مرورگرها و اپ‌ها بدون ادمین",
+            subtitle = tr("Browsers & apps without admin", "مرورگرها و اپ‌ها بدون ادمین", "المتصفحات والتطبيقات بدون صلاحيات مسؤول", "Navegadores y apps sin admin", "Браузеры и приложения без прав администратора", "浏览器及应用免管理员代理"),
             icon = Res.drawable.ic_public,
             enabled = true,
         ),
         DesktopModeOption(
-            mode = Res.string.mode_tun.let { RunMode.Vpn },
+            mode = RunMode.Vpn,
             titleRes = Res.string.mode_tun,
-            subtitle = if (supportsTun) "تونل کامل کارت شبکه سیستم" else "نیازمند دسترسی درایور TUN",
+            subtitle = if (supportsTun) {
+                tr("Full system network tunnel", "تونل کامل کارت شبکه سیستم", "نفق كامل لمحوّل شبكة النظام", "Túnel de red completo del sistema", "Полный системный сетевой туннель", "完整系统网卡隧道")
+            } else {
+                tr("Requires TUN driver privilege", "نیازمند دسترسی درایور TUN", "يتطلب صلاحية مشغّل TUN", "Requiere permisos del controlador TUN", "Требуются права драйвера TUN", "需要 TUN 驱动权限")
+            },
             icon = Res.drawable.ic_tune,
             enabled = supportsTun,
         ),
         DesktopModeOption(
             mode = RunMode.ProxyOnly,
             titleRes = Res.string.mode_socks,
-            subtitle = "پورت محلی SOCKS5 / HTTP",
+            subtitle = tr("Local SOCKS5 / HTTP port", "پورت محلی SOCKS5 / HTTP", "منفذ SOCKS5 / HTTP محلي", "Puerto local SOCKS5 / HTTP", "Локальный порт SOCKS5 / HTTP", "本地 SOCKS5 / HTTP 端口"),
             icon = Res.drawable.ic_bolt,
             enabled = true,
         ),
@@ -643,7 +671,7 @@ private fun DesktopModeDashboard(
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "حالت اتصال دسکتاپ",
+            text = tr("Desktop connection mode", "حالت اتصال دسکتاپ", "وضع اتصال سطح المكتب", "Modo de conexión de escritorio", "Режим подключения", "桌面连接模式"),
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
             color = palette.subInk,
         )
@@ -741,16 +769,16 @@ private fun DesktopTelemetryRow(
     val pingText = when {
         isMeasuringPing -> "…"
         pingMs == null -> "---"
-        pingMs < 0 -> "تایم‌اوت"
+        pingMs < 0 -> tr("Timeout", "تایم‌اوت", "انتهت المهلة", "Tiempo agotado", "Таймаут", "超时")
         else -> "$pingMs ms"
     }
     val pingSub = when {
-        isMeasuringPing -> "در حال سنجش تأخیر..."
-        pingMs == null -> "برای سنجش کلیک کنید"
-        pingMs < 0 -> "عدم پاسخ — کلیک برای تلاش مجدد"
-        pingMs < 200 -> "کیفیت ممتاز"
-        pingMs < 500 -> "کیفیت قابل قبول"
-        else -> "تأخیر بالا"
+        isMeasuringPing -> tr("Measuring latency...", "در حال سنجش تأخیر...", "جارٍ قياس التأخير...", "Midiendo latencia...", "Замер задержки...", "正在测量延迟...")
+        pingMs == null -> tr("Click to measure", "برای سنجش کلیک کنید", "انقر للقياس", "Clic para medir", "Нажмите для замера", "点击测速")
+        pingMs < 0 -> tr("Unreachable — click to retry", "عدم پاسخ — کلیک برای تلاش مجدد", "تعذر الوصول — انقر للمحاولة مجددًا", "Sin respuesta — clic para reintentar", "Нет ответа — повторите", "无响应 — 点击重试")
+        pingMs < 200 -> tr("Excellent", "کیفیت ممتاز", "ممتاز", "Excelente", "Отлично", "极佳")
+        pingMs < 500 -> tr("Acceptable", "کیفیت قابل قبول", "مقبول", "Aceptable", "Приемлемо", "良好")
+        else -> tr("High latency", "تأخیر بالا", "تأخير مرتفع", "Latencia alta", "Высокая задержка", "延迟较高")
     }
     val resolvedPingColor = if (pingMs != null) {
         pingColor(pingMs, palette.cardBg)
@@ -763,31 +791,42 @@ private fun DesktopTelemetryRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         MetricTileCard(
-            title = "سرعت دانلود",
+            title = tr("Download speed", "سرعت دانلود", "سرعة التنزيل", "Velocidad descarga", "Скорость загрузки", "下载速度"),
             value = "↓ $downVal $downUnit",
-            subtitle = if (connected) "دریافت زنده ترافیک" else "در انتظار اتصال",
+            subtitle = if (connected) tr("Live RX traffic", "دریافت زنده ترافیک", "استقبال مباشر", "Tráfico RX en vivo", "Живой трафик", "实时下行流量") else tr("Idle", "در انتظار اتصال", "في الانتظار", "En espera", "Ожидание", "等待连接"),
             accent = palette.download,
             palette = palette,
             modifier = Modifier.weight(1f),
         )
         MetricTileCard(
-            title = "سرعت آپلود",
+            title = tr("Upload speed", "سرعت آپلود", "سرعة الرفع", "Velocidad subida", "Скорость отдачи", "上传速度"),
             value = "↑ $upVal $upUnit",
-            subtitle = if (connected) "ارسال زنده ترافیک" else "در انتظار اتصال",
+            subtitle = if (connected) tr("Live TX traffic", "ارسال زنده ترافیک", "إرسال مباشر", "Tráfico TX en vivo", "Живой трафик", "实时上行流量") else tr("Idle", "در انتظار اتصال", "في الانتظار", "En espera", "Ожидание", "等待连接"),
             accent = palette.upload,
             palette = palette,
             modifier = Modifier.weight(1f),
         )
         MetricTileCard(
-            title = "حجم مصرفی نشست",
+            title = tr("Session data", "حجم مصرفی نشست", "استهلاك الجلسة", "Datos de sesión", "Трафик сессии", "本次流量"),
             value = if (connected || totalBytes > 0L) formatBytes(totalBytes) else "0.0 MB",
-            subtitle = if (connected) "زمان نشست: ${formatElapsed(elapsedSeconds)}" else "آمار دوره جاری",
+            subtitle = if (connected) {
+                tr(
+                    "Session: ${formatElapsed(elapsedSeconds)}",
+                    "زمان نشست: ${formatElapsed(elapsedSeconds)}",
+                    "المدة: ${formatElapsed(elapsedSeconds)}",
+                    "Sesión: ${formatElapsed(elapsedSeconds)}",
+                    "Сессия: ${formatElapsed(elapsedSeconds)}",
+                    "时长: ${formatElapsed(elapsedSeconds)}",
+                )
+            } else {
+                tr("Current period", "آمار دوره جاری", "الفترة الحالية", "Periodo actual", "Текущая сессия", "当前周期")
+            },
             accent = palette.accent,
             palette = palette,
             modifier = Modifier.weight(1f),
         )
         MetricTileCard(
-            title = "پینگ واقعی خروج",
+            title = tr("Exit ping", "پینگ واقعی خروج", "بينغ الخروج الفعلي", "Ping de salida", "Реальный пинг", "出口真实延迟"),
             value = pingText,
             subtitle = pingSub,
             accent = resolvedPingColor,
@@ -894,7 +933,7 @@ private fun DesktopExitAndDeviceCard(
                             .background(if (connected) palette.connected else palette.subInk.copy(alpha = 0.6f))
                     )
                     Text(
-                        text = "خروجی گیت‌وی و کد دستگاه",
+                        text = tr("Exit Gateway & Device Code", "خروجی گیت‌وی و کد دستگاه", "بوابة الخروج ورمز الجهاز", "Puerta de salida y código", "Шлюз выхода и код устройства", "出口网关与设备码"),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = palette.ink,
                     )
@@ -920,7 +959,7 @@ private fun DesktopExitAndDeviceCard(
                                 modifier = Modifier.size(13.dp),
                             )
                             Text(
-                                text = if (loading) "..." else "بروزرسانی",
+                                text = if (loading) "..." else tr("Refresh", "بروزرسانی", "تحديث", "Actualizar", "Обновить", "刷新"),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                 color = palette.ink,
                             )
@@ -935,23 +974,23 @@ private fun DesktopExitAndDeviceCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     ExitAddressCell(
-                        label = "آدرس IPv4",
+                        label = tr("IPv4 address", "آدرس IPv4", "عنوان IPv4", "Dirección IPv4", "Адрес IPv4", "IPv4 地址"),
                         value = when {
                             !connected -> "---.---.---.---"
                             !ipv4.isNullOrBlank() -> ipv4
-                            !ipv6.isNullOrBlank() -> "فاقد IPv4"
-                            else -> "در حال بررسی..."
+                            !ipv6.isNullOrBlank() -> tr("No IPv4", "فاقد IPv4", "بلا IPv4", "Sin IPv4", "Нет IPv4", "无 IPv4")
+                            else -> tr("Checking...", "در حال بررسی...", "جارٍ الفحص...", "Comprobando...", "Проверка...", "正在检查...")
                         },
                         valueColor = if (connected && !ipv4.isNullOrBlank()) palette.download else palette.subInk,
                         palette = palette,
                         modifier = Modifier.weight(1f),
                     )
                     ExitAddressCell(
-                        label = "آدرس IPv6",
+                        label = tr("IPv6 address", "آدرس IPv6", "عنوان IPv6", "Dirección IPv6", "Адрес IPv6", "IPv6 地址"),
                         value = when {
                             !connected -> "---"
                             !ipv6.isNullOrBlank() -> ipv6
-                            else -> "فاقد IPv6"
+                            else -> tr("No IPv6", "فاقد IPv6", "بلا IPv6", "Sin IPv6", "Нет IPv6", "无 IPv6")
                         },
                         valueColor = if (connected && !ipv6.isNullOrBlank()) palette.connected else palette.subInk,
                         palette = palette,
@@ -965,13 +1004,13 @@ private fun DesktopExitAndDeviceCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "میزبان / دیتاسنتر:",
+                        text = tr("Host / Datacenter:", "میزبان / دیتاسنتر:", "المضيف / مركز البيانات:", "Host / Centro de datos:", "Хост / дата-центр:", "主机 / 机房:"),
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.subInk,
                     )
                     val hostSummary = listOfNotNull(locationLabel, isp).joinToString(" · ")
                     Text(
-                        text = if (connected) (hostSummary.ifBlank { "در حال شناسایی..." }) else "---",
+                        text = if (connected) (hostSummary.ifBlank { tr("Detecting...", "در حال شناسایی...", "جارٍ الكشف...", "Detectando...", "Определение...", "识别中...") }) else "---",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = palette.ink,
                         maxLines = 1,
@@ -980,7 +1019,14 @@ private fun DesktopExitAndDeviceCard(
                 }
             } else {
                 Text(
-                    text = "به‌دلیل ماهیت تونل DNS، استعلام خودکار IP غیرفعال است.",
+                    text = tr(
+                        "Automatic IP lookup is disabled for DNS tunnels.",
+                        "به‌دلیل ماهیت تونل DNS، استعلام خودکار IP غیرفعال است.",
+                        "تم تعطيل فحص IP التلقائي لأنفاق DNS.",
+                        "La consulta automática de IP está desactivada para túneles DNS.",
+                        "Автопроверка IP отключена для DNS-туннелей.",
+                        "DNS 隧道模式下已禁用自动 IP 查询。",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.subInk,
                 )
@@ -1034,7 +1080,7 @@ private fun DesktopExitAndDeviceCard(
                         color = palette.accent.copy(alpha = if (isDark) 0.18f else 0.12f),
                     ) {
                         Text(
-                            text = "کپی کد",
+                            text = tr("Copy code", "کپی کد", "نسخ الرمز", "Copiar código", "Скопировать код", "复制设备码"),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.5.sp),
                             color = palette.accent,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),

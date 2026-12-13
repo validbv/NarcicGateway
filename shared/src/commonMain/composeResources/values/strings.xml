@@ -4,6 +4,7 @@
 
     <string name="nav_home">Home</string>
     <string name="nav_servers">Servers</string>
+    <string name="nav_engines">Engines</string>
 
     <string name="servers_count">%1$d servers</string>
     <string name="servers_add">Add server</string>
@@ -15,7 +16,7 @@
     <string name="servers_add_manual">Add manually (Xray)</string>
     <string name="servers_add_custom">Custom config (JSON)</string>
     <string name="servers_imported">Imported %1$d server(s)</string>
-    <string name="servers_add_file">From a file (.ovpn, .conf, .json)</string>
+    <string name="servers_add_file">From a file (.ovpn, .ovpn.txt, .conf, .json)</string>
     <string name="ovpn_credentials_title">OpenVPN sign-in</string>
     <string name="ovpn_credentials_body">%1$s asks for a username and password.</string>
     <string name="ovpn_username">Username</string>
@@ -1088,18 +1089,8 @@
     <string name="mtu_vpn_active">A VPN is active. Disconnect first, then try again.</string>
     <string name="mtu_not_measurable">This network filters ICMP, so the path could not be measured. 1280 is the safe fallback.</string>
     <string name="mtu_apply">Apply %1$d</string>
-    <string name="connect_style_title">Connect button</string>
-    <string name="connect_style_sub">How the primary action is drawn on Home</string>
-    <string name="connect_style_pill">Pill</string>
-    <string name="connect_style_hero">Tap the core</string>
-    <string name="connect_style_ring">Ring</string>
-    <string name="connect_style_bar">Bar</string>
-    <string name="connect_style_icon">Icon</string>
-    <string name="connect_style_switch">Switch</string>
-    <string name="connect_style_swipe">Swipe</string>
     <string name="slide_to_connect">Slide to connect</string>
     <string name="slide_to_disconnect">Slide to disconnect</string>
-    <string name="connect_style_hero_note">No separate button — the Z core itself connects.</string>
     <string name="theme_profile_title">Theme presets</string>
     <string name="theme_profile_sub">A ready-made colour set. Every colour stays editable afterwards.</string>
     <string name="theme_profile_none">Default</string>
@@ -1281,9 +1272,6 @@
     <string name="onb_back">Back</string>
     <string name="onb_theme_title">Light or dark?</string>
     <string name="onb_theme_body">Pick how Narcic Getway should look. You can change it any time in Settings.</string>
-    <string name="onb_preset_title">Choose a look</string>
-    <string name="onb_preset_body">A ready-made colour set. Every colour stays editable afterwards.</string>
-    <string name="onb_preset_stock">Stock</string>
     <string name="onb_lang_title">Your language</string>
     <string name="onb_lang_body">The whole app switches over straight away.</string>
     <string name="onb_traffic_title">The speed cards</string>
@@ -1338,16 +1326,6 @@
     <string name="monitor_heat_headroom">of the way to throttling, as the phone measures it</string>
     <string name="monitor_heat_unavailable">This phone does not report a thermal level to apps</string>
     <string name="monitor_battery_temp">Battery temperature</string>
-    <string name="transition_title">Screen animation</string>
-    <string name="transition_sub">How one screen becomes the next. Tap one to watch it.</string>
-    <string name="transition_reduced">Reduce motion is on in this app, so screens cross-fade whatever is chosen here.</string>
-    <string name="transition_fade">Fade</string>
-    <string name="transition_slide">Slide</string>
-    <string name="transition_push">Push</string>
-    <string name="transition_depth">Depth</string>
-    <string name="transition_elastic">Elastic</string>
-    <string name="transition_curtain">Curtain</string>
-    <string name="transition_flip">Flip</string>
     <string name="monitor_cpu_of_phone">of everything this phone can do</string>
     <string name="monitor_battery">Battery</string>
     <string name="monitor_memory">App memory</string>
@@ -1609,10 +1587,33 @@
     <string name="tools_backup_sub">Complete backup of settings, servers and fast data restore</string>
 
     
-    <string name="settings_animation_mode">Animation Mode</string>
-    <string name="settings_anim_normal">Normal</string>
-    <string name="settings_anim_slow">Slow Motion</string>
-    <string name="settings_anim_off">Off (Battery Saver)</string>
+    <string name="settings_animation_mode">Animation Level</string>
+    <string name="settings_anim_level_sub">Controls springs, transitions, gestures, and animated backgrounds</string>
+    <string name="settings_anim_normal">Normal (Full springs &amp; anime motion)</string>
+    <string name="settings_anim_medium">Medium (Balanced, &lt;= 150ms)</string>
+    <string name="settings_anim_off">Off (Battery Saver, 0ms)</string>
+    <string name="settings_hero_custom_bg_title">Connection Background</string>
+    <string name="settings_hero_custom_bg_pick">Choose from Gallery</string>
+    <string name="settings_hero_custom_bg_reset">Reset to Default Animated Background</string>
+    <string name="settings_hero_custom_bg_active">Custom gallery photo active</string>
+    <string name="settings_hero_custom_bg_default">Default animated anime windows</string>
+    <string name="settings_connection_lines_title">Connection Button Lines</string>
+    <string name="settings_connection_lines_sub">Show vertical and horizontal accent lines behind the connect button</string>
+    <string name="settings_cat_all">All</string>
+    <string name="settings_cat_network">Network &amp; VPN</string>
+    <string name="settings_cat_anticensorship">Anti-Censorship &amp; Services</string>
+    <string name="settings_cat_appearance">Appearance &amp; UX</string>
+    <string name="settings_cat_system">Tools &amp; System</string>
+    <string name="settings_search_empty">No matching settings found</string>
+    <string name="home_server_placeholder">Tap to pick a server</string>
+    <string name="home_exit_ip_label">Exit IP &amp; Location</string>
+    <string name="home_ping_label">Ping</string>
+    <string name="home_download_label">Download</string>
+    <string name="home_upload_label">Upload</string>
+    <string name="home_status_ready">Ready to connect</string>
+    <string name="home_status_connecting">Connecting…</string>
+    <string name="home_status_connected">Connected</string>
+    <string name="home_status_stopping">Disconnecting…</string>
     <string name="settings_import_target_mode">Import Mode</string>
     <string name="settings_import_mode_ask">Ask when adding config</string>
     <string name="settings_import_mode_sub">Add to personal subscription</string>
@@ -1898,12 +1899,7 @@
     <string name="scanner_error_label">Error</string>
     <string name="mhrv_ids_count">%1$d identifiers</string>
     <string name="mhrv_connection_error">Connection error</string>
-    <string name="theme_noir_name">Noir</string>
-    <string name="theme_blossom_name">Blossom</string>
     <string name="theme_android8_name">Android 8 Classic</string>
-    <string name="onboarding_theme_noir_desc">Dark monochrome &amp; minimal black</string>
-    <string name="onboarding_theme_blossom_desc">Soft pastel pink &amp; rose</string>
-    <string name="onboarding_theme_default_desc">Classic Narcic emerald green</string>
     <string name="onboarding_dark_system_desc">Matches system light/dark appearance</string>
     <string name="onboarding_dark_dark_desc">Dark colors for eye comfort &amp; battery saving</string>
     <string name="onboarding_dark_light_desc">Bright colors for clear daylight visibility</string>
@@ -2064,8 +2060,6 @@
     <string name="settings_admin_remember_body">Narcic Getway asks for your password once each time it runs. Turn this on to stop asking on this computer. Only Narcic Getway's tunnel helper gets the rights, and you are asked once more after an update.</string>
     
     <string name="settings_admin_remember_failed">Could not change administrator access</string>
-    
-    <string name="settings_hero_tagline">Make it yours</string>
     
     <string name="settings_group_personal">Personalize</string>
     
@@ -2253,189 +2247,11 @@
     
     <string name="action_clear">Clear</string>
     
-    <string name="bento_slide_on">Slide to connect</string>
-    
-    <string name="bento_slide_off">Slide to disconnect</string>
-    
-    <string name="bento_slide_retry">Slide to try again</string>
-    
-    <string name="bento_tap_cancel">Tap to cancel</string>
-    
-    <string name="bento_search_settings">Search settings</string>
-    
-    <string name="bento_all_settings">All settings</string>
-    
-    <string name="bento_edit_tiles">Edit tiles</string>
-    
-    <string name="bento_done">Done</string>
-    
-    <string name="bento_edit_hint">Hold a tile for a moment, then drag it anywhere. It lands where you let go. The corner button changes its size.</string>
-    
-    <string name="bento_add_tile">Add tile</string>
-    
-    <string name="bento_add_tile_empty">Every tile is already on the board</string>
-    
-    <string name="bento_reset">Reset</string>
-    
-    <string name="bento_hide_tile">Hide %1$s</string>
-    
-    <string name="bento_resize_tile">Resize %1$s</string>
-    
-    <string name="bento_size_small">Small</string>
-    
-    <string name="bento_size_wide">Wide</string>
-    
-    <string name="bento_size_tall">Tall</string>
-    
-    <string name="bento_hidden_title">Hidden tiles</string>
-    
-    <string name="bento_no_results">No settings match</string>
-    
     <string name="bento_move_earlier">Move earlier</string>
     
     <string name="bento_move_later">Move later</string>
     
-    <string name="bento_current_server">Current server</string>
-    
-    <string name="bento_connected_for">Connected for</string>
-    
-    <string name="bento_data_session">Data this session</string>
-    
-    <string name="bento_fastest">Fastest servers</string>
-    
-    <string name="bento_no_server">No server yet</string>
-    
-    <string name="bento_no_server_hint">Tap to add or pick a server</string>
-    
-    <string name="bento_sub_meta">%1$d servers</string>
-    
-    <string name="bento_updated_now">updated just now</string>
-    
-    <string name="bento_updated_minutes">updated %1$d min ago</string>
-    
-    <string name="bento_updated_hours">updated %1$d h ago</string>
-    
-    <string name="bento_updated_days">updated %1$d d ago</string>
-    
-    <string name="bento_group_look">Bento look</string>
-    
-    <string name="bento_palette_title">Palette</string>
-    
-    <string name="bento_palette_brand">ZedLime</string>
-    
-    <string name="bento_palette_accent">Accent</string>
-    
-    <string name="bento_palette_pastel">Pastel</string>
-    
-    <string name="bento_palette_vivid">Vivid</string>
-    
-    <string name="bento_palette_mono">Mono</string>
-    
-    <string name="bento_corners_title">Corners</string>
-    
-    <string name="bento_corners_leaf">Leaf</string>
-    
-    <string name="bento_corners_round">Round</string>
-    
-    <string name="bento_corners_soft">Soft</string>
-    
-    <string name="bento_title_title">Page titles</string>
-    
-    <string name="bento_title_huge">Huge</string>
-    
-    <string name="bento_title_large">Large</string>
-    
-    <string name="bento_title_compact">Compact</string>
-    
-    <string name="bento_density_title">Spacing</string>
-    
-    <string name="bento_density_comfortable">Roomy</string>
-    
-    <string name="bento_density_compact">Compact</string>
-    
-    <string name="bento_motifs">Shape motifs</string>
-    
-    <string name="bento_motifs_sum">Large faded shapes behind tiles and cards</string>
-    
-    <string name="bento_playful">Playful touch</string>
-    
-    <string name="bento_playful_sum">Tiles squash and badges spin when pressed</string>
-    
-    <string name="bento_group_board">Settings board</string>
-    
-    <string name="bento_indexes">Tile numbers</string>
-    
-    <string name="bento_indexes_sum">Show 01, 02… on tiles and page headers</string>
-    
-    <string name="bento_live_tiles">Live summaries</string>
-    
-    <string name="bento_live_tiles_sum">Tiles show your current values, like MTU or DNS</string>
-    
-    <string name="bento_reset_tiles">Reset tile layout</string>
-    
-    <string name="bento_group_dock">Navigation dock</string>
-    
-    <string name="bento_dock_labels_title">Labels</string>
-    
-    <string name="bento_dock_labels_active">Current</string>
-    
-    <string name="bento_dock_labels_always">Always</string>
-    
-    <string name="bento_dock_labels_never">Never</string>
-    
-    <string name="bento_dock_autohide">Hide while scrolling</string>
-    
-    <string name="bento_dock_autohide_sum">Slides away when you scroll down and comes back when you scroll up</string>
-    
-    <string name="bento_group_home">Home screen</string>
-    
-    <string name="bento_connect_title">Connect control</string>
-    
-    <string name="bento_connect_slide">Slide</string>
-    
-    <string name="bento_connect_button">Button</string>
-    
-    <string name="bento_wave">Wave on the bar</string>
-    
-    <string name="bento_wave_sum">Moves only while connecting</string>
-    
-    <string name="bento_home_speed">Speed tiles</string>
-    
-    <string name="bento_home_session">Session tiles</string>
-    
-    <string name="bento_home_quick">Fastest servers</string>
-    
-    <string name="bento_home_chips">Shortcut chips</string>
-    
-    <string name="bento_reset_look">Reset Bento look</string>
-    
     <string name="home_design_bento">Bento</string>
-    
-    <string name="bento_search_servers">Search servers</string>
-    
-    <string name="bento_live_mode_vpn">VPN mode</string>
-    
-    <string name="bento_live_mode_proxy">Proxy only</string>
-    
-    <string name="bento_live_mode_system">System proxy</string>
-    
-    <string name="bento_live_vpn">MTU %1$d · %2$s</string>
-    
-    <string name="bento_live_kill">kill switch on</string>
-    
-    <string name="bento_live_rules">%1$d rules</string>
-    
-    <string name="bento_detect_location_title">Show server locations</string>
-    
-    <string name="bento_detect_location_sum">Look up each server's country while testing and show its flag in the server list. Server addresses are sent to a lookup service.</string>
-    
-    <string name="bento_net_change_title">Rebuild on network change</string>
-    
-    <string name="bento_net_change_sum">When you move between Wi-Fi and mobile data, the tunnel moves too, so WireGuard and Hysteria keep working.</string>
-    
-    <string name="bento_proxy_auth_title">Password on the local proxy</string>
-    
-    <string name="bento_proxy_auth_sum">Other apps on this phone can't use the tunnel's SOCKS port to reveal the VPN. Proxy-only mode is not changed.</string>
     
     <string name="sb_snell_psk">PSK</string>
     
@@ -2498,24 +2314,6 @@
     <string name="scale_apply">Apply</string>
     
     <string name="scale_note">Cards, buttons, icons and text grow or shrink together. Any value from %1$s to %2$s. Text size above still applies on top.</string>
-    
-    <string name="bento_connect_morph">Shape</string>
-    
-    <string name="bento_connect_rail">Switch</string>
-    
-    <string name="bento_connect_hold">Hold</string>
-    
-    <string name="bento_connect_tile">Big tile</string>
-    
-    <string name="bento_tap_connect">Tap to connect</string>
-    
-    <string name="bento_tap_disconnect">Tap to disconnect</string>
-    
-    <string name="bento_hold_connect">Hold to connect</string>
-    
-    <string name="bento_hold_disconnect">Hold to disconnect</string>
-    
-    <string name="bento_hold_note">Let go early to cancel</string>
     
     <string name="notif_style_title">Notification look</string>
     
@@ -2764,20 +2562,6 @@
     <string name="ipd_ipv6_off">None</string>
     
     <string name="manual_edit_title">Edit server</string>
-    
-    <string name="bento_palette_citrus">Citrus</string>
-    
-    <string name="bento_palette_matcha">Matcha</string>
-    
-    <string name="bento_palette_neon">Neon</string>
-    
-    <string name="bento_palette_pistachio">Pistachio</string>
-    
-    <string name="bento_palette_ocean">Ocean</string>
-    
-    <string name="bento_palette_sunset">Sunset</string>
-    
-    <string name="bento_palette_berry">Berry</string>
 
 
     <!-- Settings Tiles & Pages -->
@@ -2823,40 +2607,13 @@
     <string name="tile_about_sub">Version %s • Channel and developer contacts</string>
 
     <!-- Appearance Switches & Colors -->
-    <string name="pref_always_show_dashboard">Always show dashboard cards</string>
-    <string name="pref_always_show_dashboard_sub">Keep stats, traffic, and route cards visible even when disconnected</string>
     <string name="pref_traffic_above_hero">Move traffic cards above status</string>
     <string name="pref_traffic_above_hero_sub">Show upload/download statistics above the connection indicator</string>
     <string name="pref_advanced_color_customization">🎨 Advanced Color Personalization</string>
     <string name="pref_custom_tag">Custom</string>
     <string name="pref_collapse_palette">Click to collapse palette</string>
-    <string name="pref_color_fine_tune">Fine-tune each component color (32 colors with filter)</string>
-    <string name="pref_color_text_title">Text &amp; Titles Color</string>
-    <string name="pref_color_text_sub">Choose primary text color from 32 neon colors</string>
-    <string name="pref_color_connect_title">Connect Button Color</string>
-    <string name="pref_color_connect_sub">Customize secure connect button color</string>
-    <string name="pref_color_nav_active_title">Active Tab Color</string>
-    <string name="pref_color_nav_active_sub">Active tab icon and indicator color in bottom bar</string>
-    <string name="pref_color_nav_bg_title">Nav Bar Background</string>
-    <string name="pref_color_nav_bg_sub">Glass dock background color for bottom nav bar</string>
-    <string name="pref_color_nav_border_title">Nav Bar Border</string>
-    <string name="pref_color_nav_border_sub">Glow line and border of the bottom nav bar</string>
-    <string name="pref_color_server_border_title">Server Cards Border</string>
-    <string name="pref_color_server_border_sub">Customize server cards border color</string>
-    <string name="pref_color_server_water_title">Server Water Wave</string>
-    <string name="pref_color_server_water_sub">Change water wave design color in server cards</string>
-    <string name="pref_color_server_bg_title">Server Cards Background</string>
-    <string name="pref_color_server_bg_sub">Choose background color for server cards</string>
-    <string name="pref_color_dash_border_title">Dashboard Border</string>
-    <string name="pref_color_dash_border_sub">Border and glow of home dashboard cards</string>
-    <string name="pref_color_dash_bg_title">Dashboard Background</string>
-    <string name="pref_color_dash_bg_sub">Background color of home dashboard cards</string>
-    <string name="pref_color_dash_text_title">Dashboard Text Color</string>
-    <string name="pref_color_dash_text_sub">Text and speed/traffic stats color in dashboard</string>
 
     <!-- Appearance Pickers -->
-    <string name="appearance_master_themes_title">Featured Master Designs</string>
-    <string name="appearance_master_themes_sub">Pre-tuned color, font &amp; style schemes for every vibe</string>
     <string name="appearance_traffic_styles_title">Traffic Card Styles (8 Styles)</string>
     <string name="appearance_traffic_styles_sub">Customize speed and traffic usage display style</string>
     <string name="traffic_style_cards_title">Dual Cards</string>
@@ -3030,4 +2787,28 @@
     <string name="tile_firefox_vpn_title">Firefox VPN (Narcissus)</string>
     <string name="tile_firefox_vpn_sub">Account profiles, quota rotation, relay &amp; HTTP/3 settings</string>
     <string name="firefox_vpn_settings_subtitle">Firefox account profiles, quota &amp; Narcissus core transport/relay settings</string>
+    <string name="tile_urnetwork_title">URnetwork</string>
+    <string name="tile_urnetwork_sub">Free account, 30 GB a day, locations &amp; usage</string>
+    <string name="urnetwork_settings_subtitle">URnetwork account, daily data &amp; exit location</string>
+    <string name="tile_tunnelbear_title">TunnelBear (OpenVPN)</string>
+    <string name="tile_tunnelbear_sub">Account profiles, signup &amp; TCP 7011 split relay</string>
+    <string name="tunnelbear_settings_subtitle">Manage TunnelBear account profiles, authentication &amp; TCP 7011 mode</string>
+    <string name="tunnelbear_profile_add_title">TunnelBear account profile</string>
+    <string name="tunnelbear_add_sub">Add or create a TunnelBear account so the 47 TunnelBear configs can connect</string>
+    <string name="home_brand_title">Narcic</string>
+    <string name="home_change_server">Change</string>
+    <string name="home_server_ping_title">Server Ping</string>
+    <string name="home_ping_test_btn">Test</string>
+    <string name="home_ip_disconnected">Not connected</string>
+    <string name="home_ip_loading">Detecting IP…</string>
+    <string name="home_ip_copied">Copied: %1$s</string>
+    <string name="servers_header_summary">%1$d servers · %2$d groups</string>
+    <string name="servers_add_short">Add</string>
+    <string name="auto_select_title_clean">Smart Auto-Select (Fastest)</string>
+    <string name="auto_select_fastest_sub">%1$d servers · Fastest: %2$s (%3$d ms)</string>
+    <string name="auto_select_count_sub">%1$d servers</string>
+    <string name="server_locked_sub_label">Locked subscription server</string>
+    <string name="servers_view_list">List view</string>
+    <string name="servers_view_grid">Grid view</string>
+    <string name="tor_webtunnel_name">Tor + WebTunnel</string>
 </resources>

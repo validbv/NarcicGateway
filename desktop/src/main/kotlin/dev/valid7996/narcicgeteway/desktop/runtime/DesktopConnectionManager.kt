@@ -21,6 +21,7 @@ import dev.valid7996.narcicgeteway.desktop.sys.ServerEndpointExtractor
 import dev.valid7996.narcicgeteway.desktop.sys.SystemProxyController
 import dev.valid7996.narcicgeteway.desktop.sys.TunController
 import dev.valid7996.narcicgeteway.domain.config.SniSpoofConfig
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.domain.model.RunMode
@@ -47,6 +48,12 @@ class DesktopConnectionManager(
     private val scope: CoroutineScope,
     private val onToast: (String) -> Unit,
     private val narcissusDriver: NarcissusDriver = NarcissusDriver(),
+    private val gephDriver: dev.valid7996.narcicgeteway.desktop.engines.GephDriver =
+        dev.valid7996.narcicgeteway.desktop.engines.GephDriver(),
+    private val warpDriver: dev.valid7996.narcicgeteway.desktop.engines.WarpDriver =
+        dev.valid7996.narcicgeteway.desktop.engines.WarpDriver(),
+    private val goleNargesDriver: dev.valid7996.narcicgeteway.desktop.engines.GoleNargesDriver =
+        dev.valid7996.narcicgeteway.desktop.engines.GoleNargesDriver(),
 ) {
     private val busy = AtomicBoolean(false)
 
@@ -64,11 +71,18 @@ class DesktopConnectionManager(
     private val outerXrayDriver = XrayDriver()
     private val outerSingBoxDriver = SingBoxDriver()
     private var sshController: SshController? = null
+    @Volatile private var tunnelBearRelay: dev.valid7996.narcicgeteway.domain.tunnelbear.OpenVpnSplitRelay? = null
+    @Volatile private var protonRelay: dev.valid7996.narcicgeteway.domain.proton.ProtonRelayHandle? = null
+    @Volatile private var argoKeepaliveJob: Job? = null
 
     private val tunController = TunController()
     private var monitorJob: Job? = null
     private var activeHttpPort: Int? = null
     private var isSystemTunnelEngine: Boolean = false
+
+    init {
+        torDriver.wireRuntime(settingsRepository)
+    }
 
     fun isDeviceVpnActive(): Boolean {
         val state = VpnManager.status.value.state
@@ -100,6 +114,26 @@ class DesktopConnectionManager(
                 if (plan is DesktopPlanner.Plan.NeedsNarcissusAuth) {
                     VpnManager.onDisconnected()
                     dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                    return@launch
+                }
+                if (plan is DesktopPlanner.Plan.NeedsTunnelBearAuth) {
+                    VpnManager.onDisconnected()
+                    dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                    return@launch
+                }
+                if (plan is DesktopPlanner.Plan.NeedsWindscribeAuth) {
+                    VpnManager.onDisconnected()
+                    dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.requestAuth(
                         profileId = plan.profileId,
                         serverName = plan.remark,
                         autoConnectAfterAuth = true,
@@ -185,7 +219,8 @@ class DesktopConnectionManager(
         if (!VpnManager.status.value.state.isActive) return
         scope.launch {
             disconnectBlocking()
-            delay(300)
+            // disconnectBlocking already waits until the previous session is fully gone, so
+            // a fixed sleep here only made switching servers slower.
             toggleConnection()
         }
     }
@@ -239,13 +274,53 @@ class DesktopConnectionManager(
             is DesktopPlanner.Plan.Failure -> Result.failure(IllegalStateException(plan.message))
 
             is DesktopPlanner.Plan.NeedsNarcissusAuth -> Result.failure(
-                IllegalStateException("ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید"),
+                IllegalStateException(
+                    trRuntime(
+                        "Create and sign in to a Firefox VPN profile first",
+                        "ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید",
+                        "أنشئ ملف Firefox VPN وسجّل الدخول أولاً",
+                        "Crea e inicia sesión en un perfil de Firefox VPN primero",
+                        "Сначала создайте профиль Firefox VPN и войдите",
+                        "请先创建并登录 Firefox VPN 配置文件",
+                    ),
+                ),
+            )
+
+            is DesktopPlanner.Plan.NeedsTunnelBearAuth -> Result.failure(
+                IllegalStateException(
+                    trRuntime(
+                        "Enter TunnelBear username and password first",
+                        "ابتدا نام کاربری و رمز TunnelBear را وارد کنید",
+                        "أدخل اسم مستخدم TunnelBear وكلمة المرور أولاً",
+                        "Ingresa primero el usuario y la contraseña de TunnelBear",
+                        "Сначала введите логин и пароль TunnelBear",
+                        "请先输入 TunnelBear 用户名和密码",
+                    ),
+                ),
+            )
+
+            is DesktopPlanner.Plan.NeedsWindscribeAuth -> Result.failure(
+                IllegalStateException(
+                    trRuntime(
+                        "Sign in to your Windscribe account first",
+                        "ابتدا وارد حساب Windscribe شوید",
+                        "سجّل الدخول إلى حساب Windscribe أولاً",
+                        "Inicia sesión en tu cuenta de Windscribe primero",
+                        "Сначала войдите в аккаунт Windscribe",
+                        "请先登录您的 Windscribe 账户",
+                    ),
+                ),
             )
 
             is DesktopPlanner.Plan.Xray -> {
                 VpnManager.setActiveKind(plan.kind)
+                val tbPrepared = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearSessionHelper.prepareSession(plan.configJson)
+                if (tbPrepared.relay != null) {
+                    runCatching { tunnelBearRelay?.close() }
+                    tunnelBearRelay = tbPrepared.relay
+                }
                 val prepared = xrayDriver.prepareConfig(
-                    rawConfigJson = plan.configJson,
+                    rawConfigJson = tbPrepared.configJson,
                     preferredSocksPort = plan.socksPort,
                     preferredHttpPort = plan.httpPort,
                     allowLan = settings.proxySharing,
@@ -255,7 +330,7 @@ class DesktopConnectionManager(
                         remark = plan.remark,
                         socksPort = prepared.socksPort,
                         httpPort = prepared.httpPort,
-                        bypassHosts = ServerEndpointExtractor.extractHosts(plan.configJson),
+                        bypassHosts = ServerEndpointExtractor.extractHosts(plan.configJson) + tbPrepared.upstreamHosts,
                     )
                 }
             }
@@ -381,6 +456,46 @@ class DesktopConnectionManager(
                 }
             }
 
+            is DesktopPlanner.Plan.Geph -> {
+                VpnManager.setActiveKind(VpnManager.KIND_GEPH)
+                gephDriver.start(plan.profile).flatMap { socks ->
+                    wrapWithHttpAndStatsBridge(
+                        remark = plan.remark,
+                        backendSocksPort = socks,
+                        preferredFrontPort = plan.socksPort,
+                        settings = settings,
+                        bypassHosts = gephDriver.currentBypassHosts(),
+                    )
+                }
+            }
+
+            is DesktopPlanner.Plan.Warp -> {
+                VpnManager.setActiveKind(VpnManager.KIND_WARP)
+                warpDriver.start(plan.profile, plan.socksPort).flatMap { socks ->
+                    wrapWithHttpAndStatsBridge(
+                        remark = plan.remark,
+                        backendSocksPort = socks,
+                        preferredFrontPort = plan.socksPort,
+                        settings = settings,
+                        bypassHosts = warpDriver.currentBypassHosts(),
+                    )
+                }
+            }
+
+            is DesktopPlanner.Plan.GoleNarges -> {
+                VpnManager.setActiveKind(VpnManager.KIND_GOLE_NARGES)
+                val backendPort = PortAllocator.allocateTcp()
+                goleNargesDriver.start(plan.profile, backendPort).flatMap { socks ->
+                    wrapWithHttpAndStatsBridge(
+                        remark = plan.remark,
+                        backendSocksPort = socks,
+                        preferredFrontPort = plan.socksPort,
+                        settings = settings,
+                        bypassHosts = goleNargesDriver.currentBypassHosts(),
+                    )
+                }
+            }
+
             is DesktopPlanner.Plan.SniSpoof -> {
                 VpnManager.setActiveKind(VpnManager.KIND_SNISPOOF)
                 val (origHost, origPort) = SniSpoofConfig.outboundOf(plan.xrayConfigJson)
@@ -418,6 +533,86 @@ class DesktopConnectionManager(
             is DesktopPlanner.Plan.CrossChain -> {
                 VpnManager.setActiveKind(VpnManager.KIND_CROSS_CHAIN)
                 executeCrossChain(plan, settings)
+            }
+
+            is DesktopPlanner.Plan.Proton -> {
+                VpnManager.setActiveKind(VpnManager.KIND_PROTON)
+                val relay = runCatching {
+                    dev.valid7996.narcicgeteway.domain.proton.ProtonStealthRelay(
+                        proton = plan.profile,
+                        mode = dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.settings.value.transportMode,
+                        socksProxyPort = null,
+                    )
+                }.getOrElse { err ->
+                    return Result.failure(IllegalStateException("Proton Stealth relay failed: ${err.message}", err))
+                }
+                protonRelay = relay
+                val sentinel = "127.0.0.1:${DesktopPlanner.PROTON_RELAY_SENTINEL_PORT}"
+                val rewritten = plan.xrayTemplateJson.replace(sentinel, "127.0.0.1:${relay.localUdpPort}")
+                val prepared = xrayDriver.prepareConfig(
+                    rawConfigJson = rewritten,
+                    preferredSocksPort = plan.socksPort,
+                    preferredHttpPort = plan.httpPort,
+                    allowLan = settings.proxySharing,
+                )
+                val bypass = buildSet {
+                    plan.profile.entryIp.trim().takeIf { it.isNotEmpty() }?.let(::add)
+                    plan.profile.entryIpv6?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+                }
+                xrayDriver.start(prepared).map {
+                    EndpointResult(
+                        remark = plan.remark,
+                        socksPort = prepared.socksPort,
+                        httpPort = prepared.httpPort,
+                        bypassHosts = bypass,
+                    )
+                }
+            }
+
+            is DesktopPlanner.Plan.Argo -> {
+                VpnManager.setActiveKind(VpnManager.KIND_ARGO)
+                val rawConfigJson = runCatching {
+                    val prep = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.prepareXrayConfigAction
+                    if (prep != null) {
+                        kotlinx.coroutines.runBlocking {
+                            prep(plan.profile, plan.options, plan.fallbackProfiles)
+                        }
+                    } else {
+                        dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.buildXrayConfigJson(
+                            profile = plan.profile,
+                            options = plan.options,
+                        )
+                    }
+                }.getOrElse { err ->
+                    return Result.failure(IllegalStateException(err.message ?: "Argo session startup failed", err))
+                }
+                val prepared = xrayDriver.prepareConfig(
+                    rawConfigJson = rawConfigJson,
+                    preferredSocksPort = plan.socksPort,
+                    preferredHttpPort = plan.httpPort,
+                    allowLan = settings.proxySharing,
+                )
+                xrayDriver.start(prepared).map {
+                    startArgoKeepaliveLoop(prepared.socksPort)
+                    EndpointResult(
+                        remark = plan.remark,
+                        socksPort = prepared.socksPort,
+                        httpPort = prepared.httpPort,
+                        bypassHosts = ServerEndpointExtractor.extractHosts(rawConfigJson),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun startArgoKeepaliveLoop(socksPort: Int) {
+        argoKeepaliveJob?.cancel()
+        argoKeepaliveJob = scope.launch(Dispatchers.IO) {
+            while (true) {
+                delay(10L * 60_000L)
+                runCatching {
+                    dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.sendKeepaliveAction?.invoke(socksPort)
+                }
             }
         }
     }
@@ -567,11 +762,14 @@ class DesktopConnectionManager(
 
                 // Check unexpected process / OS tunnel drop
                 val died = when (kind) {
-                    VpnManager.KIND_XRAY, VpnManager.KIND_MHRV -> !xrayDriver.isAlive()
+                    VpnManager.KIND_XRAY, VpnManager.KIND_MHRV, VpnManager.KIND_PROTON, VpnManager.KIND_ARGO -> !xrayDriver.isAlive()
                     VpnManager.KIND_SNISPOOF -> !xrayDriver.isAlive() || !sniSpoofDriver.isAlive()
-                    VpnManager.KIND_SINGBOX, VpnManager.KIND_OPENCONNECT -> !singBoxDriver.isAlive()
+                    VpnManager.KIND_SINGBOX, VpnManager.KIND_OPENCONNECT, VpnManager.KIND_SOFTETHER -> !singBoxDriver.isAlive()
                     VpnManager.KIND_PSIPHON -> !psiphonDriver.isAlive()
                     VpnManager.KIND_NARCISSUS -> !narcissusDriver.isAlive() || !bridgeXrayDriver.isAlive()
+                    VpnManager.KIND_GEPH -> !gephDriver.isAlive() || !bridgeXrayDriver.isAlive()
+                    VpnManager.KIND_WARP -> !warpDriver.isAlive() || !bridgeXrayDriver.isAlive()
+                    VpnManager.KIND_GOLE_NARGES -> !goleNargesDriver.isAlive()
                     VpnManager.KIND_IKEV2 -> {
                         systemMissCount = if (ikev2Driver.isConnected()) 0 else systemMissCount + 1
                         systemMissCount >= 2
@@ -613,9 +811,19 @@ class DesktopConnectionManager(
         runCatching { dnsTunnelDriver.stop() }
         runCatching { aetherDriver.stop() }
         runCatching { narcissusDriver.stopTunnel() }
+        runCatching { gephDriver.stopTunnel() }
+        runCatching { warpDriver.stop() }
+        runCatching { goleNargesDriver.stop() }
         runCatching { sniSpoofDriver.stop() }
         runCatching { sshController?.stop() }
         sshController = null
+        runCatching { tunnelBearRelay?.close() }
+        tunnelBearRelay = null
+        runCatching { protonRelay?.close() }
+        protonRelay = null
+        argoKeepaliveJob?.cancel()
+        argoKeepaliveJob = null
+        dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.setActiveSession(null)
         runCatching { outerTorDriver.stop() }
         runCatching { outerXrayDriver.stop() }
         runCatching { outerSingBoxDriver.stop() }

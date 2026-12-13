@@ -8,8 +8,8 @@ permissions:
   contents: read
 
 env:
-  TOR_BUNDLE: "14.5.1"
-  SNOWFLAKE_VERSION: "v2.14.1"
+  TOR_ANDROID_VERSION: "0.4.9.11"
+  TOR_ANDROID_SHA256: "018a0b0bc28f83364595cdc729fc1e2a559d408bf91b9f4cef0f7f9b907c73a4"
   SNISPOOF_VERSION: "v0.7.2"
   HEV_RELEASE: "2.18.0"
   ZEPTUN_RELEASE: "v1.1.3"
@@ -19,30 +19,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Tor with fake SNI, built from the release and our patch
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.25" }
+      - name: Guardian Project Tor (0.4.9.11) and WebTunnel PT for every ABI
         run: |
           set -e
-          NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
-          NDK="$NDK" OUT="$PWD/out" WORK="$RUNNER_TEMP/tor-build" bash tools/build-tor-android.sh
+          aar="$RUNNER_TEMP/tor-android-$TOR_ANDROID_VERSION.aar"
+          url="https://repo1.maven.org/maven2/info/guardianproject/tor-android/$TOR_ANDROID_VERSION/tor-android-$TOR_ANDROID_VERSION.aar"
+          curl -fsSL --retry 5 -o "$aar" "$url"
+          echo "$TOR_ANDROID_SHA256  $aar" | sha256sum -c -
+          unzip -q -o "$aar" 'jni/*/libtor.so' -d "$RUNNER_TEMP/tor-aar"
           for abi in arm64-v8a armeabi-v7a x86_64; do
-            so="out/$abi/libtor.so"
-            grep -aq -- '--fake-hosts' "$so" || { echo "::error::$abi tor was built without the fake SNI patch"; exit 1; }
-            readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | grep -qv 0x4000 && { echo "::error::$abi tor is not 16 KB aligned"; exit 1; } || true
+            mkdir -p "out/$abi"
+            cp "$RUNNER_TEMP/tor-aar/jni/$abi/libtor.so" "out/$abi/libtor.so"
           done
-      - name: obfs4proxy and Conjure from the official Android bundle
-        run: |
-          set -e
-          for pair in "aarch64 arm64-v8a" "armv7 armeabi-v7a" "x86_64 x86_64"; do
-            set -- $pair
-            url="https://archive.torproject.org/tor-package-archive/torbrowser/${TOR_BUNDLE}/tor-expert-bundle-android-$1-${TOR_BUNDLE}.tar.gz"
-            rm -rf teb && mkdir teb && curl -fsSL --retry 5 "$url" | tar -xz -C teb
-            mkdir -p "out/$2"
-            cp teb/tor/pluggable_transports/lyrebird        "out/$2/libobfs4proxy.so"
-            if [ -f teb/tor/pluggable_transports/conjure-client ]; then
-              cp teb/tor/pluggable_transports/conjure-client "out/$2/libconjure.so"
-            else
-              echo "::warning::no conjure-client for $2"
-            fi
+          OUT="$PWD/out" bash tools/build-webtunnel.sh
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            so="out/$abi/libwebtunnel.so"
+            [ -x "$so" ] || { echo "::error::$abi libwebtunnel.so was not built"; exit 1; }
+            readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | grep -qv 0x4000 && { echo "::error::$abi libwebtunnel.so is not 16 KB aligned"; exit 1; } || true
+            if readelf -d "$so" | grep -qE '\(RELR\)|0x0*6fffe000 '; then echo "::error::$so uses RELR relocations"; exit 1; fi
           done
           find out -type f -exec chmod +x {} +
           ls -lR out
@@ -55,13 +51,10 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version: "1.24" }
 
-      - name: Snowflake and SNI-spoof for every ABI
+      - name: SNI-spoof for every ABI
         run: |
           set -e
           NDK="$ANDROID_HOME/ndk/$(ls -1 "$ANDROID_HOME/ndk" | sort -V | tail -1)"
-          SNOWFLAKE=$(go mod download -json "gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/snowflake/v2@$SNOWFLAKE_VERSION" \
-            | python3 -c 'import sys, json; print(json.load(sys.stdin)["Dir"])')
-          [ -d "$SNOWFLAKE/client" ] || { echo "::error::snowflake $SNOWFLAKE_VERSION did not come through the Go module proxy"; exit 1; }
           git clone -q --depth 1 -b "$SNISPOOF_VERSION" https://github.com/aleskxyz/SNI-Spoofing-Go.git snispoof
           BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for triple in "arm64:arm64-v8a:aarch64-linux-android24-clang" \
@@ -70,7 +63,6 @@ jobs:
             arch=${triple%%:*}; rest=${triple#*:}; abi=${rest%%:*}; cc=${rest#*:}
             mkdir -p "out/$abi"
             export CGO_ENABLED=1 CC="$BIN/$cc" GOOS=android GOARCH=$arch GOARM=7
-            ( cd "$SNOWFLAKE" && go build -trimpath -ldflags="-s -w -checklinkname=0" -o "$GITHUB_WORKSPACE/out/$abi/libsnowflake.so" ./client )
             ( cd snispoof && go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/out/$abi/libsnispoof.so" . )
           done
           ls -lR out
@@ -116,6 +108,64 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: native-narcissus, path: "out/*", retention-days: 5 }
 
+  urnetwork:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.27.4" }
+      - name: URnetwork core (urnetwork SDK) for every ABI
+        run: |
+          set -e
+          # The thin Go wrapper is MLM VPN's third_party/urnetwork-core (GPLv3): it is
+          # fetched at build time at a pinned commit and never committed to this repo.
+          # The SDK underneath it (github.com/urnetwork/sdk and siblings) is MPL-2.0.
+          # Go's internal linker cannot link android/arm or android/amd64 at all, so the
+          # NDK clang links with -z max-page-size=16384, which the 0x4000 check below
+          # enforces (the same check the other Go cores pass).
+          MLM_COMMIT="fa64b25dd61237a3f6738f1494deb20cf756eee7"
+          WORK="$RUNNER_TEMP/urnetwork-build"
+          mkdir -p "$WORK"
+          clone_pinned() {
+            git init -q "$3" && ( cd "$3" && git remote add origin "$1" &&
+              git fetch -q --depth 1 origin "$2" && git checkout -q "$2" )
+          }
+          clone_pinned https://github.com/mlmvpn/mlmvpn_android.git "$MLM_COMMIT" "$WORK/mlm"
+          CORE="$WORK/core"
+          cp -r "$WORK/mlm/third_party/urnetwork-core" "$CORE"
+          clone_pinned https://github.com/urnetwork/sdk.git a3048a4e77717748b332e9be2196970ffa82debe "$WORK/sdk"
+          clone_pinned https://github.com/urnetwork/connect.git f4bd8db532b9fd9a48dbba401d65a867b41b6fc0 "$WORK/connect"
+          clone_pinned https://github.com/urnetwork/glog.git e4773a4579a56a710f4a90b68580d2e82263b114 "$WORK/glog"
+          clone_pinned https://github.com/urnetwork/goidenticons.git 31288024c2457a39d37cad58d3749fd8f6df1aa6 "$WORK/goidenticons"
+          clone_pinned https://github.com/urnetwork/gvisor.git 9666f1a857f1042853a0a50da2e5e338832b7136 "$WORK/gvisor"
+          clone_pinned https://github.com/urnetwork/quic-go.git dea870c3e5e6f20e98f0ff2ba38c06d877d1e521 "$WORK/quic-go"
+          clone_pinned https://github.com/urnetwork/proxy.git 44b5d06a1b53fb333a7eb85a09b3302f6e57ac6c "$WORK/proxy"
+          clone_pinned https://github.com/urnetwork/userwireguard.git 342f0aa665469b97e4e3373ff80b167920c015ce "$WORK/userwireguard"
+          # The wrapper's go.mod is missing replaces for these three: only the main
+          # module's replaces apply in Go, the ones in sdk/go.mod are ignored.
+          printf '%s\n' 'replace github.com/urnetwork/quic-go => ../quic-go' \
+            'replace github.com/urnetwork/proxy => ../proxy' \
+            'replace github.com/urnetwork/userwireguard => ../userwireguard' >> "$CORE/go.mod"
+          NDK="$ANDROID_HOME/ndk/$(ls -1 "$ANDROID_HOME/ndk" | sort -V | tail -1)"
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export GOFLAGS='-mod=mod'
+          for triple in "arm64:arm64-v8a:aarch64-linux-android24-clang" \
+                        "arm:armeabi-v7a:armv7a-linux-androideabi24-clang" \
+                        "amd64:x86_64:x86_64-linux-android24-clang"; do
+            arch=${triple%%:*}; rest=${triple#*:}; abi=${rest%%:*}; cc=${rest#*:}
+            mkdir -p "out/$abi"
+            export CGO_ENABLED=1 CC="$BIN/$cc" GOOS=android GOARCH=$arch GOARM=7
+            ( cd "$CORE" && go build -trimpath -buildvcs=false -buildmode=pie -ldflags "-s -w -checklinkname=0 -linkmode external -extldflags '-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384'" -o "$GITHUB_WORKSPACE/out/$abi/liburnetwork.so" . )
+          done
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            so="out/$abi/liburnetwork.so"
+            [ -x "$so" ] || { echo "::error::$abi urnetwork was not built"; exit 1; }
+            readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | grep -qv 0x4000 && { echo "::error::$abi urnetwork is not 16 KB aligned"; exit 1; } || true
+          done
+          ls -lR out
+      - uses: actions/upload-artifact@v4
+        with: { name: native-urnetwork, path: "out/*", retention-days: 5 }
+
   hev:
     runs-on: ubuntu-latest
     steps:
@@ -153,3 +203,174 @@ jobs:
           ls -lR out
       - uses: actions/upload-artifact@v4
         with: { name: native-prebuilt, path: "out/*", retention-days: 5 }
+
+  geph:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restore cached Geph Android binaries
+        id: geph-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/geph-android-out
+          key: geph5-android-cf2d90fb-ndk28-api24-16k-v1
+
+      - name: Install Rust toolchain for Android ABIs
+        if: steps.geph-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Build geph5-client v0.5.5 for arm64-v8a, armeabi-v7a, x86_64
+        if: steps.geph-cache.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          cargo install cargo-ndk --version 4.1.2 --locked
+          git clone --depth 1 --branch geph5-client-v0.5.5 https://github.com/geph-official/geph5.git "$RUNNER_TEMP/geph5"
+          cd "$RUNNER_TEMP/geph5"
+          test "$(git rev-parse HEAD)" = cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35
+          NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          export ANDROID_NDK_HOME="$NDK"
+          export ANDROID_NDK_ROOT="$NDK"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=none"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=none"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=none"
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 --platform 24 build --release --locked -p geph5-client --bin geph5-client
+          STRIP="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          for pair in "arm64-v8a:aarch64-linux-android" \
+                      "armeabi-v7a:armv7-linux-androideabi" \
+                      "x86_64:x86_64-linux-android"; do
+            abi=${pair%%:*}; triple=${pair#*:}
+            mkdir -p "$RUNNER_TEMP/geph-android-out/$abi"
+            out="$RUNNER_TEMP/geph-android-out/$abi/libgeph.so"
+            cp "target/$triple/release/geph5-client" "$out"
+            "$STRIP" --strip-unneeded "$out"
+            chmod +x "$out"
+          done
+
+      - name: Stage and verify Geph binaries
+        run: |
+          set -e
+          mkdir -p out
+          cp -r "$RUNNER_TEMP/geph-android-out/"* out/
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            so="out/$abi/libgeph.so"
+            [ -x "$so" ] || { echo "::error::$abi libgeph.so is missing"; exit 1; }
+            readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | grep -qv 0x4000 && { echo "::error::$abi libgeph.so is not 16 KB aligned"; exit 1; } || true
+            if readelf -d "$so" | grep -qE '\(RELR\)|0x0*6fffe000 '; then echo "::error::$so uses RELR relocations"; exit 1; fi
+          done
+          ls -lR out
+      - uses: actions/upload-artifact@v4
+        with: { name: native-geph, path: "out/*", retention-days: 5 }
+
+  warp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore cached Cloudflare WARP Android binaries
+        id: warp-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/warp-android-out
+          key: warp-android-${{ hashFiles('tools/warp-core/**') }}-ndk28-api24-16k-v1
+
+      - name: Install Rust toolchain for Android ABIs
+        if: steps.warp-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Build Cloudflare WARP core (tools/warp-core) for arm64-v8a, armeabi-v7a, x86_64
+        if: steps.warp-cache.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libclang-dev cmake ninja-build
+          cargo install cargo-ndk --version 4.1.2 --locked
+          NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          export ANDROID_NDK_HOME="$NDK"
+          export ANDROID_NDK_ROOT="$NDK"
+          export CMAKE_GENERATOR="Ninja"
+          export LIBCLANG_PATH="$(dirname "$(find /usr/lib /usr/lib/llvm-* -name 'libclang.so*' 2>/dev/null | head -1)")"
+          [ -n "$LIBCLANG_PATH" ] || export LIBCLANG_PATH="$NDK/toolchains/llvm/prebuilt/linux-x86_64/musl/lib"
+
+          CRATE="$GITHUB_WORKSPACE/tools/warp-core/aether"
+          TARGET="$RUNNER_TEMP/warp-target"
+          export CARGO_TARGET_DIR="$TARGET"
+          STRIP="$BIN/llvm-strip"
+
+          for spec in "arm64-v8a:aarch64-linux-android:aarch64-linux-android:aarch64-linux-android" \
+                      "armeabi-v7a:armv7-linux-androideabi:armv7a-linux-androideabi:arm-linux-androideabi" \
+                      "x86_64:x86_64-linux-android:x86_64-linux-android:x86_64-linux-android"; do
+            IFS=':' read -r abi triple clang_prefix include_arch <<< "$spec"
+            env_triple="$(echo "$triple" | tr 'a-z-' 'A-Z_')"
+            under_triple="$(echo "$triple" | tr '-' '_')"
+
+            # Ensure static libc++ linking and 16KB / no-RELR flags apply from pass 1 onward.
+            set +e
+            (
+              cd "$CRATE"
+              env \
+                "BORING_BSSL_RUST_CPPLIB_${under_triple}=static:-bundle=c++" \
+                "CARGO_TARGET_${env_triple}_LINKER=$BIN/${clang_prefix}24-clang" \
+                "CARGO_TARGET_${env_triple}_AR=$BIN/llvm-ar" \
+                "AR_${under_triple}=$BIN/llvm-ar" \
+                "CC_${under_triple}=$BIN/clang" \
+                "CXX_${under_triple}=$BIN/clang++" \
+                "CFLAGS_${under_triple}=--target=${clang_prefix}24" \
+                "CXXFLAGS_${under_triple}=--target=${clang_prefix}24" \
+                "BINDGEN_EXTRA_CLANG_ARGS_${under_triple}=--target=${clang_prefix}24 --sysroot=$SYSROOT -I$SYSROOT/usr/include -I$SYSROOT/usr/include/$include_arch" \
+                "CARGO_TARGET_${env_triple}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=none" \
+                cargo ndk -t "$abi" --platform 24 build --release --locked --bin aether
+            )
+            PASS1_EXIT=$?
+            set -e
+            if [ "$PASS1_EXIT" -ne 0 ]; then
+              BSSL_OUT="$(find "$TARGET/$triple/release/build" -path '*/out/build/libssl.a' -print 2>/dev/null | sed 's#/build/libssl\.a$##' | tail -n 1)"
+              [ -n "$BSSL_OUT" ] || { echo "::error::$abi BoringSSL static libs failed"; exit 1; }
+              env \
+                BORING_BSSL_PATH="$BSSL_OUT/build" \
+                BORING_BSSL_INCLUDE_PATH="$BSSL_OUT/boringssl/src/include" \
+                BORING_BSSL_ASSUME_PATCHED="1" \
+                CLANG_PATH="$BIN/clang" \
+                "BORING_BSSL_RUST_CPPLIB_${under_triple}=static:-bundle=c++" \
+                "CARGO_TARGET_${env_triple}_LINKER=$BIN/${clang_prefix}24-clang" \
+                "CARGO_TARGET_${env_triple}_AR=$BIN/llvm-ar" \
+                "AR_${under_triple}=$BIN/llvm-ar" \
+                "CC_${under_triple}=$BIN/clang" \
+                "CXX_${under_triple}=$BIN/clang++" \
+                "CFLAGS_${under_triple}=--target=${clang_prefix}24" \
+                "CXXFLAGS_${under_triple}=--target=${clang_prefix}24" \
+                "BINDGEN_EXTRA_CLANG_ARGS_${under_triple}=--target=${clang_prefix}24 --sysroot=$SYSROOT -I$SYSROOT/usr/include -I$SYSROOT/usr/include/$include_arch" \
+                "CARGO_TARGET_${env_triple}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=none" \
+                cargo build --manifest-path "$CRATE/Cargo.toml" --release --locked --target "$triple" --bin aether
+            fi
+
+            mkdir -p "$RUNNER_TEMP/warp-android-out/$abi"
+            out="$RUNNER_TEMP/warp-android-out/$abi/libwarp.so"
+            cp "$TARGET/$triple/release/aether" "$out"
+            "$STRIP" --strip-unneeded "$out"
+            chmod +x "$out"
+          done
+
+      - name: Stage and verify Cloudflare WARP binaries
+        run: |
+          set -e
+          mkdir -p out
+          cp -r "$RUNNER_TEMP/warp-android-out/"* out/
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            so="out/$abi/libwarp.so"
+            [ -x "$so" ] || { echo "::error::$abi libwarp.so is missing"; exit 1; }
+            needed="$($ANDROID_HOME/ndk/$(ls -1 "$ANDROID_HOME/ndk" | sort -V | tail -1)/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf --dynamic-table "$so" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')"
+            if grep -qx 'libc++_shared.so' <<< "$needed"; then
+              echo "::error::$abi libwarp.so depends on libc++_shared.so"
+              exit 1
+            fi
+            readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | grep -qv 0x4000 && { echo "::error::$abi libwarp.so is not 16 KB aligned"; exit 1; } || true
+            if readelf -d "$so" | grep -qE '\(RELR\)|0x0*6fffe000 '; then echo "::error::$so uses RELR relocations"; exit 1; fi
+          done
+          ls -lR out
+      - uses: actions/upload-artifact@v4
+        with: { name: native-warp, path: "out/*", retention-days: 5 }

@@ -26,6 +26,14 @@ fun formatElapsed(totalSeconds: Int): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
 }
 
+fun formatSessionHms(totalSeconds: Int): String {
+    val safe = totalSeconds.coerceAtLeast(0)
+    val h = safe / 3600
+    val m = (safe % 3600) / 60
+    val s = safe % 60
+    return "%02d:%02d:%02d".format(h, m, s)
+}
+
 private const val LRI = '⁦'
 private const val PDI = '⁩'
 

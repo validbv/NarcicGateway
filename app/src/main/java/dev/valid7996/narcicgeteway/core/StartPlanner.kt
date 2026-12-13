@@ -5,6 +5,7 @@ import dev.valid7996.narcicgeteway.R
 import dev.valid7996.narcicgeteway.NrgSecureApp
 import dev.valid7996.narcicgeteway.data.assets.GeoAssetsRepository
 import dev.valid7996.narcicgeteway.domain.config.ConfigParser
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.config.Ikev2Profile
 import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.LocalProxy
@@ -27,7 +28,7 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.util.concurrent.Callable
-import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 class StartPlanner(context: Context) {
@@ -54,6 +55,24 @@ class StartPlanner(context: Context) {
             val reason: String? = null,
         ) : Plan
 
+        data class NeedsUrnetworkAuth(
+            val profileId: String,
+            val remark: String,
+            val reason: String? = null,
+        ) : Plan
+
+        data class NeedsTunnelBearAuth(
+            val profileId: String,
+            val remark: String,
+            val reason: String? = null,
+        ) : Plan
+
+        data class NeedsWindscribeAuth(
+            val profileId: String,
+            val remark: String,
+            val reason: String? = null,
+        ) : Plan
+
         data class Failure(val message: String) : Plan
     }
 
@@ -70,19 +89,89 @@ class StartPlanner(context: Context) {
         effective.ikev2Settings()?.let { return Plan.Ikev2(profile.name, it) }
         effective.narcissusSettings()?.let {
             if (!NarcissusSupport.isBinaryAvailable(appContext)) {
-                return Plan.Failure("هسته Firefox VPN (libnarcissus.so) در این نسخه موجود نیست")
+                return Plan.Failure(
+                    trRuntime(
+                        en = "Firefox VPN core (libnarcissus.so) is not available in this build",
+                        fa = "هسته Firefox VPN (libnarcissus.so) در این نسخه موجود نیست",
+                        ar = "نواة Firefox VPN (libnarcissus.so) غير متوفرة في هذا الإصدار",
+                        es = "El núcleo Firefox VPN (libnarcissus.so) no está disponible en esta compilación",
+                        ru = "Ядро Firefox VPN (libnarcissus.so) отсутствует в этой сборке",
+                        zh = "此版本未包含 Firefox VPN 内核（libnarcissus.so）",
+                    ),
+                )
             }
             if (!NarcissusSupport.hasUsableAccount(appContext)) {
                 return Plan.NeedsNarcissusAuth(profile.id, profile.name)
             }
         }
+        effective.urNetworkSettings()?.let {
+            if (!UrnetworkSupport.isBinaryAvailable(appContext)) {
+                return Plan.Failure(
+                    trRuntime(
+                        en = "URnetwork core (liburnetwork.so) is not available in this build",
+                        fa = "هسته URnetwork (liburnetwork.so) در این نسخه موجود نیست",
+                        ar = "نواة URnetwork (liburnetwork.so) غير متوفرة في هذا الإصدار",
+                        es = "El núcleo URnetwork (liburnetwork.so) no está disponible en esta compilación",
+                        ru = "Ядро URnetwork (liburnetwork.so) отсутствует в этой сборке",
+                        zh = "此版本未包含 URnetwork 内核（liburnetwork.so）",
+                    ),
+                )
+            }
+            if (!UrnetworkSupport.hasAccount(appContext)) {
+                return Plan.NeedsUrnetworkAuth(profile.id, profile.name)
+            }
+        }
+        if (effective.isTunnelBear &&
+            !dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearConfig.hasInlineCredentials(effective) &&
+            !dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.hasUsableAccount()
+        ) {
+            return Plan.NeedsTunnelBearAuth(profile.id, profile.name)
+        }
+        effective.windscribeSettings()?.let { ws ->
+            if (!ws.hasInlineWireGuard() &&
+                !dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.hasUsableAccount()
+            ) {
+                return Plan.NeedsWindscribeAuth(profile.id, profile.name)
+            }
+        }
+        effective.gephSettings()?.let {
+            if (!GephSupport.isBinaryAvailable(appContext)) {
+                return Plan.Failure(dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.MSG_MISSING_BINARY)
+            }
+        }
+        effective.warpSettings()?.let {
+            if (!WarpSupport.isBinaryAvailable(appContext)) {
+                return Plan.Failure(dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.MSG_MISSING_BINARY)
+            }
+        }
+        val carrierChain = carrierChainFor(effective)
+        if (carrierChain != null && !WarpSupport.isBinaryAvailable(appContext)) {
+            return Plan.Failure(dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.MSG_MISSING_BINARY)
+        }
+        effective.goleNargesSettings()?.let {
+            if (!GoleNargesSupport.isBinaryAvailable(appContext)) {
+                return Plan.Failure(
+                    trRuntime(
+                        en = "The Daffodil core (libopera.so) is not bundled in this build.",
+                        fa = "هسته دافودیل (libopera.so) در این نسخه موجود نیست.",
+                        ar = "نواة Daffodil (libopera.so) غير مضمنة في هذا الإصدار.",
+                        es = "El núcleo de Daffodil (libopera.so) no está incluido en esta compilación.",
+                        ru = "Ядро Daffodil (libopera.so) не входит в эту сборку.",
+                        zh = "此版本未内置 Daffodil（libopera.so）核心。",
+                    ),
+                )
+            }
+        }
         effective.mhrvRelaySettings()?.let {
             if (!it.isValid) return Plan.Failure(appContext.getString(R.string.mhrv_missing_creds))
         }
-        val kind = engineKindOf(effective)
+        val kind = if (carrierChain != null) VpnManager.KIND_CROSS_CHAIN else engineKindOf(effective)
         val configJson = try {
-            if (kind == VpnManager.KIND_CROSS_CHAIN) buildCrossChainWrapper(effective)
-            else engineConfigOf(effective, resolveServers = kind == VpnManager.KIND_XRAY)
+            when {
+                carrierChain != null -> buildEngineChainWrapper(effective, carrierChain)
+                kind == VpnManager.KIND_CROSS_CHAIN -> buildCrossChainWrapper(effective)
+                else -> engineConfigOf(effective, resolveServers = kind == VpnManager.KIND_XRAY)
+            }
         } catch (e: Exception) {
             return Plan.Failure(messageFor(e))
         }
@@ -138,6 +227,7 @@ class StartPlanner(context: Context) {
         )
         is dev.valid7996.narcicgeteway.domain.config.AutoSelectNoMembersException ->
             appContext.getString(R.string.auto_no_members)
+        is IllegalStateException -> e.message?.takeIf { it.isNotBlank() } ?: appContext.getString(R.string.config_invalid)
         else -> appContext.getString(R.string.config_invalid)
     }
 
@@ -152,7 +242,14 @@ class StartPlanner(context: Context) {
         profile.aetherSettings() != null -> VpnManager.KIND_AETHER
         profile.ikev2Settings() != null -> VpnManager.KIND_IKEV2
         profile.sstpSettings() != null -> VpnManager.KIND_SSTP
+        profile.softEtherSettings() != null -> VpnManager.KIND_SOFTETHER
         profile.narcissusSettings() != null -> VpnManager.KIND_NARCISSUS
+        profile.urNetworkSettings() != null -> VpnManager.KIND_URNW
+        profile.gephSettings() != null -> VpnManager.KIND_GEPH
+        profile.warpSettings() != null -> VpnManager.KIND_WARP
+        profile.goleNargesSettings() != null -> VpnManager.KIND_GOLE_NARGES
+        profile.protonSettings() != null -> VpnManager.KIND_PROTON
+        profile.argoSettings() != null -> VpnManager.KIND_ARGO
         profile.isTor -> VpnManager.KIND_TOR
         profile.sshSettings() != null -> VpnManager.KIND_SSH
         profile.sniSpoofSettings() != null -> VpnManager.KIND_SNISPOOF
@@ -248,9 +345,40 @@ class StartPlanner(context: Context) {
                 dev.valid7996.narcicgeteway.domain.config.SstpProfile.serializer(), it,
             )
         }
+        profile.softEtherSettings()?.let { se ->
+            val effectivePort = dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime
+                .workingPortFor(se.hostName, se.effectivePort())
+            val effectiveUdp = se.udpAcceleration ||
+                dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.udpAcceleration.value
+            return kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.softether.SoftEtherProfile.serializer(),
+                se.copy(sslPort = effectivePort, udpAcceleration = effectiveUdp),
+            )
+        }
         profile.narcissusSettings()?.let {
             return kotlinx.serialization.json.Json.encodeToString(
                 dev.valid7996.narcicgeteway.domain.config.NarcissusProfile.serializer(), it,
+            )
+        }
+        profile.urNetworkSettings()?.let {
+            val effectiveUrn = it.copy(blockerEnabled = it.blockerEnabled || UrnetworkSupport.blocker(appContext))
+            return kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.config.UrnetworkProfile.serializer(), effectiveUrn,
+            )
+        }
+        profile.gephSettings()?.let {
+            return kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.config.GephProfile.serializer(), it,
+            )
+        }
+        profile.warpSettings()?.let {
+            return kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.config.WarpProfile.serializer(), it,
+            )
+        }
+        profile.goleNargesSettings()?.let {
+            return kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesProfile.serializer(), it,
             )
         }
         profile.dnsTunnelSettings()?.let { dnsTunnel ->
@@ -276,6 +404,59 @@ class StartPlanner(context: Context) {
         }
         val geoReady = GeoAssetsRepository(appContext).allPresent()
         val settings = settingsRepository.settings.value
+        profile.protonSettings()?.let { proton ->
+            val options = settings.buildOptions(geoReady, carrier)
+            val xray = dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.buildWireGuardXrayJson(
+                proton = proton,
+                endpointHost = "127.0.0.1",
+                endpointPort = PROTON_RELAY_SENTINEL_PORT,
+                options = options,
+            )
+            val protonJson = kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.proton.ProtonProfile.serializer(), proton,
+            )
+            return org.json.JSONObject().apply {
+                put("proton", org.json.JSONObject(protonJson))
+                put("xray", org.json.JSONObject(xray))
+            }.toString()
+        }
+        profile.windscribeSettings()?.let { ws ->
+            return try {
+                kotlinx.coroutines.runBlocking {
+                    dev.valid7996.narcicgeteway.domain.windscribe.WindscribeSessionManager.prepareXrayConfig(
+                        profile = ws,
+                        options = settings.buildOptions(geoReady, carrier),
+                        availableServers = {
+                            configRepository.profiles.value.mapNotNull { it.windscribeSettings() }
+                        },
+                        syncServers = { nodes -> configRepository.syncWindscribeServers(nodes) },
+                    )
+                }
+            } catch (e: dev.valid7996.narcicgeteway.domain.windscribe.WindscribeException) {
+                throw IllegalStateException(e.message, e)
+            }
+        }
+        profile.argoSettings()?.let { argo ->
+            val options = settings.buildOptions(geoReady, carrier, profile)
+            val fallback = if (carrier) {
+                emptyList()
+            } else {
+                configRepository.profiles.value
+                    .filter { it.isArgo }
+                    .sortedWith(
+                        compareByDescending<VpnProfile> { (it.lastPingMs ?: -1) > 0 }
+                            .thenBy { val p = it.lastPingMs ?: -1; if (p > 0) p else Int.MAX_VALUE }
+                            .thenByDescending { (it.argoSettings()?.v0 ?: 0L) > 0L },
+                    )
+                    .mapNotNull { it.argoSettings() }
+            }
+            val prep = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.prepareXrayConfigAction
+            return if (prep != null) {
+                kotlinx.coroutines.runBlocking { prep(argo, options, fallback) }
+            } else {
+                dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.buildXrayConfigJson(argo, options = options)
+            }
+        }
         if (profile.isAutoSelect) {
             val build = configRepository.buildAutoSelectConfig(
                 profile,
@@ -301,15 +482,6 @@ class StartPlanner(context: Context) {
     private fun buildCrossChainWrapper(profile: VpnProfile): String {
         val (inner, outer) = configRepository.crossChainMembers(profile)
 
-        if (inner.isTor &&
-            !dev.valid7996.narcicgeteway.core.tor.TorConfigBuilder.supportsUpstreamProxy(
-                settingsRepository.settings.value,
-            )
-        ) {
-            throw dev.valid7996.narcicgeteway.data.config.CrossChainUnsupportedException(
-                dev.valid7996.narcicgeteway.data.config.CrossChainUnsupportedException.DIALER, inner.name,
-            )
-        }
         return org.json.JSONObject().apply {
             put("innerKind", engineKindOf(inner))
             put("inner", engineConfigOf(inner))
@@ -317,6 +489,43 @@ class StartPlanner(context: Context) {
 
             put("outer", engineConfigOf(outer, carrier = true))
         }.toString()
+    }
+
+    /**
+     * Chain selected in the Proton / Windscribe engine panel: Cloudflare WARP is the
+     * outer hop and the engine itself is the exit. The WARP profile carries
+     * [dev.valid7996.narcicgeteway.domain.config.CarrierChainSettings]'s recipe so the
+     * panel choices win over the WARP engine's saved settings.
+     */
+    private fun buildEngineChainWrapper(
+        profile: VpnProfile,
+        chain: dev.valid7996.narcicgeteway.domain.config.CarrierChainSettings,
+    ): String {
+        val outer = chain.toWarpProfile()
+        return org.json.JSONObject().apply {
+            put("innerKind", engineKindOf(profile))
+            put("inner", engineConfigOf(profile))
+            put("outerKind", VpnManager.KIND_WARP)
+            put(
+                "outer",
+                kotlinx.serialization.json.Json.encodeToString(
+                    dev.valid7996.narcicgeteway.domain.config.WarpProfile.serializer(),
+                    outer,
+                ),
+            )
+        }.toString()
+    }
+
+    /** The engine-panel chain that applies to this profile, if its toggle is on. */
+    private fun carrierChainFor(profile: VpnProfile): dev.valid7996.narcicgeteway.domain.config.CarrierChainSettings? {
+        val settings = when {
+            profile.protonSettings() != null ->
+                dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.settings.value.chain
+            profile.windscribeSettings() != null ->
+                dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.chain.value
+            else -> return null
+        }
+        return settings.normalized().takeIf { it.enabled }
     }
 
     fun engineFront(enginePort: Int, onion: Boolean = false): String {
@@ -366,10 +575,10 @@ class StartPlanner(context: Context) {
             .filter { it.isNotEmpty() && !XrayJsonBuilder.isIpLiteral(it) }
             .distinct()
         if (hosts.isEmpty()) return emptyMap()
-        val pool = Executors.newFixedThreadPool(hosts.size.coerceAtMost(4))
+        val pending = LinkedHashMap<String, Future<List<InetAddress>>>(hosts.size)
         return try {
-            val pending = hosts.associateWith { host ->
-                pool.submit(Callable { guardedLookup(host) })
+            hosts.forEach { host ->
+                pending[host] = SharedExecutors.dnsLookupPool.submit(Callable { guardedLookup(host) })
             }
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(RESOLVE_BUDGET_MS)
             pending.mapNotNull { (host, future) ->
@@ -379,7 +588,7 @@ class StartPlanner(context: Context) {
                 orderAddresses(addresses, preferIpv6).takeIf { it.isNotEmpty() }?.let { host to it }
             }.toMap()
         } finally {
-            pool.shutdownNow()
+            pending.values.forEach { it.cancel(true) }
         }
     }
 
@@ -409,6 +618,7 @@ class StartPlanner(context: Context) {
 
     companion object {
         private const val RESOLVE_BUDGET_MS = 2_500L
+        const val PROTON_RELAY_SENTINEL_PORT = 51829
 
         val PROXY_ENGINES = setOf(
             VpnManager.KIND_PSIPHON,
@@ -418,6 +628,10 @@ class StartPlanner(context: Context) {
             VpnManager.KIND_TOR,
             VpnManager.KIND_SSH,
             VpnManager.KIND_NARCISSUS,
+            VpnManager.KIND_URNW,
+            VpnManager.KIND_GEPH,
+            VpnManager.KIND_WARP,
+            VpnManager.KIND_GOLE_NARGES,
         )
     }
 }

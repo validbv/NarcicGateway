@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.ic_bolt
@@ -290,11 +291,11 @@ fun DesktopConnectOrb(
                     Text(
                         text = when {
                             s == ConnectionState.Connected -> formatElapsed(elapsedSeconds)
-                            s == ConnectionState.Connecting -> "در حال اتصال"
-                            s == ConnectionState.Reconnecting -> "تلاش مجدد"
-                            s == ConnectionState.Disconnecting -> "قطع اتصال"
-                            s == ConnectionState.Error -> "تلاش دوباره"
-                            else -> "اتصال امن"
+                            s == ConnectionState.Connecting -> tr("Connecting", "در حال اتصال", "جارٍ الاتصال", "Conectando", "Подключение", "连接中")
+                            s == ConnectionState.Reconnecting -> tr("Reconnecting", "تلاش مجدد", "إعادة الاتصال", "Reconectando", "Переподключение", "重连中")
+                            s == ConnectionState.Disconnecting -> tr("Disconnecting", "قطع اتصال", "جارٍ القطع", "Desconectando", "Отключение", "断开中")
+                            s == ConnectionState.Error -> tr("Retry", "تلاش دوباره", "أعد المحاولة", "Reintentar", "Повторить", "重试")
+                            else -> tr("Connect", "اتصال امن", "اتصال آمن", "Conectar", "Подключить", "安全连接")
                         },
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = FontWeight.ExtraBold,
@@ -325,10 +326,10 @@ fun DesktopConnectOrb(
                 )
                 Text(
                     text = when {
-                        isConnected -> "کلیک برای قطع اتصال"
-                        isTransitioning -> "کلیک برای لغو عملیات"
-                        isError -> "اتصال ناموفق — دوباره امتحان کنید"
-                        else -> "برای شروع کلیک کنید"
+                        isConnected -> tr("Click to disconnect", "کلیک برای قطع اتصال", "انقر لقطع الاتصال", "Clic para desconectar", "Нажмите для отключения", "点击断开连接")
+                        isTransitioning -> tr("Click to cancel", "کلیک برای لغو عملیات", "انقر للإلغاء", "Clic para cancelar", "Нажмите для отмены", "点击取消操作")
+                        isError -> tr("Connection failed — try again", "اتصال ناموفق — دوباره امتحان کنید", "فشل الاتصال — حاول مجددًا", "Error de conexión — reintenta", "Ошибка — попробуйте снова", "连接失败 — 请重试")
+                        else -> tr("Click to connect", "برای شروع کلیک کنید", "انقر للبدء", "Clic para iniciar", "Нажмите для подключения", "点击开始连接")
                     },
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.SemiBold,

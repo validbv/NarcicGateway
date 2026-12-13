@@ -18,6 +18,7 @@ import dev.valid7996.narcicgeteway.domain.ai.AppAiBridge
 import dev.valid7996.narcicgeteway.domain.config.ConfigParser
 import dev.valid7996.narcicgeteway.domain.config.ProfileSource
 import dev.valid7996.narcicgeteway.domain.config.RoutingMigration
+import dev.valid7996.narcicgeteway.domain.config.effectiveLocalProxyPort
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.platform.AppInfo
 import dev.valid7996.narcicgeteway.platform.DesktopLogSink
@@ -38,6 +39,12 @@ class DesktopContainer {
     val geoAssets = DesktopGeoAssets()
     val platform = DesktopPlatform(geoAssets)
     val aetherActions = DesktopAetherActions()
+    val windscribeActions = dev.valid7996.narcicgeteway.domain.windscribe.JvmWindscribeActions(configRepository)
+    val gephDriver = dev.valid7996.narcicgeteway.desktop.engines.GephDriver()
+    val gephActions = dev.valid7996.narcicgeteway.domain.geph.JvmGephActions(configRepository)
+    val warpDriver = dev.valid7996.narcicgeteway.desktop.engines.WarpDriver()
+    val goleNargesDriver = dev.valid7996.narcicgeteway.desktop.engines.GoleNargesDriver()
+    val warpActions = dev.valid7996.narcicgeteway.domain.warp.JvmWarpActions(configRepository)
     val narcissusDriver = dev.valid7996.narcicgeteway.desktop.engines.NarcissusDriver()
     val narcissusActions: dev.valid7996.narcicgeteway.domain.narcissus.NarcissusActions =
         dev.valid7996.narcicgeteway.domain.narcissus.JvmNarcissusActions(
@@ -52,6 +59,9 @@ class DesktopContainer {
         geoAssets = geoAssets,
         narcissusAvailable = { narcissusDriver.isAvailable() },
         narcissusHasAccount = { narcissusDriver.hasUsableAccount() },
+        gephAvailable = { gephDriver.isAvailable() },
+        warpAvailable = { warpDriver.isAvailable() },
+        goleNargesAvailable = { goleNargesDriver.isAvailable() },
     )
     val connectionManager = DesktopConnectionManager(
         configRepository = configRepository,
@@ -60,6 +70,9 @@ class DesktopContainer {
         scope = scope,
         onToast = { platform.toast(it) },
         narcissusDriver = narcissusDriver,
+        gephDriver = gephDriver,
+        warpDriver = warpDriver,
+        goleNargesDriver = goleNargesDriver,
     )
 
     val aiBridge: AiAppBridge = AppAiBridge(
@@ -98,14 +111,103 @@ class DesktopContainer {
         }
         DeviceIdentity.id = id
 
-        // Shipped subscriptions (when enabled for this build) and ready-to-use Firefox VPN servers load cleanly on startup
+        // Shipped subscriptions (when enabled for this build) and ready-to-use Firefox VPN + TunnelBear + Windscribe + Outline servers load cleanly on startup
+        dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.install(store)
+        dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.install(store)
+        dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.install(store)
+        dev.valid7996.narcicgeteway.domain.outline.JvmOutlineActions(
+            repository = configRepository,
+            socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+        ).installHooks()
+        dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.install(store)
+        dev.valid7996.narcicgeteway.domain.proton.JvmProtonActions(
+            repository = configRepository,
+            socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+        ).installHooks()
+        dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.install(store)
+        dev.valid7996.narcicgeteway.domain.argo.JvmArgoActions(
+            repository = configRepository,
+            socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+        ).installHooks()
+        dev.valid7996.narcicgeteway.domain.cloud.CloudRuntime.install(store)
+        dev.valid7996.narcicgeteway.domain.cloud.JvmCloudActions(
+            socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+        ).installHooks()
+        dev.valid7996.narcicgeteway.domain.tgproxy.TgProxyRuntime.install(store)
+        dev.valid7996.narcicgeteway.domain.tgproxy.JvmTgProxyManager(
+            scope = scope,
+            socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+        ).installHooks()
+        gephDriver.installHost()
+        dev.valid7996.narcicgeteway.domain.geph.GephRuntime.attachStore(
+            kv = store,
+            actualHasCredential = dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.hasStoredCredential(),
+        )
+        warpDriver.installHost()
+        dev.valid7996.narcicgeteway.domain.warp.WarpRuntime.attachStore(store)
         configRepository.ensureBuiltInNarcissusServers()
+        configRepository.ensureBuiltInTunnelBearServers()
+        configRepository.ensureBuiltInWindscribeServers()
+        configRepository.ensureBuiltInGephServers()
+        configRepository.ensureBuiltInWarpServers()
+        configRepository.ensureBuiltInOutlineServers()
+        configRepository.ensureBuiltInArgoServers()
+        configRepository.ensureBuiltInGoleNargesServers()
+        configRepository.ensureBuiltInSoftEtherServers()
+        configRepository.ensureBuiltInTorServers()
         if (DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
-            configRepository.ensureDefaultSubscriptions(autoFetch = true)
+            val workerUrl = DesktopBuildConfig.vaultWorkerUrl()
+            if (workerUrl.isNotEmpty()) {
+                dev.valid7996.narcicgeteway.data.config.VaultSyncBridge.isAvailable = { true }
+                dev.valid7996.narcicgeteway.data.config.VaultSyncBridge.fetcher = { secret ->
+                    val activeSocks = VpnManager.activeSocksPort?.takeIf { port ->
+                        port in 1024..65535 &&
+                            VpnManager.status.value.state == ConnectionState.Connected
+                    } ?: 0
+                    dev.valid7996.narcicgeteway.crypto.JvmVaultClient.fetchOrThrow(
+                        workerUrl = workerUrl,
+                        secret = secret,
+                        socksPort = activeSocks,
+                    )
+                }
+                scope.launch(Dispatchers.IO) {
+                    var wasConnected = false
+                    VpnManager.status.collect { status ->
+                        val nowConnected = status.state == ConnectionState.Connected &&
+                            (VpnManager.activeSocksPort ?: 0) in 1024..65535
+                        if (nowConnected && !wasConnected) {
+                            wasConnected = true
+                            kotlinx.coroutines.delay(800L)
+                            val hasVault = configRepository.subscriptions.value.any {
+                                dev.valid7996.narcicgeteway.data.config.ConfigRepository.isVaultSubscription(it.id)
+                            }
+                            if (!hasVault && configRepository.hasRedeemedVaultSecret()) {
+                                runCatching { configRepository.refreshVaultSubscriptions() }
+                            }
+                        } else if (!nowConnected) {
+                            wasConnected = false
+                        }
+                    }
+                }
+            }
+            configRepository.ensureDefaultSubscriptions(
+                autoFetch = configRepository.hasRedeemedVaultSecret(),
+            )
         }
         dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.setCoreAvailable(narcissusDriver.isAvailable())
+        dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRuntime.setCoreAvailable(goleNargesDriver.isAvailable())
         scope.launch(Dispatchers.IO) {
             narcissusDriver.syncAccountsQuietly()
+            if (gephDriver.isAvailable()) {
+                runCatching {
+                    if (dev.valid7996.narcicgeteway.domain.geph.GephRuntime.exits.value.isEmpty()) {
+                        gephActions.syncExits()
+                    }
+                    if (dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.hasStoredCredential()) {
+                        gephActions.refreshAccountInfo()
+                    }
+                }
+            }
         }
 
         runCatching {
@@ -119,6 +221,7 @@ class DesktopContainer {
         CoreProbe.measureDelay = { url -> DesktopProbeEngine.measureActiveDelay(url) }
         CoreProbe.measureDelayDetailed = { url -> DesktopProbeEngine.measureActiveDelayDetailed(url) }
         CoreProbe.measureOutboundDelay = { cfg, url -> DesktopProbeEngine.measureOutboundDelay(cfg, url) }
+        CoreProbe.startSocksCore = { cfg, port -> DesktopProbeEngine.startSocksCore(cfg, port) }
 
         PingService.aetherTunnel = { profile, measure ->
             DesktopProbeEngine.runAetherDelayProbe(settingsRepository.settings.value, profile, measure)
@@ -138,6 +241,56 @@ class DesktopContainer {
             narcissusActions.testConnection()
                 .onFailure { LogBus.append("W/Narcissus connection test failed: ${it.message}") }
                 .getOrNull()
+        }
+        PingService.tunnelBearProbe = { profile ->
+            dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearLatencyProbe.measure(
+                host = profile.address,
+                splitTcp = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.useSplitTcp.value,
+            )
+        }
+        PingService.windscribeProbe = { profile ->
+            dev.valid7996.narcicgeteway.domain.windscribe.WindscribeSessionManager.probeServer(profile)
+        }
+        PingService.gephProbe = { profile ->
+            gephDriver.installHost()
+            dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.measureCountry(
+                profile.gephSettings()?.normalizedCountry().orEmpty(),
+            )
+        }
+        PingService.warpProbe = { profile ->
+            warpDriver.installHost()
+            val wp = profile.warpSettings() ?: dev.valid7996.narcicgeteway.domain.config.WarpProfile()
+            dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.measureDelay(wp)
+        }
+        PingService.goleNargesProbe = { profile ->
+            val region = profile.goleNargesSettings()?.region
+                ?: dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRegion.Europe
+            goleNargesDriver.measureRegion(region)
+        }
+        val vpnGateRepository = dev.valid7996.narcicgeteway.domain.softether.VpnGateRepository.install(
+            dev.valid7996.narcicgeteway.domain.softether.VpnGateRepository(
+                dataDir = File(HostOs.dataDir(), "vpngate"),
+                store = store,
+                onMyListUpdated = { servers, fetchedAt ->
+                    configRepository.syncSoftEtherServers(servers, fetchedAt)
+                },
+            ),
+        )
+        PingService.softEtherProbe = { profile ->
+            val se = profile.softEtherSettings()
+            if (se == null) {
+                dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbeResult.Failed(
+                    dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbeResult.Failure.UNREACHABLE,
+                )
+            } else {
+                dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbe.probe(
+                    host = se.dialHost(),
+                    port = se.effectivePort(),
+                )
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            runCatching { vpnGateRepository.loadOfflineOnly() }
         }
 
         AutoSelect.supportsPinning = false
@@ -206,6 +359,7 @@ class DesktopContainer {
     fun shutdown() {
         connectionManager.shutdownSync()
         narcissusDriver.shutdown()
+        gephDriver.shutdown()
         ProcessSupervisor.stopAll()
     }
 }

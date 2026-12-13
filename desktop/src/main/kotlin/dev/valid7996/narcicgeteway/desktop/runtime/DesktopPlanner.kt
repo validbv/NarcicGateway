@@ -2,6 +2,7 @@ package dev.valid7996.narcicgeteway.desktop.runtime
 
 import dev.valid7996.narcicgeteway.core.AutoSelect
 import dev.valid7996.narcicgeteway.core.LogBus
+import dev.valid7996.narcicgeteway.core.SharedExecutors
 import dev.valid7996.narcicgeteway.core.VpnManager
 import dev.valid7996.narcicgeteway.data.assets.GeoAssets
 import dev.valid7996.narcicgeteway.data.assets.GeoCodeReader
@@ -34,6 +35,7 @@ import dev.valid7996.narcicgeteway.domain.config.XrayJsonBuilder
 import dev.valid7996.narcicgeteway.domain.config.autoSelectTuning
 import dev.valid7996.narcicgeteway.domain.config.effectiveLocalProxyPort
 import dev.valid7996.narcicgeteway.domain.config.toBuildOptions
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.domain.model.OutboundDomainResolve
 import kotlinx.coroutines.runBlocking
@@ -46,7 +48,7 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URLEncoder
 import java.util.concurrent.Callable
-import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 class DesktopPlanner(
@@ -55,6 +57,9 @@ class DesktopPlanner(
     private val geoAssets: GeoAssets,
     private val narcissusAvailable: () -> Boolean = { true },
     private val narcissusHasAccount: () -> Boolean = { true },
+    private val gephAvailable: () -> Boolean = { true },
+    private val warpAvailable: () -> Boolean = { true },
+    private val goleNargesAvailable: () -> Boolean = { true },
 ) {
     sealed interface Plan {
         data class Xray(
@@ -82,7 +87,32 @@ class DesktopPlanner(
         data class MasterDns(val remark: String, val profile: MasterDnsProfile, val socksPort: Int) : Plan
         data class Aether(val remark: String, val profile: AetherProfile, val frontConfigJson: String?, val socksPort: Int) : Plan
         data class Narcissus(val remark: String, val profile: NarcissusProfile, val socksPort: Int) : Plan
+        data class Geph(val remark: String, val profile: dev.valid7996.narcicgeteway.domain.config.GephProfile, val socksPort: Int) : Plan
+        data class Warp(val remark: String, val profile: dev.valid7996.narcicgeteway.domain.config.WarpProfile, val socksPort: Int) : Plan
+        data class GoleNarges(
+            val remark: String,
+            val profile: dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesProfile,
+            val socksPort: Int,
+            val httpPort: Int,
+        ) : Plan
+        data class Proton(
+            val remark: String,
+            val profile: dev.valid7996.narcicgeteway.domain.proton.ProtonProfile,
+            val xrayTemplateJson: String,
+            val socksPort: Int,
+            val httpPort: Int,
+        ) : Plan
+        data class Argo(
+            val remark: String,
+            val profile: dev.valid7996.narcicgeteway.domain.argo.ArgoProfile,
+            val options: dev.valid7996.narcicgeteway.domain.config.XrayJsonBuilder.BuildOptions,
+            val fallbackProfiles: List<dev.valid7996.narcicgeteway.domain.argo.ArgoProfile>,
+            val socksPort: Int,
+            val httpPort: Int,
+        ) : Plan
         data class NeedsNarcissusAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
+        data class NeedsTunnelBearAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
+        data class NeedsWindscribeAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
         data class SniSpoof(
             val remark: String,
             val profile: SniSpoofProfile,
@@ -156,7 +186,16 @@ class DesktopPlanner(
             return Plan.DnsTunnel(displayName, effective, socksPort)
         }
         profile.whiteDnsSettings()?.let {
-            return Plan.Failure("WhiteDNS requires Android native engines and is not supported on desktop")
+            return Plan.Failure(
+                trRuntime(
+                    "WhiteDNS needs the Android native DNS cores and cannot run in the desktop build",
+                    "WhiteDNS به هسته‌های بومی DNS اندروید نیاز دارد و در نسخه دسکتاپ اجرا نمی‌شود",
+                    "يحتاج WhiteDNS إلى نوى DNS الأصلية في أندرويد ولا يعمل في إصدار المكتب",
+                    "WhiteDNS necesita los núcleos DNS nativos de Android y no funciona en escritorio",
+                    "WhiteDNS требует нативные DNS-ядра Android и не работает в сборке для ПК",
+                    "WhiteDNS 需要 Android 原生 DNS 内核，桌面版无法运行",
+                ),
+            )
         }
 
         profile.mhrvRelaySettings()?.let { mhrv ->
@@ -179,7 +218,16 @@ class DesktopPlanner(
 
         profile.narcissusSettings()?.let { narcissus ->
             if (!isCarrier && !narcissusAvailable()) {
-                return Plan.Failure("هسته Firefox VPN (narcissus) در این نسخه دسکتاپ موجود نیست")
+                return Plan.Failure(
+                    trRuntime(
+                        "Firefox VPN core (narcissus) is not available in this desktop build",
+                        "هسته Firefox VPN (narcissus) در این نسخه دسکتاپ موجود نیست",
+                        "نواة Firefox VPN (narcissus) غير متوفرة في هذا الإصدار المكتبي",
+                        "El núcleo de Firefox VPN (narcissus) no está disponible en escritorio",
+                        "Ядро Firefox VPN (narcissus) недоступно в этой сборке для ПК",
+                        "此桌面版不包含 Firefox VPN (narcissus) 核心",
+                    ),
+                )
             }
             if (!isCarrier && !narcissusHasAccount()) {
                 return Plan.NeedsNarcissusAuth(profile.id, displayName)
@@ -187,11 +235,130 @@ class DesktopPlanner(
             return Plan.Narcissus(displayName, narcissus, socksPort)
         }
 
+        profile.urNetworkSettings()?.let {
+            return Plan.Failure(
+                trRuntime(
+                    "URnetwork core is currently supported on Android only",
+                    "هسته URnetwork در حال حاضر فقط روی نسخه اندروید پشتیبانی می‌شود",
+                    "نواة URnetwork مدعومة حاليًا على أندرويد فقط",
+                    "El núcleo URnetwork actualmente solo es compatible con Android",
+                    "Ядро URnetwork сейчас поддерживается только на Android",
+                    "URnetwork 核心目前仅支持 Android 端",
+                ),
+            )
+        }
+
+        profile.gephSettings()?.let { geph ->
+            if (!isCarrier && !gephAvailable()) {
+                return Plan.Failure(dev.valid7996.narcicgeteway.domain.geph.GephEngineHost.MSG_MISSING_BINARY)
+            }
+            return Plan.Geph(displayName, geph, socksPort)
+        }
+
+        profile.warpSettings()?.let { warp ->
+            if (!isCarrier && !warpAvailable()) {
+                return Plan.Failure(dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.MSG_MISSING_BINARY)
+            }
+            return Plan.Warp(displayName, warp, socksPort)
+        }
+
+        if (!isCarrier && profile.isTunnelBear &&
+            !dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearConfig.hasInlineCredentials(profile) &&
+            !dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.hasUsableAccount()
+        ) {
+            return Plan.NeedsTunnelBearAuth(profile.id, displayName)
+        }
+
+        profile.windscribeSettings()?.let { ws ->
+            if (!isCarrier &&
+                !ws.hasInlineWireGuard() &&
+                !dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.hasUsableAccount()
+            ) {
+                return Plan.NeedsWindscribeAuth(profile.id, displayName)
+            }
+            val geoReady = geoAssets.allPresent()
+            val options = settings.buildOptions(geoReady, isCarrier, profile)
+            val json = runBlocking {
+                dev.valid7996.narcicgeteway.domain.windscribe.WindscribeSessionManager.prepareXrayConfig(
+                    profile = ws,
+                    options = options,
+                    availableServers = { configRepository.profiles.value.mapNotNull { it.windscribeSettings() } },
+                    syncServers = { nodes -> configRepository.syncWindscribeServers(nodes) },
+                )
+            }
+            return Plan.Xray(displayName, json, socksPort, httpPort, VpnManager.KIND_XRAY)
+        }
+
+        profile.goleNargesSettings()?.let { gn ->
+            if (!isCarrier && !goleNargesAvailable()) {
+                return Plan.Failure(
+                    trRuntime(
+                        "Daffodil core (Opera free proxy) is not available in this desktop build",
+                        "هسته دافودیل (پروکسی رایگان اپرا) در این نسخه دسکتاپ موجود نیست",
+                        "نواة Daffodil (بروكسي Opera المجاني) غير متوفرة في هذا الإصدار المكتبي",
+                        "El núcleo de Daffodil (proxy gratuito de Opera) no está disponible en escritorio",
+                        "Ядро Daffodil (бесплатный прокси Opera) недоступно в этой сборке для ПК",
+                        "此桌面版不包含 Daffodil（Opera 免费代理）核心",
+                    ),
+                )
+            }
+            return Plan.GoleNarges(displayName, gn, socksPort, httpPort)
+        }
+
+        profile.softEtherSettings()?.let { se ->
+            val ovpnText = dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.ovpnTextFor(se.hostName)
+                ?: return Plan.Failure(
+                    trRuntime(
+                        "Direct softether:// native tunnels run on Android; on Desktop select a server from the VPN Gate list.",
+                        "اتصال مستقیم softether:// روی اندروید فعال است؛ در دسکتاپ یکی از سرورهای فهرست VPN Gate را انتخاب کنید.",
+                        "تعمل روابط softether:// المباشرة على أندرويد؛ على المكتب اختر خادمًا من قائمة VPN Gate.",
+                        "Los enlaces softether:// directos se ejecutan en Android; en escritorio elige un servidor de la lista VPN Gate.",
+                        "Прямые ссылки softether:// работают на Android; на ПК выберите сервер из списка VPN Gate.",
+                        "桌面端不支持自定义 softether:// 直连，请从 VPN Gate 列表中选择服务器。",
+                    ),
+                )
+            val singBoxJson = runCatching {
+                dev.valid7996.narcicgeteway.domain.config.OvpnConfig.toSingBoxFragment(
+                    text = ovpnText,
+                    name = displayName,
+                )
+            }.getOrElse { err ->
+                return Plan.Failure("VPN Gate config error: ${err.message ?: err.javaClass.simpleName}")
+            }
+            return Plan.SingBox(displayName, singBoxJson, socksPort, httpPort, VpnManager.KIND_SOFTETHER)
+        }
+
         (profile.source as? ProfileSource.SingBoxConfig)?.let { src ->
             return Plan.SingBox(displayName, src.json, socksPort, httpPort, VpnManager.KIND_SINGBOX)
         }
 
         val geoReady = geoAssets.allPresent()
+        profile.protonSettings()?.let { proton ->
+            val options = settings.buildOptions(geoReady, isCarrier, profile)
+            val xrayTemplate = dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.buildWireGuardXrayJson(
+                proton = proton,
+                endpointHost = "127.0.0.1",
+                endpointPort = PROTON_RELAY_SENTINEL_PORT,
+                options = options,
+            )
+            return Plan.Proton(displayName, proton, xrayTemplate, socksPort, httpPort)
+        }
+        profile.argoSettings()?.let { argo ->
+            val options = settings.buildOptions(geoReady, isCarrier, profile)
+            val fallback = if (isCarrier) {
+                emptyList()
+            } else {
+                configRepository.profiles.value
+                    .filter { it.isArgo }
+                    .sortedWith(
+                        compareByDescending<VpnProfile> { (it.lastPingMs ?: -1) > 0 }
+                            .thenBy { val p = it.lastPingMs ?: -1; if (p > 0) p else Int.MAX_VALUE }
+                            .thenByDescending { (it.argoSettings()?.v0 ?: 0L) > 0L },
+                    )
+                    .mapNotNull { it.argoSettings() }
+            }
+            return Plan.Argo(displayName, argo, options, fallback, socksPort, httpPort)
+        }
         profile.sniSpoofSettings()?.let { sni ->
             val options = settings.buildOptions(geoReady, isCarrier, profile)
             val xrayConfigJson = profile.toXrayConfigJson(options, forSpeedtest = false)
@@ -255,10 +422,10 @@ class DesktopPlanner(
             .filter { it.isNotEmpty() && !XrayJsonBuilder.isIpLiteral(it) }
             .distinct()
         if (hosts.isEmpty()) return emptyMap()
-        val pool = Executors.newFixedThreadPool(hosts.size.coerceAtMost(4))
+        val pending = LinkedHashMap<String, Future<List<InetAddress>>>(hosts.size)
         return try {
-            val pending = hosts.associateWith { host ->
-                pool.submit(Callable { guardedLookup(host) })
+            hosts.forEach { host ->
+                pending[host] = SharedExecutors.dnsLookupPool.submit(Callable { guardedLookup(host) })
             }
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(2_500L)
             pending.mapNotNull { (host, future) ->
@@ -268,7 +435,7 @@ class DesktopPlanner(
                 orderAddresses(addresses, preferIpv6).takeIf { it.isNotEmpty() }?.let { host to it }
             }.toMap()
         } finally {
-            pool.shutdownNow()
+            pending.values.forEach { it.cancel(true) }
         }
     }
 
@@ -356,5 +523,9 @@ class DesktopPlanner(
         is ServerlessHopException -> e.message ?: "Invalid serverless hop"
         is AutoSelectNoMembersException -> "No eligible servers in Auto-Select group"
         else -> e.message ?: "Invalid configuration"
+    }
+
+    companion object {
+        const val PROTON_RELAY_SENTINEL_PORT = 51829
     }
 }

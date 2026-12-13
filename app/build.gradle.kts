@@ -1,5 +1,9 @@
 import java.io.FileInputStream
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Properties
+import org.gradle.api.GradleException
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -15,6 +19,214 @@ val keystoreProperties = Properties().apply {
     }
 }
 val hasReleaseKeystore = keystorePropertiesFile.exists()
+
+val localProperties = Properties().apply {
+    val lp = rootProject.file("local.properties")
+    if (lp.exists()) FileInputStream(lp).use { load(it) }
+}
+val includeDefaultSubs = (project.findProperty("narcicgeteway.includeDefaultSubs") as? String) == "true"
+val targetNdkVersion = "28.2.13676358"
+val targetCmakeVersion = "3.22.1"
+val sdkRootDir = (System.getenv("ANDROID_HOME")
+    ?: System.getenv("ANDROID_SDK_ROOT")
+    ?: localProperties.getProperty("sdk.dir"))
+    ?.let(::file)
+val hasLocalNdkAndCmake = sdkRootDir != null &&
+    sdkRootDir.resolve("ndk/$targetNdkVersion").isDirectory &&
+    sdkRootDir.resolve("cmake/$targetCmakeVersion").isDirectory
+val isCiEnv = System.getenv("CI") == "true"
+val nativeBuildRequested = gradle.startParameter.taskNames.any { name ->
+    name.contains("assemble", ignoreCase = true) ||
+        name.contains("bundle", ignoreCase = true) ||
+        name.contains("cmake", ignoreCase = true) ||
+        name.contains("externalNativeBuild", ignoreCase = true) ||
+        name.endsWith("Apk", ignoreCase = true)
+}
+val enableVaultNativeBuild = includeDefaultSubs && (isCiEnv || nativeBuildRequested || hasLocalNdkAndCmake)
+val vaultGeneratedIncludeDir = layout.buildDirectory.dir("generated/vaultNative/include")
+
+abstract class GenerateVaultNativeConfigTask : DefaultTask() {
+    @get:Input abstract val vaultEnabled: Property<Boolean>
+    @get:Input abstract val workerUrl: Property<String>
+    @get:Input abstract val extraAllowedSha256s: Property<String>
+    @get:InputFile
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val keystoreFile: RegularFileProperty
+    @get:Input @get:Optional abstract val keystorePassword: Property<String>
+    @get:Input @get:Optional abstract val keystoreAlias: Property<String>
+    @get:Input @get:Optional abstract val keystoreType: Property<String>
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val dir = outputDir.get().asFile
+        dir.mkdirs()
+        val header = dir.resolve("vault_secrets.generated.hpp")
+
+        if (!vaultEnabled.get()) {
+            header.writeText(
+                """
+                #pragma once
+                #include <cstddef>
+                #include <cstdint>
+                #define VAULT_CFG_ENABLED 0
+                struct VaultBoundCert { uint8_t tag_salt[16]; uint8_t cert_tag[32]; uint8_t unwrap_salt[16]; uint8_t unwrap[32]; };
+                """.trimIndent() + "\n",
+            )
+            return
+        }
+
+        val rawUrl = workerUrl.get().trim()
+        if (rawUrl.isEmpty()) {
+            throw GradleException("VAULT_WORKER_URL (-Pnarcicgeteway.vaultWorkerUrl or env) must be set when includeDefaultSubs=true")
+        }
+        val normalizedUrl = rawUrl.trimEnd('/').let {
+            if (it.endsWith("/api/app/vault")) it else "$it/api/app/vault"
+        }
+
+        val allowedHexToBytes = linkedMapOf<String, ByteArray>()
+        val ksFile = keystoreFile.orNull?.asFile
+        if (ksFile != null && ksFile.isFile) {
+            val pw = keystorePassword.orNull.orEmpty().toCharArray()
+            val explicitType = keystoreType.orNull?.trim()?.takeIf { it.isNotEmpty() }
+            val ks = if (explicitType != null) {
+                KeyStore.getInstance(explicitType).apply {
+                    FileInputStream(ksFile).use { load(it, pw) }
+                }
+            } else {
+                KeyStore.getInstance(ksFile, pw)
+            }
+            val alias = keystoreAlias.orNull?.trim()?.takeIf { it.isNotEmpty() }
+                ?: ks.aliases().asSequence().firstOrNull()
+                ?: throw GradleException("No certificate alias found in keystore ${ksFile.name}")
+            val cert = ks.getCertificate(alias)
+                ?: throw GradleException("Certificate alias '$alias' not found in keystore ${ksFile.name}")
+            val digest = MessageDigest.getInstance("SHA-256").digest(cert.encoded)
+            val hex = digest.joinToString("") { "%02x".format(it) }
+            allowedHexToBytes[hex] = digest
+        }
+
+        extraAllowedSha256s.get()
+            .split(',', ';', ' ', '\n', '\r', '\t')
+            .map { it.replace(":", "").trim().lowercase() }
+            .filter { it.matches(Regex("[0-9a-f]{64}")) }
+            .forEach { hex ->
+                if (!allowedHexToBytes.containsKey(hex)) {
+                    val bytes = ByteArray(32) { idx ->
+                        hex.substring(idx * 2, idx * 2 + 2).toInt(16).toByte()
+                    }
+                    allowedHexToBytes[hex] = bytes
+                }
+            }
+
+        if (allowedHexToBytes.isEmpty()) {
+            throw GradleException("No release signing certificate SHA-256 available for narcic_vault; check keystore.properties or VAULT_ALLOWED_SHA256S")
+        }
+
+        val rng = SecureRandom()
+        val masterKey = ByteArray(32).also { rng.nextBytes(it) }
+        val pkgDigest = MessageDigest.getInstance("SHA-256")
+            .digest("com.narcic.getway".toByteArray(Charsets.UTF_8))
+
+        fun encodeBound(plain: ByteArray): Triple<Int, Int, List<IntArray>> {
+            val salt = rng.nextInt(256)
+            val mul = (rng.nextInt(127) * 2) or 1
+            val shareA = IntArray(plain.size)
+            val shareB = IntArray(plain.size)
+            val shareC = IntArray(plain.size)
+            for (i in plain.indices) {
+                val p = plain[i].toInt() and 0xFF
+                val roll = (salt + i * mul + ((i * i) ushr 1)) and 0xFF
+                val mk = masterKey[i and 31].toInt() and 0xFF
+                val x = p xor roll xor mk
+                val r = (i + salt) and 7
+                val rot = if (r == 0) x else ((x shl r) or (x ushr (8 - r))) and 0xFF
+                val a = rng.nextInt(256)
+                val b = rng.nextInt(256)
+                shareA[i] = a
+                shareB[i] = b
+                shareC[i] = rot xor a xor b
+            }
+            return Triple(salt, mul, listOf(shareA, shareB, shareC))
+        }
+
+        fun formatArray(arr: IntArray): String =
+            arr.joinToString(", ") { "0x%02Xu".format(it) }
+
+        fun formatBytes(arr: ByteArray): String =
+            arr.joinToString(", ") { "0x%02Xu".format(it.toInt() and 0xFF) }
+
+        val (urlSalt, urlMul, urlShares) = encodeBound(normalizedUrl.toByteArray(Charsets.UTF_8))
+
+        val certEntries = allowedHexToBytes.values.map { certDigest ->
+            val tagSalt = ByteArray(16).also { rng.nextBytes(it) }
+            val hTag = MessageDigest.getInstance("SHA-256").apply {
+                update(tagSalt)
+                update(certDigest)
+                update(pkgDigest)
+            }.digest()
+
+            val unwrapSalt = ByteArray(16).also { rng.nextBytes(it) }
+            val unwrapMask = MessageDigest.getInstance("SHA-256").apply {
+                update(unwrapSalt)
+                update(certDigest)
+                update(pkgDigest)
+            }.digest()
+            val unwrap = ByteArray(32) { idx ->
+                (masterKey[idx].toInt() xor unwrapMask[idx].toInt()).toByte()
+            }
+            listOf(tagSalt, hTag, unwrapSalt, unwrap)
+        }
+
+        val certsLiteral = certEntries.joinToString(",\n") { (ts, ct, us, uw) ->
+            "    { { ${formatBytes(ts)} }, { ${formatBytes(ct)} }, { ${formatBytes(us)} }, { ${formatBytes(uw)} } }"
+        }
+
+        header.writeText(
+            buildString {
+                appendLine("#pragma once")
+                appendLine("#include <cstddef>")
+                appendLine("#include <cstdint>")
+                appendLine("#define VAULT_CFG_ENABLED 1")
+                appendLine("struct VaultBoundCert { uint8_t tag_salt[16]; uint8_t cert_tag[32]; uint8_t unwrap_salt[16]; uint8_t unwrap[32]; };")
+                appendLine("static constexpr uint8_t VAULT_URL_SALT = 0x%02Xu;".format(urlSalt))
+                appendLine("static constexpr uint8_t VAULT_URL_MUL = 0x%02Xu;".format(urlMul))
+                appendLine("static constexpr uint8_t VAULT_URL_SHARE_A[${urlShares[0].size}] = { ${formatArray(urlShares[0])} };")
+                appendLine("static constexpr uint8_t VAULT_URL_SHARE_B[${urlShares[1].size}] = { ${formatArray(urlShares[1])} };")
+                appendLine("static constexpr uint8_t VAULT_URL_SHARE_C[${urlShares[2].size}] = { ${formatArray(urlShares[2])} };")
+                appendLine("static constexpr size_t VAULT_ALLOWED_CERT_COUNT = ${certEntries.size}u;")
+                appendLine("static constexpr VaultBoundCert VAULT_ALLOWED_CERTS[${certEntries.size}] = {")
+                appendLine(certsLiteral)
+                appendLine("};")
+            },
+        )
+    }
+}
+
+val generateVaultNativeConfig = tasks.register<GenerateVaultNativeConfigTask>("generateVaultNativeConfig") {
+    vaultEnabled.set(includeDefaultSubs)
+    workerUrl.set(
+        (project.findProperty("narcicgeteway.vaultWorkerUrl") as? String)
+            ?: System.getenv("VAULT_WORKER_URL")
+            ?: localProperties.getProperty("vault.worker.url")
+            ?: "",
+    )
+    extraAllowedSha256s.set(
+        (project.findProperty("narcicgeteway.vaultAllowedSha256s") as? String)
+            ?: System.getenv("VAULT_ALLOWED_SHA256S")
+            ?: localProperties.getProperty("vault.allowed.sha256s")
+            ?: "",
+    )
+    val storePath = (keystoreProperties["storeFile"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    if (storePath != null) {
+        keystoreFile.set(rootProject.file(storePath))
+    }
+    keystorePassword.set((keystoreProperties["storePassword"] as? String) ?: "")
+    keystoreAlias.set((keystoreProperties["keyAlias"] as? String) ?: "")
+    keystoreType.set((keystoreProperties["storeType"] as? String) ?: "")
+    outputDir.set(vaultGeneratedIncludeDir)
+}
 
 android {
     namespace = "dev.valid7996.narcicgeteway"
@@ -33,8 +245,18 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 
-        val includeDefaultSubs = (project.findProperty("narcicgeteway.includeDefaultSubs") as? String) == "true"
         buildConfigField("boolean", "INCLUDE_DEFAULT_SUBSCRIPTIONS", includeDefaultSubs.toString())
+
+        if (enableVaultNativeBuild) {
+            externalNativeBuild {
+                cmake {
+                    arguments(
+                        "-DVAULT_GEN_DIR=${vaultGeneratedIncludeDir.get().asFile.absolutePath.replace('\\', '/')}",
+                    )
+                    abiFilters("arm64-v8a", "armeabi-v7a", "x86_64")
+                }
+            }
+        }
     }
 
     signingConfigs {
@@ -95,6 +317,21 @@ android {
         checkReleaseBuilds = false
     }
 
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                // Point Robolectric at Google's Maven Central mirror so runtime android-all
+                // artifact resolution does not trip Maven Central rate limits in CI.
+                it.systemProperty(
+                    "robolectric.dependency.repo.url",
+                    "https://maven-central.storage-download.googleapis.com/maven2",
+                )
+                it.systemProperty("robolectric.dependency.repo.id", "google-mirror")
+            }
+        }
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -104,6 +341,34 @@ android {
 
             excludes += "**/x86/*.so"
         }
+    }
+
+    if (enableVaultNativeBuild) {
+        ndkVersion = targetNdkVersion
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+                version = targetCmakeVersion
+            }
+        }
+    }
+}
+
+if (enableVaultNativeBuild) {
+    tasks.matching {
+        it.name.startsWith("configureCMake") ||
+            it.name.startsWith("buildCMake") ||
+            it.name.startsWith("externalNativeBuild")
+    }.configureEach {
+        dependsOn(generateVaultNativeConfig)
+        // The signing certificate reaches the library only through the generated header, and
+        // the header contains fresh random salts every build. Reusing a cached CMake output
+        // therefore ships a table bound to a previous build's certificate, which made the
+        // Vault reject its own correctly signed APK with CERT. The header can also be outside
+        // the CMake input fingerprint, so cache/up-to-date must be off, not just keyed.
+        inputs.dir(vaultGeneratedIncludeDir)
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
     }
 }
 
@@ -160,6 +425,7 @@ dependencies {
     implementation(libs.androidx.navigation3.ui)
 
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.webkit)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.bouncycastle)

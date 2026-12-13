@@ -5,6 +5,7 @@
 
     <string name="nav_home">主页</string>
     <string name="nav_servers">服务器</string>
+    <string name="nav_engines">引擎</string>
 
     <string name="servers_count">%1$d 个服务器</string>
     <string name="servers_add">添加服务器</string>
@@ -1071,18 +1072,8 @@
     <string name="mtu_vpn_active">VPN 已开启。请先断开再试。</string>
     <string name="mtu_not_measurable">该网络过滤 ICMP，无法测量路径。1280 是安全值。</string>
     <string name="mtu_apply">应用 %1$d</string>
-    <string name="connect_style_title">连接按钮</string>
-    <string name="connect_style_sub">主页主操作的外观</string>
-    <string name="connect_style_pill">胶囊</string>
-    <string name="connect_style_hero">点击核心</string>
-    <string name="connect_style_ring">圆环</string>
-    <string name="connect_style_bar">长条</string>
-    <string name="connect_style_icon">图标</string>
-    <string name="connect_style_switch">开关</string>
-    <string name="connect_style_swipe">滑动</string>
     <string name="slide_to_connect">滑动连接</string>
     <string name="slide_to_disconnect">滑动断开</string>
-    <string name="connect_style_hero_note">没有独立按钮——直接点 Z 核心即可连接。</string>
     <string name="theme_profile_title">预设主题</string>
     <string name="theme_profile_sub">现成的配色。应用后每个颜色仍可单独修改。</string>
     <string name="theme_profile_none">默认</string>
@@ -1264,9 +1255,6 @@
     <string name="onb_back">上一步</string>
     <string name="onb_theme_title">浅色还是深色？</string>
     <string name="onb_theme_body">选择 Narcic Getway 的外观，随时可在设置中更改。</string>
-    <string name="onb_preset_title">选择主题</string>
-    <string name="onb_preset_body">现成的配色方案，之后每种颜色都可继续调整。</string>
-    <string name="onb_preset_stock">默认</string>
     <string name="onb_lang_title">你的语言</string>
     <string name="onb_lang_body">整个应用会立即切换。</string>
     <string name="onb_traffic_title">速度卡片</string>
@@ -1321,16 +1309,6 @@
     <string name="monitor_heat_headroom">距离降频的程度，由手机自己判断</string>
     <string name="monitor_heat_unavailable">这台手机不向应用报告热度等级</string>
     <string name="monitor_battery_temp">电池温度</string>
-    <string name="transition_title">界面动画</string>
-    <string name="transition_sub">一个界面如何变成下一个。点一下即可预览。</string>
-    <string name="transition_reduced">已开启「减少动态效果」，所以无论这里选什么，界面都只会淡入淡出。</string>
-    <string name="transition_fade">淡入淡出</string>
-    <string name="transition_slide">滑动</string>
-    <string name="transition_push">推进</string>
-    <string name="transition_depth">纵深</string>
-    <string name="transition_elastic">弹性</string>
-    <string name="transition_curtain">幕帘</string>
-    <string name="transition_flip">翻转</string>
     <string name="monitor_cpu_of_phone">占这台手机的全部算力</string>
     <string name="monitor_battery">电池</string>
     <string name="monitor_memory">应用内存</string>
@@ -1784,12 +1762,7 @@
     <string name="scanner_error_label">错误</string>
     <string name="mhrv_ids_count">%1$d 个标识符</string>
     <string name="mhrv_connection_error">连接错误</string>
-    <string name="theme_noir_name">Noir</string>
-    <string name="theme_blossom_name">Blossom</string>
     <string name="theme_android8_name">Android 8 经典</string>
-    <string name="onboarding_theme_noir_desc">深色单色与极简黑</string>
-    <string name="onboarding_theme_blossom_desc">柔和粉嫩玫瑰色</string>
-    <string name="onboarding_theme_default_desc">经典 Narcic 翡翠绿</string>
     <string name="onboarding_dark_system_desc">与系统浅色/深色外观一致</string>
     <string name="onboarding_dark_dark_desc">深色保护眼睛并节省电量</string>
     <string name="onboarding_dark_light_desc">明亮色彩，日间清晰可见</string>
@@ -1806,4 +1779,5 @@
 
     <string name="tg_proxies_fetched">从 @%2$s 接收到 %1$d 个在线代理</string>
     <string name="tg_test_ping_btn">测试延迟</string>
+    <string name="tor_webtunnel_name">Tor + WebTunnel</string>
 </resources>

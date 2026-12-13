@@ -73,66 +73,54 @@ class JvmNarcissusActions(
             }
         }
 
+    private suspend inline fun <T> runClientResult(
+        crossinline block: suspend (NarcissusApiClient) -> Result<T>,
+    ): Result<T> = withContext(Dispatchers.IO) {
+        runCatching { block(ensureDaemonStartedFn()).getOrThrow() }
+    }
+
     override suspend fun cancelSignIn(id: String): Result<Unit> =
-        withContext(Dispatchers.IO) {
-            withClient().cancelSignIn(id)
-        }
+        runClientResult { it.cancelSignIn(id) }
 
     override suspend fun activateAccount(id: String): Result<Unit> =
-        withContext(Dispatchers.IO) {
-            withClient().activateAccount(id).also {
-                if (it.isSuccess) refreshAccounts()
-            }
+        runClientResult { client ->
+            client.activateAccount(id).also { if (it.isSuccess) refreshAccounts() }
         }
 
     override suspend fun setAccountEnabled(id: String, enabled: Boolean): Result<Unit> =
-        withContext(Dispatchers.IO) {
-            withClient().setAccountEnabled(id, enabled).also {
-                if (it.isSuccess) refreshAccounts()
-            }
+        runClientResult { client ->
+            client.setAccountEnabled(id, enabled).also { if (it.isSuccess) refreshAccounts() }
         }
 
     override suspend fun refreshAccountUsage(id: String): Result<Unit> =
-        withContext(Dispatchers.IO) {
-            withClient().refreshAccountUsage(id).also {
-                if (it.isSuccess) refreshAccounts()
-            }
+        runClientResult { client ->
+            client.refreshAccountUsage(id).also { if (it.isSuccess) refreshAccounts() }
         }
 
     override suspend fun removeAccount(id: String): Result<Unit> =
-        withContext(Dispatchers.IO) {
-            withClient().removeAccount(id).also {
-                if (it.isSuccess) refreshAccounts()
-            }
+        runClientResult { client ->
+            client.removeAccount(id).also { if (it.isSuccess) refreshAccounts() }
         }
 
     override suspend fun openBrowserSignInProxy(): Result<String> =
-        withContext(Dispatchers.IO) {
-            withClient().openBrowserSignInProxy()
-        }
+        runClientResult { it.openBrowserSignInProxy() }
 
     override suspend fun closeBrowserSignInProxy(): Result<Unit> =
-        withContext(Dispatchers.IO) {
-            withClient().closeBrowserSignInProxy()
-        }
+        runClientResult { it.closeBrowserSignInProxy() }
 
     override suspend fun loadNetworkSettings(): Result<NarcissusNetworkConfig> =
-        withContext(Dispatchers.IO) {
-            withClient().getSettings().map { it.network }
-        }
+        runClientResult { it.getSettings().map { cfg -> cfg.network } }
 
     override suspend fun loadCoreSettings(): Result<NarcissusCoreConfig> =
-        withContext(Dispatchers.IO) {
-            withClient().getSettings()
-        }
+        runClientResult { it.getSettings() }
 
     override suspend fun saveNetworkSettings(
         apiRelay: String,
         apiRelayEnabled: Boolean,
         sharedRelayEnabled: Boolean,
         transport: String,
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        ensureDaemonStartedFn().saveNetworkAndTransport(
+    ): Result<Unit> = runClientResult { client ->
+        client.saveNetworkAndTransport(
             apiRelay = apiRelay,
             apiRelayEnabled = apiRelayEnabled,
             sharedRelayEnabled = sharedRelayEnabled,
@@ -141,14 +129,10 @@ class JvmNarcissusActions(
     }
 
     override suspend fun saveCoreSettings(update: NarcissusCoreSettingsUpdate): Result<Unit> =
-        withContext(Dispatchers.IO) {
-            ensureDaemonStartedFn().saveCoreSettings(update)
-        }
+        runClientResult { it.saveCoreSettings(update) }
 
     override suspend fun applyLocationAndTransport(profile: NarcissusProfile): Result<Unit> =
-        withContext(Dispatchers.IO) {
-            withClient().applyLocationAndTransport(profile)
-        }
+        runClientResult { it.applyLocationAndTransport(profile) }
 
     override suspend fun testConnection(): Result<NarcissusConnectionTestResult> =
         withContext(Dispatchers.IO) {

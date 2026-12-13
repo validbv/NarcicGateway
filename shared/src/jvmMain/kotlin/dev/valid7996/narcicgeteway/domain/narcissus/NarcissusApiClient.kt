@@ -287,27 +287,32 @@ class NarcissusApiClient(
             requestMethod = method
             connectTimeout = 5_000
             readTimeout = readTimeoutMs
+            setRequestProperty("Connection", "close")
             val tok = tokenProvider().trim()
             if (tok.isNotEmpty()) setRequestProperty("X-Local-Token", tok)
             setRequestProperty("Accept", "application/json")
+        }
+        try {
             if (jsonBody != null) {
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                conn.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
             }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
+            val text = stream?.use {
+                BufferedReader(InputStreamReader(it, Charsets.UTF_8)).readText()
+            }.orEmpty()
+            if (code !in 200..299) {
+                val apiError = runCatching {
+                    json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.contentOrNull
+                }.getOrNull()
+                throw IllegalStateException(apiError?.takeIf { it.isNotBlank() } ?: "HTTP $code: $text")
+            }
+            return text
+        } finally {
+            runCatching { conn.disconnect() }
         }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
-        val text = stream?.use {
-            BufferedReader(InputStreamReader(it, Charsets.UTF_8)).readText()
-        }.orEmpty()
-        if (code !in 200..299) {
-            val apiError = runCatching {
-                json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.contentOrNull
-            }.getOrNull()
-            throw IllegalStateException(apiError?.takeIf { it.isNotBlank() } ?: "HTTP $code: $text")
-        }
-        return text
     }
 
     companion object {
