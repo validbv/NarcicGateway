@@ -108,7 +108,11 @@ class ConfigRepository(private val store: KeyValueStore) {
 
     private fun activeExists(): Boolean = _activeId.value?.let { profile(it) } != null
 
-    fun importText(text: String, subscriptionId: String = ""): Result<Int> = runCatching {
+    fun importText(
+        text: String,
+        subscriptionId: String = "",
+        persist: Boolean = true,
+    ): Result<Int> = runCatching {
         val rawInput = text.trim().trim('\uFEFF').trim()
         require(rawInput.isNotEmpty()) { "empty" }
 
@@ -247,7 +251,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         if (SsdLink.isSsdLink(trimmed)) {
             val links = SsdLink.parse(trimmed)
             require(links.isNotEmpty()) { "no servers in this ssd:// subscription" }
-            return@runCatching importText(links.joinToString("\n"), subscriptionId).getOrThrow()
+            return@runCatching importText(links.joinToString("\n"), subscriptionId, persist).getOrThrow()
         }
 
         if (AmneziaLink.isAmneziaLink(trimmed) || AmneziaLink.isAmneziaJson(trimmed) ||
@@ -259,7 +263,7 @@ class ConfigRepository(private val store: KeyValueStore) {
                     var lastError: Throwable? = null
                     payload.items.forEach { item ->
 
-                        importText(item.text, subscriptionId)
+                        importText(item.text, subscriptionId, persist)
                             .onSuccess { added += it }
                             .onFailure { lastError = it }
                     }
@@ -295,7 +299,7 @@ class ConfigRepository(private val store: KeyValueStore) {
 
         if (ConfigParser.looksLikeWireguardConf(trimmed)) {
             val link = ShareLink.build(ConfigParser.parseWireguardConf(trimmed))
-            return@runCatching importText(link, subscriptionId).getOrThrow()
+            return@runCatching importText(link, subscriptionId, persist).getOrThrow()
         }
 
         val bodies = buildList {
@@ -324,6 +328,17 @@ class ConfigRepository(private val store: KeyValueStore) {
         val current = _profiles.value
         val fresh = mutableListOf<VpnProfile>()
         var duplicates = 0
+        // Duplicate checks used to scan (current + fresh) for every link, i.e. O(n^2) on a
+        // large subscription. A set keeps the same semantics while importing thousands of
+        // configs in linear time.
+        fun dedupeKey(profile: VpnProfile, raw: String?): String = if (profile.isLocked) {
+            "L|${profile.name}|${profile.subscriptionId}"
+        } else {
+            val payload = raw ?: profile.rawPayload()
+            if (payload == null) "I|${profile.id}" else "U|$payload|${profile.subscriptionId}"
+        }
+        val seen = HashSet<String>(current.size + links.size)
+        current.forEach { seen += dedupeKey(it, null) }
         links.forEach { link ->
             runCatching {
                 if (SingBoxLinks.handles(link)) {
@@ -389,14 +404,7 @@ class ConfigRepository(private val store: KeyValueStore) {
                     ).let { if (isDefaultSubscription(subscriptionId)) it.copy(isLocked = true) else it }
                 }
             }.onSuccess { profile ->
-                val duplicate = (current + fresh).any {
-                    if (it.isLocked) {
-                        it.name == profile.name && it.subscriptionId == subscriptionId
-                    } else {
-                        it.rawPayload() == link && it.subscriptionId == subscriptionId
-                    }
-                }
-                if (duplicate) duplicates++ else fresh += profile
+                if (!seen.add(dedupeKey(profile, link))) duplicates++ else fresh += profile
             }
         }
 
@@ -404,7 +412,7 @@ class ConfigRepository(private val store: KeyValueStore) {
 
         _profiles.value =
             if (subscriptionId.isBlank()) fresh + current else current + fresh
-        persistProfiles()
+        if (persist) persistProfiles()
         if (_activeId.value == null) setActive(_profiles.value.firstOrNull()?.id)
         fresh.size
     }
@@ -1791,7 +1799,11 @@ class ConfigRepository(private val store: KeyValueStore) {
 
     private fun String.withoutFormatChars(): String = filterNot { it.category == CharCategory.FORMAT }
 
-    private fun reuseIdentities(subscriptionId: String, previous: List<VpnProfile>) {
+    private fun reuseIdentities(
+        subscriptionId: String,
+        previous: List<VpnProfile>,
+        persist: Boolean = true,
+    ) {
         if (previous.isEmpty()) return
         val taken = mutableSetOf<String>()
         fun keys(p: VpnProfile) = listOf(
@@ -1826,12 +1838,13 @@ class ConfigRepository(private val store: KeyValueStore) {
                 )
             }
         }
-        persistProfiles()
+        if (persist) persistProfiles()
     }
 
     fun removeSubscription(id: String, alsoRemoveServers: Boolean = true) {
         _subscriptions.value = _subscriptions.value.filterNot { it.id == id }
         persistSubscriptions()
+        if (isVaultSubscription(id)) store.remove(vaultFingerprintKey(id))
         if (alsoRemoveServers) removeAll { it.subscriptionId == id }
     }
 
@@ -3359,8 +3372,25 @@ class ConfigRepository(private val store: KeyValueStore) {
         store.remove(KEY_VAULT_SECRET)
         if (!removeVaultSubscriptions) return 0
         val vaultIds = _subscriptions.value.filter { isVaultSubscription(it.id) }.map { it.id }
-        vaultIds.forEach { removeSubscription(it, alsoRemoveServers = true) }
+        vaultIds.forEach {
+            store.remove(vaultFingerprintKey(it))
+            removeSubscription(it, alsoRemoveServers = true)
+        }
         return vaultIds.size
+    }
+
+    private fun vaultFingerprintKey(subscriptionId: String): String =
+        KEY_VAULT_FP_PREFIX + subscriptionId
+
+    /**
+     * Stable, cheap fingerprint of a vault pack. Re-importing and re-sealing an unchanged pack
+     * is the expensive part of a large vault, so this must change whenever the configs or the
+     * embedded expiry change. A 64-bit rolling hash keeps it cheap even for thousands of links.
+     */
+    private fun vaultFingerprint(item: VaultSubscriptionItem, expireAtMs: Long?): String {
+        var hash = 1125899906842597L
+        item.configs.forEach { config -> hash = 31L * hash + config.hashCode() }
+        return "${item.configs.size}:$hash:${expireAtMs ?: 0L}"
     }
 
     suspend fun refreshVaultSubscriptions(
@@ -3413,17 +3443,44 @@ class ConfigRepository(private val store: KeyValueStore) {
             .filter { isVaultSubscription(it.id) && it.id !in activeIds }
             .map { it.id }
             .toSet()
+        var profilesChanged = false
         if (staleVaultIds.isNotEmpty()) {
+            staleVaultIds.forEach { store.remove(vaultFingerprintKey(it)) }
             _profiles.value = _profiles.value.filterNot { it.subscriptionId in staleVaultIds }
-            persistProfiles()
+            profilesChanged = true
         }
 
         val counts = LinkedHashMap<String, Int>(activeItems.size)
         val syncedSubs = LinkedHashMap<String, Subscription>(activeItems.size)
+        var skippedPacks = 0
 
         activeItems.forEach { (subId, item, expireAtMs) ->
+            val previousSub = existingById[subId]
             val previousProfiles = _profiles.value.filter { it.subscriptionId == subId }
+            val fpKey = vaultFingerprintKey(subId)
+            val fingerprint = vaultFingerprint(item, expireAtMs)
+            val unchanged = previousSub != null &&
+                store.getString(fpKey) == fingerprint &&
+                previousProfiles.size == previousSub.serverCount
+            if (unchanged) {
+                // The payload is byte-for-byte the same pack. Re-importing and re-sealing every
+                // server again was the reason a large vault made startup and the server list
+                // crawl: one saved code re-did all the crypto work on every app launch.
+                val prev = previousSub!!
+                counts[subId] = previousProfiles.size
+                syncedSubs[subId] = prev.copy(
+                    name = item.name.trim().ifBlank { prev.name.trim().ifBlank { "Narcic" } },
+                    url = VAULT_OPAQUE_URL,
+                    lastUpdated = prev.lastUpdated,
+                    serverCount = previousProfiles.size,
+                    expireAt = expireAtMs,
+                )
+                skippedPacks++
+                return@forEach
+            }
+
             _profiles.value = _profiles.value.filterNot { it.subscriptionId == subId }
+            profilesChanged = true
 
             val uriBatch = mutableListOf<String>()
             val specialPayloads = mutableListOf<String>()
@@ -3451,10 +3508,10 @@ class ConfigRepository(private val store: KeyValueStore) {
                 if (looksSpecial) specialPayloads += cfg else uriBatch += cfg
             }
             if (uriBatch.isNotEmpty()) {
-                runCatching { importText(uriBatch.joinToString("\n"), subscriptionId = subId) }
+                runCatching { importText(uriBatch.joinToString("\n"), subscriptionId = subId, persist = false) }
             }
             specialPayloads.forEach { entry ->
-                runCatching { importText(entry, subscriptionId = subId) }
+                runCatching { importText(entry, subscriptionId = subId, persist = false) }
             }
 
             _profiles.update { list ->
@@ -3495,10 +3552,13 @@ class ConfigRepository(private val store: KeyValueStore) {
                     }
                 }
             }
-            reuseIdentities(subId, previousProfiles)
+            reuseIdentities(subId, previousProfiles, persist = false)
 
             val serverCount = _profiles.value.count { it.subscriptionId == subId }
             counts[subId] = serverCount
+            if (serverCount > 0 || item.configs.isEmpty()) {
+                store.putString(fpKey, fingerprint)
+            }
             val prevSub = existingById[subId]
             syncedSubs[subId] = (prevSub ?: Subscription(
                 id = subId,
@@ -3510,6 +3570,12 @@ class ConfigRepository(private val store: KeyValueStore) {
                 lastUpdated = now,
                 serverCount = serverCount,
                 expireAt = expireAtMs,
+            )
+        }
+
+        if (skippedPacks > 0) {
+            dev.valid7996.narcicgeteway.core.LogBus.append(
+                "I/Vault sync: reused $skippedPacks unchanged pack(s)",
             )
         }
 
@@ -3533,8 +3599,8 @@ class ConfigRepository(private val store: KeyValueStore) {
             updatedList.addAll(firstManualIdx, newlyAdded)
         }
         _subscriptions.value = updatedList
-        persistSubscriptions()
-        persistProfiles()
+        if (updatedList != existingSubs) persistSubscriptions()
+        if (profilesChanged) persistProfiles()
 
         if (previousActive != null && profile(previousActive) != null) {
             setActive(previousActive)
@@ -3621,6 +3687,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         private const val KEY_NRG_RELAY_URL = "nrg_relay_url"
         private const val KEY_NRG_RELAY_TOKEN = "nrg_relay_token"
         private const val KEY_VAULT_SECRET = "vault_redeemed_secret"
+        private const val KEY_VAULT_FP_PREFIX = "vault_fp:"
         const val KEY_SNISPOOF_IP = "snispoof_default_ip"
         const val KEY_SNISPOOF_PORT = "snispoof_default_port"
         const val KEY_SNISPOOF_SNI = "snispoof_default_sni"

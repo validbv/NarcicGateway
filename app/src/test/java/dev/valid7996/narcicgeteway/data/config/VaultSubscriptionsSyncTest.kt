@@ -181,6 +181,51 @@ class VaultSubscriptionsSyncTest {
     }
 
     @Test
+    fun sync_skips_unchanged_vault_packs_without_resealing_them() {
+        val repo = ConfigRepository(InMemoryKeyValueStore())
+        val futureSec = (System.currentTimeMillis() / 1000L) + 86_400L
+        val json = """
+            {
+              "syncedAt": 1,
+              "count": 2,
+              "subscriptions": [
+                {
+                  "id": "pack_alpha",
+                  "name": "Alpha Pack",
+                  "expireAt": $futureSec,
+                  "configs": [
+                    "vless://11111111-1111-4111-8111-111111111111@1.2.3.4:443?security=tls#Alpha-1",
+                    "trojan://pass@5.6.7.8:443#Alpha-2"
+                  ]
+                },
+                {
+                  "id": "pack_beta",
+                  "name": "Beta Pack",
+                  "expireAt": $futureSec,
+                  "configs": [
+                    "vless://22222222-2222-4222-8222-222222222222@9.10.11.12:443?security=tls#Beta-1"
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        assertEquals(3, repo.syncVaultSubscriptions(json).getOrThrow().values.sum())
+        val before = repo.profiles.value.associate { profile ->
+            profile.id to (profile.source as ProfileSource.Sealed).zsxBase64
+        }
+
+        // Re-syncing the same pack must not re-import/re-seal anything. A fresh nonce would
+        // change every sealed payload, so equal payloads prove the cheap path was taken.
+        assertEquals(3, repo.syncVaultSubscriptions(json).getOrThrow().values.sum())
+        val after = repo.profiles.value.associate { profile ->
+            profile.id to (profile.source as ProfileSource.Sealed).zsxBase64
+        }
+        assertEquals(before, after)
+        assertEquals(2, repo.subscriptions.value.count { ConfigRepository.isVaultSubscription(it.id) })
+    }
+
+    @Test
     fun ensureDefaultSubscriptions_keeps_restored_catalog_and_purges_obsolete_ids() {
         val store = InMemoryKeyValueStore()
         val seed = ConfigRepository(store)

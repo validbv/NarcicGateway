@@ -496,17 +496,21 @@ fun ServersScreen(
 
     val servers = profiles
 
-    val chainCandidates = servers.filter {
-        !it.isLocked && it.rawPayload() != null && (!it.isCustom || it.isServerless) && !it.isManagedTunnel && !it.isProxyChain &&
-            !it.isSingBoxConfig
+    val chainCandidates = remember(servers) {
+        servers.filter {
+            !it.isLocked && it.rawPayload() != null && (!it.isCustom || it.isServerless) && !it.isManagedTunnel && !it.isProxyChain &&
+                !it.isSingBoxConfig
+        }
     }
 
-    val spoofCandidates = servers.filter {
-        !it.isLocked && it.rawPayload() != null && !it.isManagedTunnel && !it.isProxyChain &&
-            !it.isCrossChain && !it.isSniSpoof
+    val spoofCandidates = remember(servers) {
+        servers.filter {
+            !it.isLocked && it.rawPayload() != null && !it.isManagedTunnel && !it.isProxyChain &&
+                !it.isCrossChain && !it.isSniSpoof
+        }
     }
-    val crossCarriers = servers.filter { !it.isLocked && it.canCarryChain && !it.isCrossChain }
-    val crossExits = servers.filter { !it.isLocked && it.canDialThroughProxy && !it.isCrossChain }
+    val crossCarriers = remember(servers) { servers.filter { !it.isLocked && it.canCarryChain && !it.isCrossChain } }
+    val crossExits = remember(servers) { servers.filter { !it.isLocked && it.canDialThroughProxy && !it.isCrossChain } }
 
     val udpMismatchTemplate = stringResource(Res.string.crosschain_udp_unsupported)
     val crossPairError: (VpnProfile, VpnProfile) -> String? = { inner, outer ->
@@ -610,25 +614,29 @@ fun ServersScreen(
     }
 
     var serverSearchQuery by rememberSaveable { mutableStateOf("") }
-    val groupFiltered = when {
-        subscriptions.isEmpty() || (showAllGroup && groupIndex == 0) -> servers
-        groupIndex == 1 || (!showAllGroup && groupIndex == 0) -> servers.filter { it.subscriptionId.isEmpty() }
-        else -> subscriptions.getOrNull(groupIndex - 2)?.let { sub ->
-            servers.filter { it.subscriptionId == sub.id }
-        } ?: servers
+    val groupFiltered = remember(servers, subscriptions, groupIndex, showAllGroup) {
+        when {
+            subscriptions.isEmpty() || (showAllGroup && groupIndex == 0) -> servers
+            groupIndex == 1 || (!showAllGroup && groupIndex == 0) -> servers.filter { it.subscriptionId.isEmpty() }
+            else -> subscriptions.getOrNull(groupIndex - 2)?.let { sub ->
+                servers.filter { it.subscriptionId == sub.id }
+            } ?: servers
+        }
     }
     val trimmedQuery = serverSearchQuery.trim()
-    val filtered = if (!platform.isComputer && trimmedQuery.isNotEmpty()) {
-        groupFiltered.filter { p ->
-            p.name.contains(trimmedQuery, ignoreCase = true) ||
-                p.address.contains(trimmedQuery, ignoreCase = true) ||
-                p.protocol.contains(trimmedQuery, ignoreCase = true)
+    val filtered = remember(groupFiltered, trimmedQuery, platform.isComputer) {
+        if (!platform.isComputer && trimmedQuery.isNotEmpty()) {
+            groupFiltered.filter { p ->
+                p.name.contains(trimmedQuery, ignoreCase = true) ||
+                    p.address.contains(trimmedQuery, ignoreCase = true) ||
+                    p.protocol.contains(trimmedQuery, ignoreCase = true)
+            }
+        } else {
+            groupFiltered
         }
-    } else {
-        groupFiltered
     }
     // Stable partition keeps the requested order inside each half while lifting pins.
-    val shown = filtered.filter { it.pinned } + filtered.filterNot { it.pinned }
+    val shown = remember(filtered) { filtered.filter { it.pinned } + filtered.filterNot { it.pinned } }
 
     val headerCount = shown.size
 
