@@ -1,5 +1,6 @@
 package dev.valid7996.narcicgeteway.domain.windscribe
 
+import dev.valid7996.narcicgeteway.domain.config.CarrierChainSettings
 import dev.valid7996.narcicgeteway.domain.config.WindscribePreset
 import dev.valid7996.narcicgeteway.domain.config.WindscribeProtocol
 import dev.valid7996.narcicgeteway.platform.KeyValueStore
@@ -31,6 +32,7 @@ object WindscribeRuntime {
     private const val KEY_WG_CREDS = "ws_wg_creds"
     private const val KEY_OVPN_CREDS = "ws_ovpn_creds"
     private const val KEY_INSTALL_ID = "ws_install_id"
+    private const val KEY_CHAIN = "ws_carrier_chain_v1"
 
     data class AuthPromptRequest(
         val profileId: String,
@@ -66,6 +68,10 @@ object WindscribeRuntime {
 
     private val _preferredWgPort = MutableStateFlow(443)
     val preferredWgPort: StateFlow<Int> = _preferredWgPort.asStateFlow()
+
+    /** Cloudflare WARP carrier chained in front of this Windscribe exit. */
+    private val _chain = MutableStateFlow(CarrierChainSettings())
+    val chain: StateFlow<CarrierChainSettings> = _chain.asStateFlow()
 
     private val _apiRelayUrl = MutableStateFlow("")
     val apiRelayUrl: StateFlow<String> = _apiRelayUrl.asStateFlow()
@@ -117,6 +123,10 @@ object WindscribeRuntime {
             ?: WindscribePreset.IRAN_JUNK
         _useSplitTcp.value = false
         _preferredWgPort.value = keyValueStore.getInt(KEY_WG_PORT, 443).takeIf { it in 1..65535 } ?: 443
+        _chain.value = keyValueStore.getString(KEY_CHAIN)
+            ?.let { raw -> runCatching { json.decodeFromString(CarrierChainSettings.serializer(), raw) }.getOrNull() }
+            ?.normalized()
+            ?: CarrierChainSettings()
         _apiRelayUrl.value = keyValueStore.getString(KEY_API_RELAY).orEmpty()
         _workingRoute.value = keyValueStore.getString(KEY_WORKING_ROUTE).orEmpty()
 
@@ -248,6 +258,15 @@ object WindscribeRuntime {
         val valid = port.takeIf { it in 1..65535 } ?: 443
         _preferredWgPort.value = valid
         store?.putInt(KEY_WG_PORT, valid)
+    }
+
+    @Synchronized
+    fun setChain(settings: CarrierChainSettings) {
+        val clean = settings.normalized()
+        _chain.value = clean
+        runCatching { json.encodeToString(CarrierChainSettings.serializer(), clean) }.getOrNull()?.let {
+            store?.putString(KEY_CHAIN, it)
+        }
     }
 
     @Synchronized

@@ -48,6 +48,7 @@ import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime
 import dev.valid7996.narcicgeteway.domain.proton.ProtonTransportMode
+import dev.valid7996.narcicgeteway.ui.chain.CarrierChainCard
 import dev.valid7996.narcicgeteway.ui.engines.tactilePressClick
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
 import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
@@ -281,6 +282,26 @@ fun ProtonManagementPanel(
                     }
                 }
             }
+        }
+
+        // Cloudflare WARP carrier chained in front of the Proton exit. Desktop builds keep
+        // their existing direct path, so the toggle is only offered where it is wired.
+        if (!platform.isComputer) {
+            CarrierChainCard(
+                settings = settings.chain,
+                accent = PROTON_ACCENT,
+                cardColor = cardColor,
+                exitLabel = "Proton",
+                note = tr(
+                    en = "In chain mode Proton connects with Stealth TLS inside the carrier; direct UDP lanes are skipped.",
+                    fa = "در حالت زنجیره، پروتون با Stealth TLS از داخل حامل عبور می‌کند و مسیر مستقیم UDP استفاده نمی‌شود.",
+                    ar = "في وضع السلسلة يتصل Proton عبر Stealth TLS داخل الناقل، وتُتجاهل مسارات UDP المباشرة.",
+                    es = "En modo cadena, Proton conecta con Stealth TLS dentro del portador; se omiten las rutas UDP directas.",
+                    ru = "В режиме цепочки Proton подключается через Stealth TLS внутри носителя; прямые UDP-маршруты пропускаются.",
+                    zh = "链模式下 Proton 通过载体内的 Stealth TLS 连接，跳过直连 UDP 路径。",
+                ),
+                onChange = { next -> ProtonRuntime.updateSettings { it.copy(chain = next) } },
+            )
         }
 
         AnimatedVisibility(

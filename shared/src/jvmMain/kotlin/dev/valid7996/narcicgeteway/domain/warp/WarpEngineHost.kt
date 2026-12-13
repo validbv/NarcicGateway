@@ -268,7 +268,13 @@ object WarpEngineHost {
             ?: return@withContext Result.failure(IllegalStateException(MSG_MISSING_BINARY))
 
         val dir = workDir()
-        val effective = WarpRuntime.effectiveProfile(profileSettings)
+        // A chain carrier brings its own recipe and scan mode; only the WARP
+        // engine's ordinary profiles are completed from the global settings.
+        val effective = if (profileSettings.carrierOnly) {
+            profileSettings.validated()
+        } else {
+            WarpRuntime.effectiveProfile(profileSettings)
+        }
         val carrier = carrierClassProvider()
         val plan = effective.outerPlan(carrier)
         val remembered = WarpRuntime.rememberedOuter.value

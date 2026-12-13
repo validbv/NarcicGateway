@@ -66,13 +66,18 @@ class WarpController(
             )
             return false
         }
-        val profile = WarpRuntime.effectiveProfile(rawProfile)
+        val profile = if (rawProfile.carrierOnly) {
+            rawProfile.validated()
+        } else {
+            WarpRuntime.effectiveProfile(rawProfile)
+        }
         if (!WarpEngineHost.isBinaryAvailable()) {
             onStopped(WarpEngineHost.MSG_MISSING_BINARY)
             return false
         }
 
-        val chain = profile.isChainExit
+        // An engine-chain carrier is the outer hop, never the WARP -> Psiphon chain.
+        val chain = profile.isChainExit && !profile.carrierOnly
         val warpPort = if (chain) LocalPorts.WARP_CHAIN_SOCKS else LocalPorts.WARP_SOCKS
 
         watchJob?.cancel()

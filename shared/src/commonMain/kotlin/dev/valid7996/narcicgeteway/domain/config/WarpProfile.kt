@@ -31,6 +31,12 @@ data class WarpProfile(
     val h2LargeWindows: Boolean = true,
     val h2SocketTuning: Boolean = true,
     val h2SpeedPick: Boolean = true,
+    /**
+     * True only on the synthetic profile an engine chain starts as its carrier:
+     * the recipe and scan fields above then come from the chain UI instead of
+     * the WARP engine's saved settings, and the core never nests Psiphon.
+     */
+    val carrierOnly: Boolean = false,
 ) {
     fun validated(): WarpProfile = copy(
         linkRecipe = normalizeRecipe(linkRecipe),

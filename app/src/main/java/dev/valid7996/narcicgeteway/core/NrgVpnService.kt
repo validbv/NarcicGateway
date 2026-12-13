@@ -1123,7 +1123,7 @@ private var bentoCard: Boolean = false
         return tbPrepared.configJson
     }
 
-    private fun prepareProtonRuntimeConfig(configJson: String): String? {
+    private fun prepareProtonRuntimeConfig(configJson: String, carrierPort: Int? = null): String? {
         return try {
             val wrapper = JSONObject(configJson)
             val protonRaw = wrapper.getJSONObject("proton").toString()
@@ -1140,7 +1140,8 @@ private var bentoCard: Boolean = false
             val relay = dev.valid7996.narcicgeteway.domain.proton.ProtonStealthRelay(
                 proton = profile,
                 mode = dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.settings.value.transportMode,
-                socksProxyPort = null,
+                socksProxyPort = carrierPort,
+                carrierOnly = carrierPort != null,
                 protectUdp = { sock -> protect(sock) },
                 protectTcp = { sock -> protect(sock) },
             )
@@ -2290,6 +2291,7 @@ private var bentoCard: Boolean = false
 
     private fun engineAlive(k: String?, outer: Boolean): Boolean = when (k) {
         VpnManager.KIND_PSIPHON -> (if (outer) outerPsiphon else psiphon)?.isRunning == true
+        VpnManager.KIND_WARP -> warp?.isRunning == true
         VpnManager.KIND_DNS_TUNNEL -> (if (outer) outerDnsTunnel else dnsTunnel)?.isRunning == true
         VpnManager.KIND_MASTERDNS -> masterDns?.isRunning == true
         VpnManager.KIND_WHITEDNS -> whiteDns?.isRunning == true
@@ -2334,6 +2336,18 @@ private var bentoCard: Boolean = false
         onReady: (Int) -> Unit,
     ) {
         when (outerKind) {
+            VpnManager.KIND_WARP -> {
+                // Cloudflare WARP as the outer hop of an engine chain: it only needs to
+                // expose its SOCKS listener, the exit Xray/relay bridges the tun.
+                val c = WarpController(
+                    service = this,
+                    profileJson = config,
+                    onEstablished = { port -> onReady(if (port > 0) port else -1) },
+                    onStopped = { reason -> onTunnelFailed(reason) },
+                )
+                warp = c
+                if (!c.start()) onReady(-1)
+            }
             VpnManager.KIND_PSIPHON -> {
                 val bridged = java.util.concurrent.atomic.AtomicBoolean(false)
                 val c = PsiphonController(
@@ -2498,6 +2512,20 @@ private var bentoCard: Boolean = false
                 )
                 tor = c
                 if (!c.start()) stopEverything() else armTorBootstrapDeadline(bridged)
+            }
+            VpnManager.KIND_PROTON -> {
+                // Proton's WireGuard lives behind its local Stealth relay; starting it with
+                // the carrier port makes every TLS lane dial through the WARP SOCKS.
+                val prepared = prepareProtonRuntimeConfig(config, carrierPort) ?: return
+                if (!XrayController.start(prepared)) {
+                    VpnManager.onError(coreStartError()); stopEverything(); return
+                }
+                if (bridge(descriptor, LocalPorts.XRAY_SOCKS, tunMtu, pipeline = true)) {
+                    VpnManager.activeSocksPort = LocalPorts.XRAY_SOCKS
+                    finishConnected()
+                } else {
+                    stopEverything()
+                }
             }
             VpnManager.KIND_PSIPHON -> {
                 val patched = runCatching {

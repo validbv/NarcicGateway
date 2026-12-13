@@ -38,6 +38,8 @@ class ProtonStealthRelay(
     private val proton: ProtonProfile,
     private val mode: ProtonTransportMode = proton.transportMode,
     private val socksProxyPort: Int? = null,
+    /** Chain mode: the SOCKS carrier is the only allowed way out. */
+    private val carrierOnly: Boolean = false,
     private val protectUdp: ((DatagramSocket) -> Boolean)? = null,
     private val protectTcp: ((Socket) -> Boolean)? = null,
 ) : ProtonRelayHandle {
@@ -181,15 +183,23 @@ class ProtonStealthRelay(
         racers.clear()
 
         val targets = buildList {
-            if (mode != ProtonTransportMode.UDP_WIREGUARD) {
-                proton.entryIpv6?.takeIf { it.isNotBlank() }?.let { v6 -> add("stealth-v6" to { openTls(v6, "stealth-v6", socksPort = null) }) }
-                add("stealth-v4" to { openTls(proton.entryIp, "stealth-v4", socksPort = null) })
-                if (socksProxyPort != null) {
-                    add("stealth-proxy" to { openTls(proton.entryIp, "stealth-proxy", socksPort = socksProxyPort) })
+            if (carrierOnly) {
+                // Chained mode: the carrier is the only way out. Direct lanes would leak
+                // around the chain, so they are not started at all.
+                socksProxyPort?.let { proxy ->
+                    add("stealth-proxy" to { openTls(proton.entryIp, "stealth-proxy", socksPort = proxy) })
                 }
-            }
-            if (mode != ProtonTransportMode.STEALTH_TLS) {
-                add("udp-v4" to { openUdp(proton.entryIp, proton.wgPort, "udp-v4") })
+            } else {
+                if (mode != ProtonTransportMode.UDP_WIREGUARD) {
+                    proton.entryIpv6?.takeIf { it.isNotBlank() }?.let { v6 -> add("stealth-v6" to { openTls(v6, "stealth-v6", socksPort = null) }) }
+                    add("stealth-v4" to { openTls(proton.entryIp, "stealth-v4", socksPort = null) })
+                    if (socksProxyPort != null) {
+                        add("stealth-proxy" to { openTls(proton.entryIp, "stealth-proxy", socksPort = socksProxyPort) })
+                    }
+                }
+                if (mode != ProtonTransportMode.STEALTH_TLS) {
+                    add("udp-v4" to { openUdp(proton.entryIp, proton.wgPort, "udp-v4") })
+                }
             }
         }
 

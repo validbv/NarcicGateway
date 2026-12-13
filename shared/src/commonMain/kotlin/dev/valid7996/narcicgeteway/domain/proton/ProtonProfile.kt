@@ -1,5 +1,6 @@
 package dev.valid7996.narcicgeteway.domain.proton
 
+import dev.valid7996.narcicgeteway.domain.config.CarrierChainSettings
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -79,4 +80,6 @@ data class ProtonSettings(
     val ipv6ByIpv4: Map<String, String> = emptyMap(),
     val signedInLabel: String? = null,
     val lastSyncedAt: Long = 0L,
+    /** Cloudflare WARP carrier chained in front of this Proton exit. */
+    val chain: CarrierChainSettings = CarrierChainSettings(),
 )

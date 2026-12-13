@@ -65,6 +65,7 @@ import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeAccount
 import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers
 import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeLoginChallenge
 import dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime
+import dev.valid7996.narcicgeteway.ui.chain.CarrierChainCard
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
 import kotlinx.coroutines.launch
 
@@ -93,6 +94,7 @@ fun WindscribeManagementPanel(
     val useTweaks by WindscribeRuntime.useProtocolTweaks.collectAsStateWithLifecycle()
     val preset by WindscribeRuntime.preset.collectAsStateWithLifecycle()
     val preferredWgPort by WindscribeRuntime.preferredWgPort.collectAsStateWithLifecycle()
+    val chain by WindscribeRuntime.chain.collectAsStateWithLifecycle()
     val portMap by WindscribeRuntime.portMap.collectAsStateWithLifecycle()
     val storedRelay by WindscribeRuntime.apiRelayUrl.collectAsStateWithLifecycle()
     val busy by WindscribeRuntime.busy.collectAsStateWithLifecycle()
@@ -730,6 +732,26 @@ fun WindscribeManagementPanel(
                 }
             }
         }
+    }
+
+    // Cloudflare WARP carrier chained in front of the Windscribe exit. Desktop builds keep
+    // their existing direct path, so the toggle is only offered where it is wired.
+    if (!platform.isComputer) {
+        CarrierChainCard(
+            settings = chain,
+            accent = WINDSCRIBE_ACCENT,
+            cardColor = cardColor,
+            exitLabel = "Windscribe",
+            note = tr(
+                en = "In chain mode Windscribe WireGuard runs inside the carrier; Tor and Psiphon are not used.",
+                fa = "در حالت زنجیره، WireGuard وایندسکرایب داخل حامل اجرا می‌شود؛ تور و سایفون استفاده نمی‌شوند.",
+                ar = "في وضع السلسلة يعمل WireGuard داخل الناقل؛ لا يُستخدم Tor أو Psiphon.",
+                es = "En modo cadena, WireGuard de Windscribe va dentro del portador; no se usa Tor ni Psiphon.",
+                ru = "В режиме цепочки WireGuard Windscribe работает внутри носителя; Tor и Psiphon не используются.",
+                zh = "链模式下 Windscribe 的 WireGuard 在载体内部运行；不使用 Tor 或 Psiphon。",
+            ),
+            onChange = { next -> WindscribeRuntime.setChain(next) },
+        )
     }
 
     // Fallback manual .conf / wireguard:// import card (matches Blackdey WindscribePage)

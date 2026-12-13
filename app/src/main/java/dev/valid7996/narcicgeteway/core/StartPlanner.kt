@@ -144,6 +144,10 @@ class StartPlanner(context: Context) {
                 return Plan.Failure(dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.MSG_MISSING_BINARY)
             }
         }
+        val carrierChain = carrierChainFor(effective)
+        if (carrierChain != null && !WarpSupport.isBinaryAvailable(appContext)) {
+            return Plan.Failure(dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.MSG_MISSING_BINARY)
+        }
         effective.goleNargesSettings()?.let {
             if (!GoleNargesSupport.isBinaryAvailable(appContext)) {
                 return Plan.Failure(
@@ -161,10 +165,13 @@ class StartPlanner(context: Context) {
         effective.mhrvRelaySettings()?.let {
             if (!it.isValid) return Plan.Failure(appContext.getString(R.string.mhrv_missing_creds))
         }
-        val kind = engineKindOf(effective)
+        val kind = if (carrierChain != null) VpnManager.KIND_CROSS_CHAIN else engineKindOf(effective)
         val configJson = try {
-            if (kind == VpnManager.KIND_CROSS_CHAIN) buildCrossChainWrapper(effective)
-            else engineConfigOf(effective, resolveServers = kind == VpnManager.KIND_XRAY)
+            when {
+                carrierChain != null -> buildEngineChainWrapper(effective, carrierChain)
+                kind == VpnManager.KIND_CROSS_CHAIN -> buildCrossChainWrapper(effective)
+                else -> engineConfigOf(effective, resolveServers = kind == VpnManager.KIND_XRAY)
+            }
         } catch (e: Exception) {
             return Plan.Failure(messageFor(e))
         }
@@ -482,6 +489,43 @@ class StartPlanner(context: Context) {
 
             put("outer", engineConfigOf(outer, carrier = true))
         }.toString()
+    }
+
+    /**
+     * Chain selected in the Proton / Windscribe engine panel: Cloudflare WARP is the
+     * outer hop and the engine itself is the exit. The WARP profile carries
+     * [dev.valid7996.narcicgeteway.domain.config.CarrierChainSettings]'s recipe so the
+     * panel choices win over the WARP engine's saved settings.
+     */
+    private fun buildEngineChainWrapper(
+        profile: VpnProfile,
+        chain: dev.valid7996.narcicgeteway.domain.config.CarrierChainSettings,
+    ): String {
+        val outer = chain.toWarpProfile()
+        return org.json.JSONObject().apply {
+            put("innerKind", engineKindOf(profile))
+            put("inner", engineConfigOf(profile))
+            put("outerKind", VpnManager.KIND_WARP)
+            put(
+                "outer",
+                kotlinx.serialization.json.Json.encodeToString(
+                    dev.valid7996.narcicgeteway.domain.config.WarpProfile.serializer(),
+                    outer,
+                ),
+            )
+        }.toString()
+    }
+
+    /** The engine-panel chain that applies to this profile, if its toggle is on. */
+    private fun carrierChainFor(profile: VpnProfile): dev.valid7996.narcicgeteway.domain.config.CarrierChainSettings? {
+        val settings = when {
+            profile.protonSettings() != null ->
+                dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.settings.value.chain
+            profile.windscribeSettings() != null ->
+                dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.chain.value
+            else -> return null
+        }
+        return settings.normalized().takeIf { it.enabled }
     }
 
     fun engineFront(enginePort: Int, onion: Boolean = false): String {
