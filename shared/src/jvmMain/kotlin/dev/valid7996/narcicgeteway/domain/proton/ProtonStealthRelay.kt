@@ -241,7 +241,7 @@ class ProtonStealthRelay(
         return try {
             val sni = randomSni()
             val sock = if (socksPort != null) {
-                Socket(Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved("127.0.0.1", socksPort)))
+                Socket(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort)))
             } else {
                 Socket()
             }
@@ -262,8 +262,10 @@ class ProtonStealthRelay(
             ssl.startHandshake()
             ssl.soTimeout = 0
             Thread.sleep(100)
+            LogBus.append("I/ProtonStealth $id connected (socks=${socksPort ?: "direct"})")
             TlsLane(id, ssl, ssl.inputStream, ssl.outputStream)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            LogBus.append("W/ProtonStealth $id failed: ${e.javaClass.simpleName}: ${e.message}")
             runCatching { raw?.close() }
             null
         } finally {

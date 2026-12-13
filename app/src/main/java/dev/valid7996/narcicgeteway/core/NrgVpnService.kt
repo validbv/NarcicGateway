@@ -1147,6 +1147,8 @@ private var bentoCard: Boolean = false
             )
             protonRelay = relay
             val sentinel = "127.0.0.1:${StartPlanner.PROTON_RELAY_SENTINEL_PORT}"
+            val replaced = xrayRaw.contains(sentinel)
+            Log.i(TAG, "Proton relay udp=${relay.localUdpPort} carrier=${carrierPort ?: "direct"} sentinelReplaced=$replaced")
             xrayRaw.replace(sentinel, "127.0.0.1:${relay.localUdpPort}")
         } catch (e: Exception) {
             Log.e(TAG, "Proton Stealth relay startup failed", e)
@@ -2324,6 +2326,11 @@ private var bentoCard: Boolean = false
                 stopEverything()
             } else {
                 Log.i(TAG, "cross chain: carrier up on $carrierPort")
+                scope.launch {
+                    val ok = TunnelReadiness.verifyAny(carrierPort, 5_000)
+                    Log.i(TAG, "cross chain: carrier data probe ${if (ok) "ok" else "FAILED"} on $carrierPort")
+                    LogBus.append("I/cross chain: carrier data probe ${if (ok) "ok" else "FAILED"} on $carrierPort")
+                }
                 startCrossInner(innerKind, innerConfig, carrierPort, descriptor, tunMtu, settings)
             }
         }
