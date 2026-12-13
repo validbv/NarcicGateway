@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -489,30 +490,38 @@ fun WarpManagementPanel(
                         OutlinedTextField(
                             value = settings.masqueSni,
                             onValueChange = { raw ->
-                                // The core reads this value once per process, so it only needs to be
-                                // sanitised here; validated() normalises it again before the start JSON.
                                 update { it.copy(masqueSni = raw) }
                             },
                             label = { Text(sniTitle) },
                             placeholder = {
-                                Text(WarpProfile.DEFAULT_MASQUE_SNI)
+                                Text(WarpProfile.MASQUE_SNI_SUGGESTIONS.first())
                             },
-                            singleLine = true,
+                            singleLine = false,
+                            minLines = 2,
+                            maxLines = 5,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text(
                             text = tr(
-                                "Defaults to chatgpt.com. www.cloudflare.com is filtered on IPv4; IPv6 works with any SNI.",
-                                "پیش‌فرض chatgpt.com است. www.cloudflare.com روی IPv4 بسته شده؛ IPv6 با هر SNI کار می‌کند.",
-                                "الافتراضي chatgpt.com. www.cloudflare.com محجوب على IPv4؛ IPv6 يعمل مع أي SNI.",
-                                "Por defecto chatgpt.com. www.cloudflare.com está bloqueado en IPv4; IPv6 funciona con cualquier SNI.",
-                                "По умолчанию chatgpt.com. www.cloudflare.com закрыт на IPv4; в IPv6 работает любой SNI.",
-                                "默认 chatgpt.com。www.cloudflare.com 在 IPv4 上已被封锁；IPv6 下任意 SNI 均可。",
+                                "One host per line (or comma-separated). The core tries each name until one completes the MASQUE tunnel.",
+                                "هر دامنه در یک خط (یا با کاما جدا شده). هسته هر نام را امتحان می‌کند تا یکی تونل MASQUE را کامل کند.",
+                                "مضيف واحد في كل سطر (أو مفصول بفواصل). يجرب النواة كل اسم حتى يكتمل نفق MASQUE.",
+                                "Un host por línea (o separados por comas). El núcleo prueba cada nombre hasta completar el túnel MASQUE.",
+                                "По одному хосту в строке (или через запятую). Ядро пробует каждое имя, пока туннель MASQUE не поднимется.",
+                                "每行一个主机（或用逗号分隔）。核心会逐个尝试，直到 MASQUE 隧道建立。",
                             ),
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { update { it.copy(masqueSni = WarpProfile.DEFAULT_MASQUE_SNI) } },
+                            ) {
+                                Text(tr("All", "همه", "الكل", "Todos", "Все", "全部"), fontSize = 12.sp)
+                            }
                             WarpProfile.MASQUE_SNI_SUGGESTIONS.forEach { suggestion ->
                                 OutlinedButton(onClick = { update { it.copy(masqueSni = suggestion) } }) {
                                     Text(suggestion, fontSize = 12.sp)

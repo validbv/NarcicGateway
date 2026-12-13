@@ -21,9 +21,10 @@ data class WarpProfile(
     val h2Fingerprint: String = H2_FP_DEFAULT,
     val masqueIpVersion: String = MASQUE_IP_AUTO,
     /**
-     * Server name the MASQUE ClientHello carries. Empty keeps the built-in
-     * `www.cloudflare.com`; a carrier that started dropping that name accepts
-     * a white one such as `chatgpt.com` instead.
+     * Server names the MASQUE ClientHello may carry, one per line. The core tries
+     * them in order until one completes the tunnel; `chatgpt.com` is still the
+     * core's built-in default, but Iran blocks white names one by one, so a fresh
+     * profile starts with the full fallback list.
      */
     val masqueSni: String = DEFAULT_MASQUE_SNI,
     val optimizedMode: Boolean = true,
@@ -50,7 +51,7 @@ data class WarpProfile(
         h2FragmentMode = normalizeH2Fragment(h2FragmentMode),
         h2Fingerprint = normalizeH2Fingerprint(h2Fingerprint),
         masqueIpVersion = normalizeIpVersion(masqueIpVersion),
-        masqueSni = normalizeMasqueSni(masqueSni),
+        masqueSni = normalizedMasqueSniList(masqueSni),
     )
 
     val isChainExit: Boolean
@@ -209,20 +210,47 @@ data class WarpProfile(
         const val MASQUE_IP_AUTO = "auto"
         val MASQUE_IP_VERSIONS = setOf(MASQUE_IP_AUTO, "v4", "v6", "both")
 
-        /** Names that still answered after `www.cloudflare.com` was filtered (2026-12). */
-        val MASQUE_SNI_SUGGESTIONS = listOf("chatgpt.com", "cloudflareaccess.com")
-
         /**
-         * Default ClientHello name. Cloudflare filtered `www.cloudflare.com` on IPv4
-         * (2026-12) while `chatgpt.com` still completed both handshakes, so it ships
-         * as the built-in name instead of an override.
+         * Names used for the MASQUE ClientHello. The first working one wins; Iran filters
+         * different hosts at different times, so the core is retried with the next name
+         * instead of failing the whole carrier on one blocked domain.
          */
-        const val DEFAULT_MASQUE_SNI = "chatgpt.com"
+        val MASQUE_SNI_SUGGESTIONS = listOf(
+            "tgju.org",
+            "grok.com",
+            "hcaptcha.com",
+            "github.com",
+            "sciencedirect.com",
+            "elsevier.com",
+            "researchgate.net",
+            "hyundai.com",
+            "verizon.com",
+            "scopus.com",
+            "sourceforge.net",
+            "speedtest.net",
+            "npmjs.com",
+            "tandfonline.com",
+            "speedtest.org",
+            "qaraati.ir",
+            "iranva.ir",
+            "yahoo.com",
+        )
+
+        /** The core's built-in name; setting it explicitly would disable its endpoint pinning. */
+        const val CORE_DEFAULT_MASQUE_SNI = "chatgpt.com"
 
         /**
-         * A bare host name, lowercase, or empty for the built-in name. The MASQUE
-         * edge answers a different certificate per SNI, so anything that is not a
-         * plausible host name would only break the handshake.
+         * Default ClientHello list. Empty/old `chatgpt.com` settings are migrated to this
+         * list by [validated], so existing profiles also get the fallback behaviour.
+         */
+        val DEFAULT_MASQUE_SNI: String = MASQUE_SNI_SUGGESTIONS.joinToString("\n")
+
+        private const val MAX_MASQUE_SNIS = 64
+
+        /**
+         * A bare host name, lowercase, or empty. The MASQUE edge answers a different
+         * certificate per SNI, so anything that is not a plausible host name would only
+         * break the handshake.
          */
         fun normalizeMasqueSni(raw: String?): String {
             val host = raw?.trim()?.trimEnd('.')?.lowercase().orEmpty()
@@ -230,6 +258,27 @@ data class WarpProfile(
                 '.' in host &&
                 host.all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' || it == '_' }
             return if (valid) host else ""
+        }
+
+        /** Every valid name in a comma/newline/semicolon-separated SNI list. */
+        fun masqueSniCandidates(raw: String?): List<String> =
+            raw.orEmpty()
+                .split(',', '\n', ';', ' ')
+                .asSequence()
+                .map { normalizeMasqueSni(it) }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .take(MAX_MASQUE_SNIS)
+                .toList()
+
+        /** Canonical storage form: one host per line, invalid entries removed. */
+        fun normalizeMasqueSniList(raw: String?): String =
+            masqueSniCandidates(raw).joinToString("\n")
+
+        /** A blank list, or the old built-in name, becomes the full fallback list. */
+        fun normalizedMasqueSniList(raw: String?): String {
+            val list = normalizeMasqueSniList(raw)
+            return if (list.isEmpty() || list == CORE_DEFAULT_MASQUE_SNI) DEFAULT_MASQUE_SNI else list
         }
 
         fun normalizeRecipe(raw: String?): String =

@@ -441,7 +441,9 @@ fun ServersScreen(
         allProfiles.filterNot { dev.valid7996.narcicgeteway.data.config.ConfigRepository.isEngineProfile(it) }
     }
     val subscriptions = remember(allSubscriptions) {
-        allSubscriptions.filterNot { dev.valid7996.narcicgeteway.data.config.ConfigRepository.isEngineSubscription(it.id) }
+        allSubscriptions
+            .filterNot { dev.valid7996.narcicgeteway.data.config.ConfigRepository.isEngineSubscription(it.id) }
+            .distinctBy { it.id }
     }
     val activeId by repository.activeId.collectAsStateWithLifecycle()
 
@@ -636,7 +638,9 @@ fun ServersScreen(
         }
     }
     // Stable partition keeps the requested order inside each half while lifting pins.
-    val shown = remember(filtered) { filtered.filter { it.pinned } + filtered.filterNot { it.pinned } }
+    val shown = remember(filtered) {
+        (filtered.filter { it.pinned } + filtered.filterNot { it.pinned }).distinctBy { it.id }
+    }
 
     val headerCount = shown.size
 
@@ -660,7 +664,7 @@ fun ServersScreen(
 
     var moveSelectionTo by remember { mutableStateOf(false) }
     var confirmDeleteSelection by remember { mutableStateOf(false) }
-    val shownIds = shown.map { it.id }
+    val shownIds = remember(shown) { shown.map { it.id } }
 
     androidx.compose.runtime.LaunchedEffect(shownIds) {
         if (selecting) selected = selected.intersect(shownIds.toSet())
@@ -1701,6 +1705,8 @@ fun ServersScreen(
                         order = order.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
                     }
                 }
+                val reorderEnabled = shown.size <= 1000
+                val gridOrder = if (reorderEnabled) order else shown
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(mobileColumns),
@@ -1728,17 +1734,28 @@ fun ServersScreen(
                             )
                         }
                     }
-                    gridItemsIndexed(order, key = { _, p -> p.id }) { _, profile ->
-                        ReorderableItem(reorderState, key = profile.id) {
-                            Box(
-                                Modifier
-                                    .then(if (mobileColumns > 1) Modifier.fillMaxHeight() else Modifier)
-                                    .then(
-                                        if (selecting) Modifier
-                                        else Modifier.longPressDraggableHandle(
-                                            onDragStopped = { repository.reorder(order.map { it.id }) },
+                    gridItemsIndexed(gridOrder, key = { _, p -> p.id }) { _, profile ->
+                        if (reorderEnabled) {
+                            ReorderableItem(reorderState, key = profile.id) {
+                                Box(
+                                    Modifier
+                                        .then(if (mobileColumns > 1) Modifier.fillMaxHeight() else Modifier)
+                                        .then(
+                                            if (selecting) Modifier
+                                            else Modifier.longPressDraggableHandle(
+                                                onDragStopped = { repository.reorder(order.map { it.id }) },
+                                            ),
                                         ),
-                                    ),
+                                ) {
+                                    card(profile)
+                                }
+                            }
+                        } else {
+                            // Very large vaults (thousands of servers): the drag/reorder
+                            // wrapper is not worth the per-item bookkeeping and used to
+                            // make opening the screen crawl. The plain lazy grid is stable.
+                            Box(
+                                Modifier.then(if (mobileColumns > 1) Modifier.fillMaxHeight() else Modifier),
                             ) {
                                 card(profile)
                             }

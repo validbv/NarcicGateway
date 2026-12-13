@@ -19,8 +19,8 @@ data class CarrierChainSettings(
     val scan: String = WarpProfile.SCAN_BALANCED,
     /** MASQUE IP family; WireGuard recipes carry their own family. */
     val ipVersion: String = WarpProfile.MASQUE_IP_AUTO,
-    /** Empty keeps the core's built-in MASQUE ClientHello name. */
-    val masqueSni: String = "",
+    /** MASQUE ClientHello fallbacks; the engine tries each line until one connects. */
+    val masqueSni: String = WarpProfile.DEFAULT_MASQUE_SNI,
     val optimized: Boolean = true,
 ) {
     fun normalized(): CarrierChainSettings = copy(
@@ -29,7 +29,7 @@ data class CarrierChainSettings(
         warpMethod = normalizeWarpMethod(warpMethod),
         scan = WarpProfile.normalizeScanMode(scan),
         ipVersion = WarpProfile.normalizeIpVersion(ipVersion),
-        masqueSni = WarpProfile.normalizeMasqueSni(masqueSni),
+        masqueSni = WarpProfile.normalizedMasqueSniList(masqueSni),
     )
 
     val isMasque: Boolean get() = normalizeCarrier(carrier) == CARRIER_MASQUE

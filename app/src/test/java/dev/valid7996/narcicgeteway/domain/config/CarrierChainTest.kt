@@ -110,7 +110,7 @@ class CarrierChainTest {
         assertEquals(CarrierChainSettings.WARP_DUAL, clean.warpMethod)
         assertEquals(WarpProfile.SCAN_BALANCED, clean.scan)
         assertEquals(WarpProfile.MASQUE_IP_AUTO, clean.ipVersion)
-        assertEquals("", clean.masqueSni)
+        assertEquals(WarpProfile.DEFAULT_MASQUE_SNI, clean.masqueSni)
     }
 
     @Test

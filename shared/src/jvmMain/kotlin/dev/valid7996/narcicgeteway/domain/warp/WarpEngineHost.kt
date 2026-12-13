@@ -315,20 +315,42 @@ object WarpEngineHost {
             "Cloudflare WARP не подключился",
             "Cloudflare WARP 无法连接",
         )
-        for ((idx, protocol) in ladder.withIndex()) {
+        val attempts = buildList<Pair<String, String?>> {
+            ladder.forEach { protocol ->
+                if (protocol == WarpProfile.PROTO_MASQUE) {
+                    val snis = WarpProfile.masqueSniCandidates(effective.masqueSni)
+                    if (snis.isEmpty()) {
+                        add(protocol to null)
+                    } else {
+                        snis.forEach { sni -> add(protocol to sni) }
+                    }
+                } else {
+                    add(protocol to null)
+                }
+            }
+        }
+        val masqueAttempts = attempts.count { it.first == WarpProfile.PROTO_MASQUE && it.second != null }
+        for ((idx, attempt) in attempts.withIndex()) {
+            val protocol = attempt.first
+            val sni = attempt.second
             if (stopSignal()) {
                 return@withContext Result.failure(CancellationException("cancelled"))
             }
             val label = WarpProfile.outerLabel(protocol)
+            val sniSuffix = if (protocol == WarpProfile.PROTO_MASQUE && sni != null && masqueAttempts > 1) {
+                " SNI $sni"
+            } else {
+                ""
+            }
             val transport = if (protocol == WarpProfile.PROTO_MASQUE) plan.masqueTransport else ""
             WarpRuntime.setStatusDetail(
                 trRuntime(
-                    "Attempt ${idx + 1}/${ladder.size}: connecting $label…",
-                    "تلاش ${idx + 1}/${ladder.size}: اتصال $label…",
-                    "المحاولة ${idx + 1}/${ladder.size}: اتصال $label…",
-                    "Intento ${idx + 1}/${ladder.size}: conectando $label…",
-                    "Попытка ${idx + 1}/${ladder.size}: подключение $label…",
-                    "尝试 ${idx + 1}/${ladder.size}: 正在连接 $label…",
+                    "Attempt ${idx + 1}/${attempts.size}: connecting $label$sniSuffix…",
+                    "تلاش ${idx + 1}/${attempts.size}: اتصال $label$sniSuffix…",
+                    "المحاولة ${idx + 1}/${attempts.size}: اتصال $label$sniSuffix…",
+                    "Intento ${idx + 1}/${attempts.size}: conectando $label$sniSuffix…",
+                    "Попытка ${idx + 1}/${attempts.size}: подключение $label$sniSuffix…",
+                    "尝试 ${idx + 1}/${attempts.size}: 正在连接 $label$sniSuffix…",
                 ),
             )
 
@@ -346,7 +368,9 @@ object WarpEngineHost {
                 .directory(dir)
                 .redirectErrorStream(true)
             envProvider().forEach { (k, v) -> pb.environment()[k] = v }
-            applyMasqueSniEnv(pb, effective)
+            if (protocol == WarpProfile.PROTO_MASQUE) {
+                applyMasqueSniEnv(pb, effective, sni)
+            }
 
             val process = pb.start()
             val session = RunningSession(process, socksPort, protocol, transport, cfgFile)
@@ -372,7 +396,12 @@ object WarpEngineHost {
                 start()
             }
 
-            val budgetMs = WarpProfile.outerBudgetMs(protocol, effective.scanMode)
+            val baseBudget = WarpProfile.outerBudgetMs(protocol, effective.scanMode)
+            val budgetMs = if (protocol == WarpProfile.PROTO_MASQUE && sni != null && masqueAttempts > 1) {
+                (baseBudget / masqueAttempts).coerceIn(12_000L, 20_000L)
+            } else {
+                baseBudget
+            }
             val deadline = System.currentTimeMillis() + budgetMs
             var connected = false
             while (System.currentTimeMillis() < deadline && !stopSignal()) {
@@ -405,7 +434,7 @@ object WarpEngineHost {
                 recentLines.lastOrNull { !it.startsWith("NRG_EVENT:") }
             }
             if (!tail.isNullOrBlank()) {
-                lastError = "$label: $tail"
+                lastError = "$label${if (sni != null) " ($sni)" else ""}: $tail"
             }
         }
 
@@ -438,11 +467,15 @@ object WarpEngineHost {
      * The core reads the MASQUE SNI from `AETHER_MASQUE_SNI`; it is a process
      * environment variable, so it has to be set on the child, not in the JSON.
      */
-    private fun applyMasqueSniEnv(builder: ProcessBuilder, profile: WarpProfile) {
-        val sni = WarpProfile.normalizeMasqueSni(profile.masqueSni)
-        // The core's built-in name is chatgpt.com; only a different name is an override,
-        // which is what keeps certificate pinning on the default path.
-        if (sni.isNotEmpty() && sni != WarpProfile.DEFAULT_MASQUE_SNI) {
+    private fun applyMasqueSniEnv(
+        builder: ProcessBuilder,
+        profile: WarpProfile,
+        override: String? = null,
+    ) {
+        val sni = WarpProfile.normalizeMasqueSni(override ?: profile.masqueSni)
+        // The core's built-in name is chatgpt.com; skip the override for it so its
+        // endpoint pinning stays enabled.
+        if (sni.isNotEmpty() && sni != WarpProfile.CORE_DEFAULT_MASQUE_SNI) {
             builder.environment()["AETHER_MASQUE_SNI"] = sni
         }
     }

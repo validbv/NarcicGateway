@@ -203,24 +203,29 @@ fun CarrierChainCard(
                         label = {
                             Text(
                                 tr(
-                                    en = "MASQUE SNI (empty = built-in)",
-                                    fa = "SNI در MASQUE (خالی = پیش‌فرض)",
-                                    ar = "SNI لـ MASQUE (فارغ = الافتراضي)",
-                                    es = "SNI MASQUE (vacío = predeterminado)",
-                                    ru = "SNI MASQUE (пусто = по умолчанию)",
-                                    zh = "MASQUE SNI（留空为默认）",
+                                    en = "MASQUE SNI list (one per line)",
+                                    fa = "لیست SNI در MASQUE (هر خط یکی)",
+                                    ar = "قائمة SNI لـ MASQUE (واحد في كل سطر)",
+                                    es = "Lista SNI MASQUE (uno por línea)",
+                                    ru = "Список SNI MASQUE (по одному в строке)",
+                                    zh = "MASQUE SNI 列表（每行一个）",
                                 ),
                                 fontSize = 11.5.sp,
                             )
                         },
-                        placeholder = { Text(WarpProfile.DEFAULT_MASQUE_SNI, fontSize = 12.sp) },
-                        singleLine = true,
+                        placeholder = { Text(WarpProfile.MASQUE_SNI_SUGGESTIONS.first(), fontSize = 12.sp) },
+                        singleLine = false,
+                        minLines = 2,
+                        maxLines = 5,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        OutlinedButton(onClick = { onChange(clean.copy(masqueSni = WarpProfile.DEFAULT_MASQUE_SNI)) }) {
+                            Text(tr("All", "همه", "الكل", "Todos", "Все", "全部"), fontSize = 11.5.sp)
+                        }
                         WarpProfile.MASQUE_SNI_SUGGESTIONS.forEach { suggestion ->
                             OutlinedButton(onClick = { onChange(clean.copy(masqueSni = suggestion)) }) {
                                 Text(suggestion, fontSize = 11.5.sp)

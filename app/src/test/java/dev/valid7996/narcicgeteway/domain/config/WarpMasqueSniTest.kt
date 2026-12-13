@@ -38,18 +38,32 @@ class WarpMasqueSniTest {
     }
 
     @Test
-    fun theProfileKeepsTheNameThroughValidation() {
-        val profile = WarpProfile(masqueSni = "ChatGPT.com").validated()
-        assertEquals("chatgpt.com", profile.masqueSni)
-        assertTrue(
-            WarpProfile.MASQUE_SNI_SUGGESTIONS.contains("chatgpt.com"),
+    fun aListOfNamesIsNormalizedAndDeduplicated() {
+        val raw = "  TGJU.org, grok.com\nnot a host\nhttps://github.com\nGitHub.com, yahoo.com "
+        assertEquals(
+            listOf("tgju.org", "grok.com", "github.com", "yahoo.com"),
+            WarpProfile.masqueSniCandidates(raw),
+        )
+        assertEquals(
+            "tgju.org\ngrok.com\ngithub.com\nyahoo.com",
+            WarpProfile.normalizeMasqueSniList(raw),
         )
     }
 
     @Test
-    fun theDefaultProfileUsesTheWhiteNameThatStillAnswers() {
-        // www.cloudflare.com is filtered on IPv4, so a fresh profile must not ask for it.
-        assertEquals("chatgpt.com", WarpProfile.DEFAULT_MASQUE_SNI)
-        assertEquals("chatgpt.com", WarpProfile().masqueSni)
+    fun theProfileKeepsTheOldNameAsTheFullFallbackList() {
+        val profile = WarpProfile(masqueSni = "ChatGPT.com").validated()
+        assertEquals(WarpProfile.DEFAULT_MASQUE_SNI, profile.masqueSni)
+        assertTrue(WarpProfile.MASQUE_SNI_SUGGESTIONS.contains("tgju.org"))
+    }
+
+    @Test
+    fun theDefaultProfileUsesTheFullFallbackList() {
+        assertEquals(
+            WarpProfile.MASQUE_SNI_SUGGESTIONS.joinToString("\n"),
+            WarpProfile.DEFAULT_MASQUE_SNI,
+        )
+        assertEquals(WarpProfile.DEFAULT_MASQUE_SNI, WarpProfile().masqueSni)
+        assertTrue(WarpProfile.MASQUE_SNI_SUGGESTIONS.size >= 10)
     }
 }
