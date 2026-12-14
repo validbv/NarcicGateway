@@ -131,6 +131,9 @@ import dev.valid7996.narcicgeteway.ui.platform.mouseDragScroll
 import dev.valid7996.narcicgeteway.ui.settings.IpScannerSheet
 import dev.valid7996.narcicgeteway.ui.settings.TelegramProxySheet
 
+private const val SERVERS_INITIAL_WINDOW = 240
+private const val SERVERS_WINDOW_STEP = 240
+
 @Composable
 fun ServersScreen(
     repository: ConfigRepository,
@@ -641,6 +644,18 @@ fun ServersScreen(
     val shown = remember(filtered) {
         (filtered.filter { it.pinned } + filtered.filterNot { it.pinned }).distinctBy { it.id }
     }
+
+    // A vault can hold thousands of configs. Composing/dragging all of them on the
+    // UI thread causes the 10–15s freezes (and ANR) seen on device. Keep a small
+    // window and append another window from the list footer as the user scrolls.
+    var visibleLimit by rememberSaveable(trimmedQuery, groupIndex, showAllGroup) {
+        mutableIntStateOf(SERVERS_INITIAL_WINDOW)
+    }
+    val windowSize = minOf(visibleLimit, shown.size)
+    val visibleShown = remember(shown, windowSize) {
+        if (windowSize >= shown.size) shown else shown.take(windowSize)
+    }
+    val hasMoreServers = visibleShown.size < shown.size
 
     val headerCount = shown.size
 
@@ -1706,11 +1721,11 @@ fun ServersScreen(
                     }
                 }
                 val reorderEnabled = shown.size <= 1000
-                val gridOrder = if (reorderEnabled) order else shown
+                val gridOrder = if (reorderEnabled) order.take(visibleShown.size) else visibleShown
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(mobileColumns),
-                    modifier = Modifier.fillMaxSize().then(groupSwipe),
+                    modifier = Modifier.weight(1f).fillMaxWidth().then(groupSwipe),
                     contentPadding = gridPadding,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1734,7 +1749,11 @@ fun ServersScreen(
                             )
                         }
                     }
-                    gridItemsIndexed(gridOrder, key = { _, p -> p.id }) { _, profile ->
+                    gridItemsIndexed(
+                        gridOrder,
+                        key = { _, p -> p.id },
+                        contentType = { _, _ -> "server-card" },
+                    ) { _, profile ->
                         if (reorderEnabled) {
                             ReorderableItem(reorderState, key = profile.id) {
                                 Box(
@@ -1758,6 +1777,26 @@ fun ServersScreen(
                                 Modifier.then(if (mobileColumns > 1) Modifier.fillMaxHeight() else Modifier),
                             ) {
                                 card(profile)
+                            }
+                        }
+                    }
+                    if (hasMoreServers) {
+                        item(key = "servers-load-more", span = { GridItemSpan(maxLineSpan) }) {
+                            Box(
+                                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        visibleLimit = (visibleShown.size + SERVERS_WINDOW_STEP)
+                                            .coerceAtMost(shown.size)
+                                    },
+                                ) {
+                                    Text(
+                                        "${stringResource(Res.string.servers_add_more)} " +
+                                            "(${visibleShown.size}/${shown.size})",
+                                    )
+                                }
                             }
                         }
                     }
