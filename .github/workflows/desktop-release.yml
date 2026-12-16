@@ -40,6 +40,7 @@ jobs:
       skip_macos: ${{ inputs.skip_macos }}
 
   prepare-release:
+    if: ${{ always() && needs.natives.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: natives
