@@ -72,6 +72,7 @@ jobs:
           fi
 
   linux:
+    if: ${{ always() }}
     needs: prepare-release
     runs-on: ubuntu-22.04
     timeout-minutes: 60
@@ -341,6 +342,7 @@ jobs:
           fi
 
   windows:
+    if: ${{ always() }}
     needs: prepare-release
     runs-on: windows-latest
     timeout-minutes: 60
