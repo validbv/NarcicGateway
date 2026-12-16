@@ -734,11 +734,18 @@ fun WindscribeManagementPanel(
         }
     }
 
-    // Cloudflare WARP carrier chained in front of the Windscribe exit. Desktop builds keep
+    val chainCarriers = if (repository != null) {
+        val repoProfiles by repository.profiles.collectAsStateWithLifecycle()
+        repoProfiles.filter { !it.isLocked && (it.isAether || it.isNarcissus) }
+    } else {
+        emptyList()
+    }
+    // Aether or Firefox carrier chained in front of the Windscribe exit. Desktop builds keep
     // their existing direct path, so the toggle is only offered where it is wired.
     if (!platform.isComputer) {
         CarrierChainCard(
             settings = chain,
+            carriers = chainCarriers,
             accent = WINDSCRIBE_ACCENT,
             cardColor = cardColor,
             exitLabel = "Windscribe",

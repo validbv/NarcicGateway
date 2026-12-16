@@ -7,20 +7,28 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,19 +37,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.valid7996.narcicgeteway.domain.config.CarrierChainSettings
-import dev.valid7996.narcicgeteway.domain.config.WarpProfile
+import dev.valid7996.narcicgeteway.domain.config.VpnProfile
 import dev.valid7996.narcicgeteway.domain.i18n.tr
+import dev.valid7996.narcicgeteway.shared.resources.*
+import dev.valid7996.narcicgeteway.ui.servers.ChainSearchField
+import dev.valid7996.narcicgeteway.ui.servers.chainCandidateItems
+import dev.valid7996.narcicgeteway.ui.servers.filterByChainQuery
+import org.jetbrains.compose.resources.stringResource
 
 /**
- * Chain control shared by the Proton and Windscribe engine panels: a single
- * toggle that puts Cloudflare WARP in front of the exit, with the carrier
- * method and its relevant options shown inline. Tor and Psiphon are not
- * offered here on purpose.
+ * Chain control shared by the Proton and Windscribe engine panels: the selected Aether or
+ * Firefox profile runs in front of the exit, and the exit dials through its SOCKS listener.
+ * The old Cloudflare WARP recipe fields remain in [CarrierChainSettings] only to decode old
+ * saved settings; this card no longer offers WARP.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CarrierChainCard(
     settings: CarrierChainSettings,
+    carriers: List<VpnProfile>,
     accent: Color,
     cardColor: Color,
     exitLabel: String,
@@ -49,37 +63,47 @@ fun CarrierChainCard(
     onChange: (CarrierChainSettings) -> Unit,
 ) {
     val clean = settings.normalized()
+    val matching = remember(clean.carrier, carriers) {
+        carriers.filter { if (clean.isFirefox) it.isNarcissus else it.isAether }
+    }
+    val chosen = matching.firstOrNull { it.id == clean.carrierProfileId }
+    var pickerOpen by remember { mutableStateOf(false) }
+
     val sub = when {
         !clean.enabled -> tr(
-            en = "$exitLabel connects directly, without Cloudflare.",
-            fa = "$exitLabel مستقیم و بدون کلودفلر وصل می‌شود.",
-            ar = "$exitLabel يتصل مباشرة بدون Cloudflare.",
-            es = "$exitLabel conecta directamente, sin Cloudflare.",
-            ru = "$exitLabel подключается напрямую, без Cloudflare.",
-            zh = "$exitLabel 直连，不经过 Cloudflare。",
+            en = "$exitLabel connects directly, without a carrier.",
+            fa = "$exitLabel مستقیم و بدون حامل وصل می‌شود.",
+            ar = "$exitLabel يتصل مباشرة بدون ناقل.",
+            es = "$exitLabel conecta directamente, sin portador.",
+            ru = "$exitLabel подключается напрямую, без носителя.",
+            zh = "$exitLabel 直连，不经过载体。",
         )
-        clean.isMasque -> tr(
-            en = "On · MASQUE carrier in front of $exitLabel",
-            fa = "فعال · حامل MASQUE در جلوی $exitLabel",
-            ar = "نشط · ناقل MASQUE أمام $exitLabel",
-            es = "Activo · portador MASQUE delante de $exitLabel",
-            ru = "Вкл · носитель MASQUE перед $exitLabel",
-            zh = "已启用 · $exitLabel 前方为 MASQUE 载体",
+        clean.isFirefox -> tr(
+            en = "On · Firefox VPN carrier in front of $exitLabel",
+            fa = "فعال · حامل فایرفاکس در جلوی $exitLabel",
+            ar = "نشط · ناقل Firefox أمام $exitLabel",
+            es = "Activo · portador Firefox delante de $exitLabel",
+            ru = "Вкл · носитель Firefox перед $exitLabel",
+            zh = "已启用 · $exitLabel 前方为 Firefox 载体",
         )
         else -> tr(
-            en = "On · WireGuard carrier in front of $exitLabel",
-            fa = "فعال · حامل WireGuard در جلوی $exitLabel",
-            ar = "نشط · ناقل WireGuard أمام $exitLabel",
-            es = "Activo · portador WireGuard delante de $exitLabel",
-            ru = "Вкл · носитель WireGuard перед $exitLabel",
-            zh = "已启用 · $exitLabel 前方为 WireGuard 载体",
+            en = "On · Aether carrier in front of $exitLabel",
+            fa = "فعال · حامل Aether در جلوی $exitLabel",
+            ar = "نشط · ناقل Aether أمام $exitLabel",
+            es = "Activo · portador Aether delante de $exitLabel",
+            ru = "Вкл · носитель Aether перед $exitLabel",
+            zh = "已启用 · $exitLabel 前方为 Aether 载体",
         )
     }
 
     Surface(
         color = cardColor,
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, if (clean.enabled) accent.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        border = BorderStroke(
+            1.dp,
+            if (clean.enabled) accent.copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+        ),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -94,12 +118,12 @@ fun CarrierChainCard(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = tr(
-                            en = "Cloudflare WARP chain",
-                            fa = "زنجیره Cloudflare WARP",
-                            ar = "سلسلة Cloudflare WARP",
-                            es = "Cadena Cloudflare WARP",
-                            ru = "Цепочка Cloudflare WARP",
-                            zh = "Cloudflare WARP 链",
+                            en = "Aether / Firefox chain",
+                            fa = "زنجیره Aether / Firefox",
+                            ar = "سلسلة Aether / Firefox",
+                            es = "Cadena Aether / Firefox",
+                            ru = "Цепочка Aether / Firefox",
+                            zh = "Aether / Firefox 链",
                         ),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
@@ -112,7 +136,11 @@ fun CarrierChainCard(
                 }
                 Switch(
                     checked = clean.enabled,
-                    onCheckedChange = { onChange(clean.copy(enabled = it)) },
+                    enabled = matching.isNotEmpty(),
+                    onCheckedChange = { enabled ->
+                        val first = chosen?.id ?: matching.firstOrNull()?.id.orEmpty()
+                        onChange(clean.copy(enabled = enabled, carrierProfileId = first))
+                    },
                 )
             }
 
@@ -120,142 +148,71 @@ fun CarrierChainCard(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
                 SectionTitle(
-                    tr(
-                        en = "Carrier",
-                        fa = "حامل",
-                        ar = "الناقل",
-                        es = "Portador",
-                        ru = "Носитель",
-                        zh = "载体",
-                    ),
+                    tr("Carrier", "حامل", "الناقل", "Portador", "Носитель", "载体"),
                 )
-                FlowRow(
+                Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     ChainChoice(
-                        label = "MASQUE",
-                        selected = clean.isMasque,
+                        label = "Aether",
+                        selected = clean.isAether,
                         accent = accent,
-                        onClick = { onChange(clean.copy(carrier = CarrierChainSettings.CARRIER_MASQUE)) },
+                        onClick = {
+                            onChange(clean.copy(carrier = CarrierChainSettings.CARRIER_AETHER, carrierProfileId = ""))
+                        },
                     )
                     ChainChoice(
-                        label = "WARP · WireGuard",
-                        selected = !clean.isMasque,
+                        label = "Firefox VPN",
+                        selected = clean.isFirefox,
                         accent = accent,
-                        onClick = { onChange(clean.copy(carrier = CarrierChainSettings.CARRIER_WARP)) },
+                        onClick = {
+                            onChange(clean.copy(carrier = CarrierChainSettings.CARRIER_FIREFOX, carrierProfileId = ""))
+                        },
                     )
                 }
 
-                SectionTitle(
-                    if (clean.isMasque) {
-                        tr("MASQUE method", "روش MASQUE", "طريقة MASQUE", "Método MASQUE", "Способ MASQUE", "MASQUE 方式")
-                    } else {
-                        tr("WARP method", "روش WARP", "طريقة WARP", "Método WARP", "Способ WARP", "WARP 方式")
-                    },
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (clean.isMasque) {
-                        masqueMethods().forEach { (id, label) ->
-                            ChainChoice(
-                                label = label,
-                                selected = CarrierChainSettings.normalizeMasqueMethod(clean.masqueMethod) == id,
-                                accent = accent,
-                                onClick = { onChange(clean.copy(masqueMethod = id)) },
+                if (matching.isEmpty()) {
+                    Text(
+                        text = if (clean.isFirefox) {
+                            tr(
+                                "No Firefox VPN profile is available. Add/sign in to Firefox first.",
+                                "هیچ پروفایل فایرفاکسی موجود نیست؛ ابتدا وارد حساب فایرفاکس شوید.",
+                                "لا يوجد ملف Firefox VPN؛ سجّل الدخول إلى Firefox أولًا.",
+                                "No hay perfil de Firefox VPN; inicia sesión en Firefox primero.",
+                                "Нет профиля Firefox VPN; сначала войдите в Firefox.",
+                                "没有 Firefox VPN 配置；请先登录 Firefox。",
                             )
-                        }
-                    } else {
-                        warpMethods().forEach { (id, label) ->
-                            ChainChoice(
-                                label = label,
-                                selected = CarrierChainSettings.normalizeWarpMethod(clean.warpMethod) == id,
-                                accent = accent,
-                                onClick = { onChange(clean.copy(warpMethod = id)) },
-                            )
-                        }
-                    }
-                }
-
-                if (clean.isMasque) {
-                    SectionTitle(
-                        tr("MASQUE IP version", "نسخه IP در MASQUE", "إصدار IP لـ MASQUE", "Versión IP MASQUE", "Версия IP MASQUE", "MASQUE IP 版本"),
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        ipVersions().forEach { (id, label) ->
-                            ChainChoice(
-                                label = label,
-                                selected = WarpProfile.normalizeIpVersion(clean.ipVersion) == id,
-                                accent = accent,
-                                onClick = { onChange(clean.copy(ipVersion = id)) },
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = clean.masqueSni,
-                        onValueChange = { onChange(clean.copy(masqueSni = it)) },
-                        label = {
-                            Text(
-                                tr(
-                                    en = "MASQUE SNI list (one per line)",
-                                    fa = "لیست SNI در MASQUE (هر خط یکی)",
-                                    ar = "قائمة SNI لـ MASQUE (واحد في كل سطر)",
-                                    es = "Lista SNI MASQUE (uno por línea)",
-                                    ru = "Список SNI MASQUE (по одному в строке)",
-                                    zh = "MASQUE SNI 列表（每行一个）",
-                                ),
-                                fontSize = 11.5.sp,
+                        } else {
+                            tr(
+                                "No Aether profile is available. Add one from Servers → + → Aether.",
+                                "هیچ پروفایل Aether موجود نیست؛ از سرورها → + → Aether یکی اضافه کن.",
+                                "لا يوجد ملف Aether؛ أضف واحدًا من الخوادم → + → Aether.",
+                                "No hay perfil Aether; añade uno desde Servidores → + → Aether.",
+                                "Нет профиля Aether; добавьте его в Серверы → + → Aether.",
+                                "没有 Aether 配置；请在服务器 → + → Aether 中添加。",
                             )
                         },
-                        placeholder = { Text(WarpProfile.MASQUE_SNI_SUGGESTIONS.first(), fontSize = 12.sp) },
-                        singleLine = false,
-                        minLines = 2,
-                        maxLines = 5,
-                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                } else {
+                    SectionTitle(
+                        tr("Carrier profile", "پروفایل حامل", "ملف الناقل", "Perfil del portador", "Профиль носителя", "载体配置"),
+                    )
+                    OutlinedButton(
+                        onClick = { pickerOpen = true },
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        OutlinedButton(onClick = { onChange(clean.copy(masqueSni = WarpProfile.DEFAULT_MASQUE_SNI)) }) {
-                            Text(tr("All", "همه", "الكل", "Todos", "Все", "全部"), fontSize = 11.5.sp)
-                        }
-                        WarpProfile.MASQUE_SNI_SUGGESTIONS.forEach { suggestion ->
-                            OutlinedButton(onClick = { onChange(clean.copy(masqueSni = suggestion)) }) {
-                                Text(suggestion, fontSize = 11.5.sp)
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                SectionTitle(
-                    tr(
-                        en = "Clean-IP scan",
-                        fa = "اسکن آی‌پی تمیز",
-                        ar = "فحص العناوين النظيفة",
-                        es = "Escaneo de IP limpia",
-                        ru = "Скан чистых IP",
-                        zh = "优选 IP 扫描",
-                    ),
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    scanChoices().forEach { (id, label) ->
-                        ChainChoice(
-                            label = label,
-                            selected = WarpProfile.normalizeScanMode(clean.scan) == id,
-                            accent = accent,
-                            onClick = { onChange(clean.copy(scan = id)) },
+                        Text(
+                            chosen?.name ?: tr(
+                                "Select profile",
+                                "انتخاب پروفایل",
+                                "اختر ملفًا",
+                                "Elegir perfil",
+                                "Выбрать профиль",
+                                "选择配置",
+                            ),
+                            maxLines = 1,
                         )
                     }
                 }
@@ -265,6 +222,59 @@ fun CarrierChainCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+
+    if (pickerOpen) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        var query by remember { mutableStateOf("") }
+        val options = remember(matching, query) { matching.filterByChainQuery(query) }
+        ModalBottomSheet(
+            onDismissRequest = { pickerOpen = false },
+            sheetState = sheetState,
+        ) {
+            Column(Modifier.fillMaxWidth().imePadding()) {
+                Text(
+                    text = tr(
+                        "Choose ${if (clean.isFirefox) "Firefox" else "Aether"} carrier",
+                        "انتخاب حامل ${if (clean.isFirefox) "فایرفاکس" else "Aether"}",
+                        "اختر ناقل ${if (clean.isFirefox) "Firefox" else "Aether"}",
+                        "Elegir portador ${if (clean.isFirefox) "Firefox" else "Aether"}",
+                        "Выбрать носитель ${if (clean.isFirefox) "Firefox" else "Aether"}",
+                        "选择 ${if (clean.isFirefox) "Firefox" else "Aether"} 载体",
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item(key = "search") {
+                        ChainSearchField(value = query, onValueChange = { query = it })
+                    }
+                    chainCandidateItems(
+                        options = options,
+                        leading = { p -> if (p.id == chosen?.id) "●" else "○" },
+                        picked = { p -> p.id == chosen?.id },
+                        onSelect = { p ->
+                            pickerOpen = false
+                            onChange(clean.copy(enabled = true, carrierProfileId = p.id))
+                        },
+                    )
+                    if (options.isEmpty()) {
+                        item(key = "none") {
+                            Text(
+                                stringResource(Res.string.chain_no_results, query),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -291,7 +301,10 @@ private fun ChainChoice(
     Box(
         modifier = Modifier
             .clip(shape)
-            .background(if (selected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+            .background(
+                if (selected) accent.copy(alpha = 0.16f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            )
             .border(
                 1.dp,
                 if (selected) accent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
@@ -308,50 +321,3 @@ private fun ChainChoice(
         )
     }
 }
-
-@Composable
-private fun masqueMethods(): List<Pair<String, String>> = listOf(
-    CarrierChainSettings.MASQUE_H2 to "MASQUE · HTTP/2",
-    CarrierChainSettings.MASQUE_H3 to "MASQUE · HTTP/3",
-    CarrierChainSettings.MASQUE_H3_OVER_H2 to tr(
-        "H3 New Method", "روش جدید H3", "طريقة H3 الجديدة", "Nuevo método H3", "Новый способ H3", "H3 新方式",
-    ),
-    CarrierChainSettings.MASQUE_H2_SPLIT to tr(
-        "H2 Split Hello", "تکه‌کردن Hello در H2", "تجزئة Hello في H2", "H2 Split Hello", "H2 Split Hello", "H2 分片 Hello",
-    ),
-    CarrierChainSettings.MASQUE_H2_SAVED to tr(
-        "H2 Saved IPs", "H2 آی‌پی‌های ذخیره‌شده", "H2 عناوين محفوظة", "H2 IPs guardadas", "H2 сохран. IP", "H2 已存 IP",
-    ),
-)
-
-@Composable
-private fun warpMethods(): List<Pair<String, String>> = listOf(
-    CarrierChainSettings.WARP_DUAL to tr(
-        "WireGuard · IPv4/IPv6", "WireGuard · IPv4/IPv6", "WireGuard · IPv4/IPv6", "WireGuard · IPv4/IPv6", "WireGuard · IPv4/IPv6", "WireGuard · IPv4/IPv6",
-    ),
-    CarrierChainSettings.WARP_IPV6 to tr(
-        "WireGuard · IPv6", "WireGuard · IPv6", "WireGuard · IPv6", "WireGuard · IPv6", "WireGuard · IPv6", "WireGuard · IPv6",
-    ),
-    CarrierChainSettings.WARP_IN_WARP to tr(
-        "WARP-in-WARP", "WARP داخل WARP", "WARP داخل WARP", "WARP en WARP", "WARP в WARP", "WARP 嵌套",
-    ),
-    CarrierChainSettings.WARP_IN_WARP_V6 to tr(
-        "WARP-in-WARP · IPv6", "WARP داخل WARP · IPv6", "WARP داخل WARP · IPv6", "WARP en WARP · IPv6", "WARP в WARP · IPv6", "WARP 嵌套 · IPv6",
-    ),
-)
-
-@Composable
-private fun ipVersions(): List<Pair<String, String>> = listOf(
-    WarpProfile.MASQUE_IP_AUTO to tr("Auto", "خودکار", "تلقائي", "Auto", "Авто", "自动"),
-    "v4" to tr("IPv4", "IPv4", "IPv4", "IPv4", "IPv4", "IPv4"),
-    "v6" to tr("IPv6", "IPv6", "IPv6", "IPv6", "IPv6", "IPv6"),
-    "both" to tr("Dual", "هر دو", "كلاهما", "Dual", "Оба", "双栈"),
-)
-
-@Composable
-private fun scanChoices(): List<Pair<String, String>> = listOf(
-    WarpProfile.SCAN_TURBO to tr("Turbo", "سریع", "سريع", "Rápido", "Быстро", "极速"),
-    WarpProfile.SCAN_BALANCED to tr("Balanced", "متعادل", "متوازن", "Equilibrado", "Сбаланс.", "均衡"),
-    WarpProfile.SCAN_THOROUGH to tr("Thorough", "دقیق", "دقيق", "Exhaustivo", "Тщательно", "精细"),
-    WarpProfile.SCAN_IRONCLAD to tr("Ironclad", "تضمین‌شده", "مضمون", "Blindado", "Проверенный", "稳固验证"),
-)

@@ -336,6 +336,7 @@ data class VpnProfile(
             is ProfileSource.Link, is ProfileSource.RawJson, is ProfileSource.Sealed,
             is ProfileSource.ProxyChain, is ProfileSource.SingBox,
             is ProfileSource.Psiphon, is ProfileSource.Tor,
+            is ProfileSource.Aether, is ProfileSource.Narcissus,
             is ProfileSource.Outline -> true
             else -> false
         }
@@ -345,6 +346,8 @@ data class VpnProfile(
             is ProfileSource.Tor, is ProfileSource.Psiphon -> true
             is ProfileSource.Link, is ProfileSource.RawJson, is ProfileSource.Sealed,
             is ProfileSource.ProxyChain, is ProfileSource.SingBox,
+            is ProfileSource.Aether, is ProfileSource.Narcissus,
+            is ProfileSource.Windscribe, is ProfileSource.Proton,
             is ProfileSource.Outline -> true
             else -> false
         }
@@ -353,6 +356,7 @@ data class VpnProfile(
         get() = when (source) {
             is ProfileSource.Link, is ProfileSource.RawJson, is ProfileSource.Sealed,
             is ProfileSource.ProxyChain, is ProfileSource.SingBox, is ProfileSource.Psiphon,
+            is ProfileSource.Aether, is ProfileSource.Narcissus,
             is ProfileSource.Outline -> true
             else -> false
         }

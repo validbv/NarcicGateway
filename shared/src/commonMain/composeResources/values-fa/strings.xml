@@ -1407,6 +1407,14 @@
     <string name="aether_lab_scan_mode">حالت اسکن</string>
     <string name="aether_lab_transport">ترنسپورت</string>
     <string name="aether_lab_obfuscation">حالت مبهم‌سازی</string>
+    <string name="aether_lab_opener">آغازگر HTTP/3</string>
+    <string name="aether_hint_opener">آنچه پیش از هر دست‌دادن HTTP/3 فرستاده می‌شود؛ خودکار STUN و QUIC v2 می‌فرستد.</string>
+    <string name="aether_lab_handshake_via">دست‌دادن از کشور</string>
+    <string name="aether_hint_handshake_via">کد دوحرفی کشوری که Psiphon از آن دست‌دادن HTTP/3 را انجام دهد (اختیاری).</string>
+    <string name="aether_lab_nat64">خروجی NAT64</string>
+    <string name="aether_hint_nat64">نحوه رسیدن WireGuard-over-MASQUE به هاپ درونی؛ off یعنی مستقیم.</string>
+    <string name="aether_lab_psiphon_tactics">تاکتیک‌های Psiphon</string>
+    <string name="aether_hint_psiphon_tactics">خودکار به هسته واگذار می‌شود؛ خاموش یعنی Psiphon تاکتیک نگیرد.</string>
     <string name="aether_lab_ip_version">نسخه IP</string>
     <string name="aether_lab_dns">سرور DNS (اختیاری)</string>
     <string name="aether_lab_exit_location">کشور خروجی ترجیحی (اختیاری)</string>

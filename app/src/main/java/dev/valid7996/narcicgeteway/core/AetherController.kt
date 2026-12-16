@@ -29,6 +29,8 @@ class AetherController(
     private val context: Context,
     private val profile: AetherProfile,
     private val socksPort: Int,
+    /** When set, the core dials its WARP endpoints through this local SOCKS carrier instead of the Xray exit. */
+    private val upstreamSocksPort: Int? = null,
     private val onEstablished: () -> Unit,
     private val onStopped: (String?) -> Unit,
 ) {
@@ -85,7 +87,7 @@ class AetherController(
 
             val missing = AetherIdentityStore.missingKeys(workDir, profile)
             if (missing.isNotEmpty()) {
-                val upstream = AetherSupport.startExitProxy(profile)
+                val upstream = upstreamSocksPort ?: AetherSupport.startExitProxy(profile)
                 try {
                     LogBus.append("I/aether registering missing WARP keys: ${missing.joinToString()}")
                     val registered = AetherIdentityStore.registerBlocking(
@@ -100,15 +102,15 @@ class AetherController(
                         return
                     }
                 } finally {
-                    AetherSupport.stopExitProxy()
+                    if (upstreamSocksPort == null) AetherSupport.stopExitProxy()
                 }
             }
 
             var arguments = AetherCommands.runArguments(profile, socksPort)
-            val upstream = if (AetherCommands.UPSTREAM !in arguments) {
-                AetherSupport.startExitProxy(profile)
-            } else {
-                null
+            val upstream = when {
+                upstreamSocksPort != null -> upstreamSocksPort
+                AetherCommands.UPSTREAM !in arguments -> AetherSupport.startExitProxy(profile)
+                else -> null
             }
             if (upstream != null) {
                 arguments = arguments + listOf(AetherCommands.UPSTREAM, "socks5://127.0.0.1:$upstream")

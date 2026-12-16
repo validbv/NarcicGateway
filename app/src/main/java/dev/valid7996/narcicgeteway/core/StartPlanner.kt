@@ -145,8 +145,33 @@ class StartPlanner(context: Context) {
             }
         }
         val carrierChain = carrierChainFor(effective)
-        if (carrierChain != null && !WarpSupport.isBinaryAvailable(appContext)) {
-            return Plan.Failure(dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.MSG_MISSING_BINARY)
+        if (carrierChain != null) {
+            val carrier = configRepository.profile(carrierChain.carrierProfileId)
+            val carrierKind = carrier?.let { engineKindOf(it) }
+            if (carrierKind == VpnManager.KIND_AETHER && !AetherSupport.isCoreSupported(appContext)) {
+                return Plan.Failure(
+                    trRuntime(
+                        en = "The Aether core (libaether.so) is not bundled in this build.",
+                        fa = "هسته Aether (libaether.so) در این نسخه موجود نیست.",
+                        ar = "نواة Aether (libaether.so) غير مضمنة في هذا الإصدار.",
+                        es = "El núcleo de Aether (libaether.so) no está incluido en esta compilación.",
+                        ru = "Ядро Aether (libaether.so) не входит в эту сборку.",
+                        zh = "此版本未内置 Aether（libaether.so）核心。",
+                    ),
+                )
+            }
+            if (carrierKind == VpnManager.KIND_NARCISSUS && !NarcissusSupport.isBinaryAvailable(appContext)) {
+                return Plan.Failure(
+                    trRuntime(
+                        en = "The Firefox core (libnarcissus.so) is not bundled in this build.",
+                        fa = "هسته فایرفاکس (libnarcissus.so) در این نسخه موجود نیست.",
+                        ar = "نواة Firefox (libnarcissus.so) غير مضمنة في هذا الإصدار.",
+                        es = "El núcleo de Firefox (libnarcissus.so) no está incluido en esta compilación.",
+                        ru = "Ядро Firefox (libnarcissus.so) не входит в эту сборку.",
+                        zh = "此版本未内置 Firefox（libnarcissus.so）核心。",
+                    ),
+                )
+            }
         }
         effective.goleNargesSettings()?.let {
             if (!GoleNargesSupport.isBinaryAvailable(appContext)) {
@@ -326,6 +351,9 @@ class StartPlanner(context: Context) {
             val profileJson = kotlinx.serialization.json.Json.encodeToString(
                 dev.valid7996.narcicgeteway.domain.config.AetherProfile.serializer(), aether,
             )
+            // An engine chain starts this profile as a plain carrier; its routing front belongs
+            // to a direct Aether session, not to the chain wrapper.
+            if (carrier) return profileJson
             // The routing settings are rules of Xray: with any set, an Xray applies them in front of the core.
             val geoReady = GeoAssetsRepository(appContext).allPresent()
             val options = settingsRepository.settings.value.buildOptions(geoReady)
@@ -492,27 +520,29 @@ class StartPlanner(context: Context) {
     }
 
     /**
-     * Chain selected in the Proton / Windscribe engine panel: Cloudflare WARP is the
-     * outer hop and the engine itself is the exit. The WARP profile carries
-     * [dev.valid7996.narcicgeteway.domain.config.CarrierChainSettings]'s recipe so the
-     * panel choices win over the WARP engine's saved settings.
+     * Chain selected in the Proton / Windscribe engine panel. The outer hop is the
+     * Aether or Firefox profile the user picked; the engine itself is the exit.
      */
     private fun buildEngineChainWrapper(
         profile: VpnProfile,
         chain: dev.valid7996.narcicgeteway.domain.config.CarrierChainSettings,
     ): String {
-        val outer = chain.toWarpProfile()
+        val clean = chain.normalized()
+        val carrier = clean.carrierProfileId.takeIf { it.isNotBlank() }
+            ?.let { configRepository.profile(it) }
+            ?: throw IllegalStateException("Select an Aether or Firefox carrier first")
+        val carrierKind = engineKindOf(carrier)
+        if (carrierKind != VpnManager.KIND_AETHER && carrierKind != VpnManager.KIND_NARCISSUS) {
+            throw IllegalStateException("The selected carrier is no longer an Aether or Firefox profile")
+        }
+        if (!carrier.canCarryChain) {
+            throw IllegalStateException("The selected carrier cannot carry another engine")
+        }
         return org.json.JSONObject().apply {
             put("innerKind", engineKindOf(profile))
             put("inner", engineConfigOf(profile))
-            put("outerKind", VpnManager.KIND_WARP)
-            put(
-                "outer",
-                kotlinx.serialization.json.Json.encodeToString(
-                    dev.valid7996.narcicgeteway.domain.config.WarpProfile.serializer(),
-                    outer,
-                ),
-            )
+            put("outerKind", carrierKind)
+            put("outer", engineConfigOf(carrier, carrier = true))
         }.toString()
     }
 

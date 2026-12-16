@@ -123,6 +123,9 @@ fun AetherSheet(
     var ech by remember { mutableStateOf(initial?.ech ?: false) }
     var echDns by remember { mutableStateOf(initial?.echDns.orEmpty()) }
     var echDomain by remember { mutableStateOf(initial?.echDomain.orEmpty()) }
+    var opener by remember { mutableStateOf(initial?.opener ?: AetherProfile.OPENER_AUTO) }
+    var nat64 by remember { mutableStateOf(initial?.nat64.orEmpty()) }
+    var handshakeVia by remember { mutableStateOf(initial?.handshakeVia.orEmpty()) }
     var wiwOuter by remember { mutableStateOf(initial?.wiwOuter.orEmpty()) }
     var wiwInner by remember { mutableStateOf(initial?.wiwInner.orEmpty()) }
     var tor by remember { mutableStateOf(initial?.tor ?: AetherProfile.CARRIER_OFF) }
@@ -131,6 +134,7 @@ fun AetherSheet(
     var torRelays by remember { mutableStateOf(initial?.torRelays ?: AetherProfile.TOR_RELAYS_AUTO) }
     var psiphon by remember { mutableStateOf(initial?.psiphon ?: AetherProfile.CARRIER_OFF) }
     var psiphonMode by remember { mutableStateOf(initial?.psiphonMode ?: AetherProfile.PSIPHON_MODE_AUTO) }
+    var psiphonTactics by remember { mutableStateOf(initial?.psiphonTactics ?: AetherProfile.PSIPHON_TACTICS_AUTO) }
     var psiphonRegion by remember { mutableStateOf(initial?.psiphonRegion.orEmpty()) }
     var psiphonCdnIps by remember { mutableStateOf(initial?.psiphonCdnIps.orEmpty()) }
     var psiphonCdnSni by remember { mutableStateOf(initial?.psiphonCdnSni.orEmpty()) }
@@ -190,6 +194,9 @@ fun AetherSheet(
         ech = ech,
         echDns = echDns.trim(),
         echDomain = echDomain.trim(),
+        opener = opener,
+        nat64 = nat64.trim(),
+        handshakeVia = handshakeVia.trim(),
         wiwOuter = wiwOuter.trim(),
         wiwInner = wiwInner.trim(),
         tor = tor,
@@ -198,6 +205,7 @@ fun AetherSheet(
         torRelays = torRelays,
         psiphon = psiphon,
         psiphonMode = psiphonMode,
+        psiphonTactics = psiphonTactics,
         psiphonRegion = psiphonRegion.trim(),
         psiphonCdnIps = psiphonCdnIps.trim(),
         psiphonCdnSni = psiphonCdnSni.trim(),
@@ -399,6 +407,21 @@ fun AetherSheet(
                         selected = obfuscation,
                         onSelect = { obfuscation = it },
                     )
+                    PickerField(
+                        label = stringResource(Res.string.aether_lab_opener),
+                        options = AetherProfile.openers,
+                        selected = opener,
+                        onSelect = { opener = it },
+                    )
+                    OutlinedTextField(
+                        value = handshakeVia,
+                        onValueChange = { handshakeVia = it.uppercase().take(2) },
+                        label = { Text(stringResource(Res.string.aether_lab_handshake_via)) },
+                        supportingText = { Text(stringResource(Res.string.aether_hint_handshake_via)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
 
                 if (overMasque) {
@@ -469,6 +492,12 @@ fun AetherSheet(
                     options = AetherProfile.psiphonModes,
                     selected = psiphonMode,
                     onSelect = { psiphonMode = it },
+                )
+                PickerField(
+                    label = stringResource(Res.string.aether_lab_psiphon_tactics),
+                    options = AetherProfile.psiphonTacticsModes,
+                    selected = psiphonTactics,
+                    onSelect = { psiphonTactics = it },
                 )
                 if (psiphonMode != AetherProfile.PSIPHON_MODE_DIRECT) {
                     OutlinedTextField(
@@ -649,6 +678,21 @@ fun AetherSheet(
                     selected = ipVersion,
                     onSelect = { ipVersion = it },
                 )
+
+                if (protocol == AetherProfile.PROTO_WG_OVER_MASQUE) {
+                    PickerField(
+                        label = stringResource(Res.string.aether_lab_nat64),
+                        options = (listOf("auto", "off") + AetherProfile.NAT64_COUNTRIES).map {
+                            it to when (it) {
+                                "auto" -> "Auto"
+                                "off" -> "Off"
+                                else -> it
+                            }
+                        },
+                        selected = nat64.ifBlank { "auto" },
+                        onSelect = { nat64 = if (it == "auto") "" else it },
+                    )
+                }
 
                 // Scan Action Row
                 Row(

@@ -26,6 +26,12 @@ data class AetherProfile(
     val echDns: String = "",
     val echDomain: String = "",
     val masqueSni: String = "",
+    /** What the core sends ahead of every HTTP/3 handshake; PattNG's --opener. */
+    val opener: String = OPENER_AUTO,
+    /** How a WireGuard-over-MASQUE tunnel reaches its inner hop; PattNG's --nat64. */
+    val nat64: String = "",
+    /** A country whose Psiphon makes the HTTP/3 handshake; PattNG's --handshake-via. */
+    val handshakeVia: String = "",
     val wiwOuter: String = "",
     val wiwInner: String = "",
     val tor: String = CARRIER_OFF,
@@ -34,6 +40,8 @@ data class AetherProfile(
     val torRelays: String = TOR_RELAYS_AUTO,
     val psiphon: String = CARRIER_OFF,
     val psiphonMode: String = PSIPHON_MODE_AUTO,
+    /** Whether Psiphon fetches its tactics; PattNG's --psiphon-tactics. */
+    val psiphonTactics: String = PSIPHON_TACTICS_AUTO,
     val psiphonRegion: String = "",
     val psiphonCdnIps: String = "",
     val psiphonCdnSni: String = "",
@@ -85,9 +93,15 @@ data class AetherProfile(
         const val IP_DUAL = "both"
 
         const val FINGERPRINT_CHROME = "chrome"
+        const val FINGERPRINT_CHROME_120 = "chrome-120"
         const val FINGERPRINT_FIREFOX = "firefox"
         const val FINGERPRINT_SEMI_PYTHON = "semi-python"
         const val FINGERPRINT_GO = "go"
+
+        const val OPENER_AUTO = "auto"
+        const val OPENER_STUN = "stun"
+        const val OPENER_QUIC_V2 = "quic-v2"
+        const val OPENER_OFF = "off"
 
         const val CARRIER_OFF = "off"
         const val CARRIER_CHAIN = "chain"
@@ -106,6 +120,51 @@ data class AetherProfile(
         const val PSIPHON_MODE_AUTO = "auto"
         const val PSIPHON_MODE_CDN = "cdn"
         const val PSIPHON_MODE_DIRECT = "direct"
+        const val PSIPHON_TACTICS_AUTO = "auto"
+        const val PSIPHON_TACTICS_OFF = "off"
+        const val PSIPHON_TACTICS_ON = "on"
+
+        /** The countries whose public NAT64 exits the core knows (aether nat64.rs). */
+        val NAT64_COUNTRIES = setOf("NL", "GB", "FI", "US")
+
+        /**
+         * The core's --nat64 value: blank for auto, "off" for a direct inner hop, a comma
+         * list of the countries above, or /96 prefixes. Invalid input is dropped so the
+         * core never receives an option it would reject.
+         */
+        fun normalizeNat64(raw: String?): String {
+            val spec = raw?.trim().orEmpty()
+            if (spec.isEmpty() || spec.equals("auto", ignoreCase = true)) return ""
+            if (spec.equals("off", ignoreCase = true)) return "off"
+            val parts = spec.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            if (parts.isEmpty()) return ""
+            val clean = parts.map { part ->
+                when {
+                    part.length == 2 && part.all { it in 'A'..'Z' || it in 'a'..'z' } ->
+                        part.uppercase().takeIf { it in NAT64_COUNTRIES } ?: return ""
+                    NAT64_PREFIX.matches(part) -> part
+                    else -> return ""
+                }
+            }.distinct()
+            return clean.joinToString(",")
+        }
+
+        private val NAT64_PREFIX = Regex("""[0-9a-fA-F:]{2,}(/96)?""")
+
+        val openers = listOf(
+            OPENER_AUTO to "Auto",
+            OPENER_STUN to "STUN",
+            OPENER_QUIC_V2 to "QUIC v2",
+            OPENER_OFF to "Off",
+        )
+
+        val nat64Options = listOf("off", "NL", "GB", "FI", "US")
+
+        val psiphonTacticsModes = listOf(
+            PSIPHON_TACTICS_AUTO to "Auto",
+            PSIPHON_TACTICS_OFF to "Off",
+            PSIPHON_TACTICS_ON to "On",
+        )
 
         const val DEFAULT_MASQUE_SNI = "www.cloudflare.com"
         const val DEFAULT_ECH_DNS = "udp://1.1.1.1"
@@ -175,6 +234,7 @@ data class AetherProfile(
 
         val fingerprints = listOf(
             FINGERPRINT_CHROME to "Chrome",
+            FINGERPRINT_CHROME_120 to "Chrome 120",
             FINGERPRINT_FIREFOX to "Firefox",
             FINGERPRINT_SEMI_PYTHON to "Semi-Python",
             FINGERPRINT_GO to "Go",

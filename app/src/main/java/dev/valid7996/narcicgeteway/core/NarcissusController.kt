@@ -26,6 +26,8 @@ import kotlin.concurrent.Volatile
 class NarcissusController(
     private val context: Context,
     private val profileJson: String,
+    /** Optional local SOCKS carrier in front of Mozilla's endpoints, e.g. an Aether/Windscribe hop. */
+    private val upstreamProxy: String? = null,
     private val onEstablished: (socksPort: Int) -> Unit,
     private val onStopped: (String?) -> Unit,
 ) {
@@ -104,6 +106,7 @@ class NarcissusController(
                 socksPort = socksPort,
                 apiPort = apiPort,
                 profile = profile,
+                upstreamProxy = upstreamProxy,
             )
 
             val dataDir = NarcissusSupport.dataDir(context)

@@ -26,71 +26,38 @@ class CarrierChainTest {
             ?.get("dialerProxy")?.jsonPrimitive?.content
 
     @Test
-    fun `carrier chain is off and MASQUE H2 by default`() {
+    fun `carrier chain is off and Aether by default`() {
         val settings = CarrierChainSettings().normalized()
         assertFalse(settings.enabled)
-        assertTrue(settings.isMasque)
-        assertEquals(WarpProfile.RECIPE_MASQUE_H2, settings.recipe())
+        assertEquals(CarrierChainSettings.CARRIER_AETHER, settings.carrier)
+        assertTrue(settings.isAether)
+        assertEquals("", settings.carrierProfileId)
     }
 
     @Test
-    fun `every MASQUE method maps to its Cloudflare WARP recipe`() {
-        fun recipe(method: String) = CarrierChainSettings(
+    fun `legacy WARP values migrate to Aether and keep the saved profile id`() {
+        val old = CarrierChainSettings(
             enabled = true,
             carrier = CarrierChainSettings.CARRIER_MASQUE,
-            masqueMethod = method,
-        ).toWarpProfile().linkRecipe
+            carrierProfileId = " profile-1 ",
+        ).normalized()
 
-        assertEquals(WarpProfile.RECIPE_MASQUE_H2, recipe(CarrierChainSettings.MASQUE_H2))
-        assertEquals(WarpProfile.RECIPE_MASQUE_H3, recipe(CarrierChainSettings.MASQUE_H3))
-        assertEquals(WarpProfile.RECIPE_MASQUE_H3_OVER_H2, recipe(CarrierChainSettings.MASQUE_H3_OVER_H2))
-        assertEquals(WarpProfile.RECIPE_MASQUE_H2_SPLIT, recipe(CarrierChainSettings.MASQUE_H2_SPLIT))
-        assertEquals(WarpProfile.RECIPE_MASQUE_H2_SAVED, recipe(CarrierChainSettings.MASQUE_H2_SAVED))
+        assertEquals(CarrierChainSettings.CARRIER_AETHER, old.carrier)
+        assertEquals("profile-1", old.carrierProfileId)
+        assertTrue(old.isAether)
     }
 
     @Test
-    fun `every WARP method maps to its Cloudflare recipe`() {
-        fun recipe(method: String) = CarrierChainSettings(
+    fun `Firefox is a first-class chain carrier`() {
+        val firefox = CarrierChainSettings(
             enabled = true,
-            carrier = CarrierChainSettings.CARRIER_WARP,
-            warpMethod = method,
-        ).toWarpProfile().linkRecipe
+            carrier = CarrierChainSettings.CARRIER_FIREFOX,
+            carrierProfileId = "firefox-1",
+        ).normalized()
 
-        assertEquals(WarpProfile.RECIPE_WARP_ANY, recipe(CarrierChainSettings.WARP_DUAL))
-        assertEquals(WarpProfile.RECIPE_WARP_V6, recipe(CarrierChainSettings.WARP_IPV6))
-        assertEquals(WarpProfile.RECIPE_WOW_ANY, recipe(CarrierChainSettings.WARP_IN_WARP))
-        assertEquals(WarpProfile.RECIPE_WOW_V6, recipe(CarrierChainSettings.WARP_IN_WARP_V6))
-    }
-
-    @Test
-    fun `chain carrier profile owns its settings and never nests Psiphon`() {
-        val profile = CarrierChainSettings(
-            enabled = true,
-            carrier = CarrierChainSettings.CARRIER_MASQUE,
-            masqueMethod = CarrierChainSettings.MASQUE_H3,
-            scan = WarpProfile.SCAN_TURBO,
-            ipVersion = "v6",
-            optimized = false,
-        ).toWarpProfile()
-
-        assertTrue(profile.carrierOnly)
-        assertEquals(WarpProfile.EXIT_WARP, profile.exitMode)
-        assertFalse(profile.isChainExit)
-        assertEquals(WarpProfile.RECIPE_MASQUE_H3, profile.linkRecipe)
-        assertEquals(WarpProfile.SCAN_TURBO, profile.scanMode)
-        assertEquals("v6", profile.masqueIpVersion)
-        assertFalse(profile.optimizedMode)
-    }
-
-    @Test
-    fun `WireGuard carriers keep the MASQUE IP setting out of the recipe profile`() {
-        val profile = CarrierChainSettings(
-            enabled = true,
-            carrier = CarrierChainSettings.CARRIER_WARP,
-            ipVersion = "v6",
-        ).toWarpProfile()
-
-        assertEquals(WarpProfile.MASQUE_IP_AUTO, profile.masqueIpVersion)
+        assertTrue(firefox.isFirefox)
+        assertFalse(firefox.isAether)
+        assertEquals("firefox-1", firefox.carrierProfileId)
     }
 
     @Test
@@ -98,6 +65,7 @@ class CarrierChainTest {
         val clean = CarrierChainSettings(
             enabled = true,
             carrier = "carrier-x",
+            carrierProfileId = "  ",
             masqueMethod = "nope",
             warpMethod = "nope",
             scan = "unknown",
@@ -105,7 +73,8 @@ class CarrierChainTest {
             masqueSni = "not a host name",
         ).normalized()
 
-        assertEquals(CarrierChainSettings.CARRIER_MASQUE, clean.carrier)
+        assertEquals(CarrierChainSettings.CARRIER_AETHER, clean.carrier)
+        assertEquals("", clean.carrierProfileId)
         assertEquals(CarrierChainSettings.MASQUE_H2, clean.masqueMethod)
         assertEquals(CarrierChainSettings.WARP_DUAL, clean.warpMethod)
         assertEquals(WarpProfile.SCAN_BALANCED, clean.scan)
@@ -117,9 +86,8 @@ class CarrierChainTest {
     fun `the chain settings survive persistence`() {
         val original = CarrierChainSettings(
             enabled = true,
-            carrier = CarrierChainSettings.CARRIER_WARP,
-            warpMethod = CarrierChainSettings.WARP_IN_WARP_V6,
-            scan = WarpProfile.SCAN_IRONCLAD,
+            carrier = CarrierChainSettings.CARRIER_FIREFOX,
+            carrierProfileId = "firefox-9",
         )
         val decoded = json.decodeFromString(
             CarrierChainSettings.serializer(),

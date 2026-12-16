@@ -245,7 +245,6 @@ internal data class PersistedAutoEngines(
 ) {
     companion object {
         val DEFAULT_ORDER_IDS: List<String> = listOf(
-            EngineChoiceKind.Warp.id,
             EngineChoiceKind.Xray.id,
             EngineChoiceKind.Geph.id,
             EngineChoiceKind.Firefox.id,
@@ -266,7 +265,7 @@ internal data class PersistedAutoEngines(
 internal data class EngineAutoState(
     val enabled: Boolean = false,
     val order: List<EngineChoiceKind> = PersistedAutoEngines.DEFAULT_ORDER_IDS.mapNotNull(::byId),
-    val included: Set<EngineChoiceKind> = EngineChoiceKind.entries.toSet(),
+    val included: Set<EngineChoiceKind> = EngineChoiceKind.entries.filterNot { it == EngineChoiceKind.Warp }.toSet(),
     val preferFastestPing: Boolean = true,
 ) {
     fun formattedChain(): String = order.filter { it in included }.joinToString("  →  ") { it.title }
@@ -284,8 +283,12 @@ internal object EngineAutoStore {
         val decoded = runCatching { json.decodeFromString(PersistedAutoEngines.serializer(), raw) }.getOrNull()
             ?: return EngineAutoState()
         val parsedOrder = decoded.orderIds.mapNotNull(::byId).distinct()
-        val fullOrder = parsedOrder + EngineChoiceKind.entries.filterNot { it in parsedOrder }
+        val fullOrder = (parsedOrder + EngineChoiceKind.entries)
+            .filterNot { it == EngineChoiceKind.Warp }
+            .distinct()
         val includedSet = decoded.includedIds.mapNotNull(::byId).toSet()
+            .filterNot { it == EngineChoiceKind.Warp }
+            .toSet()
         return EngineAutoState(
             enabled = decoded.enabled,
             order = fullOrder,

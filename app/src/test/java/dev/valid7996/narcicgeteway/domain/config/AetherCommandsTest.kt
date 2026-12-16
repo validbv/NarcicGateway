@@ -130,6 +130,59 @@ class AetherCommandsTest {
     }
 
     @Test
+    fun fingerprintsCarryTheirWholeHelloShape() {
+        val args = {
+            AetherCommands.buildArguments(
+                AetherProfile(protocol = AetherProfile.PROTO_MASQUE, fingerprint = AetherProfile.FINGERPRINT_FIREFOX),
+                LocalPorts.AETHER_SOCKS,
+            )
+        }().toSet()
+
+        assertTrue("--tls-ciphers" in args)
+        assertTrue("--tls13-ciphers" in args)
+        assertTrue("--tls-groups" in args)
+        assertTrue("--tls-key-shares" in args)
+        assertTrue("--tls-sigalgs" in args)
+        assertTrue("--tls-cert-compression" in args)
+        assertTrue("--disable-session-ticket" in args)
+        assertTrue("--disable-extension-permutation" in args)
+        assertTrue("--disable-grease" in args)
+
+        val chrome = AetherCommands.buildArguments(
+            AetherProfile(protocol = AetherProfile.PROTO_MASQUE, fingerprint = AetherProfile.FINGERPRINT_CHROME),
+            LocalPorts.AETHER_SOCKS,
+        ).toSet()
+        assertTrue("--tls-trust-anchors" in chrome)
+        assertTrue("--tls-server-padding" in chrome)
+        assertTrue("--enable-grease-sigalgs" in chrome)
+        assertTrue("--enable-ech-grease" in chrome)
+        assertTrue("--tls-alps" in chrome)
+    }
+
+    @Test
+    fun nat64ModesReachTheCoreIncludingOff() {
+        assertEquals("", AetherProfile.normalizeNat64(""))
+        assertEquals("", AetherProfile.normalizeNat64("auto"))
+        assertEquals("off", AetherProfile.normalizeNat64("OFF"))
+        assertEquals("NL,GB", AetherProfile.normalizeNat64("nl, gb"))
+        assertEquals("", AetherProfile.normalizeNat64("XX"))
+
+        val off = AetherCommands.buildArguments(
+            AetherProfile(protocol = AetherProfile.PROTO_WG_OVER_MASQUE, nat64 = "off"),
+            LocalPorts.AETHER_SOCKS,
+        )
+        assertEquals("off", off[off.indexOf(AetherCommands.NAT64) + 1])
+
+        val direct = AetherLink.parse(
+            AetherLink.build(
+                AetherProfile(protocol = AetherProfile.PROTO_WG_OVER_MASQUE, nat64 = "off"),
+                "x",
+            ),
+        )!!.second
+        assertEquals("off", direct.nat64)
+    }
+
+    @Test
     fun aetherLinkRoundTrips() {
         val profile = AetherProfile(
             protocol = AetherProfile.PROTO_MASQUE,

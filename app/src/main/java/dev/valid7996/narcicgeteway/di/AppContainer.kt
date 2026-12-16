@@ -56,7 +56,6 @@ class AppContainer(context: Context) {
         ensureBuiltInTunnelBearServers()
         ensureBuiltInWindscribeServers()
         ensureBuiltInGephServers()
-        ensureBuiltInWarpServers()
         ensureBuiltInOutlineServers()
         ensureBuiltInArgoServers()
         ensureBuiltInGoleNargesServers()

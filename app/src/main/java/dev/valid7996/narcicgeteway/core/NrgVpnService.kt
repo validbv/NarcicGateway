@@ -2355,6 +2355,43 @@ private var bentoCard: Boolean = false
                 warp = c
                 if (!c.start()) onReady(-1)
             }
+            VpnManager.KIND_AETHER -> {
+                // Aether is the replacement carrier: a profile runs its own MASQUE /
+                // WireGuard tunnel and exposes the SOCKS listener the exit dials.
+                val raw = org.json.JSONObject(config).optJSONObject("aether")?.toString() ?: config
+                val p = runCatching {
+                    kotlinx.serialization.json.Json.decodeFromString(
+                        dev.valid7996.narcicgeteway.domain.config.AetherProfile.serializer(), raw,
+                    )
+                }.getOrNull()
+                if (p == null) { onReady(-1); return }
+                val c = AetherController(
+                    context = this,
+                    profile = p,
+                    socksPort = dev.valid7996.narcicgeteway.domain.config.LocalPorts.AETHER_SOCKS,
+                    onEstablished = { onReady(dev.valid7996.narcicgeteway.domain.config.LocalPorts.AETHER_SOCKS) },
+                    onStopped = { reason -> onTunnelFailed(reason) },
+                )
+                aether = c
+                if (!c.start()) onReady(-1)
+            }
+            VpnManager.KIND_NARCISSUS -> {
+                // Firefox VPN as the carrier: its core exposes a local SOCKS listener.
+                val p = runCatching {
+                    kotlinx.serialization.json.Json.decodeFromString(
+                        dev.valid7996.narcicgeteway.domain.config.NarcissusProfile.serializer(), config,
+                    )
+                }.getOrNull()
+                if (p == null) { onReady(-1); return }
+                val c = NarcissusController(
+                    context = this,
+                    profileJson = config,
+                    onEstablished = { port -> onReady(if (port > 0) port else -1) },
+                    onStopped = { reason -> onTunnelFailed(reason) },
+                )
+                narcissus = c
+                if (!c.start()) onReady(-1)
+            }
             VpnManager.KIND_PSIPHON -> {
                 val bridged = java.util.concurrent.atomic.AtomicBoolean(false)
                 val c = PsiphonController(
@@ -2519,6 +2556,44 @@ private var bentoCard: Boolean = false
                 )
                 tor = c
                 if (!c.start()) stopEverything() else armTorBootstrapDeadline(bridged)
+            }
+            VpnManager.KIND_AETHER -> {
+                val raw = org.json.JSONObject(config).optJSONObject("aether")?.toString() ?: config
+                val p = runCatching {
+                    kotlinx.serialization.json.Json.decodeFromString(
+                        dev.valid7996.narcicgeteway.domain.config.AetherProfile.serializer(), raw,
+                    )
+                }.getOrNull()
+                if (p == null) { VpnManager.onError(getString(R.string.config_invalid)); stopEverything(); return }
+                val c = AetherController(
+                    context = this,
+                    profile = p,
+                    socksPort = dev.valid7996.narcicgeteway.domain.config.LocalPorts.AETHER_SOCKS,
+                    upstreamSocksPort = carrierPort,
+                    onEstablished = {
+                        bridgeThroughShim(dev.valid7996.narcicgeteway.domain.config.LocalPorts.AETHER_SOCKS)
+                    },
+                    onStopped = { reason -> onTunnelFailed(reason) },
+                )
+                aether = c
+                if (!c.start()) stopEverything()
+            }
+            VpnManager.KIND_NARCISSUS -> {
+                val p = runCatching {
+                    kotlinx.serialization.json.Json.decodeFromString(
+                        dev.valid7996.narcicgeteway.domain.config.NarcissusProfile.serializer(), config,
+                    )
+                }.getOrNull()
+                if (p == null) { VpnManager.onError(getString(R.string.config_invalid)); stopEverything(); return }
+                val c = NarcissusController(
+                    context = this,
+                    profileJson = config,
+                    upstreamProxy = "socks5://127.0.0.1:$carrierPort",
+                    onEstablished = { port -> bridgeThroughShim(port) },
+                    onStopped = { reason -> onTunnelFailed(reason) },
+                )
+                narcissus = c
+                if (!c.start()) stopEverything()
             }
             VpnManager.KIND_PROTON -> {
                 // Proton's WireGuard lives behind its local Stealth relay; starting it with

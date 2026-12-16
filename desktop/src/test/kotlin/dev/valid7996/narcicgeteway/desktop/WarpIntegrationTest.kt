@@ -42,8 +42,8 @@ class WarpIntegrationTest {
     }
 
     @Test
-    fun `add sheet hides deprecated Aether option`() {
-        assertFalse(ServersUiConfig.SHOW_AETHER)
+    fun `add sheet exposes the Aether option`() {
+        assertTrue(ServersUiConfig.SHOW_AETHER)
     }
 
     @Test

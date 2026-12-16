@@ -284,11 +284,13 @@ fun ProtonManagementPanel(
             }
         }
 
-        // Cloudflare WARP carrier chained in front of the Proton exit. Desktop builds keep
-        // their existing direct path, so the toggle is only offered where it is wired.
+        val chainCarriers = remember(profiles) {
+            profiles.filter { !it.isLocked && (it.isAether || it.isNarcissus) }
+        }
         if (!platform.isComputer) {
             CarrierChainCard(
                 settings = settings.chain,
+                carriers = chainCarriers,
                 accent = PROTON_ACCENT,
                 cardColor = cardColor,
                 exitLabel = "Proton",

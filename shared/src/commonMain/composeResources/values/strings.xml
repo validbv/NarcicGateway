@@ -1414,6 +1414,14 @@
     <string name="aether_lab_scan_mode">Scan mode</string>
     <string name="aether_lab_transport">Transport</string>
     <string name="aether_lab_obfuscation">Obfuscation</string>
+    <string name="aether_lab_opener">HTTP/3 opener</string>
+    <string name="aether_hint_opener">What is sent ahead of every HTTP/3 handshake: Auto sends STUN and QUIC v2.</string>
+    <string name="aether_lab_handshake_via">Handshake through country</string>
+    <string name="aether_hint_handshake_via">Two-letter country whose Psiphon makes the HTTP/3 handshake, optional.</string>
+    <string name="aether_lab_nat64">NAT64 exit</string>
+    <string name="aether_hint_nat64">How WireGuard-over-MASQUE reaches its inner hop; off keeps it direct.</string>
+    <string name="aether_lab_psiphon_tactics">Psiphon tactics</string>
+    <string name="aether_hint_psiphon_tactics">Auto lets the core decide; Off stops Psiphon fetching tactics.</string>
     <string name="aether_lab_ip_version">IP version</string>
     <string name="aether_lab_dns">DNS server (optional)</string>
     <string name="aether_lab_exit_location">Preferred exit country (optional)</string>

@@ -357,7 +357,7 @@ fun EnginesScreen(
         scope.launch(Dispatchers.Default) {
             try {
                 val eligible = autoState.order.filter { it in autoState.included }
-                    .ifEmpty { EngineChoiceKind.entries }
+                    .ifEmpty { EngineChoiceKind.entries.filterNot { it == EngineChoiceKind.Warp } }
                 val probes = eligible.flatMap { kind ->
                     val list = profilesForChoice(kind, repository.profiles.value)
                     if (!readiness.isReady(kind, list)) emptyList()
@@ -531,7 +531,9 @@ fun EnginesScreen(
                                     .fillMaxWidth()
                                     .blackdeyCard(palette),
                             ) {
-                                EngineChoiceKind.entries.forEachIndexed { index, choice ->
+                                EngineChoiceKind.entries
+                                    .filterNot { it == EngineChoiceKind.Warp }
+                                    .forEachIndexed { index, choice ->
                                     if (index > 0) EngineRowDivider(palette = palette, inset = 56.dp)
                                     val isSelected = selectedChoice == choice
                                     val isRunning = connected && !autoState.enabled && activeChoice == choice

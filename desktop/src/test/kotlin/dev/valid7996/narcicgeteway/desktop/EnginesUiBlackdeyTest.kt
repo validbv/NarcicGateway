@@ -298,7 +298,7 @@ class EnginesUiBlackdeyTest {
             assertTrue(rootText.contains("Auto"))
             assertTrue(rootText.contains("پیشنهادی"))
             assertTrue(rootText.contains("انتخاب دستی"))
-            assertTrue(rootText.contains("Cloudflare WARP"))
+            assertFalse(rootText.contains("Cloudflare WARP"))
             assertTrue(rootText.contains("Firefox VPN"))
             assertTrue(rootText.contains("Geph"))
             assertTrue(rootText.contains("Windscribe"))
@@ -324,20 +324,8 @@ class EnginesUiBlackdeyTest {
             renderFrame(scene, File(outDir, "engines_light.png"))
             dark = true
 
-            // Pick Cloudflare WARP manually -> switches active profile to WARP
-            assertTrue(clickNode(scene, "Cloudflare WARP"))
-            renderFrame(scene)
-            assertTrue(repo.activeProfile()?.isWarp == true)
-
-            // Guard when connected blocks engine switch and shows warning toast
-            VpnManager.onConnected("WARP")
-            renderFrame(scene)
-            assertTrue(clickNode(scene, "Geph"))
-            renderFrame(scene)
-            assertTrue(repo.activeProfile()?.isWarp == true, "Switch must stay blocked while connected")
-            assertTrue(allNodes(scene).any { it.allText().contains("قطع کنید") })
-            VpnManager.onDisconnected()
-            renderFrame(scene)
+            // The retired Cloudflare WARP card must not be reachable from the manual list.
+            assertFalse(allNodes(scene).any { it.allText().contains("تنظیمات Cloudflare WARP") })
 
             // Drill into Auto settings subpage & return
             assertTrue(clickNode(scene, "ترتیب و گزینه‌های Auto"))
@@ -345,18 +333,6 @@ class EnginesUiBlackdeyTest {
             assertTrue(allNodes(scene).any { it.allText().contains("Auto روشن باشد") })
             assertTrue(DesktopBackDispatcher.dispatchBack())
             renderFrame(scene)
-
-            // Open Cloudflare WARP gear subpage & verify detail + server list, then return
-            assertTrue(clickNode(scene, "تنظیمات Cloudflare WARP"))
-            renderFrame(scene, File(outDir, "engines_warp_detail.png"))
-            val detailScroll = allNodes(scene).lastOrNull { it.config.getOrNull(SemanticsActions.ScrollBy) != null }
-            assertNotNull(detailScroll)
-            detailScroll.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, 1400f)
-            renderFrame(scene, File(outDir, "engines_warp_servers.png"))
-            assertTrue(allNodes(scene).any { it.allText().contains("سرورهای Cloudflare WARP") })
-            assertTrue(DesktopBackDispatcher.dispatchBack())
-            renderFrame(scene)
-            assertFalse(allNodes(scene).any { it.allText().contains("سرورهای Cloudflare WARP") })
 
             // Open Argo VPN gear subpage & verify bundled counts + tabs, then return
             assertTrue(clickNode(scene, "تنظیمات Argo VPN"))

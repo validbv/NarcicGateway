@@ -149,7 +149,6 @@ class DesktopContainer {
         configRepository.ensureBuiltInTunnelBearServers()
         configRepository.ensureBuiltInWindscribeServers()
         configRepository.ensureBuiltInGephServers()
-        configRepository.ensureBuiltInWarpServers()
         configRepository.ensureBuiltInOutlineServers()
         configRepository.ensureBuiltInArgoServers()
         configRepository.ensureBuiltInGoleNargesServers()
