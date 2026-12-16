@@ -1,0 +1,210 @@
+# Basic settings
+mode: rule
+allow-lan: true
+mixed-port: 7890
+bind-address: '*'
+ipv6: false
+unified-delay: true
+tcp-concurrent: true
+log-level: info
+global-ua: clash.meta
+
+# Geo settings
+geodata-mode: true
+geox-url:
+  geoip: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat"
+  geosite: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat"
+geo-auto-update: true
+geo-update-interval: 24
+
+# Profile persistence
+profile:
+  store-selected: true
+  store-fake-ip: true
+
+# Traffic sniffing
+sniffer:
+  enable: true
+  sniff:
+    HTTP:
+      ports: [80, 8080-8880]
+      override-destination: true
+    TLS:
+      ports: [443, 8443]
+    QUIC:
+      ports: [443, 8443]
+  skip-domain:
+    - "+.push.apple.com"
+
+# TUN mode settings
+tun:
+  enable: true
+  stack: mixed
+  dns-hijack:
+    - "any:53"
+    - "tcp://any:53"
+  auto-route: true
+  auto-detect-interface: true
+
+# DNS
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - geosite:private
+    - geosite:category-ir
+    - "*.lan"
+    - "*.local"
+    - "*.arpa"
+    - "*.msftncsi.com"
+    - www.msftconnecttest.com
+    - "*.ntp.org"
+    - time.windows.com
+    - time.apple.com
+    - +.push.apple.com
+    - +.pub.3gppnetwork.org
+  use-hosts: true
+  respect-rules: true
+  
+  default-nameserver:
+    - system
+    - 119.29.29.29
+
+  direct-nameserver:
+    - system
+    - 10.202.10.202
+
+  nameserver:
+    - https://cloudflare-dns.com/dns-query
+    - https://dns.google/dns-query
+
+  nameserver-policy:
+    "geosite:category-ir":
+      - system
+    "geosite:geolocation-!cn":
+      - "https://cloudflare-dns.com/dns-query#proxy=🌐 گلوبال"
+      - "https://dns.google/dns-query#proxy=🌐 گلوبال"
+
+  proxy-server-nameserver:
+    - system
+
+# Proxy groups
+proxy-groups:
+  - name: "🌐 گلوبال"
+    type: select
+    proxies:
+      - "🚀 انتخاب خودکار (بهترین)"
+      - DIRECT
+    include-all: true
+
+  - name: "🚀 انتخاب خودکار (بهترین)"
+    type: url-test
+    url: "http://cp.cloudflare.com/generate_204"
+    interval: 120
+    timeout: 5000
+    max-failed-times: 2
+    tolerance: 50
+    lazy: true
+    include-all: true
+
+# Rules
+rules:
+  # Private addresses (direct)
+  - GEOSITE,private,DIRECT
+  - GEOIP,private,DIRECT,no-resolve
+
+  # Domestic Iran (direct)
+  - GEOSITE,category-ir,DIRECT
+  - GEOIP,IR,DIRECT,no-resolve
+
+  # Everything else through proxy
+  - MATCH,🌐 گلوبال
+
+# Proxies list
+proxies:
+  - name: "Germany 🇩🇪 IPv6"
+    type: masque
+    server: 2001:67c:2960:6464::a29f:c602
+    port: 8095
+    private-key: MHcCAQEEIO9g6kZGn76BMhXPL42zMZqAnuzjAwZdP4cAU218kX41oAoGCCqGSM49AwEHoUQDQgAEtfMrwmoCmrrVHiPuI8TbuRh/N4uVmSevzvMSrfA2zh2+oRxIXdTxeZdM4lz4uTOHKqlsWgaXsOBX8jurioIg7A==
+    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
+    ip: 172.16.0.2
+    ipv6: 2606:4700:110:8ca0:be1a:39ab:b437:c658
+    uri: https://cloudflareaccess.com
+    mtu: 1280
+    udp: false
+    remote-dns-resolve: true
+    congestion-controller: bbr
+    dns: [ https://1.1.1.1/dns-query, https://8.8.8.8/dns-query ]
+    sni: consumer-masque-proxy.cloudflareclient.com
+    network: h3-l4proxy
+
+  - name: "⭐️hamedvpns-Warp-3⭐️"
+    type: masque
+    server: 162.159.198.238
+    port: 500
+    private-key: MHcCAQEEIMyu8x6r5ky5+wdHHOKodQR6/69oud0iOa0DGLFWnqFQoAoGCCqGSM49AwEHoUQDQgAEqv9cyHGtMEKvK1MR/Uf2GsdUWp1sfdee5ODhsNpl/TyaZysGceJPvFJDUJS1/BfkILG7t3Swkkb4j9wjTheG8A==
+    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
+    ip: 172.16.0.2
+    ipv6: 2606:4700:110:8f16:31f6:ce81:7969:78dd
+    uri: https://cloudflareaccess.com
+    mtu: 1280
+    udp: true
+    remote-dns-resolve: true
+    congestion-controller: bbr
+    dns: [ 1.1.1.1, 8.8.8.8 ]
+    sni: tgju.org
+    network: h2
+
+  - name: "⚡️hamedvpns-Warp-2⚡️"
+    type: masque
+    server: 162.159.198.150
+    port: 8443
+    private-key: MHcCAQEEICZ/eqgcsyhUmyhrDTejvBJ5/By89rUbZukYx0+SVvKJoAoGCCqGSM49AwEHoUQDQgAErFhiyqwTDDUQkfZNVZIzBFBwPT/3nR+li/wMakVXeP7yhP/kb0o/7zkZpySEoD8a59A4CAoPWTwhdZooc3n0OA==
+    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
+    ip: 172.16.0.2
+    ipv6: 2606:4700:110:82f9:a6e4:5d1b:6928:fcc
+    uri: https://cloudflareaccess.com
+    mtu: 1280
+    udp: true
+    remote-dns-resolve: true
+    congestion-controller: bbr
+    dns: [ 1.1.1.1, 8.8.8.8 ]
+    sni: tgju.org
+    network: h2
+
+  - name: "⚡️hamedvpns-Warp-1⚡️"
+    type: masque
+    server: 162.159.198.237
+    port: 8095
+    private-key: MHcCAQEEIDg/pH0E+rIYDZz2HwTOIMj3LDAEOgS0EfM9XbjwWIgZoAoGCCqGSM49AwEHoUQDQgAEhohviUshegqlmlA1XUHsD2IXO2jUAjJdUH1zG7Sh9dqpHeVcwBOZy34A4SQ57oJLyuwh+u1BPc9Q4gPwaQKfvg==
+    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
+    ip: 172.16.0.2
+    ipv6: 2606:4700:110:8a9b:d175:c81d:da5b:7954
+    uri: https://cloudflareaccess.com
+    mtu: 1280
+    udp: true
+    remote-dns-resolve: true
+    congestion-controller: bbr
+    dns: [ 1.1.1.1, 8.8.8.8, 2606:4700:4700::1111, 2001:4860:4860::8888 ]
+    sni: tgju.org
+    network: h2
+
+  - name: "⚡️hamedvpns-Warp⚡️"
+    type: masque
+    server: 162.159.198.215
+    port: 1701
+    private-key: MHcCAQEEIIlSY6gWE2bhbpkrf0/OZJmaSQag75NChZ5F6yEKT65JoAoGCCqGSM49AwEHoUQDQgAEB9cG7H0WKeaOmR0EmfFrYKYFl2XOTDO9BfHMpPTFEFuDduRdurhv4IBJrpA6j/zZDiPmxrjy2y1axs6sS6arEw==
+    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
+    ip: 172.16.0.2
+    ipv6: 2606:4700:110:8801:b1d:6f4a:6683:5049
+    uri: https://cloudflareaccess.com
+    mtu: 1280
+    udp: true
+    remote-dns-resolve: true
+    congestion-controller: bbr
+    dns: [ 1.1.1.1, 8.8.8.8, 2606:4700:4700::1111, 2001:4860:4860::8888 ]
+    sni: tgju.org
+    network: h2
