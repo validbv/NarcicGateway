@@ -7,7 +7,20 @@ on:
         description: "Release tag"
         required: false
         default: "4.3.4-desk"
+      skip_macos:
+        description: "Skip macOS jobs (Linux/Windows-only build)"
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      tag_name:
+        type: string
+        required: false
+        default: "4.3.4-desk"
+      skip_macos:
+        type: boolean
+        required: false
+        default: false
   push:
     tags:
       - "*desk*"
@@ -23,6 +36,8 @@ jobs:
     # so a release that ran without a fresh natives build failed with "artifact 'xray'
     # is missing" before it compiled anything.
     uses: ./.github/workflows/desktop-natives.yml
+    with:
+      skip_macos: ${{ inputs.skip_macos }}
 
   prepare-release:
     runs-on: ubuntu-latest
@@ -528,6 +543,7 @@ jobs:
           fi
 
   macos:
+    if: ${{ !inputs.skip_macos }}
     needs: prepare-release
     strategy:
       fail-fast: false

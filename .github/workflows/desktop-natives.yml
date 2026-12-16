@@ -2,7 +2,17 @@ name: desktop-natives
 
 on:
   workflow_dispatch:
+    inputs:
+      skip_macos:
+        description: "Skip macOS jobs (Linux/Windows-only build)"
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      skip_macos:
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -40,6 +50,7 @@ jobs:
         with: { name: xray, path: "vendor/xray-core/out/*", retention-days: 30 }
 
   aether:
+    if: ${{ !(inputs.skip_macos && contains(matrix.name, 'macos')) }}
     # The Aether core (a Rust program, github.com/patterniha/Aether) for the desktop, the same core the Android app
     # ships as libaether.so. It is optional for a release: if this job fails the desktop says the core is missing.
     continue-on-error: true
@@ -74,6 +85,7 @@ jobs:
         with: { name: "aether-${{ matrix.name }}", path: "out/*", retention-days: 30 }
 
   xray-macos:
+    if: ${{ !inputs.skip_macos }}
     strategy:
       fail-fast: false
       matrix:
@@ -272,6 +284,7 @@ jobs:
 
   geph:
     # Geph5 engine (geph5-client v0.5.5, MPL-2.0) built across desktop OS/architectures.
+    if: ${{ !(inputs.skip_macos && contains(matrix.name, 'macos')) }}
     continue-on-error: true
     strategy:
       fail-fast: false
@@ -339,6 +352,7 @@ jobs:
 
   warp:
     # Upgraded Cloudflare WARP core (tools/warp-core, Aether v1.6.0) built across desktop OS/architectures.
+    if: ${{ !(inputs.skip_macos && contains(matrix.name, 'macos')) }}
     continue-on-error: true
     strategy:
       fail-fast: false
@@ -419,6 +433,7 @@ jobs:
     # Daffodil = Opera's free SurfEasy proxy, driven by Snawoot's MIT-licensed opera-proxy core.
     # It is not continue-on-error any more: the desktop release needs this artifact, and a
     # silent failure used to ship clients whose engine reported a missing core.
+    if: ${{ !(inputs.skip_macos && contains(matrix.name, 'macos')) }}
     strategy:
       fail-fast: false
       matrix:
