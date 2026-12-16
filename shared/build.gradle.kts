@@ -196,6 +196,7 @@ kotlin {
             kotlin.srcDir(generateDefaultSubscriptionCatalog.flatMap { it.outputDir })
             dependencies {
                 implementation(libs.bouncycastle)
+                implementation(libs.snakeyaml.engine)
 
                 api(libs.jsch)
 

@@ -1,15 +1,15 @@
 package dev.valid7996.narcicgeteway.domain.config
 
+import dev.valid7996.narcicgeteway.platform.secureRandomToken
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
@@ -17,6 +17,8 @@ object SingBoxConfigs {
     const val TUN_TAG = "nrg-tun"
 
     const val LOCAL_TAG = "nrg-local"
+
+    const val BLOCKED_APP = "com.narcic.getway.blocked"
 
     data class Prepared(
         val json: String,
@@ -32,25 +34,23 @@ object SingBoxConfigs {
         ipv6: Boolean = true,
 
         device: DeviceOptions = DeviceOptions(),
+
+        lan: XrayJsonBuilder.LanShare? = null,
     ): Prepared {
-        val root = SingBoxJson.parse(json) as? JsonObject
+        val given = SingBoxJson.parse(json) as? JsonObject
             ?: throw IllegalArgumentException("the sing-box config is not a JSON object")
-        val inbounds = (root["inbounds"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        val localPort = openLocalPort(given)
+        val root = ImportedListeners.singBox(given)
+        val inbounds = inboundsOf(root)
 
         val hasTun = inbounds.any { it.string("type") == "tun" }
-        val localPort = inbounds.firstNotNullOfOrNull { inbound ->
-            val type = inbound.string("type")
-            val listen = inbound.string("listen")
-            if ((type == "mixed" || type == "socks") && listen != null && isLoopback(listen)) {
-                inbound.int("listen_port")
-            } else null
-        }
 
         val newInbounds = buildJsonArray {
             if (!hasTun) add(tunInbound(ipv6, device))
 
             inbounds.forEach { add(if (it.string("type") == "tun") withDeviceOptions(it, device) else it) }
             if (localPort == null) add(localInbound(socksPort))
+            lanInbounds(lan, inbounds).forEach { add(it) }
         }
 
         val route = root["route"] as? JsonObject
@@ -76,39 +76,33 @@ object SingBoxConfigs {
         val clashSecret: String?,
     )
 
-    fun prepareForDesktop(json: String, socksPort: Int, clashApiPort: Int): PreparedDesktop {
-        val root = SingBoxJson.parse(json) as? JsonObject
+    fun prepareForDesktop(
+        json: String,
+        socksPort: Int,
+        clashApiPort: Int,
+        lan: XrayJsonBuilder.LanShare? = null,
+    ): PreparedDesktop {
+        val given = SingBoxJson.parse(json) as? JsonObject
             ?: throw IllegalArgumentException("the sing-box config is not a JSON object")
-        val inbounds = (root["inbounds"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
-            .filter { it.string("type") != "tun" }
-            .map { inbound ->
-                val type = inbound.string("type")
-                val listen = inbound.string("listen")
-                if (type == "socks" && listen != null && isLoopback(listen)) {
-                    JsonObject(inbound + ("type" to JsonPrimitive("mixed")))
-                } else {
-                    inbound
-                }
-            }
-        val localPort = inbounds.firstNotNullOfOrNull { inbound ->
-            val type = inbound.string("type")
-            val listen = inbound.string("listen")
-            if ((type == "mixed" || type == "socks") && listen != null && isLoopback(listen)) inbound.int("listen_port") else null
-        }
+        val localPort = openLocalPort(given)
+        val root = ImportedListeners.singBox(given)
+        val inbounds = inboundsOf(root).filter { it.string("type") != "tun" }
         val newInbounds = buildJsonArray {
             inbounds.forEach { add(it) }
             if (localPort == null) add(localInbound(socksPort))
+            lanInbounds(lan, inbounds).forEach { add(it) }
         }
 
         val experimental = root["experimental"] as? JsonObject
         val clash = experimental?.get("clash_api") as? JsonObject
-        val existingController = clash?.string("external_controller")?.takeIf { it.isNotBlank() }
-        val controller = existingController ?: "127.0.0.1:$clashApiPort"
-        val newExperimental = if (existingController != null) experimental else JsonObject(buildMap<String, JsonElement> {
+        val controller = clash?.string("external_controller")?.takeIf { it.isNotBlank() } ?: "127.0.0.1:$clashApiPort"
+        val secret = clash?.string("secret")?.takeIf { it.isNotBlank() } ?: secureRandomToken(32)
+        val newExperimental = JsonObject(buildMap<String, JsonElement> {
             experimental?.let { putAll(it) }
             put("clash_api", JsonObject(buildMap {
                 clash?.let { putAll(it) }
                 put("external_controller", JsonPrimitive(controller))
+                put("secret", JsonPrimitive(secret))
             }))
         })
 
@@ -126,78 +120,67 @@ object SingBoxConfigs {
         }
         val newRoute = JsonObject(buildMap<String, JsonElement> {
             route?.let { putAll(it) }
-            if (route?.containsKey("default_domain_resolver") != true) {
-                put("default_domain_resolver", JsonPrimitive("dns-remote"))
-            }
             put("rules", newRules)
         })
-
-        val rawEndpoints = root["endpoints"] as? JsonArray
-        val newEndpoints = rawEndpoints?.map { ep ->
-            val obj = ep as? JsonObject ?: return@map ep
-            if (!obj.containsKey("domain_resolver")) {
-                JsonObject(obj + ("domain_resolver" to JsonPrimitive("dns-direct")))
-            } else obj
-        }?.let { JsonArray(it) }
-
-        val rawDns = root["dns"] as? JsonObject
-        val dnsServers = (rawDns?.get("servers") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
-        val cleanedDnsServers = dnsServers.map { s ->
-            if (s.string("detour") == "direct" && s.string("type") != null) {
-                JsonObject(s.filterKeys { it != "detour" })
-            } else s
-        }
-        val hasDirectDns = cleanedDnsServers.any { it.string("tag") == "dns-direct" }
-        val finalDnsServers = if (!hasDirectDns && cleanedDnsServers.isNotEmpty()) {
-            cleanedDnsServers + buildJsonObject {
-                put("tag", "dns-direct")
-                put("type", "local")
-            }
-        } else cleanedDnsServers
-
-        val newDns = if (rawDns != null) {
-            val existingDnsRules = (rawDns["rules"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
-            val finalDnsRules = if (existingDnsRules.none { rule ->
-                (rule["query_type"] as? JsonArray)?.any { it.jsonPrimitive.contentOrNull == "AAAA" } == true
-            }) {
-                buildJsonArray {
-                    addJsonObject {
-                        putJsonArray("query_type") { add(JsonPrimitive("AAAA")) }
-                        put("action", "reject")
-                    }
-                    existingDnsRules.forEach { add(it) }
-                }
-            } else rawDns["rules"] as? JsonArray
-
-            JsonObject(buildMap {
-                putAll(rawDns)
-                put("servers", JsonArray(finalDnsServers))
-                put("strategy", JsonPrimitive("ipv4_only"))
-                if (finalDnsRules != null) put("rules", finalDnsRules)
-            })
-        } else null
 
         val prepared = JsonObject(buildMap {
             putAll(root)
             put("inbounds", newInbounds)
             put("route", newRoute)
-            if (newEndpoints != null) put("endpoints", newEndpoints)
-            if (newDns != null) put("dns", newDns)
-            if (newExperimental != null) put("experimental", newExperimental)
+            put("experimental", newExperimental)
+            lockedServices(root)?.let { put("services", it) }
         })
         return PreparedDesktop(
             json = SingBoxJson.encode(prepared),
             socksPort = localPort ?: socksPort,
-            clashApi = controller.replace("0.0.0.0", "127.0.0.1"),
-            clashSecret = clash?.string("secret")?.takeIf { it.isNotBlank() },
+            clashApi = controller,
+            clashSecret = secret,
         )
+    }
+
+    fun localPortOf(json: String): Int? {
+        val inbounds = (SingBoxJson.parse(json) as? JsonObject)?.let(::inboundsOf).orEmpty()
+        return inbounds.firstOrNull { it.string("tag") == LOCAL_TAG }?.int("listen_port") ?: openLocalPort(inbounds)
+    }
+
+    private fun inboundsOf(root: JsonObject): List<JsonObject> =
+        (root["inbounds"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+
+    private fun openLocalPort(root: JsonObject): Int? = openLocalPort(inboundsOf(root))
+
+    private fun openLocalPort(inbounds: List<JsonObject>): Int? = inbounds.firstNotNullOfOrNull { inbound ->
+        val type = inbound.string("type")
+        val listen = inbound.string("listen")
+        val open = (inbound["users"] as? JsonArray).isNullOrEmpty()
+        if ((type == "mixed" || type == "socks") && open && listen != null && ImportedListeners.isLoopback(listen)) {
+            inbound.int("listen_port")
+        } else null
+    }
+
+    private fun lanInbounds(lan: XrayJsonBuilder.LanShare?, taken: List<JsonObject>): List<JsonObject> {
+        if (lan == null || !lan.isUsable) return emptyList()
+        val ports = taken.mapNotNull { it.int("listen_port") }
+        val wanted = listOfNotNull("socks" to lan.port, ("http" to lan.port + 1).takeIf { lan.http })
+        return wanted.filter { (_, port) -> port !in ports }.map { (type, port) ->
+            buildJsonObject {
+                put("type", type)
+                put("tag", "nrg-lan-$type")
+                put("listen", "0.0.0.0")
+                put("listen_port", port)
+                if (lan.auth) putJsonArray("users") {
+                    add(buildJsonObject {
+                        put("username", lan.username)
+                        put("password", lan.password)
+                    })
+                }
+            }
+        }
     }
 
     data class DeviceOptions(
 
         val stack: String = "",
         val strictRoute: Boolean = false,
-        val endpointIndependentNat: Boolean = false,
 
         val mtu: Int = 0,
 
@@ -218,14 +201,12 @@ object SingBoxConfigs {
         if (device.stack.isNotBlank()) put("stack", device.stack)
         if (device.mtu > 0) put("mtu", device.mtu)
         if (device.strictRoute) put("strict_route", true)
-        if (device.endpointIndependentNat) put("endpoint_independent_nat", true)
     }
 
     private fun withDeviceOptions(tun: JsonObject, device: DeviceOptions): JsonObject {
         val changes = buildMap<String, JsonElement> {
             if (device.stack.isNotBlank()) put("stack", JsonPrimitive(device.stack))
             if (device.strictRoute) put("strict_route", JsonPrimitive(true))
-            if (device.endpointIndependentNat) put("endpoint_independent_nat", JsonPrimitive(true))
         }
         return if (changes.isEmpty()) tun else JsonObject(tun + changes)
     }
@@ -249,6 +230,42 @@ object SingBoxConfigs {
             put("server", device.ntpServer)
             put("interval", "30m")
         }
+    }
+
+    fun guardForDevice(json: String): String {
+        val root = SingBoxJson.parse(json) as? JsonObject ?: return json
+        val route = root["route"] as? JsonObject
+        val rules = (route?.get("rules") as? JsonArray).orEmpty()
+        val guard = buildJsonObject {
+            putJsonArray("package_name") { add(BLOCKED_APP) }
+            put("action", "reject")
+        }
+        val guarded = rules.firstOrNull() == guard
+        val experimental = root["experimental"] as? JsonObject
+        val lockedClash = (experimental?.get("clash_api") as? JsonObject)
+            ?.takeIf { !it.string("external_controller").isNullOrBlank() && it.string("secret").isNullOrBlank() }
+            ?.let { JsonObject(it + ("secret" to JsonPrimitive(secureRandomToken(32)))) }
+        val lockedServices = lockedServices(root)
+        if (guarded && lockedClash == null && lockedServices == null) return json
+        val changes = buildMap<String, JsonElement> {
+            if (!guarded) put("route", JsonObject(buildMap<String, JsonElement> {
+                route?.let { putAll(it) }
+                put("rules", JsonArray(listOf<JsonElement>(guard) + rules))
+            }))
+            if (lockedClash != null) put("experimental", JsonObject(experimental + ("clash_api" to lockedClash)))
+            if (lockedServices != null) put("services", lockedServices)
+        }
+        return SingBoxJson.encode(JsonObject(root + changes))
+    }
+
+    private fun lockedServices(root: JsonObject): JsonArray? {
+        val services = root["services"] as? JsonArray ?: return null
+        val locked = services.map { element ->
+            val service = element as? JsonObject
+            if (service == null || service.string("type") != "api" || !service.string("secret").isNullOrBlank()) element
+            else JsonObject(service + ("secret" to JsonPrimitive(secureRandomToken(32))))
+        }
+        return if (locked == services.toList()) null else JsonArray(locked)
     }
 
     private fun localInbound(port: Int) = buildJsonObject {
@@ -278,9 +295,6 @@ object SingBoxConfigs {
             put("rules", newRules)
         })
     }
-
-    private fun isLoopback(listen: String): Boolean =
-        listen == "127.0.0.1" || listen == "::1" || listen == "localhost" || listen.startsWith("127.")
 
     private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 

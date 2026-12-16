@@ -1180,6 +1180,8 @@ private fun desktopFaultTitle(c: ConnectionFault.Cause) = when (c) {
     ConnectionFault.Cause.Reality -> Res.string.fault_reality
     ConnectionFault.Cause.Auth -> Res.string.fault_auth
     ConnectionFault.Cause.Transport -> Res.string.fault_transport
+    ConnectionFault.Cause.ServerKeyChanged -> Res.string.fault_auth
+    ConnectionFault.Cause.ServerKeyMismatch -> Res.string.fault_auth
     ConnectionFault.Cause.Unknown -> Res.string.fault_unknown
 }
 
@@ -1195,5 +1197,7 @@ private fun desktopFaultHint(c: ConnectionFault.Cause) = when (c) {
     ConnectionFault.Cause.Reality -> Res.string.fault_reality_hint
     ConnectionFault.Cause.Auth -> Res.string.fault_auth_hint
     ConnectionFault.Cause.Transport -> Res.string.fault_transport_hint
+    ConnectionFault.Cause.ServerKeyChanged -> Res.string.fault_auth_hint
+    ConnectionFault.Cause.ServerKeyMismatch -> Res.string.fault_auth_hint
     ConnectionFault.Cause.Unknown -> Res.string.fault_unknown
 }

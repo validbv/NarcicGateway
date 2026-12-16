@@ -35,7 +35,61 @@ data class SingBoxTuning(
             "chrome", "firefox", "edge", "safari", "360", "qq", "ios", "android", "random", "randomized",
         )
 
-        private val NAIVE_REJECTED_TLS = setOf("utls", "fragment", "record_fragment", "insecure", "alpn", "disable_sni")
+        private val NAIVE_REJECTED_TLS = setOf(
+            "utls", "fragment", "record_fragment", "insecure", "alpn", "disable_sni",
+            "min_version", "max_version", "cipher_suites", "curve_preferences", "kernel_tx", "kernel_rx",
+        )
+
+        fun dialSockopt(config: JsonObject, carrier: String?): Map<String, JsonElement> {
+            val entries = listOfNotNull(config["outbounds"] as? JsonArray, config["endpoints"] as? JsonArray)
+                .flatten().mapNotNull { it as? JsonObject }
+            fun tagOf(o: JsonObject) = (o["tag"] as? JsonPrimitive)?.content
+            var hop = entries.firstOrNull { carrier != null && tagOf(it) == carrier } ?: entries.firstOrNull() ?: return emptyMap()
+            val seen = mutableListOf<JsonObject>()
+            while (seen.none { it === hop }) {
+                seen += hop
+                val detour = (hop["detour"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() } ?: break
+                hop = entries.firstOrNull { tagOf(it) == detour } ?: return emptyMap()
+            }
+            if ((hop["type"] as? JsonPrimitive)?.content in SingBoxJson.GROUP_TYPES) return emptyMap()
+            fun flag(key: String) = (hop[key] as? JsonPrimitive)?.content == "true"
+            fun seconds(key: String) = (hop[key] as? JsonPrimitive)?.content?.let(::durationSeconds)?.takeIf { it > 0 }
+            return buildMap {
+                if (flag("tcp_fast_open")) put("tcpFastOpen", JsonPrimitive(true))
+                if (flag("tcp_multi_path")) put("tcpMptcp", JsonPrimitive(true))
+                if (flag("disable_tcp_keep_alive")) {
+                    put("tcpKeepAliveIdle", JsonPrimitive(-1))
+                } else {
+                    seconds("tcp_keep_alive")?.let { put("tcpKeepAliveIdle", JsonPrimitive(it)) }
+                    seconds("tcp_keep_alive_interval")?.let { put("tcpKeepAliveInterval", JsonPrimitive(it)) }
+                }
+            }
+        }
+
+        private val DURATION_PART = Regex("([0-9]+(?:\\.[0-9]+)?)(ns|us|µs|ms|s|m|h|d)")
+
+        internal fun durationSeconds(text: String): Int? {
+            val value = text.trim()
+            if (value.isEmpty()) return null
+            var total = 0.0
+            var consumed = 0
+            for (match in DURATION_PART.findAll(value)) {
+                if (match.range.first != consumed) return null
+                consumed = match.range.last + 1
+                val amount = match.groupValues[1].toDouble()
+                total += amount * when (match.groupValues[2]) {
+                    "ns" -> 1e-9
+                    "us", "µs" -> 1e-6
+                    "ms" -> 1e-3
+                    "s" -> 1.0
+                    "m" -> 60.0
+                    "h" -> 3600.0
+                    else -> 86400.0
+                }
+            }
+            if (consumed != value.length) return null
+            return total.toInt()
+        }
 
         private val QUIC_REJECTED_TLS = setOf("utls", "fragment", "record_fragment")
 
@@ -62,6 +116,29 @@ data class SingBoxTuning(
                 }
             }
             return if (changed) SingBoxJson.encode(JsonObject(root + ("outbounds" to fixed))) else fragment
+        }
+
+        private const val INNER_PACKET = 1360
+
+        fun insideTunnel(fragment: String): String {
+            val root = SingBoxJson.parse(fragment) as? JsonObject ?: return fragment
+            val endpoints = root["endpoints"] as? JsonArray ?: return fragment
+            val fitted = JsonArray(endpoints.map { (it as? JsonObject)?.let(::fitted) ?: it })
+            return if (fitted == endpoints) fragment else SingBoxJson.encode(JsonObject(root + ("endpoints" to fitted)))
+        }
+
+        private fun fitted(endpoint: JsonObject): JsonObject {
+            fun text(key: String) = (endpoint[key] as? JsonPrimitive)?.content
+            return when (text("type")) {
+                "wireguard", SingBoxJson.IKEV2_TYPE -> {
+                    val mtu = text("mtu")?.toIntOrNull() ?: 0
+                    if (mtu in 1..DEFAULT_WIREGUARD_MTU) endpoint else JsonObject(endpoint + ("mtu" to JsonPrimitive(DEFAULT_WIREGUARD_MTU)))
+                }
+                SingBoxJson.OPENVPN_TYPE ->
+                    if ("mss_fix" in endpoint || text("mss_fix_disabled") == "true") endpoint
+                    else JsonObject(endpoint + ("mss_fix" to JsonPrimitive(INNER_PACKET)))
+                else -> endpoint
+            }
         }
 
         fun apply(fragment: String, tuning: SingBoxTuning): String {

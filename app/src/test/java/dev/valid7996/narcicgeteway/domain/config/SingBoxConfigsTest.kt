@@ -104,7 +104,6 @@ class SingBoxConfigsTest {
         val device = SingBoxConfigs.DeviceOptions(
             stack = "gvisor",
             strictRoute = true,
-            endpointIndependentNat = true,
             mtu = 1400,
             storeCache = true,
             ntpServer = "time.example",
@@ -114,7 +113,6 @@ class SingBoxConfigsTest {
         val tun = added["inbounds"]!!.jsonArray.first().jsonObject
         assertEquals("gvisor", tun.str("stack"))
         assertEquals("true", tun.str("strict_route"))
-        assertEquals("true", tun.str("endpoint_independent_nat"))
         assertEquals("1400", tun.str("mtu"))
         assertEquals("true", added["experimental"]!!.jsonObject["cache_file"]!!.jsonObject.str("enabled"))
         assertEquals("time.example", added["ntp"]!!.jsonObject.str("server"))

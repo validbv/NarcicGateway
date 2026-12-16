@@ -50,6 +50,9 @@ class AppContainer(context: Context) {
         dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.install(it)
     }
     val vpnGateStore = AndroidKeyValueStore(context, "nrg_vpngate")
+    val sshHostKeyStore = AndroidKeyValueStore(context, "nrg_ssh_hostkeys").also {
+        dev.valid7996.narcicgeteway.core.SshHostKeys.attach(it)
+    }
     val configRepository: ConfigRepository = ConfigRepository(AndroidKeyValueStore(context, "nrg_configs")).apply {
         ensureBuiltInNarcissusServers()
         ensureBuiltInUrnetworkServers()

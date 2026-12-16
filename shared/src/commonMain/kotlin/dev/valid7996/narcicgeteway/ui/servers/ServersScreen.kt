@@ -357,6 +357,25 @@ fun ServersScreen(
                 return@launch
             }
 
+            if (dev.valid7996.narcicgeteway.data.config.ConfigArchive.isZip(bytes)) {
+                val entries = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    dev.valid7996.narcicgeteway.data.config.ConfigArchive.entries(bytes)
+                }
+                if (entries.isEmpty()) {
+                    toastRes(Res.string.config_invalid)
+                    return@launch
+                }
+                val r = withContext(kotlinx.coroutines.Dispatchers.Default) { repository.importArchive(entries) }
+                platform.toast(
+                    when {
+                        r.added > 0 -> getString(Res.string.servers_imported, r.added)
+                        r.duplicates > 0 -> getString(Res.string.servers_already_added, r.duplicates)
+                        else -> getString(Res.string.config_invalid)
+                    },
+                )
+                return@launch
+            }
+
             // Check if it is a binary .nrg / .zsx sealed file
             val isNrgBinary = bytes.size >= 4 && (
                 (bytes[0] == 'N'.code.toByte() && bytes[1] == 'R'.code.toByte() && bytes[2] == 'G'.code.toByte() && bytes[3] == '1'.code.toByte()) ||

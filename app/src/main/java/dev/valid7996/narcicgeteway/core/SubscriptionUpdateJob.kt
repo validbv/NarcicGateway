@@ -58,7 +58,7 @@ class SubscriptionUpdateJobService : JobService() {
         if (!settings.autoUpdateSubscriptions) return false
         running = scope.launch {
             val refreshed = runCatching {
-                container.configRepository.updateDueSubscriptions(settings.subscriptionUpdateIntervalHours)
+                dev.valid7996.narcicgeteway.data.config.SubscriptionAutoUpdate.runDue(container.configRepository, settings)
             }.getOrDefault(0)
             if (refreshed > 0) Log.i(TAG, "auto-updated $refreshed subscription(s)")
 

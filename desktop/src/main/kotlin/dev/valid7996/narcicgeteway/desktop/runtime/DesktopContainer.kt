@@ -34,6 +34,7 @@ class DesktopContainer {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val store = DesktopKeyValueStore(File(HostOs.dataDir(), "narcic_store.json"))
+    init { dev.valid7996.narcicgeteway.core.SshHostKeys.attach(store) }
     val settingsRepository = DesktopSettingsRepository(store)
     val configRepository: ConfigRepository = ConfigRepository(store)
     val geoAssets = DesktopGeoAssets()

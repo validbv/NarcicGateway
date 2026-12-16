@@ -28,11 +28,21 @@ data class ConnectionFault(
 
         Transport,
 
+        ServerKeyChanged,
+
+        ServerKeyMismatch,
+
         Unknown,
     }
 
     companion object {
+        const val SERVER_KEY_CHANGED = "the server's SSH key changed"
+
+        const val SERVER_KEY_MISMATCH = "the server's SSH key does not match its fingerprint"
+
         private val RULES: List<Pair<Cause, List<String>>> = listOf(
+            Cause.ServerKeyChanged to listOf(SERVER_KEY_CHANGED.lowercase()),
+            Cause.ServerKeyMismatch to listOf(SERVER_KEY_MISMATCH.lowercase()),
             Cause.Reality to listOf("reality"),
             Cause.Certificate to listOf("x509:", "certificate signed by unknown authority",
                 "certificate is not valid", "certificate has expired", "certificate is valid for"),

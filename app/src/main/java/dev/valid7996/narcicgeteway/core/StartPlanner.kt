@@ -85,7 +85,8 @@ class StartPlanner(context: Context) {
         if (profile.isLocked && exp != null && System.currentTimeMillis() >= exp) {
             return Plan.Failure(appContext.getString(R.string.zsx_expired))
         }
-        val effective = profile.resolveUnsealed() ?: profile
+        val effective = (profile.resolveUnsealed() ?: profile).runnable()
+        dev.valid7996.narcicgeteway.domain.config.ImportedListeners.report(effective)
         effective.ikev2Settings()?.let { return Plan.Ikev2(profile.name, it) }
         effective.narcissusSettings()?.let {
             if (!NarcissusSupport.isBinaryAvailable(appContext)) {

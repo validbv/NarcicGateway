@@ -929,7 +929,12 @@ object XrayJsonBuilder {
         val password: String,
         val udp: Boolean,
         val auth: Boolean = true,
-    )
+        val http: Boolean = false,
+    ) {
+        val isUsable: Boolean
+            get() = (!auth || username.isNotBlank() && password.isNotBlank()) &&
+                port in 1..65534 && !LocalPorts.isInternal(port) && !LocalPorts.isInternal(port + 1)
+    }
 
     private fun usableLanShare(options: BuildOptions): LanShare? = options.lan?.takeIf {
         (!it.auth || it.username.isNotBlank() && it.password.isNotBlank()) &&
@@ -1246,7 +1251,9 @@ object XrayJsonBuilder {
 
         geoAssetsAvailable: Boolean = true,
     ): String {
-        val root = leanJson.parseToJsonElement(Jsonc.strip(rawJson)) as JsonObject
+        val root = dev.valid7996.narcicgeteway.domain.config.ImportedListeners.xray(
+            leanJson.parseToJsonElement(Jsonc.strip(rawJson)) as JsonObject,
+        )
 
         val patched = buildJsonObject {
             root.forEach { (k, v) ->

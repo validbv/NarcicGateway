@@ -297,6 +297,12 @@ class ConfigRepository(private val store: KeyValueStore) {
             return@runCatching 1
         }
 
+        if (dev.valid7996.narcicgeteway.domain.config.ClashYaml.looksLike(trimmed)) {
+            val items = dev.valid7996.narcicgeteway.domain.config.ClashYaml.parse(trimmed)
+            if (items.isEmpty()) throw IllegalArgumentException("no supported proxies in this Clash config")
+            return@runCatching importClash(items, subscriptionId)
+        }
+
         if (ConfigParser.looksLikeWireguardConf(trimmed)) {
             val link = ShareLink.build(ConfigParser.parseWireguardConf(trimmed))
             return@runCatching importText(link, subscriptionId, persist).getOrThrow()
@@ -517,6 +523,46 @@ class ConfigRepository(private val store: KeyValueStore) {
         _profiles.value = _profiles.value.map { if (it.id == id) rebuilt else it }
         persistProfiles()
         rebuilt
+    }
+
+    private fun importClash(items: List<dev.valid7996.narcicgeteway.domain.config.ClashYaml.Item>, subscriptionId: String): Int {
+        val current = _profiles.value
+        val fresh = mutableListOf<VpnProfile>()
+        var duplicates = 0
+        items.forEach { item ->
+            runCatching {
+                when (item) {
+                    is dev.valid7996.narcicgeteway.domain.config.ClashYaml.Link -> VpnProfile.fromAnyLink(
+                        link = item.link,
+                        id = newId(),
+                        addedAt = currentTimeMillis(),
+                        subscriptionId = subscriptionId,
+                    )
+                    is dev.valid7996.narcicgeteway.domain.config.ClashYaml.SingBox -> VpnProfile.fromSingBox(
+                        server = SingBoxJson.servers(item.fragment).first(),
+                        id = newId(),
+                        addedAt = currentTimeMillis(),
+                        subscriptionId = subscriptionId,
+                        name = item.name,
+                    )
+                }
+            }.onSuccess { profile ->
+                val payload = profile.rawPayload()
+                val duplicate = (current + fresh).any {
+                    it.subscriptionId == subscriptionId && it.rawPayload() == payload
+                }
+                if (duplicate) duplicates++ else fresh += profile
+            }
+        }
+        lastImportDuplicates = duplicates
+        if (fresh.isEmpty()) {
+            if (duplicates > 0) return 0
+            throw IllegalArgumentException("no supported proxies in this Clash config")
+        }
+        _profiles.value = if (subscriptionId.isBlank()) fresh + current else current + fresh
+        persistProfiles()
+        if (_activeId.value == null) setActive(_profiles.value.firstOrNull()?.id)
+        return fresh.size
     }
 
     private fun importCustomJson(body: String, subscriptionId: String): Int {
@@ -1613,6 +1659,51 @@ class ConfigRepository(private val store: KeyValueStore) {
             .filter { it.subscriptionId.isEmpty() }
             .mapNotNull { it.rawPayload() }
             .joinToString("\n")
+
+    data class ArchiveImport(val added: Int, val duplicates: Int, val skipped: Int)
+
+    fun importArchive(entries: List<ConfigArchive.Entry>): ArchiveImport {
+        var added = 0
+        var duplicates = 0
+        var skipped = 0
+        val wireguard = ArrayList<String>()
+        val others = ArrayList<ConfigArchive.Entry>()
+        entries.forEach { entry ->
+            if (!entry.isOvpn && ConfigParser.looksLikeWireguardConf(entry.text)) {
+                val name = ConfigParser.wireguardConfName(entry.text).ifBlank { entry.baseName }
+                runCatching { ShareLink.build(ConfigParser.parseWireguardConf(entry.text, remark = name)) }
+                    .onSuccess { wireguard += it }
+                    .onFailure { skipped++ }
+            } else {
+                others += entry
+            }
+        }
+        others.asReversed().forEach { entry ->
+            val text = entry.text
+            lastImportDuplicates = 0
+            val outcome = runCatching {
+                if (entry.isOvpn || OvpnConfig.looksLikeOvpn(text)) {
+                    val info = OvpnConfig.inspect(text)
+                    require(!info.needsCredentials || info.hasInlineCredentials) { "needs a username and password" }
+                    addOvpn(text, name = entry.baseName.ifBlank { info.name }).getOrThrow()
+                    1
+                } else {
+                    importText(text).getOrThrow()
+                }
+            }
+            val dupes = lastImportDuplicates
+            duplicates += dupes
+            outcome.onSuccess { added += it }.onFailure { if (dupes == 0) skipped++ }
+        }
+        if (wireguard.isNotEmpty()) {
+            lastImportDuplicates = 0
+            importText(wireguard.joinToString("\n"))
+                .onSuccess { added += it }
+                .onFailure { skipped += wireguard.size }
+            duplicates += lastImportDuplicates
+        }
+        return ArchiveImport(added, duplicates, skipped)
+    }
 
     fun setActive(id: String?) {
         _activeId.value = id
@@ -3677,6 +3768,8 @@ class ConfigRepository(private val store: KeyValueStore) {
     }
 
     companion object {
+        private const val MAX_IMPORT_TEXT = 32 * 1024 * 1024
+
         private const val PREFS = "nrg_configs"
         private const val KEY_PROFILES = "profiles"
         private const val KEY_SUBS = "subscriptions"
