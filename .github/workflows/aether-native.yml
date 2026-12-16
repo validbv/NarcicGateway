@@ -59,7 +59,7 @@ jobs:
             ANDROID_NDK_HOME="$NDK_HOME" \
             ANDROID_NDK_ROOT="$NDK_HOME" \
             "CARGO_TARGET_${env_triple}_LINKER=$TOOLCHAIN/$CLANG_TARGET-clang" \
-            "CARGO_TARGET_${env_triple}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384" \
+            "CARGO_TARGET_${env_triple}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,--pack-dyn-relocs=none" \
             "CC_${under_triple}=$TOOLCHAIN/clang" \
             "CXX_${under_triple}=$TOOLCHAIN/clang++" \
             "CFLAGS_${under_triple}=--target=$CLANG_TARGET" \
