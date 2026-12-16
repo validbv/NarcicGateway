@@ -2034,6 +2034,14 @@ fun ServersScreen(
                 showAddSheet = false
                 showManual = true
             },
+            onSingBox = {
+                showAddSheet = false
+                showManual = true
+            },
+            onClash = {
+                showAddSheet = false
+                importFromFile()
+            },
             onCustom = {
                 showAddSheet = false
                 showCustomJson = true
@@ -2963,6 +2971,8 @@ internal fun AddServerSheet(
     onScanQr: () -> Unit,
     onScanQrImage: () -> Unit,
     onManual: () -> Unit,
+    onSingBox: () -> Unit,
+    onClash: () -> Unit,
     onCustom: () -> Unit,
     onPsiphon: () -> Unit,
     onDnsTunnel: () -> Unit,
@@ -3028,6 +3038,16 @@ internal fun AddServerSheet(
                 gradientEnd = Color(0xFF0B1B2C).copy(alpha = 0.75f),
                 onClick = onPasteLink,
             )
+            GlassOptionCard(
+                title = stringResource(Res.string.servers_add_clash),
+                subtitle = stringResource(Res.string.servers_add_clash_sub),
+                icon = Res.drawable.ic_description,
+                accentColor = Color(0xFF2088FF),
+                iconTint = Color(0xFF38BDF8),
+                gradientStart = Color(0xFF0C2442).copy(alpha = 0.90f),
+                gradientEnd = Color(0xFF0A1A30).copy(alpha = 0.75f),
+                onClick = onClash,
+            )
             if (ServersUiConfig.SHOW_QR_SCAN && LocalPlatform.current.supportsQrScan) {
                 GlassOptionCard(
                     title = stringResource(Res.string.servers_add_scan_qr),
@@ -3070,6 +3090,16 @@ internal fun AddServerSheet(
                     gradientStart = Color(0xFF0F2B38).copy(alpha = 0.90f),
                     gradientEnd = Color(0xFF0B1B2C).copy(alpha = 0.75f),
                     onClick = onManual,
+                )
+                GlassOptionCard(
+                    title = stringResource(Res.string.servers_add_singbox),
+                    subtitle = stringResource(Res.string.servers_add_singbox_sub),
+                    icon = Res.drawable.ic_add_link,
+                    accentColor = Color(0xFF20D8C0),
+                    iconTint = Color(0xFF60E0B0),
+                    gradientStart = Color(0xFF0F2B38).copy(alpha = 0.90f),
+                    gradientEnd = Color(0xFF0B1B2C).copy(alpha = 0.75f),
+                    onClick = onSingBox,
                 )
                 GlassOptionCard(
                     title = stringResource(Res.string.servers_add_custom),

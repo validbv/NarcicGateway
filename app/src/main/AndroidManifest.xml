@@ -88,6 +88,21 @@
                 <data android:scheme="cottendns" />
                 <data android:scheme="stormdns" />
                 <data android:scheme="soar" />
+                <data android:scheme="ssh" />
+                <data android:scheme="tuic" />
+                <data android:scheme="anytls" />
+                <data android:scheme="naive+https" />
+                <data android:scheme="naive+quic" />
+                <data android:scheme="socks4" />
+                <data android:scheme="socks4a" />
+                <data android:scheme="snell" />
+                <data android:scheme="sudoku" />
+                <data android:scheme="juicity" />
+                <data android:scheme="shadowquic" />
+                <data android:scheme="mierus" />
+                <data android:scheme="tt" />
+                <data android:scheme="trusttunnel" />
+                <data android:scheme="trust-tunnel" />
             </intent-filter>
 
             <intent-filter>

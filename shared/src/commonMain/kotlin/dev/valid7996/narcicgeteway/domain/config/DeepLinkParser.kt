@@ -12,12 +12,16 @@ object DeepLinkParser {
         "happ", "vless", "vmess", "trojan", "ss", "hysteria", "hysteria2", "hy2", "wireguard", "wg", "awg",
         "socks", "socks5", "snispoof", "aether", "sstp", "softether", "nrg", "zsx",
         "masterdns", "cottendns", "stormdns", "soar",
+        "ssh", "tuic", "anytls", "naive+https", "naive+quic", "socks4", "socks4a", "snell",
+        "sudoku", "juicity", "shadowquic", "mierus", "tt", "trusttunnel", "trust-tunnel",
     )
 
     private val CONFIG_SCHEMES = setOf(
         "vless", "vmess", "trojan", "ss", "hysteria", "hysteria2", "hy2", "wireguard", "wg", "awg", "socks", "socks5",
         "snispoof", "aether", "sstp", "softether", "nrg", "zsx",
         "masterdns", "cottendns", "stormdns", "soar",
+        "ssh", "tuic", "anytls", "naive+https", "naive+quic", "socks4", "socks4a", "snell",
+        "sudoku", "juicity", "shadowquic", "mierus", "tt", "trusttunnel", "trust-tunnel",
     )
 
     private const val MAX_LENGTH = 2 * 1024 * 1024

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+
 <resources><string name="app_name">Narcic Getway</string>
-    <string name="brand_tagline">Private. Fast. Yours.</string>
+        <string name="brand_tagline">Private. Fast. Yours.</string>
 
     <string name="nav_home">Home</string>
     <string name="nav_servers">Servers</string>
@@ -13,6 +14,12 @@
     <string name="psiphon_add_title_sub">Add a Psiphon server to the app</string>
     <string name="subs_add_sub">Add subscription link and receive servers automatically</string>
 <string name="servers_add_clipboard">Import from clipboard</string>
+    <string name="servers_add_clash">Clash / Mihomo YAML</string>
+
+    <string name="servers_add_clash_sub">Import a Clash or Mihomo YAML file</string>
+
+    <string name="servers_add_singbox">Add sing-box protocol</string>
+    <string name="servers_add_singbox_sub">Mieru · TrustTunnel · Sudoku · Juicity · ShadowQUIC · AnyTLS</string>
     <string name="servers_add_manual">Add manually (Xray)</string>
     <string name="servers_add_custom">Custom config (JSON)</string>
     <string name="servers_imported">Imported %1$d server(s)</string>
@@ -2271,6 +2278,14 @@
     <string name="home_design_bento">Bento</string>
     
     <string name="sb_snell_psk">PSK</string>
+    <string name="sb_mieru_transport">Mieru transport</string>
+    <string name="sb_mieru_multiplexing">Mieru multiplexing</string>
+    <string name="sb_mieru_handshake">Mieru handshake mode</string>
+    <string name="sb_mieru_traffic">Mieru traffic pattern</string>
+    <string name="sb_trusttunnel_http3">TrustTunnel HTTP/3</string>
+    <string name="sb_sudoku_key">Sudoku key</string>
+    <string name="sb_sudoku_table">Sudoku table type</string>
+    <string name="sb_sudoku_aead">Sudoku AEAD method</string>
     
     <string name="sb_snell_version">Snell version</string>
     

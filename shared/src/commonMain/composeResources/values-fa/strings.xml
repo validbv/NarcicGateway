@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+
 <resources><string name="brand_tagline">خصوصی. سریع. مالِ خودت.</string>
 
     <string name="nav_home">خانه</string>
@@ -12,6 +13,12 @@
     <string name="psiphon_add_title_sub">افزودن سرور سایفون به برنامه</string>
     <string name="subs_add_sub">افزودن لینک اشتراک و دریافت خودکار سرورها</string>
 <string name="servers_add_clipboard">وارد کردن از کلیپ‌بورد</string>
+    <string name="servers_add_clash">Clash / Mihomo YAML</string>
+
+    <string name="servers_add_clash_sub">YAML کلش یا میهومو را از فایل وارد کنید</string>
+
+    <string name="servers_add_singbox">افزودن پروتکل sing-box</string>
+    <string name="servers_add_singbox_sub">Mieru · TrustTunnel · Sudoku · Juicity · ShadowQUIC · AnyTLS</string>
     <string name="servers_add_manual">افزودن دستی (Xray)</string>
     <string name="servers_add_custom">کانفیگ سفارشی (JSON)</string>
     <string name="servers_imported">%1$d سرور اضافه شد</string>
@@ -2265,6 +2272,14 @@
     <string name="home_design_bento">بنتو</string>
     
     <string name="sb_snell_psk">کلید PSK</string>
+    <string name="sb_mieru_transport">حمل‌ونقل Mieru</string>
+    <string name="sb_mieru_multiplexing">مولتی‌پلکس Mieru</string>
+    <string name="sb_mieru_handshake">حالت دست‌دهی Mieru</string>
+    <string name="sb_mieru_traffic">الگوی ترافیک Mieru</string>
+    <string name="sb_trusttunnel_http3">TrustTunnel HTTP/3</string>
+    <string name="sb_sudoku_key">کلید Sudoku</string>
+    <string name="sb_sudoku_table">نوع جدول Sudoku</string>
+    <string name="sb_sudoku_aead">روش AEAD Sudoku</string>
     
     <string name="sb_snell_version">نسخهٔ Snell</string>
     

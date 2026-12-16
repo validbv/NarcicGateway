@@ -21,7 +21,7 @@ import kotlin.io.encoding.Base64
 object SingBoxLinks {
     private val SCHEMES = setOf(
         "tuic", "anytls", "hysteria", "naive+https", "naive+quic", "socks4", "socks4a", "snell", "sudoku",
-        "juicity", "shadowquic", "mierus", "tt",
+        "juicity", "shadowquic", "mierus", "tt", "trusttunnel", "trust-tunnel",
     )
 
     private val FORM_TYPES = setOf(
@@ -76,7 +76,9 @@ object SingBoxLinks {
         val scheme = trimmed.substringBefore("://", "").lowercase()
         if (scheme == "sudoku") return sudoku(sudokuFields(trimmed))
         if (scheme == "mierus") return mierus(trimmed)
-        if (scheme == "tt") return trustTunnel(trimmed)
+        if (scheme == "tt" || scheme == "trusttunnel" || scheme == "trust-tunnel") {
+            return trustTunnel(if (scheme == "tt") trimmed else "tt://" + trimmed.substringAfter("://"))
+        }
         val parts = LinkParts.of(trimmed.substringAfter("://"))
         if (parts.host.isBlank()) throw ConfigParseException("Invalid $scheme link")
         val name = parts.fragment.ifBlank { "${parts.host}:${parts.port ?: ""}".trimEnd(':') }
