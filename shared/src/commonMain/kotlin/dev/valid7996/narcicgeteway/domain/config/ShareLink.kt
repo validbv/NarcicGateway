@@ -82,6 +82,9 @@ object ShareLink {
             if (s.allowedIps.isNotEmpty()) add("allowedips" to s.allowedIps.joinToString(","))
             addAll(s.awg.entries)
             s.transport.finalMask?.takeIf { it.isNotBlank() }?.let { add("fm" to it) }
+            s.dialMode?.takeIf { it.isNotBlank() }?.let { add("dialMode" to it) }
+            s.tcpUserTimeout?.takeIf { it > 0 }?.let { add("tut" to it.toString()) }
+            s.targetStrategy?.takeIf { it.isNotBlank() }?.let { add("target" to it) }
             if (s.runOnSingBox) add("core" to "singbox")
         }.joinToString("&") { (k, v) -> "$k=${enc(v)}" }
         val scheme = if (s.protocol == Protocol.AMNEZIAWG) "awg" else "wireguard"
@@ -114,6 +117,14 @@ object ShareLink {
             put("alpn", s.tls.alpn ?: "")
             put("fp", s.tls.fingerprint ?: "")
             put("cs", s.tls.cipherSuites ?: "")
+            s.tls.curvePreferences?.takeIf { it.isNotBlank() }?.let { put("cp", it) }
+            if (s.tls.enableSessionResumption) put("esr", "1")
+            s.dialMode?.takeIf { it.isNotBlank() }?.let { put("dialMode", it) }
+            s.tcpUserTimeout?.takeIf { it > 0 }?.let { put("tut", it.toString()) }
+            s.targetStrategy?.takeIf { it.isNotBlank() }?.let { put("target", it) }
+            s.transport.xdriveService?.takeIf { it.isNotBlank() }?.let { put("xdriveService", it) }
+            s.transport.xdriveSecrets?.takeIf { it.isNotBlank() }?.let { put("xdriveSecrets", it) }
+            s.transport.xdriveExtra?.takeIf { it.isNotBlank() }?.let { put("xdriveExtra", it) }
 
             s.tls.publicKey?.takeIf { it.isNotBlank() }?.let { put("pbk", it) }
             s.tls.shortId?.takeIf { it.isNotBlank() }?.let { put("sid", it) }
@@ -152,8 +163,16 @@ object ShareLink {
         s.tls.echConfigList?.takeIf { it.isNotBlank() }?.let { add("ech" to it) }
             s.tls.echOutbound?.takeIf { it.isNotBlank() }?.let { add("echOutbound" to it) }
         s.tls.cipherSuites?.takeIf { it.isNotBlank() }?.let { add("cs" to it) }
+        s.tls.curvePreferences?.takeIf { it.isNotBlank() }?.let { add("cp" to it) }
+        if (s.tls.enableSessionResumption) add("esr" to "1")
+        s.dialMode?.takeIf { it.isNotBlank() }?.let { add("dialMode" to it) }
+        s.tcpUserTimeout?.takeIf { it > 0 }?.let { add("tut" to it.toString()) }
+        s.targetStrategy?.takeIf { it.isNotBlank() }?.let { add("target" to it) }
         s.transport.finalMask?.takeIf { it.isNotBlank() }?.let { add("fm" to it) }
         s.transport.xdriveSettings?.takeIf { it.isNotBlank() }?.let { add("xdrive" to it) }
+        s.transport.xdriveService?.takeIf { it.isNotBlank() }?.let { add("xdriveService" to it) }
+        s.transport.xdriveSecrets?.takeIf { it.isNotBlank() }?.let { add("xdriveSecrets" to it) }
+        s.transport.xdriveExtra?.takeIf { it.isNotBlank() }?.let { add("xdriveExtra" to it) }
 
         if (s.protocol != Protocol.HYSTERIA) {
             s.pinnedCertSha256?.takeIf { it.isNotBlank() }?.let { add("pcs" to it) }

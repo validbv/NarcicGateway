@@ -49,6 +49,15 @@
     <string name="manual_alpn">ALPN</string>
     <string name="manual_fingerprint">Fingerprint</string>
     <string name="manual_cipher_suites">Cipher suites (unsafe fp)</string>
+    <string name="manual_curve_preferences">Curve preferences</string>
+    <string name="manual_enable_session_resumption">Enable TLS session resumption</string>
+    <string name="manual_dial_mode">dialMode (sockopt)</string>
+    <string name="manual_tcp_user_timeout">tcpUserTimeout (ms)</string>
+    <string name="manual_target_strategy">targetStrategy</string>
+    <string name="manual_xdrive_service">xdrive service</string>
+    <string name="manual_xdrive_remote_folder">xdrive remote folder</string>
+    <string name="manual_xdrive_secrets">xdrive secrets (comma-separated)</string>
+    <string name="manual_xdrive_extra">xdrive extra JSON</string>
     <string name="manual_public_key">Public key (pbk)</string>
     <string name="manual_short_id">Short ID (sid)</string>
 

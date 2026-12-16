@@ -70,6 +70,11 @@ data class TransportConfig(
     val headers: String? = null,
 
     val xdriveSettings: String? = null,
+
+    /** PattNG: the dedicated xdrive fields; [xdriveSettings] stays as the advanced JSON escape hatch. */
+    val xdriveService: String? = null,
+    val xdriveSecrets: String? = null,
+    val xdriveExtra: String? = null,
 )
 
 data class SecurityConfig(
@@ -85,6 +90,10 @@ data class SecurityConfig(
     val echOutbound: String? = null,
 
     val cipherSuites: String? = null,
+
+    /** PattNG: comma-separated TLS curve names, and Go TLS session resumption. */
+    val curvePreferences: String? = null,
+    val enableSessionResumption: Boolean = false,
 
     val verifyPeerCertByName: String? = null,
 
@@ -141,6 +150,11 @@ data class ServerConfig(
     val bandwidthDown: String? = null,
 
     val runOnSingBox: Boolean = false,
+
+    /** PattNG Xray extras: sockopt.dialMode, sockopt.tcpUserTimeout and outbound.targetStrategy. */
+    val dialMode: String? = null,
+    val tcpUserTimeout: Int? = null,
+    val targetStrategy: String? = null,
 ) {
     val transportLabel: String
         get() = buildString {

@@ -1044,9 +1044,13 @@ object XrayJsonBuilder {
         dialerProxy: String?,
     ) {
         val pin = pinsServerHost(s, options)
-        if (dialerProxy == null && !pin) return
+        val dialMode = s.dialMode?.takeIf { it.isNotBlank() }
+        val tcpUserTimeout = s.tcpUserTimeout?.takeIf { it > 0 }
+        if (dialerProxy == null && !pin && dialMode == null && tcpUserTimeout == null) return
         putJsonObject("sockopt") {
             if (dialerProxy != null) put("dialerProxy", dialerProxy)
+            if (dialMode != null) put("dialMode", dialMode)
+            if (tcpUserTimeout != null) put("tcpUserTimeout", tcpUserTimeout)
             if (pin) {
                 put("domainStrategy", "UseIP")
                 putJsonObject("happyEyeballs") {
@@ -1633,6 +1637,8 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
     ) = buildJsonObject {
         val address = dialAddress(s, options)
         put("tag", tag)
+        s.targetStrategy?.takeIf { it.isNotBlank() && !it.equals("AsIs", ignoreCase = true) }
+            ?.let { put("targetStrategy", it) }
         put("protocol", s.protocol.id)
         putJsonObject("settings") {
             when (s.protocol) {
@@ -1905,6 +1911,9 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
         if (vcn != null) put("verifyPeerCertByName", vcn)
         else if (pinned == null && s.tls.allowInsecure && serverName != null) put("verifyPeerCertByName", serverName)
         s.tls.cipherSuites?.takeIf { it.isNotBlank() }?.let { put("cipherSuites", it) }
+        s.tls.curvePreferences?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)?.takeIf { it.isNotEmpty() }
+            ?.let { curves -> putJsonArray("curvePreferences") { curves.forEach { add(it) } } }
+        if (s.tls.enableSessionResumption) put("enableSessionResumption", true)
         val alpn = alpnOverride ?: s.tls.alpn?.split(",")?.map(String::trim)?.filter(String::isNotEmpty)
         if (!alpn.isNullOrEmpty()) putJsonArray("alpn") { alpn.forEach { add(it) } }
         s.tls.echConfigList?.takeIf { it.isNotBlank() }?.let { put("echConfigList", it) }
@@ -1957,6 +1966,21 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
             if (tcp.isNotEmpty()) put("tcp", JsonArray(tcp))
             if (udp.isNotEmpty()) put("udp", JsonArray(udp))
             if (baseQuic != null || userQuic != null) put("quicParams", JsonObject(baseQuic.orEmpty() + userQuic.orEmpty()))
+        }
+    }
+
+    private fun xdriveSettingsOf(t: TransportConfig): JsonObject {
+        val base = runCatching { Json.parseToJsonElement(t.xdriveSettings.orEmpty()) as? JsonObject }
+            .getOrNull() ?: buildJsonObject {}
+        val extra = runCatching { Json.parseToJsonElement(t.xdriveExtra.orEmpty()) as? JsonObject }
+            .getOrNull() ?: buildJsonObject {}
+        return buildJsonObject {
+            base.forEach { (k, v) -> put(k, v) }
+            extra.forEach { (k, v) -> put(k, v) }
+            t.xdriveService?.takeIf { it.isNotBlank() }?.let { put("service", it) }
+            t.path?.takeIf { it.isNotBlank() }?.let { put("remoteFolder", it) }
+            t.xdriveSecrets?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)?.takeIf { it.isNotEmpty() }
+                ?.let { secrets -> putJsonArray("secrets") { secrets.forEach { add(it) } } }
         }
     }
 
@@ -2023,11 +2047,7 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
                 put("multiMode", t.mode == "multi")
                 (t.authority ?: hostHeader)?.let { put("authority", it) }
             }
-            "xdrive" -> put(
-                "xdriveSettings",
-                runCatching { Json.parseToJsonElement(t.xdriveSettings.orEmpty()) }.getOrNull() as? JsonObject
-                    ?: buildJsonObject {},
-            )
+            "xdrive" -> put("xdriveSettings", xdriveSettingsOf(t))
         }
 
         if (net == "kcp" || net == "mkcp") {
@@ -2095,6 +2115,9 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
 
                     s.tls.mldsa65Verify?.takeIf { it.isNotBlank() }?.let { put("mldsa65Verify", it) }
                 }
+                s.tls.curvePreferences?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)?.takeIf { it.isNotEmpty() }
+                    ?.let { curves -> putJsonArray("curvePreferences") { curves.forEach { add(it) } } }
+                if (s.tls.enableSessionResumption) put("enableSessionResumption", true)
             }
             put(if (sec == "reality") "realitySettings" else "tlsSettings", settings)
         }

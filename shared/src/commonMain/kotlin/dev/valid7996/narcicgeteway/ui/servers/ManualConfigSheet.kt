@@ -94,6 +94,27 @@ private val ALPN_OPTIONS = listOf(
     "h3,h2,http/1.1" to "h3,h2,http/1.1", "h3,h2" to "h3,h2", "h2,http/1.1" to "h2,http/1.1",
 )
 
+private val CURVE_PREFERENCES = listOf(
+    "" to "None",
+    "X25519MLKEM768" to "X25519MLKEM768",
+    "X25519" to "X25519",
+    "X25519MLKEM768,X25519" to "X25519MLKEM768, X25519",
+)
+
+private val XDRIVE_SERVICES = listOf(
+    "google-drive" to "Google Drive",
+    "s3" to "S3",
+    "template" to "Template",
+    "local" to "Local",
+)
+
+private val TARGET_STRATEGIES = listOf(
+    "AsIs" to "AsIs", "UseIP" to "UseIP", "UseIPv4" to "UseIPv4", "UseIPv6" to "UseIPv6",
+    "UseIPv4v6" to "UseIPv4v6", "UseIPv6v4" to "UseIPv6v4", "ForceIP" to "ForceIP",
+    "ForceIPv4" to "ForceIPv4", "ForceIPv6" to "ForceIPv6", "ForceIPv4v6" to "ForceIPv4v6",
+    "ForceIPv6v4" to "ForceIPv6v4",
+)
+
 @Composable
 fun ManualConfigSheet(
     initial: ServerConfig? = null,
@@ -162,10 +183,18 @@ fun ManualConfigSheet(
     var echError by remember { mutableStateOf<String?>(null) }
     var echConfigList by remember { mutableStateOf(initial?.tls?.echConfigList ?: "") }
     var cipherSuites by remember { mutableStateOf(initial?.tls?.cipherSuites ?: "") }
+    var curvePreferences by remember { mutableStateOf(initial?.tls?.curvePreferences ?: "") }
+    var enableSessionResumption by remember { mutableStateOf(initial?.tls?.enableSessionResumption ?: false) }
 
     var finalMask by remember { mutableStateOf(initial?.transport?.finalMask ?: "") }
     var headers by remember { mutableStateOf(initial?.transport?.headers ?: "") }
     var xdriveSettings by remember { mutableStateOf(initial?.transport?.xdriveSettings ?: "") }
+    var xdriveService by remember { mutableStateOf(initial?.transport?.xdriveService ?: "") }
+    var xdriveSecrets by remember { mutableStateOf(initial?.transport?.xdriveSecrets ?: "") }
+    var xdriveExtra by remember { mutableStateOf(initial?.transport?.xdriveExtra ?: "") }
+    var dialMode by remember { mutableStateOf(initial?.dialMode ?: "") }
+    var tcpUserTimeout by remember { mutableStateOf(initial?.tcpUserTimeout?.toString() ?: "") }
+    var targetStrategy by remember { mutableStateOf(initial?.targetStrategy ?: "") }
     var hopInterval by remember { mutableStateOf(initial?.hopInterval ?: "") }
     var warp by remember { mutableStateOf(initial?.isWarp ?: false) }
     var allowInsecure by remember { mutableStateOf(initial?.tls?.allowInsecure ?: false) }
@@ -216,6 +245,9 @@ fun ManualConfigSheet(
             bandwidthUp = bandwidthUp.ifBlank { null },
             bandwidthDown = bandwidthDown.ifBlank { null },
             runOnSingBox = singBoxChosen,
+            dialMode = dialMode.ifBlank { null },
+            tcpUserTimeout = tcpUserTimeout.toIntOrNull()?.takeIf { it > 0 },
+            targetStrategy = targetStrategy.ifBlank { null },
             transport = TransportConfig(
                 network = if (masque) "masque" else network,
 
@@ -232,6 +264,9 @@ fun ManualConfigSheet(
                 kcpTti = kcpTti.toIntOrNull(),
                 headers = headers.takeIf { masque || protocol == Protocol.HTTP }?.ifBlank { null },
                 xdriveSettings = xdriveSettings.takeIf { !masque && network == "xdrive" }?.ifBlank { null },
+                xdriveService = xdriveService.ifBlank { "google-drive" }.takeIf { !masque && network == "xdrive" },
+                xdriveSecrets = xdriveSecrets.takeIf { !masque && network == "xdrive" }?.ifBlank { null },
+                xdriveExtra = xdriveExtra.takeIf { !masque && network == "xdrive" }?.ifBlank { null },
             ),
             tls = SecurityConfig(
                 security = when {
@@ -248,6 +283,8 @@ fun ManualConfigSheet(
                 echConfigList = echConfigList.ifBlank { null },
                 echOutbound = echOutbound.ifBlank { null },
                 cipherSuites = cipherSuites.ifBlank { null },
+                curvePreferences = curvePreferences.ifBlank { null },
+                enableSessionResumption = enableSessionResumption,
                 verifyPeerCertByName = verifyCertName.ifBlank { null },
                 mldsa65Verify = mldsa65Verify.ifBlank { null },
                 allowInsecure = allowInsecure,
@@ -554,6 +591,21 @@ fun ManualConfigSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        PickerField(
+                            label = stringResource(Res.string.manual_xdrive_service),
+                            options = XDRIVE_SERVICES,
+                            selected = xdriveService.ifBlank { "google-drive" },
+                            onSelect = { xdriveService = it },
+                        )
+                        Field(path, { path = it }, Res.string.manual_xdrive_remote_folder)
+                        Field(xdriveSecrets, { xdriveSecrets = it }, Res.string.manual_xdrive_secrets)
+                        OutlinedTextField(
+                            value = xdriveExtra,
+                            onValueChange = { xdriveExtra = it },
+                            label = { Text(stringResource(Res.string.manual_xdrive_extra)) },
+                            minLines = 2,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         OutlinedTextField(
                             value = xdriveSettings,
                             onValueChange = { xdriveSettings = it },
@@ -575,6 +627,18 @@ fun ManualConfigSheet(
                 }
 
             }
+
+            if (!singBoxChosen && protocol != Protocol.HYSTERIA) {
+                Field(dialMode, { dialMode = it }, Res.string.manual_dial_mode)
+                Field(tcpUserTimeout, { tcpUserTimeout = it.filter(Char::isDigit).take(8) }, Res.string.manual_tcp_user_timeout, number = true)
+                PickerField(
+                    label = stringResource(Res.string.manual_target_strategy),
+                    options = TARGET_STRATEGIES,
+                    selected = targetStrategy.ifBlank { "AsIs" },
+                    onSelect = { targetStrategy = it },
+                )
+            }
+
             if (tlsCapable) {
                 SectionTitle(stringResource(Res.string.manual_security))
                 PickerField(
@@ -603,6 +667,17 @@ fun ManualConfigSheet(
                     Field(echConfigList, { echConfigList = it }, Res.string.manual_ech)
 
                     Field(cipherSuites, { cipherSuites = it }, Res.string.manual_cipher_suites)
+                    PickerField(
+                        label = stringResource(Res.string.manual_curve_preferences),
+                        options = CURVE_PREFERENCES,
+                        selected = curvePreferences,
+                        onSelect = { curvePreferences = it },
+                    )
+                    LabeledSwitch(
+                        label = stringResource(Res.string.manual_enable_session_resumption),
+                        checked = enableSessionResumption,
+                        onChange = { enableSessionResumption = it },
+                    )
 
                     Field(pinnedCert, { pinnedCert = it }, Res.string.manual_pinned_cert)
                     Field(verifyCertName, { verifyCertName = it }, Res.string.manual_verify_cert_name)

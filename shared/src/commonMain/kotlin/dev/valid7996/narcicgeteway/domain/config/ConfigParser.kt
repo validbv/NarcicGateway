@@ -26,8 +26,32 @@ object ConfigParser {
     private val UNSUPPORTED_SS_METHODS = setOf("none", "plain")
 
     fun parse(link: String): ServerConfig {
-        val parsed = parseScheme(link)
+        val parsed = withPattNgExtras(parseScheme(link), link)
         return if (parsed.runOnSingBox && (!parsed.protocol.sharedWithSingBox || parsed.isWarp)) parsed.copy(runOnSingBox = false) else parsed
+    }
+
+    /** PattNG: sockopt/targetStrategy fields that are not part of the protocol-specific part of a link. */
+    private fun withPattNgExtras(config: ServerConfig, link: String): ServerConfig {
+        val q = runCatching {
+            if (link.trim().startsWith("vmess://")) {
+                val payload = link.trim().removePrefix("vmess://")
+                val obj = runCatching { json.parseToJsonElement(safeBase64(payload)).let { it as JsonObject } }.getOrNull()
+                obj?.keys?.associateWith { obj[it]?.jsonPrimitive?.content ?: "" }.orEmpty()
+            } else {
+                parseLink(link.trim().substringAfter("://")).query
+            }
+        }.getOrDefault(emptyMap())
+        return config.copy(
+            dialMode = q["dialMode"]?.takeIf { it.isNotBlank() } ?: config.dialMode,
+            tcpUserTimeout = q["tut"]?.toIntOrNull()?.takeIf { it > 0 } ?: config.tcpUserTimeout,
+            targetStrategy = (q["target"] ?: q["targetStrategy"])?.takeIf { it.isNotBlank() } ?: config.targetStrategy,
+        )
+    }
+
+    private fun safeBase64(payload: String): String {
+        val compact = payload.filterNot { it.isWhitespace() }
+        val standard = compact.replace('-', '+').replace('_', '/')
+        return standard + "=".repeat((4 - standard.length % 4) % 4)
     }
 
     private fun wantsSingBox(value: String?): Boolean =
@@ -117,6 +141,9 @@ object ConfigParser {
                 mode = if (isGrpc) type else str("mode"),
                 xhttpExtra = str("extra")?.takeIf { it.isNotBlank() },
                 finalMask = str("fm")?.takeIf { it.isNotBlank() },
+                xdriveService = str("xdriveService")?.takeIf { it.isNotBlank() },
+                xdriveSecrets = str("xdriveSecrets")?.takeIf { it.isNotBlank() },
+                xdriveExtra = str("xdriveExtra")?.takeIf { it.isNotBlank() },
             ),
             tls = SecurityConfig(
                 security = tls,
@@ -124,6 +151,8 @@ object ConfigParser {
                 fingerprint = str("fp"),
                 alpn = str("alpn"),
                 cipherSuites = str("cs")?.takeIf { it.isNotBlank() },
+                curvePreferences = str("cp")?.takeIf { it.isNotBlank() },
+                enableSessionResumption = str("esr") == "1" || str("esr")?.lowercase() == "true",
                 publicKey = str("pbk")?.takeIf { it.isNotBlank() },
                 shortId = str("sid")?.takeIf { it.isNotBlank() },
                 spiderX = str("spx")?.takeIf { it.isNotBlank() },
@@ -135,6 +164,9 @@ object ConfigParser {
             ),
             pinnedCertSha256 = str("pcs")?.takeIf { it.isNotBlank() },
             runOnSingBox = wantsSingBox(str("core")),
+            dialMode = str("dialMode")?.takeIf { it.isNotBlank() },
+            tcpUserTimeout = str("tut")?.toIntOrNull()?.takeIf { it > 0 },
+            targetStrategy = str("target")?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -543,6 +575,9 @@ object ConfigParser {
         finalMask = q["fm"]?.takeIf { it.isNotBlank() },
 
         xdriveSettings = q["xdrive"]?.takeIf { it.isNotBlank() },
+        xdriveService = q["xdriveService"]?.takeIf { it.isNotBlank() },
+        xdriveSecrets = q["xdriveSecrets"]?.takeIf { it.isNotBlank() },
+        xdriveExtra = q["xdriveExtra"]?.takeIf { it.isNotBlank() },
     )
 
     private fun securityFrom(q: Map<String, String>, defaultSecurity: String) = SecurityConfig(
@@ -559,6 +594,9 @@ object ConfigParser {
         echOutbound = (q["echOutbound"] ?: q["ech_outbound"])?.takeIf { it.isNotBlank() },
 
         cipherSuites = q["cs"]?.takeIf { it.isNotBlank() },
+
+        curvePreferences = q["cp"]?.takeIf { it.isNotBlank() },
+        enableSessionResumption = q["esr"] == "1" || q["esr"]?.lowercase() == "true",
 
         verifyPeerCertByName = q["vcn"]?.takeIf { it.isNotBlank() },
 

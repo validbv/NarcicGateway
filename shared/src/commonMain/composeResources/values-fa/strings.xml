@@ -60,6 +60,15 @@
     <string name="manual_alpn">ALPN</string>
     <string name="manual_fingerprint">اثر انگشت</string>
     <string name="manual_cipher_suites">سایفرسوئیت‌ها (fp‏ unsafe)</string>
+    <string name="manual_curve_preferences">Curve preferences</string>
+    <string name="manual_enable_session_resumption">فعال‌سازی ادامه‌ی نشست TLS</string>
+    <string name="manual_dial_mode">dialMode (sockopt)</string>
+    <string name="manual_tcp_user_timeout">tcpUserTimeout (میلی‌ثانیه)</string>
+    <string name="manual_target_strategy">targetStrategy</string>
+    <string name="manual_xdrive_service">سرویس xdrive</string>
+    <string name="manual_xdrive_remote_folder">پوشه‌ی راه‌دور xdrive</string>
+    <string name="manual_xdrive_secrets">secrets xdrive (با کاما)</string>
+    <string name="manual_xdrive_extra">JSON اضافه‌ی xdrive</string>
     <string name="manual_public_key">کلید عمومی (pbk)</string>
     <string name="manual_short_id">شناسه کوتاه (sid)</string>
 
