@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusActions
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
 import dev.valid7996.narcicgeteway.ui.servers.LocalNarcissusActions
@@ -101,7 +102,14 @@ private fun NarcissusAuthDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "ساخت پروفایل و احراز هویت Firefox VPN",
+                    text = tr(
+                        "Create & Sign In to Firefox VPN Profile",
+                        "ساخت پروفایل و احراز هویت Firefox VPN",
+                        "إنشاء ملف Firefox VPN وتسجيل الدخول",
+                        "Crear e iniciar sesión en Firefox VPN",
+                        "Создать профиль и войти в Firefox VPN",
+                        "创建并登录 Firefox VPN 配置",
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
@@ -138,7 +146,11 @@ private fun NarcissusAuthDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (showRelaySection) "بستن تنظیمات Relay و پروتکل" else "تنظیمات عبور از محدودیت (Relay / HTTP3)",
+                        text = if (showRelaySection) {
+                            tr("Hide Relay & Protocol Settings", "بستن تنظیمات Relay و پروتکل", "إخفاء إعدادات الترحيل والبروتوكول", "Ocultar ajustes de relé y protocolo", "Скрыть настройки реле и протокола", "收起中继与协议设置")
+                        } else {
+                            tr("Bypass Settings (Relay / HTTP3)", "تنظیمات عبور از محدودیت (Relay / HTTP3)", "إعدادات التجاوز (Relay / HTTP3)", "Ajustes de evasión (Relay / HTTP3)", "Настройки обхода (Relay / HTTP3)", "绕过限制设置 (Relay / HTTP3)")
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Medium,
                     )
@@ -161,13 +173,19 @@ private fun NarcissusAuthDialog(
                     onClick = onAuthenticatedReady,
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
                 ) {
-                    Text(if (prompt.autoConnectAfterAuth) "اتصال به سرور" else "تایید")
+                    Text(
+                        if (prompt.autoConnectAfterAuth) {
+                            tr("Connect to server", "اتصال به سرور", "الاتصال بالخادم", "Conectar al servidor", "Подключиться к серверу", "连接服务器")
+                        } else {
+                            tr("OK", "تایید", "موافق", "Aceptar", "ОК", "确定")
+                        },
+                    )
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("بستن")
+                Text(tr("Close", "بستن", "إغلاق", "Cerrar", "Закрыть", "关闭"))
             }
         },
     )

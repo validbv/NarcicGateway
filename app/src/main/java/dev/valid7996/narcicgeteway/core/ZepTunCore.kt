@@ -90,7 +90,9 @@ object ZepTunCore {
         if (!running) return
         running = false
 
-        val worker = Thread({ runCatching { Zeptun.nativeStop() } }, "zeptun-stop")
+        val worker = Thread({ runCatching { Zeptun.nativeStop() } }, "zeptun-stop").apply {
+            isDaemon = true
+        }
         worker.start()
         runCatching { worker.join(STOP_JOIN_MS) }
     }

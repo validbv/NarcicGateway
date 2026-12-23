@@ -12,6 +12,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.Properties
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 class SshController(
@@ -28,9 +29,10 @@ class SshController(
     private val proxySocksUser: String = "",
     private val proxySocksPass: String = "",
 ) {
-    private var session: Session? = null
-    private var server: ServerSocket? = null
+    @Volatile private var session: Session? = null
+    @Volatile private var server: ServerSocket? = null
     private val running = AtomicBoolean(false)
+    private val activeSockets = ConcurrentHashMap.newKeySet<Socket>()
 
     val isRunning: Boolean get() = running.get() && session?.isConnected == true
 
@@ -98,6 +100,8 @@ class SshController(
         running.set(false)
         runCatching { server?.close() }
         server = null
+        activeSockets.toList().forEach { runCatching { it.close() } }
+        activeSockets.clear()
         runCatching { session?.disconnect() }
         session = null
     }
@@ -118,7 +122,9 @@ class SshController(
     private class Tunnel(val channel: ChannelDirectTCPIP, val input: InputStream, val output: OutputStream)
 
     private fun serveClient(client: Socket) {
+        activeSockets.add(client)
         try {
+            if (!running.get()) return
             client.use { socket ->
                 socket.tcpNoDelay = true
                 val fromClient = socket.getInputStream()
@@ -133,6 +139,9 @@ class SshController(
             }
         } catch (e: Exception) {
             if (running.get()) LogBus.append("D/$TAG SOCKS client ended: ${e.message}")
+        } finally {
+            activeSockets.remove(client)
+            runCatching { client.close() }
         }
     }
 

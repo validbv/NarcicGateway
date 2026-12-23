@@ -93,7 +93,7 @@ fun DesktopScaffoldBody(
         if (p.isAutoSelect) {
             stringResource(Res.string.auto_title_for, autoSelectGroupLabel(p))
         } else {
-            p.name
+            dev.valid7996.narcicgeteway.ui.format.localizedProfileName(p)
         }
     }
 
@@ -131,7 +131,7 @@ fun DesktopScaffoldBody(
                 onSelect = onSelectDestination,
                 connectionState = ui.state,
                 settings = settings,
-                serverCount = profiles.size,
+                serverCount = profiles.count { !ConfigRepository.isEngineProfile(it) },
                 appVersion = appVersion,
                 palette = palette,
                 isDark = themeDark,
@@ -172,7 +172,9 @@ fun DesktopScaffoldBody(
                             isDark = themeDark,
                             onToggleConnection = onToggleConnection,
                             onBrowseConfigs = {
-                                if (NavConfig.SHOW_SERVERS_TAB) {
+                                if (activeProfile != null && ConfigRepository.isEngineProfile(activeProfile)) {
+                                    onSelectDestination(TopDestination.Engines)
+                                } else if (NavConfig.SHOW_SERVERS_TAB) {
                                     onSelectDestination(TopDestination.Servers)
                                 }
                             },
@@ -193,6 +195,16 @@ fun DesktopScaffoldBody(
                             personalization = personalization,
                             settings = settings,
                             onUpdateSettings = onUpdateSettings,
+                            onServerActivated = {
+                                if (settings.homeAfterSelect) onSelectDestination(TopDestination.Home)
+                                onActiveServerChanged()
+                            },
+                        )
+
+                        TopDestination.Engines -> dev.valid7996.narcicgeteway.ui.engines.EnginesScreen(
+                            repository = configRepository,
+                            contentPadding = PaddingValues(0.dp),
+                            personalization = personalization,
                             onServerActivated = {
                                 if (settings.homeAfterSelect) onSelectDestination(TopDestination.Home)
                                 onActiveServerChanged()

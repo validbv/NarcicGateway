@@ -78,6 +78,7 @@ object NarcissusSupport {
         socksPort: Int,
         apiPort: Int,
         profile: NarcissusProfile? = null,
+        upstreamProxy: String? = null,
     ) {
         val dir = dataDir(context)
         ensureFallbackServerListCache(context)
@@ -90,6 +91,7 @@ object NarcissusSupport {
             socksPort = socksPort,
             apiPort = apiPort,
             profile = profile,
+            upstreamProxy = upstreamProxy,
         )
         cfgFile.writeText(json.encodeToString(JsonObject.serializer(), merged))
     }

@@ -3,6 +3,7 @@ package dev.valid7996.narcicgeteway.desktop.engines
 import dev.valid7996.narcicgeteway.core.LogBus
 import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.NarcissusProfile
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusApiClient
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusHostedConfig
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
@@ -144,7 +145,14 @@ class NarcissusDriver {
                     is NarcissusStatusView.StartupReadiness.NeedsAuth -> {
                         tunnelActive = false
                         runCatching { client.setPower(on = false) }
-                        val msg = "ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید"
+                        val msg = trRuntime(
+                            "Create and sign in to a Firefox VPN profile first",
+                            "ابتدا پروفایل Firefox VPN بسازید و احراز هویت کنید",
+                            "أنشئ ملف Firefox VPN وسجّل الدخول أولاً",
+                            "Crea e inicia sesión en un perfil de Firefox VPN primero",
+                            "Сначала создайте профиль Firefox VPN и войдите",
+                            "请先创建并登录 Firefox VPN 配置文件",
+                        )
                         NarcissusRuntime.requestAuth(
                             profileId = "",
                             serverName = profile.countryName.ifBlank { "Firefox VPN" },
@@ -173,7 +181,18 @@ class NarcissusDriver {
         }
         tunnelActive = false
         runCatching { client.setPower(on = false) }
-        error(lastWakeError.ifBlank { "اتصال Firefox VPN به سرور برقرار نشد" })
+        error(
+            lastWakeError.ifBlank {
+                trRuntime(
+                    "Could not connect Firefox VPN to server",
+                    "اتصال Firefox VPN به سرور برقرار نشد",
+                    "تعذر اتصال Firefox VPN بالخادم",
+                    "No se pudo conectar Firefox VPN al servidor",
+                    "Не удалось подключить Firefox VPN к серверу",
+                    "Firefox VPN 无法连接到服务器",
+                )
+            },
+        )
     }
 
     fun stopTunnel() {

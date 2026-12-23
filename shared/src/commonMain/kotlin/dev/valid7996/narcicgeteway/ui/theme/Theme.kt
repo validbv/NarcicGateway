@@ -46,11 +46,12 @@ fun NrgSecureTheme(
     } else {
         androidx.compose.ui.unit.LayoutDirection.Ltr
     }
-    remember(languageTag) {
+    val appLang = remember(languageTag) {
+        dev.valid7996.narcicgeteway.domain.i18n.AppI18n.setLanguageTag(languageTag)
         runCatching {
             java.util.Locale.setDefault(java.util.Locale.forLanguageTag(languageTag))
         }
-        languageTag
+        dev.valid7996.narcicgeteway.domain.i18n.AppI18n.parseTag(languageTag)
     }
     MaterialExpressiveTheme(
         colorScheme = colorScheme,
@@ -58,11 +59,14 @@ fun NrgSecureTheme(
         shapes = NrgShapes,
         typography = typographyFor(languageTag),
     ) {
-        CompositionLocalProvider(
-            LocalDensity provides scaled,
-            androidx.compose.ui.platform.LocalLayoutDirection provides layoutDirection,
-            content = content
-        )
+        androidx.compose.runtime.key(appLang) {
+            CompositionLocalProvider(
+                LocalDensity provides scaled,
+                androidx.compose.ui.platform.LocalLayoutDirection provides layoutDirection,
+                dev.valid7996.narcicgeteway.domain.i18n.LocalAppLang provides appLang,
+                content = content,
+            )
+        }
     }
 }
 

@@ -131,6 +131,38 @@ object DesktopProbeEngine {
         }
     }
 
+    /**
+     * Launches a dedicated Xray core for [configJson] already declaring a SOCKS inbound on [port],
+     * returning a cleanup lambda once loopback TCP accepts connections.
+     */
+    fun startSocksCore(configJson: String, port: Int): (() -> Unit)? {
+        val xrayBin = EngineWorkspace.ensureXraySet() ?: return null
+        val work = HostOs.workDir("probe").apply { mkdirs() }
+        val id = seq.incrementAndGet()
+        val cfgFile = File(work, "socks-probe-$id.json").apply { writeText(configJson) }
+        val proc = runCatching {
+            ProcessSupervisor.start(
+                tag = "SocksProbe-$id",
+                command = listOf(xrayBin.absolutePath, "run", "-c", cfgFile.absolutePath),
+                workingDir = work,
+                env = mapOf("XRAY_LOCATION_ASSET" to HostOs.geoDir().apply { mkdirs() }.absolutePath),
+                logToBus = false,
+            )
+        }.getOrNull() ?: run {
+            runCatching { cfgFile.delete() }
+            return null
+        }
+        if (!proc.waitForTcpPort(port, timeoutMs = 4_500L)) {
+            runCatching { proc.stop(300L) }
+            runCatching { cfgFile.delete() }
+            return null
+        }
+        return {
+            runCatching { proc.stop(300L) }
+            runCatching { cfgFile.delete() }
+        }
+    }
+
     suspend fun runAetherDelayProbe(
         settings: AppSettings,
         profile: AetherProfile,

@@ -14,20 +14,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.valid7996.narcicgeteway.data.config.ConfigRepository
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.auto_title_for
+import dev.valid7996.narcicgeteway.domain.model.AnimationMode
 import dev.valid7996.narcicgeteway.domain.model.AppLanguage
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.ui.servers.ServersScreen
+import dev.valid7996.narcicgeteway.ui.theme.LocalMotionBudget
+import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
+import dev.valid7996.narcicgeteway.ui.theme.MotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.toDesktopPersonalization
 import dev.valid7996.narcicgeteway.ui.theme.toPersonalization
 import dev.valid7996.narcicgeteway.ui.connection.ConnectionViewModel
-import dev.valid7996.narcicgeteway.ui.easteregg.SpaceScreen
 import dev.valid7996.narcicgeteway.ui.home.HomeScreen
-import dev.valid7996.narcicgeteway.ui.motion.transitionDecoration
 import dev.valid7996.narcicgeteway.ui.navigation.TopDestination
 import dev.valid7996.narcicgeteway.ui.onboarding.OnboardingFlow
 import dev.valid7996.narcicgeteway.ui.platform.BackHandler
@@ -64,9 +67,9 @@ fun MainScaffold(
         settings.toPersonalization(dark = themeDark)
     }
 
-    var spaceUnlocked by rememberSaveable { mutableStateOf(false) }
-
     val connectionVm: ConnectionViewModel = viewModel { ConnectionViewModel() }
+    val scaffoldScope = androidx.compose.runtime.rememberCoroutineScope()
+    var testingActivePing by remember { mutableStateOf(false) }
 
     val profiles by configRepository.profiles.collectAsStateWithLifecycle()
     val subscriptions by configRepository.subscriptions.collectAsStateWithLifecycle()
@@ -144,9 +147,27 @@ fun MainScaffold(
 
     BackHandler(enabled = current != TopDestination.Home) { current = TopDestination.Home }
 
-    if (spaceUnlocked) {
-        SpaceScreen(onExit = { spaceUnlocked = false })
-        return
+    val appInForeground by dev.valid7996.narcicgeteway.domain.power.PowerPolicy.appInForeground.collectAsStateWithLifecycle()
+    val screenAwake by dev.valid7996.narcicgeteway.domain.power.PowerPolicy.screenAwake.collectAsStateWithLifecycle()
+    val powerSaveMode by dev.valid7996.narcicgeteway.domain.power.PowerPolicy.powerSaveMode.collectAsStateWithLifecycle()
+    val systemScale = remember(platform) { platform.systemAnimatorScale() }
+    val resolvedMode = when {
+        settings.animationModeExplicit -> settings.animationMode
+        settings.reduceMotion -> AnimationMode.Off
+        settings.animationMode != AnimationMode.Normal -> settings.animationMode
+        systemScale == 0f -> AnimationMode.Off
+        else -> AnimationMode.Normal
+    }
+    val motionPolicy = MotionPolicy(
+        mode = resolvedMode,
+        powerThrottled = !appInForeground || !screenAwake || powerSaveMode,
+    )
+    val effectiveReduceMotion = motionPolicy.isOff
+
+    val layoutDirection = if (settings.language == AppLanguage.Persian || settings.language == AppLanguage.Arabic) {
+        androidx.compose.ui.unit.LayoutDirection.Rtl
+    } else {
+        androidx.compose.ui.unit.LayoutDirection.Ltr
     }
 
     val showOnboarding = settings.onboardingVersion == 0
@@ -154,45 +175,34 @@ fun MainScaffold(
 
     if (!setupDone && showOnboarding) {
         var initialLang by remember { mutableStateOf(settings.language) }
-        OnboardingFlow(
-            settings = settings,
-            onUpdate = onUpdateSettings,
-            onLanguage = { lang ->
-                onUpdateSettings { it.copy(language = lang) }
-            },
-            onFinish = {
-                onUpdateSettings { it.copy(onboardingVersion = 1) }
-                setupDone = true
-                if (settings.language != initialLang) {
-                    onLanguage(settings.language)
-                }
-            },
-        )
+        CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalLayoutDirection provides layoutDirection,
+            LocalMotionPolicy provides motionPolicy,
+            LocalMotionBudget provides motionPolicy.budget,
+        ) {
+            OnboardingFlow(
+                settings = settings,
+                onUpdate = onUpdateSettings,
+                onLanguage = { lang ->
+                    onUpdateSettings { it.copy(language = lang) }
+                },
+                onFinish = {
+                    onUpdateSettings { it.copy(onboardingVersion = 1) }
+                    setupDone = true
+                    if (settings.language != initialLang) {
+                        onLanguage(settings.language)
+                    }
+                },
+            )
+        }
         return
     }
 
     Box(Modifier.fillMaxSize()) {
-    val effectiveReduceMotion = settings.reduceMotion || settings.animationMode == dev.valid7996.narcicgeteway.domain.model.AnimationMode.Off
-    val appInForeground by dev.valid7996.narcicgeteway.domain.power.PowerPolicy.appInForeground.collectAsStateWithLifecycle()
-    val screenAwake by dev.valid7996.narcicgeteway.domain.power.PowerPolicy.screenAwake.collectAsStateWithLifecycle()
-    val powerSaveMode by dev.valid7996.narcicgeteway.domain.power.PowerPolicy.powerSaveMode.collectAsStateWithLifecycle()
-    val motionBudget = when {
-        !appInForeground || !screenAwake || powerSaveMode -> dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Paused
-        settings.animationMode == dev.valid7996.narcicgeteway.domain.model.AnimationMode.Off -> dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Paused
-        settings.animationMode == dev.valid7996.narcicgeteway.domain.model.AnimationMode.Slow -> dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Throttled
-        settings.animationMode == dev.valid7996.narcicgeteway.domain.model.AnimationMode.Normal -> if (settings.reduceMotion) dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Paused else dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Full
-        else -> dev.valid7996.narcicgeteway.ui.theme.MotionBudget.Full
-    }
-
-    val layoutDirection = if (settings.language == dev.valid7996.narcicgeteway.domain.model.AppLanguage.Persian || settings.language == dev.valid7996.narcicgeteway.domain.model.AppLanguage.Arabic) {
-        androidx.compose.ui.unit.LayoutDirection.Rtl
-    } else {
-        androidx.compose.ui.unit.LayoutDirection.Ltr
-    }
-
     CompositionLocalProvider(
         androidx.compose.ui.platform.LocalLayoutDirection provides layoutDirection,
-        dev.valid7996.narcicgeteway.ui.theme.LocalMotionBudget provides motionBudget,
+        LocalMotionPolicy provides motionPolicy,
+        LocalMotionBudget provides motionPolicy.budget,
     ) {
         if (platform.isComputer) {
             dev.valid7996.narcicgeteway.ui.desktop.DesktopScaffoldBody(
@@ -215,7 +225,7 @@ fun MainScaffold(
                 onActiveServerChanged = onActiveServerChanged,
                 onUpdateSettings = onUpdateSettings,
                 onLanguage = onLanguage,
-                onSecretUnlocked = { spaceUnlocked = true },
+                onSecretUnlocked = {},
                 languageEnglishName = ::languageEnglishName,
                 languageNativeName = ::languageNativeName,
             )
@@ -226,7 +236,7 @@ fun MainScaffold(
                 style = settings.navBarStyle,
                 current = current,
                 onSelect = { current = it },
-                personalization = personalization,
+                amoledBlack = settings.amoledBlack,
             )
         },
     ) { innerPadding ->
@@ -239,20 +249,12 @@ fun MainScaffold(
                     style = settings.screenTransition,
                     forward = targetState.ordinal >= initialState.ordinal,
                     direction = sign,
-                    reduceMotion = effectiveReduceMotion,
+                    policy = motionPolicy,
                 ).using(SizeTransform(clip = false))
             },
             label = "top-destination",
             modifier = Modifier.fillMaxSize(),
         ) { dest ->
-
-            val decoration = transitionDecoration(
-                style = settings.screenTransition,
-                forward = dest.ordinal >= current.ordinal,
-                direction = sign,
-                reduceMotion = effectiveReduceMotion,
-            )
-            Box(decoration) {
             when (dest) {
                 TopDestination.Home -> HomeScreen(
                     connectionVm = connectionVm,
@@ -262,7 +264,7 @@ fun MainScaffold(
                                 Res.string.auto_title_for,
                                 dev.valid7996.narcicgeteway.ui.servers.autoSelectGroupLabel(p),
                             )
-                        } else p.name
+                        } else dev.valid7996.narcicgeteway.ui.format.localizedProfileName(p)
                     },
                     exitGeneration = autoSession?.takeIf { it.profileId == activeProfile?.id }?.exitGeneration ?: 0,
                     activeConfigDetail = activeProfile?.takeIf { it.isAutoSelect }?.let { p ->
@@ -272,45 +274,56 @@ fun MainScaffold(
                             }
                         }
                     } ?: activeProfile?.let { p ->
-                        val proto = when (p.protocol.uppercase()) {
-                            "HYSTERIA" -> "Hysteria 2"
-                            "SHADOWSOCKS" -> "Shadowsocks"
-                            "WIREGUARD" -> "WireGuard"
-                            "AMNEZIAWG" -> "AmneziaWG"
-                            else -> p.protocol.uppercase().takeIf { it.isNotBlank() } ?: "VLESS"
-                        }
-                        val trans = p.transportLabel.uppercase().takeIf { it.isNotBlank() && it != "NONE" && it != "TCP" && it != "DEFAULT" }
-                        val portStr = if (p.port > 0) ":${p.port}" else ""
-                        if (trans != null) "$proto · $trans$portStr" else "$proto$portStr"
+                        dev.valid7996.narcicgeteway.ui.format.formatProfileProtocol(p)
                     },
                     lockedNote = lockedNote,
                     activeLocked = activeProfile?.isLocked == true,
                     activeExpiresAt = activeProfile?.takeIf { it.isLocked }?.expiresAt,
                     activeCountryCode = activeCountryCode,
-                    reduceMotion = effectiveReduceMotion,
-
+                    activePingMs = activeProfile?.lastPingMs,
+                    pingTesting = testingActivePing,
                     showConnectionInfo = activeProfile?.isDnsTunnel != true,
                     ipApiUrl = settings.ipApiUrl,
                     delayTestUrl = settings.delayTestUrl,
-
-                    personalization = personalization,
-                    connectStyle = settings.connectButtonStyle,
-                    repository = configRepository,
-                    realPingConcurrency = settings.realPingConcurrency,
-                    autoSortAfterTest = settings.autoSortAfterTest,
-                    autoTestAfterUpdate = settings.autoTestAfterUpdate,
-                    autoRemoveInvalidAfterTest = settings.autoRemoveInvalidAfterTest,
                     settings = settings,
                     onUpdateSettings = onUpdateSettings,
                     contentPadding = innerPadding,
                     onToggleConnection = onToggleConnection,
-
                     onBrowseConfigs = {
-                        if (dev.valid7996.narcicgeteway.ui.navigation.NavConfig.SHOW_SERVERS_TAB) {
+                        if (activeProfile != null && dev.valid7996.narcicgeteway.data.config.ConfigRepository.isEngineProfile(activeProfile)) {
+                            current = TopDestination.Engines
+                        } else if (dev.valid7996.narcicgeteway.ui.navigation.NavConfig.SHOW_SERVERS_TAB) {
                             current = TopDestination.Servers
                         }
                     },
-                    onSecretUnlocked = { spaceUnlocked = true },
+                    onOpenSettings = { current = TopDestination.Settings },
+                    onTestServerPing = {
+                        val target = activeProfile
+                        if (target != null && !testingActivePing) {
+                            testingActivePing = true
+                            scaffoldScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                                try {
+                                    dev.valid7996.narcicgeteway.data.net.PingService.measureAll(
+                                        profiles = listOf(target),
+                                        useRealDelay = true,
+                                        concurrency = 1,
+                                        delayUrl = settings.delayTestUrl,
+                                        chainConfig = configRepository::chainProbeConfig,
+                                        detectCountry = !target.isLocked,
+                                    ) { id, ms, cc ->
+                                        configRepository.setPing(
+                                            id,
+                                            ms ?: dev.valid7996.narcicgeteway.data.net.PingService.FAILED_PING,
+                                            cc,
+                                            persist = true,
+                                        )
+                                    }
+                                } finally {
+                                    testingActivePing = false
+                                }
+                            }
+                        }
+                    },
                 )
                 TopDestination.Servers -> ServersScreen(
                     repository = configRepository,
@@ -329,6 +342,15 @@ fun MainScaffold(
                     onServerActivated = {
                         if (settings.homeAfterSelect) current = TopDestination.Home
 
+                        onActiveServerChanged()
+                    },
+                )
+                TopDestination.Engines -> dev.valid7996.narcicgeteway.ui.engines.EnginesScreen(
+                    repository = configRepository,
+                    contentPadding = innerPadding,
+                    personalization = personalization,
+                    onServerActivated = {
+                        if (settings.homeAfterSelect) current = TopDestination.Home
                         onActiveServerChanged()
                     },
                 )
@@ -359,12 +381,22 @@ fun MainScaffold(
                     },
                 )
             }
-            }
         }
       }
     }
     }
         dev.valid7996.narcicgeteway.ui.narcissus.NarcissusAuthDialogHost(
+            onAuthCompleteAndConnect = onToggleConnection,
+        )
+        dev.valid7996.narcicgeteway.ui.urnetwork.UrnetworkAuthDialogHost(
+            onAuthCompleteAndConnect = onToggleConnection,
+        )
+        dev.valid7996.narcicgeteway.ui.tunnelbear.TunnelBearAuthDialogHost(
+            repository = configRepository,
+            onAuthCompleteAndConnect = onToggleConnection,
+        )
+        dev.valid7996.narcicgeteway.ui.windscribe.WindscribeAuthDialogHost(
+            repository = configRepository,
             onAuthCompleteAndConnect = onToggleConnection,
         )
         }

@@ -1,11 +1,13 @@
 package dev.valid7996.narcicgeteway
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.memory.MemoryCache
 import coil3.svg.SvgDecoder
 import dev.valid7996.narcicgeteway.core.AetherDelayProbe
 import dev.valid7996.narcicgeteway.core.RstaSpoofClient
@@ -56,6 +58,24 @@ class NrgSecureApp : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
+            .memoryCache {
+                MemoryCache.Builder()
+                    .maxSizePercent(context, 0.05)
+                    .build()
+            }
             .components { add(SvgDecoder.Factory()) }
             .build()
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
+    }
 }

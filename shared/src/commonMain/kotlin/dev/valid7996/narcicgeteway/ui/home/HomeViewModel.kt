@@ -26,6 +26,7 @@ class HomeViewModel(
     val expanded = _expanded.asStateFlow()
 
     private var job: Job? = null
+    private var pingJob: Job? = null
 
     fun toggleExpanded() {
         _expanded.value = !_expanded.value
@@ -34,6 +35,7 @@ class HomeViewModel(
 
     fun refresh(settleDelayMs: Long = 0L) {
         job?.cancel()
+        pingJob?.cancel()
         _info.value = _info.value.copy(loading = true, error = null, fault = null, pingMs = null)
         job = viewModelScope.launch {
             if (settleDelayMs > 0) delay(settleDelayMs)
@@ -81,7 +83,8 @@ class HomeViewModel(
 
     fun refreshPingOnly() {
         if (_info.value.loading) return
-        viewModelScope.launch(Dispatchers.IO) {
+        pingJob?.cancel()
+        pingJob = viewModelScope.launch(Dispatchers.IO) {
             val h = repository.health(preferredDelayUrl)
             if (h.ok && h.ms > 0) {
                 _info.value = _info.value.copy(pingMs = h.ms.toInt(), fault = null)
@@ -91,6 +94,7 @@ class HomeViewModel(
 
     fun clear() {
         job?.cancel()
+        pingJob?.cancel()
         _info.value = NetworkInfo()
         _expanded.value = false
     }

@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.firefox_vpn_settings_subtitle
 import dev.valid7996.narcicgeteway.shared.resources.tile_firefox_vpn_title
@@ -51,7 +52,14 @@ fun FirefoxVpnSettingsPage(
                     .padding(horizontal = 16.dp),
             ) {
                 NarcissusBannerBox(
-                    text = "بخش مدیریت Firefox VPN (Narcissus) در این حالت در دسترس نیست.",
+                    text = tr(
+                        "Firefox VPN (Narcissus) management is unavailable in this mode.",
+                        "بخش مدیریت Firefox VPN (Narcissus) در این حالت در دسترس نیست.",
+                        "إدارة Firefox VPN (Narcissus) غير متوفرة في هذا الوضع.",
+                        "La gestión de Firefox VPN (Narcissus) no está disponible en este modo.",
+                        "Управление Firefox VPN (Narcissus) недоступно в этом режиме.",
+                        "当前模式下 Firefox VPN (Narcissus) 管理不可用。",
+                    ),
                     color = NARCISSUS_ACCENT,
                 )
             }
@@ -70,7 +78,7 @@ fun FirefoxVpnSettingsPage(
             NarcissusStatusBanners(state = state, showIntroBanner = true)
         }
 
-        SettingsGroup("مدیریت پروفایل و حساب‌های کاربری Firefox") {
+        SettingsGroup(tr("Firefox Profiles & Accounts", "مدیریت پروفایل و حساب‌های کاربری Firefox", "ملفات وحسابات Firefox", "Perfiles y cuentas de Firefox", "Профили и аккаунты Firefox", "Firefox 配置文件与账户")) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -86,7 +94,7 @@ fun FirefoxVpnSettingsPage(
             }
         }
 
-        SettingsGroup("تنظیمات هسته و عبور از محدودیت (Narcissus Core)") {
+        SettingsGroup(tr("Core & Bypass Settings (Narcissus Core)", "تنظیمات هسته و عبور از محدودیت (Narcissus Core)", "إعدادات النواة والتجاوز (Narcissus Core)", "Ajustes de núcleo y evasión (Narcissus Core)", "Настройки ядра и обхода (Narcissus Core)", "核心与绕过设置 (Narcissus Core)")) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

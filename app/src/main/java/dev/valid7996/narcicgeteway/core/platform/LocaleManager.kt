@@ -24,6 +24,7 @@ object LocaleManager {
     }
 
     fun reassert(languageTag: String?) {
+        dev.valid7996.narcicgeteway.domain.i18n.AppI18n.setLanguageTag(languageTag)
         if (languageTag.isNullOrEmpty()) restoreSystemDefault()
         else pinProcessDefault(Locale.forLanguageTag(languageTag))
     }

@@ -7,6 +7,7 @@ pluginManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
+        maven("https://maven-central.storage-download.googleapis.com/maven2")
         mavenCentral()
         gradlePluginPortal()
 
@@ -20,6 +21,8 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // Prefer Google's Maven Central mirror so CI runners avoid Maven Central HTTP 429 rate limits.
+        maven("https://maven-central.storage-download.googleapis.com/maven2")
         mavenCentral()
 
         maven("https://maven.pkg.jetbrains.space/public/p/compose/dev")

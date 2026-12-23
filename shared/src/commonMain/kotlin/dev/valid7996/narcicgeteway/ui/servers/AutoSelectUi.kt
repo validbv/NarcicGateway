@@ -5,6 +5,10 @@
 
 package dev.valid7996.narcicgeteway.ui.servers
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -36,6 +40,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,109 +93,125 @@ fun AutoSelectCard(
     memberName: (String) -> String?,
     onSelect: () -> Unit,
     onDetails: () -> Unit,
+    fastestLabel: String? = null,
+    fastestPingMs: Int? = null,
     personalization: Personalization = Personalization.Default,
 ) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val isNoir = personalization.themeProfileId == "noir"
-    val isBlossom = personalization.themeProfileId == "blossom"
-    val activeColor = if (personalization.dynamicColor) MaterialTheme.colorScheme.primary else (personalization.serverActiveColor ?: NrgGreen)
-    val container = if (active) {
-        activeColor
-    } else if (!isDark) {
-        // Day theme: cards stay light even when the night profile still pins dark colors.
-        personalization.serverCardColor?.takeIf { it.luminance() > 0.5f } ?: Color(0xFFFFFFFF)
-    } else if (personalization.amoledBlack) {
-        Color(0xFF000000)
-    } else if (isBlossom) {
-        Color(0xFF1F0B16)
-    } else if (isNoir) {
-        Color(0xFF121214)
-    } else {
-        personalization.serverCardColor ?: Color(0xFF1C1C1E)
-    }
-    val onContainer = when {
-        active && personalization.serverActiveColor != null -> personalization.serverActiveColor.readableOn()
-        !active && isDark && personalization.serverCardColor != null -> personalization.serverCardColor.readableOn()
-        !active && !isDark && personalization.serverCardColor?.let { it.luminance() > 0.5f } == true -> Color(0xFF000000)
-        isBlossom -> Color(0xFFFFF1F5)
-        isNoir -> Color(0xFFF4F4F5)
-        active -> MaterialTheme.colorScheme.onPrimaryContainer
-        isDark -> Color(0xFFF2F2F7)
-        else -> Color(0xFF000000)
-    }
+    val palette = dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette(amoled = personalization.amoledBlack)
+    val motion = dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy.current
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && !motion.isOff) 0.985f else 1f,
+        animationSpec = motion.easeSpec(motion.pressDurationMs, 95),
+        label = "auto-card-scale",
+    )
+
     val phase = live?.status?.phase
-    val frame = when {
-        active -> activeColor.copy(alpha = 0.95f)
-        personalization.dynamicColor -> MaterialTheme.colorScheme.primary.copy(alpha = if (personalization.amoledBlack) 0.55f else 0.35f)
-        isBlossom -> Color(0xFFF472B6).copy(alpha = if (personalization.amoledBlack) 0.55f else 0.35f)
-        isNoir -> Color(0xFFFFFFFF).copy(alpha = if (personalization.amoledBlack) 0.40f else 0.22f)
-        personalization.amoledBlack -> Color(0xFF10B981).copy(alpha = 0.40f)
-        isDark -> Color(0xFF2C2C2E)
-        else -> Color(0xFFE5E5EA)
-    }
+    val activeBg = if (palette.isDark) Color(0xFF112119) else Color(0xFFF3FBF6)
+    val container = if (active) activeBg else palette.cardSurface
+    val frame = if (active) palette.accent else palette.hairline
+    val shape = RoundedCornerShape(16.dp)
+
     Surface(
-        onClick = onSelect,
-        shape = RoundedCornerShape(personalization.cornerStyle.serverCardDp.dp),
-        color = Color.Transparent,
-        contentColor = onContainer,
         modifier = Modifier
             .fillMaxWidth()
-            .border(0.5.dp, frame, RoundedCornerShape(personalization.cornerStyle.serverCardDp.dp)),
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .border(if (active) 1.5.dp else 1.dp, frame, shape)
+            .clip(shape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onSelect),
+        shape = shape,
+        color = container,
     ) {
         Row(
-            Modifier
+            modifier = Modifier
                 .fillMaxWidth()
-                .background(container, RoundedCornerShape(personalization.cornerStyle.serverCardDp.dp))
-                .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            val squircleBg = Color(0xFF007AFF)
             Box(
-                Modifier
-                    .size(36.dp)
+                modifier = Modifier
+                    .size(34.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(squircleBg),
+                    .background(palette.accentSoft),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painterResource(Res.drawable.ic_sync),
+                    painter = painterResource(Res.drawable.ic_bolt),
                     contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
+                    tint = palette.onAccentSoft,
+                    modifier = Modifier.size(18.dp),
                 )
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
-                    stringResource(Res.string.auto_title_for, groupLabel),
-                    style = MaterialTheme.typography.titleMediumEmphasized,
-                    fontWeight = FontWeight.SemiBold,
+                    text = stringResource(Res.string.auto_select_title_clean),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 val line = live?.let { autoSelectLiveLine(it, memberName) }
                     ?: phase?.let { phaseLabel(it) }
-                    ?: stringResource(Res.string.auto_card_idle, memberCount.toString())
+                    ?: if (!fastestLabel.isNullOrBlank() && fastestPingMs != null && fastestPingMs > 0) {
+                        stringResource(
+                            Res.string.auto_select_fastest_sub,
+                            memberCount,
+                            cleanProfileName(fastestLabel),
+                            fastestPingMs,
+                        )
+                    } else {
+                        stringResource(Res.string.auto_select_count_sub, memberCount)
+                    }
                 Text(
-                    line,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = onContainer.copy(alpha = 0.75f),
-                    maxLines = 2,
+                    text = line,
+                    fontSize = 11.5.sp,
+                    color = palette.textSecondary,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+
             if (active) {
-                Icon(
-                    painterResource(Res.drawable.ic_check_circle),
-                    contentDescription = stringResource(Res.string.config_active),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(palette.accent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_check),
+                        contentDescription = stringResource(Res.string.config_active),
+                        tint = Color.White,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
             }
-            IconButton(onClick = onDetails) {
-                Icon(
-                    painterResource(Res.drawable.ic_info),
-                    contentDescription = stringResource(Res.string.auto_details),
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(palette.cardSecondary)
+                    .clickable(onClick = onDetails)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(Res.string.auto_details),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textSecondary,
+                    maxLines = 1,
                 )
             }
         }
@@ -230,19 +251,20 @@ fun AutoSelectSheet(
                 .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val sheetPalette = dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
                         .size(44.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF007AFF)),
+                        .background(sheetPalette.accentSoft),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painterResource(Res.drawable.ic_sync),
+                        painterResource(Res.drawable.ic_bolt),
                         contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp),
+                        tint = sheetPalette.onAccentSoft,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
                 Spacer(Modifier.width(14.dp))

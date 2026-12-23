@@ -20,6 +20,7 @@ object NarcissusHostedConfig {
         socksPort: Int,
         apiPort: Int,
         profile: NarcissusProfile? = null,
+        upstreamProxy: String? = null,
     ): JsonObject {
         val oldProxy = existing?.get("proxy") as? JsonObject
         val oldNetwork = existing?.get("network") as? JsonObject
@@ -95,6 +96,10 @@ object NarcissusHostedConfig {
                     }
                 } else if (oldNetwork == null) {
                     put("shared_relay_enabled", true)
+                }
+                if (upstreamProxy != null) {
+                    put("upstream_proxy_enabled", true)
+                    put("upstream_proxy", upstreamProxy)
                 }
             }
         }

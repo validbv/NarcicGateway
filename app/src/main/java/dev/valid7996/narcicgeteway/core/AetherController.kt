@@ -13,6 +13,8 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -27,6 +29,8 @@ class AetherController(
     private val context: Context,
     private val profile: AetherProfile,
     private val socksPort: Int,
+    /** When set, the core dials its WARP endpoints through this local SOCKS carrier instead of the Xray exit. */
+    private val upstreamSocksPort: Int? = null,
     private val onEstablished: () -> Unit,
     private val onStopped: (String?) -> Unit,
 ) {
@@ -63,7 +67,14 @@ class AetherController(
 
     fun stop() {
         stopped = true
-        runCatching { process?.destroy() }
+        val p = process
+        process = null
+        if (p != null) {
+            runCatching { p.outputStream.close() }
+            runCatching { p.inputStream.close() }
+            runCatching { p.errorStream.close() }
+            runCatching { p.destroy() }
+        }
         runCatching { worker?.interrupt() }
     }
 
@@ -76,7 +87,7 @@ class AetherController(
 
             val missing = AetherIdentityStore.missingKeys(workDir, profile)
             if (missing.isNotEmpty()) {
-                val upstream = AetherSupport.startExitProxy(profile)
+                val upstream = upstreamSocksPort ?: AetherSupport.startExitProxy(profile)
                 try {
                     LogBus.append("I/aether registering missing WARP keys: ${missing.joinToString()}")
                     val registered = AetherIdentityStore.registerBlocking(
@@ -91,15 +102,15 @@ class AetherController(
                         return
                     }
                 } finally {
-                    AetherSupport.stopExitProxy()
+                    if (upstreamSocksPort == null) AetherSupport.stopExitProxy()
                 }
             }
 
             var arguments = AetherCommands.runArguments(profile, socksPort)
-            val upstream = if (AetherCommands.UPSTREAM !in arguments) {
-                AetherSupport.startExitProxy(profile)
-            } else {
-                null
+            val upstream = when {
+                upstreamSocksPort != null -> upstreamSocksPort
+                AetherCommands.UPSTREAM !in arguments -> AetherSupport.startExitProxy(profile)
+                else -> null
             }
             if (upstream != null) {
                 arguments = arguments + listOf(AetherCommands.UPSTREAM, "socks5://127.0.0.1:$upstream")
@@ -706,14 +717,28 @@ object AetherScanner {
             }, "scan-reader").apply { isDaemon = true }
             reader.start()
 
-            val deadline = System.currentTimeMillis() + SCAN_TIMEOUT_MS
-            while (found == null && System.currentTimeMillis() < deadline && p.isAlive) {
-                Thread.sleep(250)
+            try {
+                val deadline = System.currentTimeMillis() + SCAN_TIMEOUT_MS
+                while (isActive && found == null && System.currentTimeMillis() < deadline && p.isAlive) {
+                    delay(250)
+                }
+            } finally {
+                if (activeProcess === p) activeProcess = null
+                runCatching { p.outputStream.close() }
+                runCatching { p.inputStream.close() }
+                runCatching { p.errorStream.close() }
+                runCatching { p.destroy() }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val exited = runCatching {
+                        p.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    }.getOrDefault(false)
+                    if (!exited) runCatching { p.destroyForcibly() }
+                } else {
+                    runCatching { p.waitFor() }
+                }
+                runCatching { reader.interrupt() }
+                AetherSupport.reapStale(context, null)
             }
-            p.destroy()
-            runCatching { p.waitFor() }
-            activeProcess = null
-            AetherSupport.reapStale(context, null)
             found
         } finally {
             AetherSupport.stopExitProxy()

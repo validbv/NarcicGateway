@@ -73,9 +73,36 @@ data class Subscription(
         if (exp != null && exp > 0) {
             val days = ((exp - now) / 86_400_000L).toInt()
             when {
-                days < 0 -> parts.add("منقضی")
-                days == 0 -> parts.add("امروز")
-                else -> parts.add("$days روز")
+                days < 0 -> parts.add(
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Expired",
+                        fa = "منقضی",
+                        ar = "منتهي",
+                        es = "Expirado",
+                        ru = "Истёк",
+                        zh = "已过期",
+                    ),
+                )
+                days == 0 -> parts.add(
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Today",
+                        fa = "امروز",
+                        ar = "اليوم",
+                        es = "Hoy",
+                        ru = "Сегодня",
+                        zh = "今天",
+                    ),
+                )
+                else -> parts.add(
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "${days}d",
+                        fa = "$days روز",
+                        ar = "$days يوم",
+                        es = "$days d",
+                        ru = "$days дн.",
+                        zh = "$days 天",
+                    ),
+                )
             }
         }
 

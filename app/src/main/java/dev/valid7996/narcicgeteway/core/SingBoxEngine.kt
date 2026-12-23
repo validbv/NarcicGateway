@@ -109,7 +109,7 @@ class SingBoxEngine(
         Thread({
             runCatching { commandClient.connect() }
                 .onFailure { Log.w(TAG, "command client", it) }
-        }, "sing-box-client").start()
+        }, "sing-box-client").apply { isDaemon = true }.start()
     }
 
     fun stop() {

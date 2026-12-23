@@ -32,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.valid7996.narcicgeteway.domain.i18n.tr
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusSignInState
 import dev.valid7996.narcicgeteway.ui.servers.LocalNarcissusActions
@@ -117,7 +119,10 @@ fun NarcissusWebSignInDialog() {
         containerColor = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF),
         title = {
             Column {
-                Text("ورود / ساخت حساب Firefox", fontWeight = FontWeight.Bold)
+                Text(
+                    tr("Sign in / Create Firefox Account", "ورود / ساخت حساب Firefox", "تسجيل الدخول / إنشاء حساب Firefox", "Entrar / Crear cuenta Firefox", "Войти / Создать аккаунт Firefox", "登录 / 创建 Firefox 账户"),
+                    fontWeight = FontWeight.Bold,
+                )
                 statusBanner?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFF10B981))
                 }
@@ -144,7 +149,14 @@ fun NarcissusWebSignInDialog() {
                                             if (sessionToken.isBlank() || submittedToken == sessionToken) return
                                             submittedToken = sessionToken
                                             scope.launch {
-                                                statusBanner = "در حال تایید سشن Firefox..."
+                                                statusBanner = trRuntime(
+                                                    "Verifying Firefox session...",
+                                                    "در حال تایید سشن Firefox...",
+                                                    "جارٍ تأكيد جلسة Firefox...",
+                                                    "Verificando sesión de Firefox...",
+                                                    "Проверка сессии Firefox...",
+                                                    "正在验证 Firefox 会话...",
+                                                )
                                                 actions.startBrowserSignIn(email, sessionToken)
                                                     .onSuccess { started ->
                                                         NarcissusRuntime.emitBrowserSignInStarted(started)
@@ -163,7 +175,14 @@ fun NarcissusWebSignInDialog() {
                                                         }
                                                     }
                                                     .onFailure { err ->
-                                                        statusBanner = err.message ?: "خطا در ثبت ورود مرورگر"
+                                                        statusBanner = err.message ?: trRuntime(
+                                                            "Browser sign-in failed",
+                                                            "خطا در ثبت ورود مرورگر",
+                                                            "فشل تسجيل الدخول عبر المتصفح",
+                                                            "Error en el inicio desde navegador",
+                                                            "Ошибка входа через браузер",
+                                                            "浏览器登录保存失败",
+                                                        )
                                                     }
                                             }
                                         }
@@ -196,7 +215,7 @@ fun NarcissusWebSignInDialog() {
         confirmButton = {},
         dismissButton = {
             TextButton(onClick = { NarcissusRuntime.closeBrowserSignIn() }) {
-                Text("بستن")
+                Text(tr("Close", "بستن", "إغلاق", "Cerrar", "Закрыть", "关闭"))
             }
         },
         modifier = Modifier.padding(6.dp),

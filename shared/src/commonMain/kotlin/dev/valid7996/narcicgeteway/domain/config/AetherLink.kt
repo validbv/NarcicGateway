@@ -39,6 +39,16 @@ object AetherLink {
                 profile.echDomain.trim().takeIf { it.isNotEmpty() }?.let { query["ech_domain"] = it }
             }
             if (profile.fingerprint != AetherProfile.FINGERPRINT_CHROME) query["fingerprint"] = profile.fingerprint
+            if (!overHttp2) {
+                profile.opener.takeIf { it != AetherProfile.OPENER_AUTO }?.let { query["opener"] = it }
+                AetherCommands.handshakeRegionOf(profile.handshakeVia)
+                    ?.takeIf { AetherCommands.takesHandshakeVia(protocol, profile.transport, profile.tor, profile.psiphon) }
+                    ?.let { query["handshake_via"] = it }
+            }
+            if (protocol == AetherProfile.PROTO_WG_OVER_MASQUE) {
+                AetherProfile.normalizeNat64(profile.nat64).takeIf { it.isNotEmpty() }
+                    ?.let { query["nat64"] = it }
+            }
         }
         if (AetherProfile.isTwoHops(protocol)) {
             profile.wiwOuter.trim().takeIf { it.isNotEmpty() }?.let { query["outer"] = it }
@@ -47,6 +57,7 @@ object AetherLink {
         if (profile.psiphon != AetherProfile.CARRIER_OFF) {
             query["psiphon"] = profile.psiphon
             query["psiphon_mode"] = profile.psiphonMode
+            profile.psiphonTactics.takeIf { it != AetherProfile.PSIPHON_TACTICS_AUTO }?.let { query["psiphon_tactics"] = it }
             profile.psiphonCdnIps.takeIf { it.isNotBlank() }?.let { query["cdn_ips"] = it }
             profile.psiphonCdnSni.takeIf { it.isNotBlank() }?.let { query["cdn_sni"] = it }
             profile.psiphonCdnSets.takeIf { it.isNotBlank() }?.let { query["cdn_sets"] = it }
@@ -113,6 +124,10 @@ object AetherLink {
             echDns = params["ech_dns"]?.trim()?.takeIf { ech }.orEmpty(),
             echDomain = params["ech_domain"]?.trim()?.takeIf { ech }.orEmpty(),
             masqueSni = params["sni"]?.trim()?.takeIf { overMasque && it.isNotEmpty() } ?: AetherProfile.DEFAULT_MASQUE_SNI,
+            opener = pick("opener", AetherProfile.openers, AetherProfile.OPENER_AUTO),
+            nat64 = AetherProfile.normalizeNat64(params["nat64"])
+                .takeIf { protocol == AetherProfile.PROTO_WG_OVER_MASQUE }.orEmpty(),
+            handshakeVia = AetherCommands.handshakeRegionOf(params["handshake_via"]).orEmpty(),
             wiwOuter = outer?.let { AetherCommands.endpointOf(it.first, it.second.toString()) }.orEmpty(),
             wiwInner = inner?.let { AetherCommands.endpointOf(it.first, it.second.toString()) }.orEmpty(),
             tor = pick("tor", AetherProfile.carrierModes, AetherProfile.CARRIER_OFF),
@@ -121,6 +136,7 @@ object AetherLink {
             torRelays = pick("tor_relays", AetherProfile.torRelayModes, AetherProfile.TOR_RELAYS_AUTO),
             psiphon = pick("psiphon", AetherProfile.carrierModes, AetherProfile.CARRIER_OFF),
             psiphonMode = pick("psiphon_mode", AetherProfile.psiphonModes, AetherProfile.PSIPHON_MODE_AUTO),
+            psiphonTactics = pick("psiphon_tactics", AetherProfile.psiphonTacticsModes, AetherProfile.PSIPHON_TACTICS_AUTO),
             psiphonRegion = params["region"]?.trim()?.uppercase().orEmpty(),
             psiphonCdnIps = params["cdn_ips"]?.trim().orEmpty(),
             psiphonCdnSni = params["cdn_sni"]?.trim().orEmpty(),

@@ -4,6 +4,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 
 /**
@@ -46,12 +47,12 @@ data class DesktopPresetInfo(
 )
 
 val DesktopPresetInfos: List<DesktopPresetInfo> = listOf(
-    DesktopPresetInfo("obsidian_silver", "نقره ای ابسیدین", "شیشه دودی مینیمال با کنتراست بالا"),
-    DesktopPresetInfo("cyberpunk_pink", "سایبرپانک نئون", "سرخابی درخشان و بنفش کیهانی"),
-    DesktopPresetInfo("matrix_emerald", "ماتریکس زمردی", "زمرد دیجیتال با فیروزه‌ای خنک"),
-    DesktopPresetInfo("ice_ocean", "اقیانوس یخی", "آبی یخی شفاف و نیلی عمیق"),
-    DesktopPresetInfo("sunset_amber", "غروب کهربایی", "طلایی گرم، مرجانی و خوانا"),
-    DesktopPresetInfo("violet_cosmos", "کیهان بنفش", "ویولت الکتریک و آکوای لطیف"),
+    DesktopPresetInfo("obsidian_silver", "Obsidian Silver", "Minimal smoked glass with high contrast"),
+    DesktopPresetInfo("cyberpunk_pink", "Neon Cyberpunk", "Vibrant magenta and cosmic violet"),
+    DesktopPresetInfo("matrix_emerald", "Matrix Emerald", "Digital emerald with cool cyan"),
+    DesktopPresetInfo("ice_ocean", "Ice Ocean", "Crisp ice blue and deep indigo"),
+    DesktopPresetInfo("sunset_amber", "Sunset Amber", "Warm gold, coral, and crisp ink"),
+    DesktopPresetInfo("violet_cosmos", "Violet Cosmos", "Electric violet and soft aqua"),
 )
 
 private data class PresetPair(
@@ -63,8 +64,8 @@ private val PresetPairs: Map<String, PresetPair> = mapOf(
     "obsidian_silver" to PresetPair(
         night = HarmonizedThemePalette(
             id = "obsidian_silver",
-            title = "نقره ای ابسیدین",
-            subtitle = "شیشه دودی مینیمال با کنتراست بالا",
+            title = "Obsidian Silver",
+            subtitle = "Minimal smoked glass with high contrast",
             accent = Color(0xFFE2E8F0),
             secondary = Color(0xFF38BDF8),
             connect = Color(0xFFE2E8F0),
@@ -90,8 +91,8 @@ private val PresetPairs: Map<String, PresetPair> = mapOf(
         ),
         day = HarmonizedThemePalette(
             id = "obsidian_silver",
-            title = "نقره ای ابسیدین",
-            subtitle = "روز روشن با نقره‌ای و آبی کلاسیک",
+            title = "Obsidian Silver",
+            subtitle = "Crisp daylight with silver and classic blue",
             accent = Color(0xFF1E293B),
             secondary = Color(0xFF0284C7),
             connect = Color(0xFF1E293B),
@@ -120,8 +121,8 @@ private val PresetPairs: Map<String, PresetPair> = mapOf(
     "cyberpunk_pink" to PresetPair(
         night = HarmonizedThemePalette(
             id = "cyberpunk_pink",
-            title = "سایبرپانک نئون",
-            subtitle = "سرخابی درخشان و بنفش کیهانی",
+            title = "Neon Cyberpunk",
+            subtitle = "Vibrant magenta and cosmic violet",
             accent = Color(0xFFF72585),
             secondary = Color(0xFF8B5CF6),
             connect = Color(0xFFF72585),
@@ -147,8 +148,8 @@ private val PresetPairs: Map<String, PresetPair> = mapOf(
         ),
         day = HarmonizedThemePalette(
             id = "cyberpunk_pink",
-            title = "سایبرپانک نئون",
-            subtitle = "رز روشن با تمشک و بنفش خوانا",
+            title = "Neon Cyberpunk",
+            subtitle = "Soft rose with vivid berry and violet",
             accent = Color(0xFFDB2777),
             secondary = Color(0xFF7C3AED),
             connect = Color(0xFFDB2777),
@@ -177,8 +178,8 @@ private val PresetPairs: Map<String, PresetPair> = mapOf(
     "matrix_emerald" to PresetPair(
         night = HarmonizedThemePalette(
             id = "matrix_emerald",
-            title = "ماتریکس زمردی",
-            subtitle = "زمرد دیجیتال با فیروزه‌ای خنک",
+            title = "Matrix Emerald",
+            subtitle = "Digital emerald with cool cyan",
             accent = Color(0xFF10B981),
             secondary = Color(0xFF22D3EE),
             connect = Color(0xFF10B981),
@@ -204,8 +205,8 @@ private val PresetPairs: Map<String, PresetPair> = mapOf(
         ),
         day = HarmonizedThemePalette(
             id = "matrix_emerald",
-            title = "ماتریکس زمردی",
-            subtitle = "نعنایی لطیف و زمرد پرکنتراست",
+            title = "Matrix Emerald",
+            subtitle = "Fresh mint with high-contrast emerald",
             accent = Color(0xFF059669),
             secondary = Color(0xFF0284C7),
             connect = Color(0xFF059669),
@@ -234,8 +235,8 @@ private val PresetPairs: Map<String, PresetPair> = mapOf(
     "ice_ocean" to PresetPair(
         night = HarmonizedThemePalette(
             id = "ice_ocean",
-            title = "اقیانوس یخی",
-            subtitle = "آبی یخی شفاف و نیلی عمیق",
+            title = "Ice Ocean",
+            subtitle = "Crisp ice blue and deep indigo",
             accent = Color(0xFF38BDF8),
             secondary = Color(0xFF818CF8),
             connect = Color(0xFF0EA5E9),
@@ -261,8 +262,8 @@ private val PresetPairs: Map<String, PresetPair> = mapOf(
         ),
         day = HarmonizedThemePalette(
             id = "ice_ocean",
-            title = "اقیانوس یخی",
-            subtitle = "آسمانی روشن و آبی اقیانوسی",
+            title = "Ice Ocean",
+            subtitle = "Bright sky with oceanic blue",
             accent = Color(0xFF0284C7),
             secondary = Color(0xFF4F46E5),
             connect = Color(0xFF0284C7),
@@ -291,8 +292,8 @@ private val PresetPairs: Map<String, PresetPair> = mapOf(
     "sunset_amber" to PresetPair(
         night = HarmonizedThemePalette(
             id = "sunset_amber",
-            title = "غروب کهربایی",
-            subtitle = "طلایی گرم، مرجانی و خوانا",
+            title = "Sunset Amber",
+            subtitle = "Warm gold, coral, and crisp ink",
             accent = Color(0xFFF59E0B),
             secondary = Color(0xFFFB7185),
             connect = Color(0xFFF59E0B),
@@ -318,8 +319,8 @@ private val PresetPairs: Map<String, PresetPair> = mapOf(
         ),
         day = HarmonizedThemePalette(
             id = "sunset_amber",
-            title = "غروب کهربایی",
-            subtitle = "کرِم گرم با کهربایی متعادل",
+            title = "Sunset Amber",
+            subtitle = "Warm cream with balanced amber",
             accent = Color(0xFFD97706),
             secondary = Color(0xFFE11D48),
             connect = Color(0xFFD97706),
@@ -348,8 +349,8 @@ private val PresetPairs: Map<String, PresetPair> = mapOf(
     "violet_cosmos" to PresetPair(
         night = HarmonizedThemePalette(
             id = "violet_cosmos",
-            title = "کیهان بنفش",
-            subtitle = "ویولت الکتریک و آکوای لطیف",
+            title = "Violet Cosmos",
+            subtitle = "Electric violet and soft aqua",
             accent = Color(0xFF8B5CF6),
             secondary = Color(0xFF22D3EE),
             connect = Color(0xFF8B5CF6),
@@ -375,8 +376,8 @@ private val PresetPairs: Map<String, PresetPair> = mapOf(
         ),
         day = HarmonizedThemePalette(
             id = "violet_cosmos",
-            title = "کیهان بنفش",
-            subtitle = "اسطوخودوس روشن با بنفش سلطنتی",
+            title = "Violet Cosmos",
+            subtitle = "Soft lavender with royal violet",
             accent = Color(0xFF6D28D9),
             secondary = Color(0xFF0284C7),
             connect = Color(0xFF6D28D9),
@@ -402,6 +403,53 @@ private val PresetPairs: Map<String, PresetPair> = mapOf(
         ),
     ),
 )
+
+fun HarmonizedThemePalette.localizedTitle(): String = when (id) {
+    "obsidian_silver" -> trRuntime("Obsidian Silver", "نقره ای ابسیدین", "فضي أوبسيديان", "Plata obsidiana", "Обсидиановое серебро", "黑曜石银")
+    "cyberpunk_pink" -> trRuntime("Neon Cyberpunk", "سایبرپانک نئون", "سايبربانك نيون", "Ciberpunk neón", "Неон киберпанк", "霓虹赛博")
+    "matrix_emerald" -> trRuntime("Matrix Emerald", "ماتریکس زمردی", "زمرد ماتريكس", "Esmeralda Matrix", "Изумруд матрицы", "矩阵翡翠")
+    "ice_ocean" -> trRuntime("Ice Ocean", "اقیانوس یخی", "المحيط الجليدي", "Océano helado", "Ледяной океан", "冰海蓝")
+    "sunset_amber" -> trRuntime("Sunset Amber", "غروب کهربایی", "عنبر الغروب", "Ámbar atardecer", "Янтарный закат", "日落琥珀")
+    "violet_cosmos" -> trRuntime("Violet Cosmos", "کیهان بنفش", "كون بنفسجي", "Cosmos violeta", "Фиолетовый космос", "紫韵星空")
+    else -> title
+}
+
+fun HarmonizedThemePalette.localizedSubtitle(): String {
+    val dark = bgTop.luminance() < 0.5f
+    return when (id) {
+        "obsidian_silver" -> if (dark) {
+            trRuntime("Minimal smoked glass with high contrast", "شیشه دودی مینیمال با کنتراست بالا", "زجاج داكن بسيط بتباين عالٍ", "Cristal ahumado minimalista de alto contraste", "Минималистичное тёмное стекло с высоким контрастом", "高对比度极简烟熏玻璃")
+        } else {
+            trRuntime("Crisp daylight with silver and classic blue", "روز روشن با نقره‌ای و آبی کلاسیک", "إضاءة نهارية مع فضي وأزرق كلاسيكي", "Luz diurna nítida con plata y azul clásico", "Светлый день с серебром и классическим синим", "明亮日间配经典银蓝")
+        }
+        "cyberpunk_pink" -> if (dark) {
+            trRuntime("Vibrant magenta and cosmic violet", "سرخابی درخشان و بنفش کیهانی", "أرجواني ساطع وبنفسجي كوني", "Magenta vibrante y violeta cósmico", "Яркая фуксия и космический фиолетовый", "耀眼品红与星空紫")
+        } else {
+            trRuntime("Soft rose with vivid berry and violet", "رز روشن با تمشک و بنفش خوانا", "وردي فاتح مع توتي وبنفسجي واضح", "Rosa suave con tono baya y violeta", "Светлая роза с ягодным и фиолетовым", "浅玫瑰配浆果紫")
+        }
+        "matrix_emerald" -> if (dark) {
+            trRuntime("Digital emerald with cool cyan", "زمرد دیجیتال با فیروزه‌ای خنک", "زمرد رقمي مع سماوي بارد", "Esmeralda digital con cian frío", "Цифровой изумруд и прохладный циан", "数字翡翠配冷青色")
+        } else {
+            trRuntime("Fresh mint with high-contrast emerald", "نعنایی لطیف و زمرد پرکنتراست", "نعناعي لطيف مع زمرد عالي التباين", "Menta fresca con esmeralda de alto contraste", "Мягкая мята и контрастный изумруд", "清新薄荷配高对比翡翠")
+        }
+        "ice_ocean" -> if (dark) {
+            trRuntime("Crisp ice blue and deep indigo", "آبی یخی شفاف و نیلی عمیق", "أزرق جليدي نقي ونيلي عميق", "Azul hielo nítido e índigo profundo", "Чистый ледяной синий и глубокий индиго", "清透冰蓝配深靛蓝")
+        } else {
+            trRuntime("Bright sky with oceanic blue", "آسمانی روشن و آبی اقیانوسی", "سماء مشرقة وأزرق محيطي", "Cielo luminoso con azul oceánico", "Светлое небо и океанский синий", "明朗晴空配海洋蓝")
+        }
+        "sunset_amber" -> if (dark) {
+            trRuntime("Warm gold, coral, and crisp ink", "طلایی گرم، مرجانی و خوانا", "ذهبي دافئ ومرجاني واضح", "Oro cálido, coral y alto contraste", "Тёплое золото, коралл и чёткий текст", "暖金珊瑚与高对比")
+        } else {
+            trRuntime("Warm cream with balanced amber", "کرِم گرم با کهربایی متعادل", "كريمي دافئ مع عنبر متوازن", "Crema cálida con ámbar equilibrado", "Тёплый крем со сбалансированным янтарём", "暖奶油配平衡琥珀")
+        }
+        "violet_cosmos" -> if (dark) {
+            trRuntime("Electric violet and soft aqua", "ویولت الکتریک و آکوای لطیف", "بنفسجي كهربائي وأكوا ناعم", "Violeta eléctrico y aguamarina suave", "Электрический фиолет и мягкая аква", "电光紫配柔水色")
+        } else {
+            trRuntime("Soft lavender with royal violet", "اسطوخودوس روشن با بنفش سلطنتی", "لافندر فاتح مع بنفسجي ملكي", "Lavanda suave con violeta real", "Светлая лаванда и королевский фиолет", "淡薰衣草配皇家紫")
+        }
+        else -> subtitle
+    }
+}
 
 fun canonicalPresetId(profileId: String?): String = when (profileId) {
     "blossom" -> "cyberpunk_pink"

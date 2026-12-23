@@ -28,6 +28,7 @@ import dev.valid7996.narcicgeteway.core.sstp.unit.sstp.SSTP_MESSAGE_TYPE_CALL_DI
 import dev.valid7996.narcicgeteway.core.sstp.unit.sstp.SSTP_MESSAGE_TYPE_CALL_DISCONNECT_ACK
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
@@ -233,11 +234,15 @@ internal class Controller(internal val bridge: SharedBridge) {
         if (!mutex.tryLock()) return
 
         bridge.scope.launch {
-            jobMain?.cancel()
-            cancelClients()
-            cleanup?.invoke()
-            closeTerminals()
-            isConnected = false
+            try {
+                jobMain?.cancel()
+                cancelClients()
+                cleanup?.invoke()
+                closeTerminals()
+                isConnected = false
+            } finally {
+                bridge.scope.cancel()
+            }
         }
     }
 

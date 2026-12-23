@@ -48,15 +48,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.valid7996.narcicgeteway.domain.model.AnimationMode
 import dev.valid7996.narcicgeteway.domain.model.AppLanguage
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.domain.model.ThemeMode
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.*
 import dev.valid7996.narcicgeteway.ui.platform.BackHandler
-import dev.valid7996.narcicgeteway.ui.theme.ThemeProfiles
-import dev.valid7996.narcicgeteway.ui.theme.applyThemeProfile
-import dev.valid7996.narcicgeteway.ui.theme.resetPersonalization
+import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -87,15 +87,18 @@ fun OnboardingFlow(
             StepIndicator(currentStep = step, totalSteps = totalSteps)
             Spacer(Modifier.height(20.dp))
 
+            val motionPolicy = LocalMotionPolicy.current
             AnimatedContent(
                 targetState = step,
                 transitionSpec = {
+                    val spec = motionPolicy.easeSpec<androidx.compose.ui.unit.IntOffset>(normalMs = 280, mediumMs = 140)
+                    val fadeSpec = motionPolicy.easeSpec<Float>(normalMs = 220, mediumMs = 130)
                     if (targetState > initialState) {
-                        (slideInHorizontally(tween(350)) { it } + fadeIn(tween(350))) togetherWith
-                            (slideOutHorizontally(tween(350)) { -it } + fadeOut(tween(350)))
+                        (slideInHorizontally(spec) { it } + fadeIn(fadeSpec)) togetherWith
+                            (slideOutHorizontally(spec) { -it } + fadeOut(fadeSpec))
                     } else {
-                        (slideInHorizontally(tween(350)) { -it } + fadeIn(tween(350))) togetherWith
-                            (slideOutHorizontally(tween(350)) { it } + fadeOut(tween(350)))
+                        (slideInHorizontally(spec) { -it } + fadeIn(fadeSpec)) togetherWith
+                            (slideOutHorizontally(spec) { it } + fadeOut(fadeSpec))
                     }
                 },
                 label = "onboarding-step-transition",
@@ -172,6 +175,7 @@ fun OnboardingFlow(
 
 @Composable
 private fun StepIndicator(currentStep: Int, totalSteps: Int) {
+    val motion = LocalMotionPolicy.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -182,7 +186,7 @@ private fun StepIndicator(currentStep: Int, totalSteps: Int) {
             val isDone = idx < currentStep
             val width by animateDpAsState(
                 targetValue = if (isCurrent) 32.dp else 12.dp,
-                animationSpec = tween(300),
+                animationSpec = motion.easeSpec(220, 130),
                 label = "indicator-width",
             )
             val color by animateColorAsState(
@@ -191,7 +195,7 @@ private fun StepIndicator(currentStep: Int, totalSteps: Int) {
                     isDone -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                     else -> MaterialTheme.colorScheme.surfaceContainerHighest
                 },
-                animationSpec = tween(300),
+                animationSpec = motion.easeSpec(220, 130),
                 label = "indicator-color",
             )
             Box(
@@ -356,6 +360,7 @@ private fun LanguageStep(
             Triple(AppLanguage.System, stringResource(Res.string.settings_language_system) to "System Default", "🌐"),
             Triple(AppLanguage.Chinese, "中文" to "Chinese", "🇨🇳"),
             Triple(AppLanguage.Russian, "Русский" to "Russian", "🇷🇺"),
+            Triple(AppLanguage.Spanish, "Español" to "Spanish", "🇪🇸"),
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -381,109 +386,41 @@ private fun ThemeProfileStep(
     settings: AppSettings,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
 ) {
+    val palette = rememberNaturalPalette(settings.amoledBlack)
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = stringResource(Res.string.onb_preset_title),
+            text = stringResource(Res.string.settings_animation_mode),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = stringResource(Res.string.onb_preset_body),
+            text = stringResource(Res.string.settings_anim_level_sub),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(16.dp))
-
-        // Live Interactive Theme Preview Card
-        val activeProfileId = settings.themeProfileId
-        val strNoirDesc = stringResource(Res.string.onboarding_theme_noir_desc)
-        val strBlossomDesc = stringResource(Res.string.onboarding_theme_blossom_desc)
-        val preview = when (activeProfileId) {
-            "blossom" -> ThemePreviewInfo(stringResource(Res.string.theme_blossom_name), Color(0xFFF472B6), "🌸", strBlossomDesc)
-            else -> ThemePreviewInfo(stringResource(Res.string.theme_noir_name), Color(0xFFFFFFFF), "🌑", strNoirDesc)
-        }
-
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = if (settings.amoledBlack) Color(0xFF000000) else MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.5.dp, preview.accent.copy(alpha = 0.5f), RoundedCornerShape(22.dp)),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(preview.accent.copy(alpha = 0.18f))
-                            .border(1.5.dp, preview.accent, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(text = preview.avatar, fontSize = 22.sp)
-                    }
-                    Column {
-                        Text(
-                            text = preview.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = preview.accent,
-                        )
-                        Text(
-                            text = preview.desc,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(preview.accent)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(Res.string.onboarding_active),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (preview.accent == Color.White) Color.Black else Color.White,
-                    )
-                }
-            }
-        }
-
         Spacer(Modifier.height(18.dp))
 
+        val levels = listOf(
+            Triple(AnimationMode.Normal, stringResource(Res.string.settings_anim_normal), palette.accent),
+            Triple(AnimationMode.Medium, stringResource(Res.string.settings_anim_medium), palette.warning),
+            Triple(AnimationMode.Off, stringResource(Res.string.settings_anim_off), palette.textSecondary),
+        )
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ThemeProfiles.forEach { profile ->
-                val isSelected = settings.themeProfileId == profile.id || (settings.themeProfileId == null && profile.id == "noir")
-                val (description, cardAccent) = when (profile.id) {
-                    "noir" -> strNoirDesc to Color(0xFFFFFFFF)
-                    "blossom" -> strBlossomDesc to Color(0xFFF472B6)
-                    else -> null to MaterialTheme.colorScheme.primary
-                }
+            levels.forEach { (mode, title, accent) ->
                 ChoiceCard(
-                    title = profile.name,
-                    subtitle = description,
-                    selected = isSelected,
-                    accentColor = cardAccent,
-                    onClick = { onUpdate { it.applyThemeProfile(profile) } },
-                    trailing = {
-                        SwatchDots(profile.swatches)
+                    title = title,
+                    selected = settings.animationMode == mode,
+                    accentColor = accent,
+                    onClick = {
+                        onUpdate {
+                            it.copy(
+                                animationMode = mode,
+                                animationModeExplicit = true,
+                                reduceMotion = (mode == AnimationMode.Off),
+                            )
+                        }
                     },
                 )
             }
@@ -604,15 +541,18 @@ private fun ChoiceCard(
     leading: @Composable (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
 ) {
+    val motion = LocalMotionPolicy.current
     val activeAccent = accentColor ?: MaterialTheme.colorScheme.primary
     val container by animateColorAsState(
         if (selected) activeAccent.copy(alpha = 0.16f)
         else MaterialTheme.colorScheme.surfaceContainerHigh,
+        animationSpec = motion.easeSpec(180, 120),
         label = "choice-container-color",
     )
     val borderColor by animateColorAsState(
         if (selected) activeAccent
         else Color.Transparent,
+        animationSpec = motion.easeSpec(180, 120),
         label = "choice-border-color",
     )
 

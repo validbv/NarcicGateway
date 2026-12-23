@@ -67,6 +67,14 @@ object NrgLink {
         is ProfileSource.Ikev2,
         is ProfileSource.Sstp,
         is ProfileSource.Narcissus,
+        is ProfileSource.Urnetwork,
+        is ProfileSource.Windscribe,
+        is ProfileSource.Geph,
+        is ProfileSource.Warp,
+        is ProfileSource.Proton,
+        is ProfileSource.Argo,
+        is ProfileSource.GoleNarges,
+        is ProfileSource.SoftEther,
         is ProfileSource.Aether,
         is ProfileSource.ProxyChain,
         is ProfileSource.CrossChain,
@@ -76,6 +84,7 @@ object NrgLink {
         is ProfileSource.RawJson,
         is ProfileSource.SniSpoof,
         is ProfileSource.Sealed,
+        is ProfileSource.Outline,
 
         is ProfileSource.AutoSelect,
 

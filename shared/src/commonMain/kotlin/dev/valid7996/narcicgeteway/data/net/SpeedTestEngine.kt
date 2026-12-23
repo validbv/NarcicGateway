@@ -4,9 +4,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -129,45 +128,46 @@ class SpeedTestEngine(
         _state.value = SpeedTestState(phase = SpeedTestPhase.Ping)
         val link = openSpeedLink(host, socksPort)
         val probe = openSpeedLink(host, socksPort)
-        val sideScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         try {
-            fetchMeta(link)
-            val plan = SCHEDULE
-            val totalRequests = plan.sumOf { if (it is Measurement.Latency) it.count else (it as Measurement.Bandwidth).count }
-            var doneRequests = 0
-            for (measurement in plan) {
-                if (stopped) break
-                when (measurement) {
-                    is Measurement.Latency -> {
-                        repeat(measurement.count) {
-                            if (stopped) return@repeat
-                            val ping = latency(link, "idle", count = true)
-                            if (ping != null) idlePings += ping
-                            doneRequests++
-                            _state.update {
-                                it.copy(
-                                    pingMs = idlePings.takeIf { p -> p.isNotEmpty() }?.let { p -> SpeedTestMath.percentile(p, LATENCY_PERCENTILE) },
-                                    jitterMs = SpeedTestMath.jitter(idlePings),
-                                    liveMbps = if (it.phase == SpeedTestPhase.Ping) ping ?: it.liveMbps else it.liveMbps,
-                                    progress = doneRequests / totalRequests.toFloat(),
-                                    elapsedMs = started.elapsedNow().inWholeMilliseconds,
-                                )
+            coroutineScope {
+                fetchMeta(link)
+                val plan = SCHEDULE
+                val totalRequests = plan.sumOf { if (it is Measurement.Latency) it.count else (it as Measurement.Bandwidth).count }
+                var doneRequests = 0
+                for (measurement in plan) {
+                    if (stopped) break
+                    when (measurement) {
+                        is Measurement.Latency -> {
+                            repeat(measurement.count) {
+                                if (stopped) return@repeat
+                                val ping = latency(link, "idle", count = true)
+                                if (ping != null) idlePings += ping
+                                doneRequests++
+                                _state.update {
+                                    it.copy(
+                                        pingMs = idlePings.takeIf { p -> p.isNotEmpty() }?.let { p -> SpeedTestMath.percentile(p, LATENCY_PERCENTILE) },
+                                        jitterMs = SpeedTestMath.jitter(idlePings),
+                                        liveMbps = if (it.phase == SpeedTestPhase.Ping) ping ?: it.liveMbps else it.liveMbps,
+                                        progress = doneRequests / totalRequests.toFloat(),
+                                        elapsedMs = started.elapsedNow().inWholeMilliseconds,
+                                    )
+                                }
                             }
+                            if (idlePings.isEmpty() && !stopped) throw IllegalStateException("No latency response")
                         }
-                        if (idlePings.isEmpty() && !stopped) throw IllegalStateException("No latency response")
-                    }
-                    is Measurement.Bandwidth -> {
-                        val finished = if (measurement.upload) upFinished else downFinished
-                        if (finished) {
-                            doneRequests += measurement.count
-                            continue
+                        is Measurement.Bandwidth -> {
+                            val finished = if (measurement.upload) upFinished else downFinished
+                            if (finished) {
+                                doneRequests += measurement.count
+                                continue
+                            }
+                            if (!measurement.upload && measurement.bytes > MAX_DOWNLOAD_BYTES) {
+                                downFinished = true
+                                doneRequests += measurement.count
+                                continue
+                            }
+                            runSet(link, probe, this, measurement) { doneRequests++; doneRequests / totalRequests.toFloat() }
                         }
-                        if (!measurement.upload && measurement.bytes > MAX_DOWNLOAD_BYTES) {
-                            downFinished = true
-                            doneRequests += measurement.count
-                            continue
-                        }
-                        runSet(link, probe, sideScope, measurement) { doneRequests++; doneRequests / totalRequests.toFloat() }
                     }
                 }
             }
@@ -199,7 +199,6 @@ class SpeedTestEngine(
                 )
             }
         } finally {
-            sideScope.cancel()
             link.close()
             probe.close()
         }

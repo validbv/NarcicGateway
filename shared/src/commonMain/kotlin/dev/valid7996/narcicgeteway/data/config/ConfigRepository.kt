@@ -44,6 +44,7 @@ import dev.valid7996.narcicgeteway.domain.config.XrayJsonBuilder
 import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -72,6 +73,8 @@ class CrossChainUdpUnsupportedException(val protocol: String, val carrier: Strin
 class ConfigRepository(private val store: KeyValueStore) {
     private val json = Json { ignoreUnknownKeys = true }
     private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var defaultSubFetchJob: Job? = null
 
     private val _profiles = MutableStateFlow(loadProfiles())
     val profiles: StateFlow<List<VpnProfile>> = _profiles.asStateFlow()
@@ -96,12 +99,20 @@ class ConfigRepository(private val store: KeyValueStore) {
 
     fun activeProfile(): VpnProfile? = _activeId.value?.let { profile(it) }
 
+    fun getEngineUiPref(key: String): String? = store.getString(key)
+
+    fun putEngineUiPref(key: String, value: String?) = store.putString(key, value)
+
     fun profile(id: String): VpnProfile? =
         _profiles.value.firstOrNull { it.id == id } ?: autoSelectProfile(id)
 
     private fun activeExists(): Boolean = _activeId.value?.let { profile(it) } != null
 
-    fun importText(text: String, subscriptionId: String = ""): Result<Int> = runCatching {
+    fun importText(
+        text: String,
+        subscriptionId: String = "",
+        persist: Boolean = true,
+    ): Result<Int> = runCatching {
         val rawInput = text.trim().trim('\uFEFF').trim()
         require(rawInput.isNotEmpty()) { "empty" }
 
@@ -112,6 +123,14 @@ class ConfigRepository(private val store: KeyValueStore) {
         }
 
         val sshLines = trimmed.lines().map { it.trim() }.filter { SshLink.isSshLink(it) }
+        if (dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.isArgoBridgeText(trimmed)) {
+            val action = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.importCustomTextAction
+            if (action != null) {
+                val res = kotlinx.coroutines.runBlocking { action(trimmed, dev.valid7996.narcicgeteway.domain.argo.ArgoProfile.KIND_BRIDGE) }
+                val count = res.getOrNull()?.let { it.bridges + it.falcons } ?: 0
+                if (count > 0) return@runCatching count
+            }
+        }
         if (sshLines.isNotEmpty()) {
             var added = 0
             sshLines.forEach { line ->
@@ -139,6 +158,21 @@ class ConfigRepository(private val store: KeyValueStore) {
             }
             if (added > 0) return@runCatching added
             throw IllegalArgumentException("no usable sstp:// config found")
+        }
+
+        val softEtherLines = trimmed.lines().map { it.trim() }.filter {
+            it.startsWith(dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.SCHEME, ignoreCase = true)
+        }
+        if (softEtherLines.isNotEmpty() && softEtherLines.size == trimmed.lines().count { it.isNotBlank() }) {
+            var added = 0
+            softEtherLines.forEach { line ->
+                dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.parse(line)?.let { (nm, prof) ->
+                    addSoftEther(prof, nm ?: prof.displayHost(), subscriptionId = subscriptionId)
+                    added++
+                }
+            }
+            if (added > 0) return@runCatching added
+            throw IllegalArgumentException("no usable softether:// config found")
         }
 
         val ikev2Lines = trimmed.lines().map { it.trim() }.filter { it.startsWith("ikev2://", ignoreCase = true) }
@@ -217,7 +251,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         if (SsdLink.isSsdLink(trimmed)) {
             val links = SsdLink.parse(trimmed)
             require(links.isNotEmpty()) { "no servers in this ssd:// subscription" }
-            return@runCatching importText(links.joinToString("\n"), subscriptionId).getOrThrow()
+            return@runCatching importText(links.joinToString("\n"), subscriptionId, persist).getOrThrow()
         }
 
         if (AmneziaLink.isAmneziaLink(trimmed) || AmneziaLink.isAmneziaJson(trimmed) ||
@@ -229,7 +263,7 @@ class ConfigRepository(private val store: KeyValueStore) {
                     var lastError: Throwable? = null
                     payload.items.forEach { item ->
 
-                        importText(item.text, subscriptionId)
+                        importText(item.text, subscriptionId, persist)
                             .onSuccess { added += it }
                             .onFailure { lastError = it }
                     }
@@ -265,7 +299,7 @@ class ConfigRepository(private val store: KeyValueStore) {
 
         if (ConfigParser.looksLikeWireguardConf(trimmed)) {
             val link = ShareLink.build(ConfigParser.parseWireguardConf(trimmed))
-            return@runCatching importText(link, subscriptionId).getOrThrow()
+            return@runCatching importText(link, subscriptionId, persist).getOrThrow()
         }
 
         val bodies = buildList {
@@ -294,6 +328,17 @@ class ConfigRepository(private val store: KeyValueStore) {
         val current = _profiles.value
         val fresh = mutableListOf<VpnProfile>()
         var duplicates = 0
+        // Duplicate checks used to scan (current + fresh) for every link, i.e. O(n^2) on a
+        // large subscription. A set keeps the same semantics while importing thousands of
+        // configs in linear time.
+        fun dedupeKey(profile: VpnProfile, raw: String?): String = if (profile.isLocked) {
+            "L|${profile.name}|${profile.subscriptionId}"
+        } else {
+            val payload = raw ?: profile.rawPayload()
+            if (payload == null) "I|${profile.id}" else "U|$payload|${profile.subscriptionId}"
+        }
+        val seen = HashSet<String>(current.size + links.size)
+        current.forEach { seen += dedupeKey(it, null) }
         links.forEach { link ->
             runCatching {
                 if (SingBoxLinks.handles(link)) {
@@ -327,6 +372,16 @@ class ConfigRepository(private val store: KeyValueStore) {
                         name = nm,
                         subscriptionId = subscriptionId,
                     ).let { if (isDefaultSubscription(subscriptionId)) it.copy(isLocked = true) else it }
+                } else if (link.startsWith(dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.SCHEME, ignoreCase = true)) {
+                    val (nm, prof) = dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.parse(link)
+                        ?: throw IllegalArgumentException("invalid softether link")
+                    VpnProfile.fromSoftEther(
+                        settings = prof,
+                        id = newId(),
+                        addedAt = currentTimeMillis(),
+                        name = nm,
+                        subscriptionId = subscriptionId,
+                    ).let { if (isDefaultSubscription(subscriptionId)) it.copy(isLocked = true) else it }
                 } else if (link.startsWith("ikev2://", ignoreCase = true)) {
                     val (nm, prof) = dev.valid7996.narcicgeteway.domain.config.Ikev2Profile.fromLink(link)
                         ?: throw IllegalArgumentException("invalid ikev2 link")
@@ -349,14 +404,7 @@ class ConfigRepository(private val store: KeyValueStore) {
                     ).let { if (isDefaultSubscription(subscriptionId)) it.copy(isLocked = true) else it }
                 }
             }.onSuccess { profile ->
-                val duplicate = (current + fresh).any {
-                    if (it.isLocked) {
-                        it.name == profile.name && it.subscriptionId == subscriptionId
-                    } else {
-                        it.rawPayload() == link && it.subscriptionId == subscriptionId
-                    }
-                }
-                if (duplicate) duplicates++ else fresh += profile
+                if (!seen.add(dedupeKey(profile, link))) duplicates++ else fresh += profile
             }
         }
 
@@ -364,7 +412,7 @@ class ConfigRepository(private val store: KeyValueStore) {
 
         _profiles.value =
             if (subscriptionId.isBlank()) fresh + current else current + fresh
-        persistProfiles()
+        if (persist) persistProfiles()
         if (_activeId.value == null) setActive(_profiles.value.firstOrNull()?.id)
         fresh.size
     }
@@ -412,13 +460,23 @@ class ConfigRepository(private val store: KeyValueStore) {
         val fragment = OvpnConfig.toSingBoxFragment(text, name = name, username = username, password = password)
         val server = SingBoxJson.servers(fragment).firstOrNull()
             ?: throw IllegalArgumentException("no OpenVPN server in the profile")
-        val profile = VpnProfile.fromSingBox(
+        val parsedProfile = VpnProfile.fromSingBox(
             server = server,
             id = newId(),
             addedAt = currentTimeMillis(),
             subscriptionId = subscriptionId,
             name = name,
         )
+        val profile = if (dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.isTunnelBearHost(parsedProfile.address)) {
+            parsedProfile.copy(
+                countryCode = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers
+                    .countryCodeForHost(parsedProfile.address)?.lowercase()
+                    ?: parsedProfile.countryCode,
+                transportLabel = "TunnelBear · OpenVPN",
+            )
+        } else {
+            parsedProfile
+        }
         profile.toXrayConfigJson()
         _profiles.value =
             if (subscriptionId.isBlank()) listOf(profile) + _profiles.value else _profiles.value + profile
@@ -721,6 +779,104 @@ class ConfigRepository(private val store: KeyValueStore) {
         return profile
     }
 
+    fun addUrnetwork(
+        settings: dev.valid7996.narcicgeteway.domain.config.UrnetworkProfile,
+        name: String,
+        id: String? = null,
+        subscriptionId: String = "",
+        countryCode: String? = null,
+    ): VpnProfile {
+        val existing = id?.let { profile(it) }
+        val profile = VpnProfile.fromUrnetwork(
+            settings = settings,
+            id = existing?.id ?: newId(),
+            addedAt = existing?.addedAt ?: currentTimeMillis(),
+            name = name,
+            subscriptionId = subscriptionId.ifBlank { existing?.subscriptionId ?: "" },
+            countryCode = countryCode ?: existing?.countryCode,
+        ).let { carryOver(existing, it) }
+        _profiles.value = if (existing != null) {
+            _profiles.value.map { if (it.id == profile.id) profile else it }
+        } else {
+            listOf(profile) + _profiles.value
+        }
+        persistProfiles()
+        if (_activeId.value == null && subscriptionId.isBlank()) setActive(profile.id)
+        return profile
+    }
+
+    fun addWindscribe(
+        settings: dev.valid7996.narcicgeteway.domain.config.WindscribeProfile,
+        name: String,
+        id: String? = null,
+        subscriptionId: String = DEFAULT_SUB_WINDSCRIBE,
+    ): VpnProfile {
+        val existing = id?.let { profile(it) }
+        val profile = VpnProfile.fromWindscribe(
+            settings = settings,
+            id = existing?.id ?: dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.profileIdFor(settings.serverId),
+            addedAt = existing?.addedAt ?: currentTimeMillis(),
+            name = name,
+            subscriptionId = subscriptionId.ifBlank { existing?.subscriptionId ?: DEFAULT_SUB_WINDSCRIBE },
+        ).let { carryOver(existing, it) }
+        _profiles.value = if (existing != null || _profiles.value.any { it.id == profile.id }) {
+            _profiles.value.map { if (it.id == profile.id) profile else it }
+        } else {
+            listOf(profile) + _profiles.value
+        }
+        persistProfiles()
+        if (_activeId.value == null && subscriptionId.isBlank()) setActive(profile.id)
+        return profile
+    }
+
+    fun addWarp(
+        settings: dev.valid7996.narcicgeteway.domain.config.WarpProfile,
+        name: String,
+        id: String? = null,
+        subscriptionId: String = DEFAULT_SUB_WARP,
+    ): VpnProfile {
+        val existing = id?.let { profile(it) }
+        val profile = VpnProfile.fromWarp(
+            settings = settings,
+            id = existing?.id ?: dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.profileIdFor(settings.exitCountryCode),
+            addedAt = existing?.addedAt ?: currentTimeMillis(),
+            name = name,
+            subscriptionId = subscriptionId.ifBlank { existing?.subscriptionId ?: DEFAULT_SUB_WARP },
+        ).let { carryOver(existing, it) }
+        _profiles.value = if (existing != null || _profiles.value.any { it.id == profile.id }) {
+            _profiles.value.map { if (it.id == profile.id) profile else it }
+        } else {
+            listOf(profile) + _profiles.value
+        }
+        persistProfiles()
+        if (_activeId.value == null && subscriptionId.isBlank()) setActive(profile.id)
+        return profile
+    }
+
+    fun addGeph(
+        settings: dev.valid7996.narcicgeteway.domain.config.GephProfile,
+        name: String,
+        id: String? = null,
+        subscriptionId: String = DEFAULT_SUB_GEPH,
+    ): VpnProfile {
+        val existing = id?.let { profile(it) }
+        val profile = VpnProfile.fromGeph(
+            settings = settings,
+            id = existing?.id ?: dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.profileIdFor(settings.countryCode),
+            addedAt = existing?.addedAt ?: currentTimeMillis(),
+            name = name,
+            subscriptionId = subscriptionId.ifBlank { existing?.subscriptionId ?: DEFAULT_SUB_GEPH },
+        ).let { carryOver(existing, it) }
+        _profiles.value = if (existing != null || _profiles.value.any { it.id == profile.id }) {
+            _profiles.value.map { if (it.id == profile.id) profile else it }
+        } else {
+            listOf(profile) + _profiles.value
+        }
+        persistProfiles()
+        if (_activeId.value == null && subscriptionId.isBlank()) setActive(profile.id)
+        return profile
+    }
+
     fun addSstp(
         settings: dev.valid7996.narcicgeteway.domain.config.SstpProfile,
         name: String,
@@ -729,6 +885,30 @@ class ConfigRepository(private val store: KeyValueStore) {
     ): VpnProfile {
         val existing = id?.let { profile(it) }
         val profile = VpnProfile.fromSstp(
+            settings = settings,
+            id = existing?.id ?: newId(),
+            addedAt = existing?.addedAt ?: currentTimeMillis(),
+            name = name,
+            subscriptionId = subscriptionId.ifBlank { existing?.subscriptionId ?: "" },
+        ).let { carryOver(existing, it) }
+        _profiles.value = if (existing != null) {
+            _profiles.value.map { if (it.id == profile.id) profile else it }
+        } else {
+            listOf(profile) + _profiles.value
+        }
+        persistProfiles()
+        if (_activeId.value == null && subscriptionId.isBlank()) setActive(profile.id)
+        return profile
+    }
+
+    fun addSoftEther(
+        settings: dev.valid7996.narcicgeteway.domain.softether.SoftEtherProfile,
+        name: String? = null,
+        id: String? = null,
+        subscriptionId: String = "",
+    ): VpnProfile {
+        val existing = id?.let { profile(it) }
+        val profile = VpnProfile.fromSoftEther(
             settings = settings,
             id = existing?.id ?: newId(),
             addedAt = existing?.addedAt ?: currentTimeMillis(),
@@ -987,7 +1167,7 @@ class ConfigRepository(private val store: KeyValueStore) {
     }
 
     fun shareLinkOf(profile: VpnProfile): String? {
-        if (profile.isLocked || isDefaultSubscription(profile.subscriptionId)) return null
+        if (profile.isLocked || (isDefaultSubscription(profile.subscriptionId) && !profile.isOutline)) return null
         val src = profile.source
         val memberIds = when (src) {
             is ProfileSource.ProxyChain -> src.memberIds
@@ -1020,6 +1200,12 @@ class ConfigRepository(private val store: KeyValueStore) {
             is ProfileSource.Aether -> { addAether(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.Sstp -> { addSstp(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.Narcissus -> { addNarcissus(src.settings, name, subscriptionId = subscriptionId); 1 }
+            is ProfileSource.Urnetwork -> { addUrnetwork(src.settings, name, subscriptionId = subscriptionId); 1 }
+            is ProfileSource.Windscribe -> { addWindscribe(src.settings, name, subscriptionId = subscriptionId); 1 }
+            is ProfileSource.Geph -> { addGeph(src.settings, name, subscriptionId = subscriptionId); 1 }
+            is ProfileSource.Warp -> { addWarp(src.settings, name, subscriptionId = subscriptionId); 1 }
+            is ProfileSource.Proton -> { upsertProtonServers(listOf(src.settings)); 1 }
+            is ProfileSource.Argo -> { upsertArgoServers(listOf(src.settings)); 1 }
             is ProfileSource.ProxyChain, is ProfileSource.CrossChain -> {
                 val ids = payload.members.map { link ->
                     val before = _profiles.value.map { it.id }.toSet()
@@ -1048,6 +1234,7 @@ class ConfigRepository(private val store: KeyValueStore) {
     fun autoSelectMembers(subscriptionId: String?, excluded: Set<String> = emptySet()): List<VpnProfile> = _profiles.value.filter { p ->
         !p.isLocked &&
             (subscriptionId == null || p.subscriptionId == subscriptionId) &&
+            (subscriptionId != null || !isEngineProfile(p)) &&
             (p.source is ProfileSource.Link || p.source is ProfileSource.RawJson || p.source is ProfileSource.SingBox) &&
             (excluded.isEmpty() || dev.valid7996.narcicgeteway.domain.config.ProfileCountry.of(p) !in excluded)
     }
@@ -1206,7 +1393,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         return profile
     }
 
-    fun addTor(name: String): VpnProfile {
+    fun addTor(name: String = BUILTIN_TOR_DEFAULT_NAME): VpnProfile {
         val profile = VpnProfile.fromTor(
             id = newId(),
             addedAt = currentTimeMillis(),
@@ -1216,6 +1403,35 @@ class ConfigRepository(private val store: KeyValueStore) {
         persistProfiles()
         if (_activeId.value == null) setActive(profile.id)
         return profile
+    }
+
+    /** Seeds ready-to-connect built-in Tor + WebTunnel entry directly inside Servers (no config or activation required). */
+    fun ensureBuiltInTorServers(): Int {
+        val existing = _profiles.value
+        var upgraded = false
+        val normalized = existing.map { p ->
+            if (p.isTor && p.name.trim().equals("Tor", ignoreCase = true)) {
+                upgraded = true
+                p.copy(name = BUILTIN_TOR_DEFAULT_NAME)
+            } else {
+                p
+            }
+        }
+        if (normalized.any { it.isTor }) {
+            if (upgraded) {
+                _profiles.value = normalized
+                persistProfiles()
+            }
+            return 0
+        }
+        val builtIn = VpnProfile.fromTor(
+            id = BUILTIN_TOR_ID,
+            addedAt = 1L,
+            name = BUILTIN_TOR_DEFAULT_NAME,
+        )
+        _profiles.value = normalized + builtIn
+        persistProfiles()
+        return 1
     }
 
     fun update(profile: VpnProfile) {
@@ -1237,6 +1453,17 @@ class ConfigRepository(private val store: KeyValueStore) {
     }
 
     fun remove(id: String) {
+        val removed = profile(id)
+        if (removed?.isOutline == true) {
+            dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.addTombstones(listOf(id))
+        }
+        if (removed?.isArgo == true) {
+            removed.argoSettings()?.endpointId?.let { epId ->
+                dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.updateSettings { st ->
+                    st.copy(removedIds = st.removedIds + epId)
+                }
+            }
+        }
         _profiles.value = _profiles.value.filterNot { it.id == id }
 
         scrubChainMember(id)
@@ -1297,7 +1524,7 @@ class ConfigRepository(private val store: KeyValueStore) {
             if (subscriptionId != null) {
                 it.subscriptionId != subscriptionId
             } else {
-                it.subscriptionId.isBlank()
+                it.subscriptionId.isBlank() || isEngineSubscription(it.subscriptionId)
             }
         }
         val removed = before - _profiles.value.size
@@ -1360,6 +1587,15 @@ class ConfigRepository(private val store: KeyValueStore) {
         return runCatching { profile.toXrayConfigJson() }.isSuccess
     }
 
+    /** Flips the pin marker so the user can keep a server above the rest of the list. */
+    fun togglePinned(profileId: String): Boolean {
+        val current = profile(profileId) ?: return false
+        val next = !current.pinned
+        _profiles.value = _profiles.value.map { if (it.id == profileId) it.copy(pinned = next) else it }
+        persistProfiles()
+        return next
+    }
+
     fun sortByTestResults() {
         _profiles.value = _profiles.value.sortedWith(
             compareBy { it.lastPingMs?.takeIf { ms -> ms > 0 } ?: Int.MAX_VALUE },
@@ -1368,7 +1604,7 @@ class ConfigRepository(private val store: KeyValueStore) {
     }
 
     fun isDefaultSubscription(subscriptionId: String): Boolean =
-        subscriptionId in DEFAULT_SUB_IDS
+        isDefaultSubscription(subscriptionId as String?)
 
     fun exportAllPayloads(): String =
         _profiles.value
@@ -1563,7 +1799,11 @@ class ConfigRepository(private val store: KeyValueStore) {
 
     private fun String.withoutFormatChars(): String = filterNot { it.category == CharCategory.FORMAT }
 
-    private fun reuseIdentities(subscriptionId: String, previous: List<VpnProfile>) {
+    private fun reuseIdentities(
+        subscriptionId: String,
+        previous: List<VpnProfile>,
+        persist: Boolean = true,
+    ) {
         if (previous.isEmpty()) return
         val taken = mutableSetOf<String>()
         fun keys(p: VpnProfile) = listOf(
@@ -1598,12 +1838,13 @@ class ConfigRepository(private val store: KeyValueStore) {
                 )
             }
         }
-        persistProfiles()
+        if (persist) persistProfiles()
     }
 
     fun removeSubscription(id: String, alsoRemoveServers: Boolean = true) {
         _subscriptions.value = _subscriptions.value.filterNot { it.id == id }
         persistSubscriptions()
+        if (isVaultSubscription(id)) store.remove(vaultFingerprintKey(id))
         if (alsoRemoveServers) removeAll { it.subscriptionId == id }
     }
 
@@ -1649,6 +1890,37 @@ class ConfigRepository(private val store: KeyValueStore) {
             val sub = _subscriptions.value.firstOrNull { it.id == id }
                 ?: throw IllegalArgumentException("unknown subscription")
 
+            if (isVaultSubscription(id)) {
+                return@runCatching refreshVaultSubscriptions(targetSubId = id).getOrThrow()
+            }
+
+            if (id == DEFAULT_SUB_URNW) {
+                val fetcher = dev.valid7996.narcicgeteway.data.net.PingService.urnetworkLocations
+                val live = runCatching { fetcher?.invoke().orEmpty() }.getOrDefault(emptyList())
+                val locations = if (live.isNotEmpty()) {
+                    live
+                } else {
+                    val targetUrl = sub.url.ifBlank {
+                        dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.REMOTE_LOCATIONS_URL
+                    }
+                    val response = runCatching { fetch(targetUrl, DEFAULT_UA) }
+                        .getOrElse { throw SubscriptionUnreachableException(it) }
+                    dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.parseLocationsJson(response.body)
+                }
+                if (locations.isEmpty()) throw IllegalArgumentException("no URnetwork locations in response")
+                val countryCount = syncUrnetworkServers(locations)
+                return@runCatching countryCount + 1
+            }
+            if (id == DEFAULT_SUB_TUNNELBEAR) {
+                val synced = syncTunnelBearServers()
+                return@runCatching synced
+            }
+            if (id == DEFAULT_SUB_SOFTETHER) {
+                val fetched = dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime
+                    .refresh(force = true)
+                    .getOrElse { throw SubscriptionUnreachableException(it) }
+                return@runCatching fetched
+            }
             if (sub.url.isBlank()) return@runCatching 0
             if (id == DEFAULT_SUB_FIREFOX_VPN) {
                 val response = runCatching { fetch(sub.url, DEFAULT_UA) }
@@ -1784,7 +2056,12 @@ class ConfigRepository(private val store: KeyValueStore) {
 
     suspend fun updateAllSubscriptions(): Int {
         var total = 0
-        _subscriptions.value.filter { it.enabled }.forEach { sub ->
+        if (VaultSyncBridge.fetcher != null && hasRedeemedVaultSecret()) {
+            refreshVaultSubscriptions().onSuccess { total += it }
+        }
+        _subscriptions.value.filter {
+            it.enabled && !isEngineSubscription(it.id) && !isVaultSubscription(it.id)
+        }.forEach { sub ->
             updateSubscription(sub.id).onSuccess { total += it }
         }
         return total
@@ -2074,17 +2351,1275 @@ class ConfigRepository(private val store: KeyValueStore) {
     }
 
     /**
+     * Seeds the curated ready-to-use URnetwork server list locally (Best + top countries) so users
+     * always see the full URnetwork country list out of the box like Firefox VPN, before opening
+     * Settings or fetching live `/network/provider-locations`.
+     */
+    fun ensureBuiltInUrnetworkServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_URNW }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_URNW }
+        if (existingServers.isNotEmpty() && hasSub) {
+            val currentSub = existingSubs.first { it.id == DEFAULT_SUB_URNW }
+            if (currentSub.url.isNotBlank()) return 0
+        }
+
+        val seeded = if (existingServers.isEmpty()) {
+            dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.defaultProfiles(
+                addedAt = currentTimeMillis(),
+                subscriptionId = DEFAULT_SUB_URNW,
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            val kept = _profiles.value.filterNot { it.source is ProfileSource.Urnetwork && it.subscriptionId.isBlank() }
+            _profiles.value = kept + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_URNW }
+        val sub = Subscription(
+            id = DEFAULT_SUB_URNW,
+            name = dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.REMOTE_LOCATIONS_URL,
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_URNW) {
+                    it.copy(
+                        url = it.url.ifBlank { dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.REMOTE_LOCATIONS_URL },
+                        serverCount = count,
+                    )
+                } else {
+                    it
+                }
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
+    /**
+     * Syncs the ready-made URnetwork server list from the live `/network/provider-locations`
+     * answer: one profile per country plus a "Best (Automatic)" profile on top, under the
+     * URnetwork subscription, so the servers page shows every country like the Firefox VPN
+     * list does. Profile ids are stable, so a refresh updates the same profiles, keeps
+     * their usage and ping, and the active server survives it. Countries that lost all
+     * providers drop out; the old single ungrouped URnetwork profile is replaced by the
+     * list. An empty list never wipes anything — it means the locations answer did not
+     * come. Returns the number of country servers (best not counted).
+     */
+    fun syncUrnetworkServers(locations: List<dev.valid7996.narcicgeteway.domain.config.UrnetworkLocation>): Int {
+        if (locations.isEmpty()) return 0
+        val now = currentTimeMillis()
+        val built = dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.buildProfiles(
+            locations = locations,
+            addedAt = now,
+        )
+        val existing = _profiles.value
+        val existingById = existing.associateBy { it.id }
+        val merged = built.map { fresh ->
+            val old = existingById[fresh.id]
+            if (old == null) fresh else fresh.copy(
+                addedAt = old.addedAt,
+                lastPingMs = old.lastPingMs,
+                bytesDown = old.bytesDown,
+                bytesUp = old.bytesUp,
+            )
+        }
+        val mergedIds = merged.map { it.id }.toSet()
+        val kept = existing.filterNot { p ->
+            (p.subscriptionId == DEFAULT_SUB_URNW && p.id !in mergedIds) ||
+                (p.source is ProfileSource.Urnetwork && p.subscriptionId.isBlank())
+        }
+        val previousActive = _activeId.value
+        val unchanged = kept.size == existing.size && merged.all { fresh ->
+            val old = existingById[fresh.id]
+            old != null && old.name == fresh.name && old.source == fresh.source &&
+                old.subscriptionId == fresh.subscriptionId && old.countryCode == fresh.countryCode
+        }
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_URNW }
+        val subUrl = dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.REMOTE_LOCATIONS_URL
+        if (unchanged && hasSub && subs.first { it.id == DEFAULT_SUB_URNW }.url == subUrl) {
+            return merged.size - 1
+        }
+        _profiles.value = kept.filterNot { it.id in mergedIds } + merged
+        persistProfiles()
+        val count = merged.size
+        val sub = Subscription(
+            id = DEFAULT_SUB_URNW,
+            name = dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.SUBSCRIPTION_NAME,
+            url = subUrl,
+            enabled = true,
+            lastUpdated = now,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + subs
+        } else {
+            _subscriptions.value = subs.map {
+                if (it.id == DEFAULT_SUB_URNW) it.copy(url = subUrl, lastUpdated = now, serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        if (previousActive != null && profile(previousActive) == null) {
+            // The active URnetwork server vanished with the refresh; fall back to Best.
+            setActive(dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.BEST_PROFILE_ID)
+        } else if (_activeId.value == null) {
+            setActive(dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.BEST_PROFILE_ID)
+        }
+        return merged.size - 1
+    }
+
+    /**
+     * Seeds the curated ready-to-use TunnelBear OpenVPN server list (47 countries in Narcic
+     * sing-box `openvpn-client` format) locally so users see them out of the box and are
+     * prompted for their TunnelBear credentials when connecting.
+     */
+    fun ensureBuiltInTunnelBearServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_TUNNELBEAR }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_TUNNELBEAR }
+        if (existingServers.isNotEmpty() && hasSub) return 0
+
+        val seeded = if (existingServers.isEmpty()) {
+            dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.buildProfiles(
+                addedAt = currentTimeMillis(),
+                subscriptionId = DEFAULT_SUB_TUNNELBEAR,
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            _profiles.value = _profiles.value + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_TUNNELBEAR }
+        val sub = Subscription(
+            id = DEFAULT_SUB_TUNNELBEAR,
+            name = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.ACCOUNT_URL,
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_TUNNELBEAR) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
+    fun syncBuiltInTunnelBearServers(): Int = syncTunnelBearServers()
+
+    private fun syncTunnelBearServers(): Int {
+        val now = currentTimeMillis()
+        val built = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.buildProfiles(
+            addedAt = now,
+            subscriptionId = DEFAULT_SUB_TUNNELBEAR,
+            splitTcp = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.useSplitTcp.value,
+        )
+        val existing = _profiles.value
+        val existingById = existing.associateBy { it.id }
+        val merged = built.map { fresh ->
+            val old = existingById[fresh.id]
+            if (old == null) fresh else fresh.copy(
+                addedAt = old.addedAt,
+                lastPingMs = old.lastPingMs,
+                bytesDown = old.bytesDown,
+                bytesUp = old.bytesUp,
+            )
+        }
+        val mergedIds = merged.map { it.id }.toSet()
+        val kept = existing.filterNot { it.subscriptionId == DEFAULT_SUB_TUNNELBEAR && it.id !in mergedIds }
+        _profiles.value = kept.filterNot { it.id in mergedIds } + merged
+        persistProfiles()
+        val count = merged.size
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_TUNNELBEAR }
+        val sub = Subscription(
+            id = DEFAULT_SUB_TUNNELBEAR,
+            name = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.ACCOUNT_URL,
+            enabled = true,
+            lastUpdated = now,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + subs
+        } else {
+            _subscriptions.value = subs.map {
+                if (it.id == DEFAULT_SUB_TUNNELBEAR) it.copy(url = sub.url, lastUpdated = now, serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return count
+    }
+
+    /**
+     * Seeds the curated initial Windscribe server list so users see the Windscribe catalog inside the
+     * Engines tab right away; signing in replaces it with their live datacenter inventory.
+     */
+    fun ensureBuiltInWindscribeServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_WINDSCRIBE }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_WINDSCRIBE }
+        val allStaleCurated = existingServers.isNotEmpty() && existingServers.all {
+            it.windscribeSettings()?.serverId?.startsWith("ws-curated-") == true
+        }
+        if (existingServers.isNotEmpty() && !allStaleCurated && hasSub) return 0
+
+        val seeded = if (existingServers.isEmpty() || allStaleCurated) {
+            dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.defaultProfiles(
+                addedAt = currentTimeMillis(),
+                subscriptionId = DEFAULT_SUB_WINDSCRIBE,
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            val baseProfiles = if (allStaleCurated) {
+                _profiles.value.filterNot { it.subscriptionId == DEFAULT_SUB_WINDSCRIBE }
+            } else {
+                _profiles.value
+            }
+            _profiles.value = baseProfiles + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_WINDSCRIBE }
+        val sub = Subscription(
+            id = DEFAULT_SUB_WINDSCRIBE,
+            name = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.ACCOUNT_URL,
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_WINDSCRIBE) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
+    fun syncWindscribeServers(nodes: List<dev.valid7996.narcicgeteway.domain.config.WindscribeProfile>): Int {
+        if (nodes.isEmpty()) return 0
+        val now = currentTimeMillis()
+        val protocol = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.protocol.value
+        val fresh = nodes.map { settings ->
+            VpnProfile.fromWindscribe(
+                settings = settings,
+                addedAt = now,
+                subscriptionId = DEFAULT_SUB_WINDSCRIBE,
+                protocol = protocol,
+            )
+        }
+        val existing = _profiles.value
+        val existingById = existing.associateBy { it.id }
+        val merged = fresh.map { node ->
+            val old = existingById[node.id]
+            if (old == null) node else node.copy(
+                addedAt = old.addedAt,
+                lastPingMs = old.lastPingMs,
+                bytesDown = old.bytesDown,
+                bytesUp = old.bytesUp,
+            )
+        }
+        val mergedIds = merged.map { it.id }.toSet()
+        // Keep user-imported Windscribe .conf tunnels alongside live API datacenter entries.
+        val kept = existing.filterNot {
+            it.subscriptionId == DEFAULT_SUB_WINDSCRIBE &&
+                it.windscribeSettings()?.isManualImport != true &&
+                it.id !in mergedIds
+        }
+        _profiles.value = kept.filterNot { it.id in mergedIds } + merged
+        persistProfiles()
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_WINDSCRIBE }
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_WINDSCRIBE }
+        val sub = Subscription(
+            id = DEFAULT_SUB_WINDSCRIBE,
+            name = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.ACCOUNT_URL,
+            enabled = true,
+            lastUpdated = now,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + subs
+        } else {
+            _subscriptions.value = subs.map {
+                if (it.id == DEFAULT_SUB_WINDSCRIBE) it.copy(lastUpdated = now, serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return count
+    }
+
+    fun ensureBuiltInWarpServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_WARP }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_WARP }
+        val activeSettings = dev.valid7996.narcicgeteway.domain.warp.WarpRuntime.settings.value
+        val desired = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.defaultProfiles(
+            addedAt = currentTimeMillis(),
+            subscriptionId = DEFAULT_SUB_WARP,
+            settings = activeSettings,
+        )
+        val seeded = if (existingServers.isEmpty()) desired else emptyList()
+        if (seeded.isNotEmpty()) {
+            val ids = seeded.map { it.id }.toSet()
+            _profiles.value = _profiles.value.filterNot { it.id in ids } + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_WARP }
+        val sub = Subscription(
+            id = DEFAULT_SUB_WARP,
+            name = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.SUBSCRIPTION_NAME,
+            url = "warp://cloudflareclient.com",
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_WARP) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
+    /** Refreshes Cloudflare WARP built-in entries while preserving user ping measurements and traffic stats. */
+    fun syncWarpServers(
+        settings: dev.valid7996.narcicgeteway.domain.config.WarpProfile = dev.valid7996.narcicgeteway.domain.warp.WarpRuntime.settings.value,
+    ): Int {
+        val now = currentTimeMillis()
+        val existing = _profiles.value
+        val existingById = existing.filter { it.subscriptionId == DEFAULT_SUB_WARP }.associateBy { it.id }
+        val fresh = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.defaultProfiles(
+            addedAt = now,
+            subscriptionId = DEFAULT_SUB_WARP,
+            settings = settings,
+        )
+        val merged = fresh.map { node ->
+            val old = existingById[node.id]
+            if (old == null) node else node.copy(
+                addedAt = old.addedAt,
+                lastPingMs = old.lastPingMs,
+                bytesDown = old.bytesDown,
+                bytesUp = old.bytesUp,
+            )
+        }
+        val mergedIds = merged.map { it.id }.toSet()
+        val kept = existing.filterNot { it.subscriptionId == DEFAULT_SUB_WARP }
+        _profiles.value = kept.filterNot { it.id in mergedIds } + merged
+        persistProfiles()
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_WARP }
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_WARP }
+        val sub = Subscription(
+            id = DEFAULT_SUB_WARP,
+            name = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.SUBSCRIPTION_NAME,
+            url = "warp://cloudflareclient.com",
+            enabled = true,
+            lastUpdated = now,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + subs
+        } else {
+            _subscriptions.value = subs.map {
+                if (it.id == DEFAULT_SUB_WARP) it.copy(lastUpdated = now, serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return count
+    }
+
+    /** Seeds curated Shadowmere Outline servers (idempotent, respects tombstones). */
+    fun ensureBuiltInOutlineServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_OUTLINE }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_OUTLINE }
+        val now = currentTimeMillis()
+        val tombstones = dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.settings.value.tombstones
+        val desired = if (existingServers.isEmpty()) {
+            dev.valid7996.narcicgeteway.domain.outline.OutlineBuiltInServers
+                .defaultProfiles(addedAt = now, subscriptionId = DEFAULT_SUB_OUTLINE)
+                .filterNot { it.id in tombstones }
+        } else {
+            emptyList()
+        }
+        if (desired.isNotEmpty()) {
+            val ids = desired.map { it.id }.toHashSet()
+            _profiles.value = _profiles.value.filterNot { it.id in ids } + desired
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_OUTLINE }
+        val sub = Subscription(
+            id = DEFAULT_SUB_OUTLINE,
+            name = dev.valid7996.narcicgeteway.domain.outline.OutlineBuiltInServers.SUBSCRIPTION_NAME,
+            url = "outline://shadowmere.xyz",
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_OUTLINE) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return desired.size
+    }
+
+    /** Merges newly fetched Outline servers into the built-in Outline group, respecting tombstones & favorites. */
+    fun mergeOutlineServers(
+        incoming: List<dev.valid7996.narcicgeteway.domain.outline.OutlineParsedServer>,
+        now: Long = currentTimeMillis(),
+    ): Triple<Int, Int, Int> {
+        val prevIds = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_OUTLINE }.map { it.id }.toHashSet()
+        val settings = dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.settings.value
+        val merged = dev.valid7996.narcicgeteway.domain.outline.OutlineBuiltInServers.mergeProfiles(
+            existingAll = _profiles.value,
+            incoming = incoming,
+            tombstones = settings.tombstones,
+            favorites = settings.favorites,
+            now = now,
+            subscriptionId = DEFAULT_SUB_OUTLINE,
+        )
+        _profiles.value = merged
+        persistProfiles()
+        val outlineAfter = merged.filter { it.subscriptionId == DEFAULT_SUB_OUTLINE }
+        val addedCount = outlineAfter.count { it.id !in prevIds }
+        val updatedCount = incoming.size.coerceAtMost(outlineAfter.size)
+        updateOutlineSubscriptionMeta(now, outlineAfter.size)
+        return Triple(addedCount, updatedCount, outlineAfter.size)
+    }
+
+    /** Adds or updates user-pasted `ss://` or `ssconf://` Outline keys and keeps them across list refreshes. */
+    fun upsertUserOutlineServers(
+        items: List<dev.valid7996.narcicgeteway.domain.outline.OutlineParsedServer>,
+        now: Long = currentTimeMillis(),
+    ): List<String> {
+        if (items.isEmpty()) return emptyList()
+        val existingById = _profiles.value.associateBy { it.id }
+        val newProfiles = items.map { item ->
+            val pid = dev.valid7996.narcicgeteway.domain.outline.OutlineBuiltInServers.profileIdFor(item.serverId)
+            val old = existingById[pid]
+            dev.valid7996.narcicgeteway.domain.outline.OutlineBuiltInServers.toProfile(
+                parsed = item,
+                addedAt = now,
+                subscriptionId = DEFAULT_SUB_OUTLINE,
+                existing = old,
+            )
+        }
+        val replaceIds = newProfiles.map { it.id }.toHashSet()
+        _profiles.value = newProfiles + _profiles.value.filterNot { it.id in replaceIds }
+        persistProfiles()
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_OUTLINE }
+        updateOutlineSubscriptionMeta(now, count)
+        return newProfiles.map { it.id }
+    }
+
+    /** Updates direct/WARP-carrier status and consecutive failure count after testing an Outline server. */
+    fun updateOutlineViaCf(profileId: String, viaCf: Boolean, latencyMs: Int?) {
+        var changed = false
+        _profiles.value = _profiles.value.map { p ->
+            if (p.id != profileId) return@map p
+            val o = p.outlineSettings() ?: return@map p
+            val ok = latencyMs != null && latencyMs > 0
+            val nextFails = if (ok) 0 else o.fails + 1
+            val nextViaCf = if (ok) viaCf else o.viaCf
+            val nextLabel = buildString {
+                append(o.method)
+                if (nextViaCf) append(" · WARP")
+                else if (o.prefix) append(" · prefix")
+            }
+            changed = true
+            p.copy(
+                transportLabel = nextLabel,
+                source = ProfileSource.Outline(o.copy(viaCf = nextViaCf, fails = nextFails)),
+                lastPingMs = latencyMs ?: p.lastPingMs,
+            )
+        }
+        if (changed) persistProfiles()
+    }
+
+    /** Removes non-favorite failed Outline servers, recording tombstones, and returns removed profiles for undo. */
+    fun removeDeadOutlineServers(): List<VpnProfile> {
+        val favorites = dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.settings.value.favorites
+        val dead = _profiles.value.filter { p ->
+            p.subscriptionId == DEFAULT_SUB_OUTLINE &&
+                p.id !in favorites &&
+                p.lastPingMs != null &&
+                p.lastPingMs <= 0 &&
+                p.outlineSettings()?.userAdded != true
+        }
+        if (dead.isEmpty()) return emptyList()
+        val deadIds = dead.map { it.id }.toHashSet()
+        dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.addTombstones(deadIds)
+        _profiles.value = _profiles.value.filterNot { it.id in deadIds }
+        if (_activeId.value in deadIds) setActive(_profiles.value.firstOrNull { it.isOutline }?.id ?: _profiles.value.firstOrNull()?.id)
+        persistProfiles()
+        updateOutlineSubscriptionMeta(currentTimeMillis(), _profiles.value.count { it.subscriptionId == DEFAULT_SUB_OUTLINE })
+        return dead
+    }
+
+    /** Restores Outline profiles after an undo action and clears their tombstones. */
+    fun restoreOutlineServers(profiles: List<VpnProfile>) {
+        if (profiles.isEmpty()) return
+        val ids = profiles.map { it.id }.toHashSet()
+        dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.removeTombstones(ids)
+        _profiles.value = _profiles.value.filterNot { it.id in ids } + profiles
+        persistProfiles()
+        updateOutlineSubscriptionMeta(currentTimeMillis(), _profiles.value.count { it.subscriptionId == DEFAULT_SUB_OUTLINE })
+    }
+
+    private fun updateOutlineSubscriptionMeta(now: Long, count: Int) {
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_OUTLINE }
+        val sub = Subscription(
+            id = DEFAULT_SUB_OUTLINE,
+            name = dev.valid7996.narcicgeteway.domain.outline.OutlineBuiltInServers.SUBSCRIPTION_NAME,
+            url = "outline://shadowmere.xyz",
+            enabled = true,
+            lastUpdated = now,
+            serverCount = count,
+        )
+        _subscriptions.value = if (!hasSub) {
+            listOf(sub) + subs
+        } else {
+            subs.map { if (it.id == DEFAULT_SUB_OUTLINE) it.copy(lastUpdated = now, serverCount = count) else it }
+        }
+        persistSubscriptions()
+    }
+
+    /** Inserts or refreshes Proton VPN profiles under [DEFAULT_SUB_PROTON], preserving pings & stats. */
+    fun upsertProtonServers(
+        servers: List<dev.valid7996.narcicgeteway.domain.proton.ProtonProfile>,
+        replaceExisting: Boolean = false,
+    ): Int {
+        if (servers.isEmpty() && !replaceExisting) return 0
+        val now = currentTimeMillis()
+        val existing = _profiles.value
+        val existingProtonById = existing.filter { it.subscriptionId == DEFAULT_SUB_PROTON }.associateBy { it.id }
+        val nonProton = existing.filterNot { it.subscriptionId == DEFAULT_SUB_PROTON }
+        val incomingProfiles = servers.map { s ->
+            val id = dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.profileIdFor(s.entryIp, s.logicalName)
+            dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.toProfile(
+                settings = s,
+                addedAt = now,
+                subscriptionId = DEFAULT_SUB_PROTON,
+                existing = existingProtonById[id],
+            )
+        }
+        val incomingIds = incomingProfiles.map { it.id }.toHashSet()
+        val keptProton = if (replaceExisting) {
+            emptyList()
+        } else {
+            existing.filter { it.subscriptionId == DEFAULT_SUB_PROTON && it.id !in incomingIds }
+        }
+        _profiles.value = nonProton.filterNot { it.id in incomingIds } + keptProton + incomingProfiles
+        persistProfiles()
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_PROTON }
+        updateProtonSubscriptionMeta(now, count)
+        if (_activeId.value == null || profile(_activeId.value!!) == null) {
+            setActive(_profiles.value.firstOrNull { it.isProton }?.id ?: _profiles.value.firstOrNull()?.id)
+        }
+        return incomingProfiles.size
+    }
+
+    /** Clears all Proton VPN profiles and the built-in Proton group on sign-out. */
+    fun clearProtonServers() {
+        val currentActive = _activeId.value
+        _profiles.value = _profiles.value.filterNot { it.subscriptionId == DEFAULT_SUB_PROTON || it.isProton }
+        persistProfiles()
+        _subscriptions.value = loadSubscriptions().filterNot { it.id == DEFAULT_SUB_PROTON }
+        persistSubscriptions()
+        if (currentActive != null && profile(currentActive) == null) {
+            setActive(_profiles.value.firstOrNull()?.id)
+        }
+    }
+
+    private fun updateProtonSubscriptionMeta(now: Long, count: Int) {
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_PROTON }
+        val sub = Subscription(
+            id = DEFAULT_SUB_PROTON,
+            name = dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.SIGN_IN_URL,
+            enabled = true,
+            lastUpdated = now,
+            serverCount = count,
+        )
+        _subscriptions.value = if (!hasSub) {
+            listOf(sub) + subs
+        } else {
+            subs.map { if (it.id == DEFAULT_SUB_PROTON) it.copy(lastUpdated = now, serverCount = count) else it }
+        }
+        persistSubscriptions()
+    }
+
+    /** Seeds the bundled ArgoVPN bridges, falcons, and public servers once if missing. */
+    fun ensureBuiltInArgoServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_ARGO }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_ARGO }
+        if (existingServers.isNotEmpty() && hasSub) return 0
+
+        val st = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.settings.value
+        val customArgo = existingServers.mapNotNull { it.argoSettings() }.filter { it.userAdded }
+        val seeded = if (existingServers.isEmpty()) {
+            dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.buildVpnProfiles(
+                settings = st,
+                existingCustom = customArgo,
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            val ids = seeded.map { it.id }.toHashSet()
+            _profiles.value = _profiles.value.filterNot { it.id in ids } + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_ARGO }
+        if (!hasSub) {
+            val now = currentTimeMillis()
+            val sub = Subscription(
+                id = DEFAULT_SUB_ARGO,
+                name = dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.SUBSCRIPTION_TITLE,
+                url = dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.SUBSCRIPTION_URL,
+                enabled = true,
+                lastUpdated = now,
+                serverCount = count,
+            )
+            _subscriptions.value = listOf(sub) + existingSubs
+            persistSubscriptions()
+        } else if (seeded.isNotEmpty()) {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_ARGO) it.copy(serverCount = count) else it
+            }
+            persistSubscriptions()
+        }
+        return seeded.size
+    }
+
+    /** Merges newly harvested or manually imported ArgoVPN endpoints under [DEFAULT_SUB_ARGO]. */
+    fun upsertArgoServers(
+        servers: List<dev.valid7996.narcicgeteway.domain.argo.ArgoProfile>,
+        replaceExisting: Boolean = false,
+    ): Int {
+        if (servers.isEmpty() && !replaceExisting) return 0
+        val now = currentTimeMillis()
+        val existing = _profiles.value
+        val existingByEpId = existing
+            .filter { it.subscriptionId == DEFAULT_SUB_ARGO }
+            .mapNotNull { vp -> vp.argoSettings()?.let { it.endpointId to vp } }
+            .toMap()
+        val nonArgo = existing.filterNot { it.subscriptionId == DEFAULT_SUB_ARGO }
+        val argoSettings = dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.settings.value
+
+        val incomingMerged = LinkedHashMap<String, VpnProfile>()
+        if (!replaceExisting) {
+            existing.filter { it.subscriptionId == DEFAULT_SUB_ARGO }.forEach { vp ->
+                vp.argoSettings()?.let { incomingMerged[it.endpointId] = vp }
+            }
+        }
+        for (rawEp in servers) {
+            val ep = rawEp.normalized()
+            if (ep.endpointId in argoSettings.removedIds) continue
+            val prevVp = existingByEpId[ep.endpointId]
+            val prevEp = prevVp?.argoSettings()
+            val combinedEp = if (prevEp == null) {
+                ep
+            } else {
+                ep.copy(
+                    v0 = maxOf(ep.v0, prevEp.v0),
+                    cc0 = ep.cc0.ifBlank { prevEp.cc0 },
+                    ip0 = ep.ip0.ifBlank { prevEp.ip0 },
+                    seen = maxOf(ep.seen, prevEp.seen),
+                    userAdded = ep.userAdded || prevEp.userAdded,
+                    headers = ep.headers.ifEmpty { prevEp.headers },
+                )
+            }
+            incomingMerged[combinedEp.endpointId] =
+                dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.toVpnProfile(
+                    argo = combinedEp,
+                    probe = argoSettings.results[combinedEp.endpointId],
+                    existing = prevVp,
+                )
+        }
+        val finalArgo = incomingMerged.values.sortedWith(
+            compareByDescending<VpnProfile> { (it.lastPingMs ?: -1) > 0 }
+                .thenBy { val p = it.lastPingMs ?: -1; if (p > 0) p else Int.MAX_VALUE }
+                .thenByDescending { (it.argoSettings()?.v0 ?: 0L) > 0L }
+                .thenByDescending { it.argoSettings()?.seen ?: 0L },
+        )
+        val finalIds = finalArgo.map { it.id }.toHashSet()
+        _profiles.value = nonArgo.filterNot { it.id in finalIds } + finalArgo
+        persistProfiles()
+        updateArgoSubscriptionMeta(now, finalArgo.size)
+        return servers.size
+    }
+
+    /** Updates ping/country fields for already-stored Argo profiles without replacing non-Argo items. */
+    fun updateArgoProbeStates(updatedArgoProfiles: List<VpnProfile>) {
+        if (updatedArgoProfiles.isEmpty()) return
+        val byId = updatedArgoProfiles.associateBy { it.id }
+        _profiles.value = _profiles.value.map { vp -> byId[vp.id] ?: vp }
+        persistProfiles()
+    }
+
+    private fun updateArgoSubscriptionMeta(now: Long, count: Int) {
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_ARGO }
+        val sub = Subscription(
+            id = DEFAULT_SUB_ARGO,
+            name = dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.SUBSCRIPTION_TITLE,
+            url = dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.SUBSCRIPTION_URL,
+            enabled = true,
+            lastUpdated = now,
+            serverCount = count,
+        )
+        _subscriptions.value = if (!hasSub) {
+            listOf(sub) + subs
+        } else {
+            subs.map { if (it.id == DEFAULT_SUB_ARGO) it.copy(lastUpdated = now, serverCount = count) else it }
+        }
+        persistSubscriptions()
+    }
+
+    /** Seeds the default Geph auto-select entry so Geph shows immediately inside the Engines tab. */
+    fun ensureBuiltInGephServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_GEPH }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_GEPH }
+        if (existingServers.isNotEmpty() && hasSub) return 0
+
+        val seeded = if (existingServers.isEmpty()) {
+            dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.defaultProfiles(
+                addedAt = currentTimeMillis(),
+                subscriptionId = DEFAULT_SUB_GEPH,
+                allowDirect = dev.valid7996.narcicgeteway.domain.geph.GephRuntime.allowDirect.value,
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            _profiles.value = _profiles.value + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_GEPH }
+        val sub = Subscription(
+            id = DEFAULT_SUB_GEPH,
+            name = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.ACCOUNT_URL,
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_GEPH) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
+    /** Seeds the four Daffodil region entries (idempotent). */
+    fun ensureBuiltInGoleNargesServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_GOLE_NARGES }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_GOLE_NARGES }
+        if (existingServers.isNotEmpty() && hasSub) return 0
+
+        val seeded = if (existingServers.isEmpty()) {
+            dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesBuiltInServers.defaultProfiles(
+                addedAt = currentTimeMillis(),
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            _profiles.value = _profiles.value + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_GOLE_NARGES }
+        val sub = Subscription(
+            id = DEFAULT_SUB_GOLE_NARGES,
+            name = dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesBuiltInServers.SUBSCRIPTION_NAME,
+            url = "opera-proxy://gole-narges",
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_GOLE_NARGES) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
+    /** Replaces Geph exit country entries from broker `net_status` while preserving pinned Auto and user pings. */
+    fun syncGephServers(groups: List<dev.valid7996.narcicgeteway.domain.geph.GephCountryGroup>): Int {
+        val now = currentTimeMillis()
+        val existing = _profiles.value
+        val existingById = existing.filter { it.subscriptionId == DEFAULT_SUB_GEPH }.associateBy { it.id }
+        val allowDirect = dev.valid7996.narcicgeteway.domain.geph.GephRuntime.allowDirect.value
+        val autoProfile = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.toAutoProfile(
+            addedAt = now,
+            subscriptionId = DEFAULT_SUB_GEPH,
+            allowDirect = allowDirect,
+        )
+        val fresh = buildList {
+            add(autoProfile)
+            groups.forEach { group ->
+                add(
+                    dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.toCountryProfile(
+                        group = group,
+                        addedAt = now,
+                        subscriptionId = DEFAULT_SUB_GEPH,
+                        allowDirect = allowDirect,
+                    ),
+                )
+            }
+        }
+        val merged = fresh.map { node ->
+            val old = existingById[node.id]
+            if (old == null) node else node.copy(
+                addedAt = old.addedAt,
+                lastPingMs = old.lastPingMs,
+                bytesDown = old.bytesDown,
+                bytesUp = old.bytesUp,
+            )
+        }
+        val mergedIds = merged.map { it.id }.toSet()
+        val kept = existing.filterNot { it.subscriptionId == DEFAULT_SUB_GEPH }
+        _profiles.value = kept.filterNot { it.id in mergedIds } + merged
+        persistProfiles()
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_GEPH }
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_GEPH }
+        val sub = Subscription(
+            id = DEFAULT_SUB_GEPH,
+            name = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.SUBSCRIPTION_NAME,
+            url = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.ACCOUNT_URL,
+            enabled = true,
+            lastUpdated = now,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + subs
+        } else {
+            _subscriptions.value = subs.map {
+                if (it.id == DEFAULT_SUB_GEPH) it.copy(lastUpdated = now, serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return count
+    }
+
+    /** Ensures the SoftEther VPN Gate subscription exists and seeds from SoftEtherRuntime if already loaded. */
+    fun ensureBuiltInSoftEtherServers(): Int {
+        val myList = dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.currentMyList()
+        val fetchedAt = dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.fetchedAt.value
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_SOFTETHER }
+        val existingSubs = loadSubscriptions()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_SOFTETHER }
+        if (myList.isNotEmpty() && existingServers.isEmpty()) {
+            return syncSoftEtherServers(myList, fetchedAt)
+        }
+        if (!hasSub) {
+            val sub = Subscription(
+                id = DEFAULT_SUB_SOFTETHER,
+                name = dev.valid7996.narcicgeteway.domain.softether.SoftEtherBuiltInServers.SUBSCRIPTION_NAME,
+                url = "http://www.vpngate.net/api/iphone/",
+                enabled = true,
+                lastUpdated = fetchedAt.takeIf { it > 0L } ?: 0L,
+                serverCount = existingServers.size,
+            )
+            _subscriptions.value = existingSubs + sub
+            persistSubscriptions()
+        }
+        return 0
+    }
+
+    /** Synchronizes SoftEther VPN Gate profiles in `DEFAULT_SUB_SOFTETHER` while preserving pings and pins. */
+    fun syncSoftEtherServers(
+        servers: List<dev.valid7996.narcicgeteway.domain.softether.VpnGateServer>,
+        fetchedAt: Long = currentTimeMillis(),
+    ): Int {
+        val now = currentTimeMillis()
+        val udpEnabled = dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.udpAcceleration.value
+        val existing = _profiles.value
+        val existingById = existing.filter { it.subscriptionId == DEFAULT_SUB_SOFTETHER }.associateBy { it.id }
+        val fresh = servers.map { s ->
+            val port = dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.workingPortFor(s.hostName)
+            val label = if (s.countryLong.isNotBlank()) {
+                if (s.isOfficialRelay) "${s.countryLong} · ${s.hostName}" else "${s.countryLong} (${s.ip})"
+            } else {
+                s.hostName
+            }
+            VpnProfile.fromSoftEther(
+                settings = s.toProfile(udpAcceleration = udpEnabled, overridePort = port),
+                id = s.id,
+                addedAt = now,
+                name = label,
+                subscriptionId = DEFAULT_SUB_SOFTETHER,
+            ).let { node ->
+                val old = existingById[node.id]
+                if (old == null) node else node.copy(
+                    addedAt = old.addedAt,
+                    lastPingMs = old.lastPingMs,
+                    pinned = old.pinned,
+                    bytesDown = old.bytesDown,
+                    bytesUp = old.bytesUp,
+                )
+            }
+        }
+        val previousActive = _activeId.value
+        val kept = existing.filterNot { it.subscriptionId == DEFAULT_SUB_SOFTETHER }
+        val freshIds = fresh.map { it.id }.toSet()
+        _profiles.value = kept.filterNot { it.id in freshIds } + fresh
+        persistProfiles()
+        if (previousActive != null && profile(previousActive) == null) {
+            setActive(_profiles.value.firstOrNull()?.id)
+        }
+        val count = fresh.size
+        val subs = loadSubscriptions().toMutableList()
+        val hasSub = subs.any { it.id == DEFAULT_SUB_SOFTETHER }
+        val updatedAt = fetchedAt.takeIf { it > 0L } ?: now
+        val sub = Subscription(
+            id = DEFAULT_SUB_SOFTETHER,
+            name = dev.valid7996.narcicgeteway.domain.softether.SoftEtherBuiltInServers.SUBSCRIPTION_NAME,
+            url = "http://www.vpngate.net/api/iphone/",
+            enabled = true,
+            lastUpdated = updatedAt,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = subs + sub
+        } else {
+            _subscriptions.value = subs.map {
+                if (it.id == DEFAULT_SUB_SOFTETHER) it.copy(lastUpdated = updatedAt, serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return count
+    }
+
+    /**
      * Writes the shipped subscriptions when the store has none, and with [autoFetch] fetches their
      * servers once, quietly. Also syncs updated default subscription names/URLs and prunes retired
      * built-in subscriptions on app updates.
      */
+    fun purgeExpiredVaultSubscriptions(now: Long = currentTimeMillis()): Int {
+        val expiredIds = _subscriptions.value
+            .filter { isVaultSubscription(it.id) && it.expireAt != null && it.expireAt <= now }
+            .map { it.id }
+            .toSet()
+        if (expiredIds.isEmpty()) return 0
+        val previousActive = _activeId.value
+        _profiles.value = _profiles.value.filterNot { it.subscriptionId in expiredIds }
+        persistProfiles()
+        _subscriptions.value = _subscriptions.value.filterNot { it.id in expiredIds }
+        persistSubscriptions()
+        if (previousActive != null && profile(previousActive) == null) {
+            setActive(_profiles.value.firstOrNull()?.id)
+        }
+        return expiredIds.size
+    }
+
+    fun isVaultCodeEntryAvailable(): Boolean =
+        VaultSyncBridge.fetcher != null && (VaultSyncBridge.isAvailable?.invoke() != false)
+
+    fun savedVaultSecret(): String? =
+        store.getString(KEY_VAULT_SECRET)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun hasRedeemedVaultSecret(): Boolean = savedVaultSecret() != null
+
+    suspend fun redeemVaultSecret(rawSecret: String): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val clean = rawSecret.trim()
+            require(clean.isNotEmpty()) { "vault secret cannot be blank" }
+            val importedCount = refreshVaultSubscriptions(secretOverride = clean).getOrThrow()
+            store.putString(KEY_VAULT_SECRET, clean)
+            importedCount
+        }
+    }
+
+    fun clearVaultSecret(removeVaultSubscriptions: Boolean = true): Int {
+        store.remove(KEY_VAULT_SECRET)
+        if (!removeVaultSubscriptions) return 0
+        val vaultIds = _subscriptions.value.filter { isVaultSubscription(it.id) }.map { it.id }
+        vaultIds.forEach {
+            store.remove(vaultFingerprintKey(it))
+            removeSubscription(it, alsoRemoveServers = true)
+        }
+        return vaultIds.size
+    }
+
+    private fun vaultFingerprintKey(subscriptionId: String): String =
+        KEY_VAULT_FP_PREFIX + subscriptionId
+
+    /**
+     * Stable, cheap fingerprint of a vault pack. Re-importing and re-sealing an unchanged pack
+     * is the expensive part of a large vault, so this must change whenever the configs or the
+     * embedded expiry change. A 64-bit rolling hash keeps it cheap even for thousands of links.
+     */
+    private fun vaultFingerprint(item: VaultSubscriptionItem, expireAtMs: Long?): String {
+        var hash = 1125899906842597L
+        item.configs.forEach { config -> hash = 31L * hash + config.hashCode() }
+        return "${item.configs.size}:$hash:${expireAtMs ?: 0L}"
+    }
+
+    suspend fun refreshVaultSubscriptions(
+        targetSubId: String? = null,
+        secretOverride: String? = null,
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val fetcher = VaultSyncBridge.fetcher
+                ?: throw VaultFetchException("UNAVAILABLE")
+            val secret = (secretOverride ?: savedVaultSecret())
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: throw VaultFetchException("EMPTY")
+            val rawJson = try {
+                fetcher(secret)?.takeIf { it.isNotBlank() }
+                    ?: throw SubscriptionUnreachableException(VaultFetchException("EMPTY"))
+            } catch (e: Throwable) {
+                val diag = (e as? VaultFetchException)?.code ?: e.message ?: "error"
+                dev.valid7996.narcicgeteway.core.LogBus.append("W/Vault fetch failed: $diag")
+                throw e
+            }
+            if (VaultPayloadCodec.parse(rawJson) == null) {
+                dev.valid7996.narcicgeteway.core.LogBus.append("W/Vault payload parse failed")
+                throw VaultFetchException("PAYLOAD")
+            }
+            val counts = syncVaultSubscriptions(rawJson).getOrThrow()
+            if (targetSubId != null) counts[targetSubId] ?: 0 else counts.values.sum()
+        }
+    }
+
+    fun syncVaultSubscriptions(rawJson: String): Result<Map<String, Int>> = runCatching {
+        val payload = VaultPayloadCodec.parse(rawJson)
+            ?: throw IllegalArgumentException("invalid vault payload")
+        val now = currentTimeMillis()
+        val previousActive = _activeId.value
+        val existingSubs = _subscriptions.value
+        val existingById = existingSubs.associateBy { it.id }
+
+        val activeItems = payload.subscriptions.mapNotNull { item ->
+            val rawId = item.id.trim()
+            if (rawId.isEmpty()) return@mapNotNull null
+            val expireAtMs = VaultPayloadCodec.normalizeExpireAtMs(item.expireAt)
+            if (expireAtMs != null && expireAtMs <= now) return@mapNotNull null
+            Triple("$VAULT_SUB_ID_PREFIX$rawId", item.copy(id = rawId), expireAtMs)
+        }
+        val activeIds = activeItems.mapTo(LinkedHashSet()) { it.first }
+
+        // Remove stale or expired vault subscriptions first so their old profiles don't linger.
+        val staleVaultIds = existingSubs
+            .filter { isVaultSubscription(it.id) && it.id !in activeIds }
+            .map { it.id }
+            .toSet()
+        var profilesChanged = false
+        if (staleVaultIds.isNotEmpty()) {
+            staleVaultIds.forEach { store.remove(vaultFingerprintKey(it)) }
+            _profiles.value = _profiles.value.filterNot { it.subscriptionId in staleVaultIds }
+            profilesChanged = true
+        }
+
+        val counts = LinkedHashMap<String, Int>(activeItems.size)
+        val syncedSubs = LinkedHashMap<String, Subscription>(activeItems.size)
+        var skippedPacks = 0
+
+        activeItems.forEach { (subId, item, expireAtMs) ->
+            val previousSub = existingById[subId]
+            val previousProfiles = _profiles.value.filter { it.subscriptionId == subId }
+            val fpKey = vaultFingerprintKey(subId)
+            val fingerprint = vaultFingerprint(item, expireAtMs)
+            val unchanged = previousSub != null &&
+                store.getString(fpKey) == fingerprint &&
+                previousProfiles.size == previousSub.serverCount
+            if (unchanged) {
+                // The payload is byte-for-byte the same pack. Re-importing and re-sealing every
+                // server again was the reason a large vault made startup and the server list
+                // crawl: one saved code re-did all the crypto work on every app launch.
+                val prev = previousSub!!
+                counts[subId] = previousProfiles.size
+                syncedSubs[subId] = prev.copy(
+                    name = item.name.trim().ifBlank { prev.name.trim().ifBlank { "Narcic" } },
+                    url = VAULT_OPAQUE_URL,
+                    lastUpdated = prev.lastUpdated,
+                    serverCount = previousProfiles.size,
+                    expireAt = expireAtMs,
+                )
+                skippedPacks++
+                return@forEach
+            }
+
+            _profiles.value = _profiles.value.filterNot { it.subscriptionId == subId }
+            profilesChanged = true
+
+            val uriBatch = mutableListOf<String>()
+            val specialPayloads = mutableListOf<String>()
+            item.configs.forEach { rawCfg ->
+                val cfg = rawCfg.trim()
+                if (cfg.isEmpty()) return@forEach
+                val lower = cfg.lowercase()
+                val looksSpecial = cfg.contains('\n') ||
+                    cfg.contains('\r') ||
+                    cfg.startsWith("{") ||
+                    cfg.startsWith("[") ||
+                    lower.startsWith("nrg://") ||
+                    lower.startsWith("zsx://") ||
+                    lower.startsWith("vpn://") ||
+                    lower.startsWith("ssd://") ||
+                    lower.startsWith("ssh://") ||
+                    lower.startsWith("aether://") ||
+                    lower.startsWith("sstp://") ||
+                    lower.startsWith(dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.SCHEME) ||
+                    lower.startsWith("ikev2://") ||
+                    lower.startsWith("stormdns://") ||
+                    lower.startsWith("cottendns://") ||
+                    lower.startsWith("snispoof://") ||
+                    lower.startsWith("mhrv://")
+                if (looksSpecial) specialPayloads += cfg else uriBatch += cfg
+            }
+            if (uriBatch.isNotEmpty()) {
+                runCatching { importText(uriBatch.joinToString("\n"), subscriptionId = subId, persist = false) }
+            }
+            specialPayloads.forEach { entry ->
+                runCatching { importText(entry, subscriptionId = subId, persist = false) }
+            }
+
+            _profiles.update { list ->
+                list.map { p ->
+                    if (p.subscriptionId != subId) {
+                        p
+                    } else {
+                        val effectiveExp = listOfNotNull(p.expiresAt, expireAtMs).minOrNull()
+                        val rawPayload = p.rawPayload()
+                        val sealedBytes = if (rawPayload != null && p.source !is ProfileSource.Sealed) {
+                            runCatching {
+                                ZsxCrypto.seal(
+                                    ZsxSealRequest(
+                                        configPayload = rawPayload,
+                                        nameEn = p.name,
+                                        nameFa = "",
+                                        note = p.note.orEmpty(),
+                                        expiresAt = effectiveExp,
+                                        password = null,
+                                    ),
+                                )
+                            }.getOrNull()
+                        } else {
+                            null
+                        }
+                        if (sealedBytes != null) {
+                            p.copy(
+                                source = ProfileSource.Sealed(Base64.encode(sealedBytes)),
+                                address = "•••",
+                                port = 0,
+                                transportLabel = "Locked · ${p.protocol}",
+                                isLocked = true,
+                                expiresAt = effectiveExp,
+                            )
+                        } else {
+                            p.copy(isLocked = true, expiresAt = effectiveExp)
+                        }
+                    }
+                }
+            }
+            reuseIdentities(subId, previousProfiles, persist = false)
+
+            val serverCount = _profiles.value.count { it.subscriptionId == subId }
+            counts[subId] = serverCount
+            if (serverCount > 0 || item.configs.isEmpty()) {
+                store.putString(fpKey, fingerprint)
+            }
+            val prevSub = existingById[subId]
+            syncedSubs[subId] = (prevSub ?: Subscription(
+                id = subId,
+                name = "",
+                url = VAULT_OPAQUE_URL,
+            )).copy(
+                name = item.name.trim().ifBlank { prevSub?.name?.ifBlank { null } ?: "Narcic" },
+                url = VAULT_OPAQUE_URL,
+                lastUpdated = now,
+                serverCount = serverCount,
+                expireAt = expireAtMs,
+            )
+        }
+
+        if (skippedPacks > 0) {
+            dev.valid7996.narcicgeteway.core.LogBus.append(
+                "I/Vault sync: reused $skippedPacks unchanged pack(s)",
+            )
+        }
+
+        val updatedList = mutableListOf<Subscription>()
+        val placedVaultIds = mutableSetOf<String>()
+        existingSubs.forEach { sub ->
+            if (isVaultSubscription(sub.id)) {
+                val updated = syncedSubs[sub.id]
+                if (updated != null && placedVaultIds.add(sub.id)) {
+                    updatedList += updated
+                }
+            } else {
+                updatedList += sub
+            }
+        }
+        val firstManualIdx = updatedList.indexOfFirst { !isDefaultSubscription(it.id) }.let {
+            if (it >= 0) it else updatedList.size
+        }
+        val newlyAdded = syncedSubs.values.filter { it.id !in placedVaultIds }
+        if (newlyAdded.isNotEmpty()) {
+            updatedList.addAll(firstManualIdx, newlyAdded)
+        }
+        _subscriptions.value = updatedList
+        if (updatedList != existingSubs) persistSubscriptions()
+        if (profilesChanged) persistProfiles()
+
+        if (previousActive != null && profile(previousActive) != null) {
+            setActive(previousActive)
+        } else if (_activeId.value == null || _activeId.value?.let { profile(it) } == null) {
+            setActive(_profiles.value.firstOrNull()?.id)
+        }
+        counts.toMap()
+    }
+
     fun ensureDefaultSubscriptions(autoFetch: Boolean) {
         val defaults = defaultSubscriptions()
-        if (defaults.isEmpty()) return
+        val vaultEnabled = VaultSyncBridge.fetcher != null && hasRedeemedVaultSecret()
+        val obsolete = DefaultSubscriptionCatalog.obsoleteIds
+        if (defaults.isEmpty() && obsolete.isEmpty() && !vaultEnabled) return
+
+        purgeExpiredVaultSubscriptions()
 
         val existing = loadSubscriptions().toMutableList()
-        val obsolete = DefaultSubscriptionCatalog.obsoleteIds
-        val removedObsolete = existing.removeAll { it.id in obsolete }
+        val removedObsolete = if (obsolete.isEmpty()) false else existing.removeAll { it.id in obsolete }
         var modified = removedObsolete
 
         if (obsolete.isNotEmpty() && _profiles.value.any { it.subscriptionId in obsolete }) {
@@ -2096,46 +3631,44 @@ class ConfigRepository(private val store: KeyValueStore) {
             }
         }
 
-        if (existing.isEmpty()) {
-            _subscriptions.value = defaults
-            persistSubscriptions()
-            if (!autoFetch) return
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                defaults.forEach { def ->
-                    runCatching { updateSubscription(def.id) }
-                }
-            }
-            return
-        }
-
         val toFetch = mutableListOf<String>()
 
-        defaults.forEach { def ->
-            val idx = existing.indexOfFirst { it.id == def.id }
-            if (idx >= 0) {
-                val current = existing[idx]
-                val urlChanged = current.url != def.url
-                if (current.name != def.name || urlChanged) {
-                    existing[idx] = current.copy(name = def.name, url = def.url)
+        if (existing.isEmpty() && defaults.isNotEmpty()) {
+            _subscriptions.value = defaults
+            persistSubscriptions()
+            toFetch.addAll(defaults.map { it.id })
+        } else {
+            defaults.forEach { def ->
+                val idx = existing.indexOfFirst { it.id == def.id }
+                if (idx >= 0) {
+                    val current = existing[idx]
+                    val urlChanged = current.url != def.url
+                    if (current.name != def.name || urlChanged) {
+                        existing[idx] = current.copy(name = def.name, url = def.url)
+                        modified = true
+                    }
+                    if (urlChanged || _profiles.value.none { it.subscriptionId == def.id }) {
+                        toFetch.add(def.id)
+                    }
+                } else {
+                    existing.add(def)
                     modified = true
-                }
-                if (urlChanged || _profiles.value.none { it.subscriptionId == def.id }) {
                     toFetch.add(def.id)
                 }
-            } else {
-                existing.add(def)
-                modified = true
-                toFetch.add(def.id)
+            }
+
+            if (modified) {
+                _subscriptions.value = existing
+                persistSubscriptions()
             }
         }
 
-        if (modified) {
-            _subscriptions.value = existing
-            persistSubscriptions()
-        }
-
-        if (autoFetch && toFetch.isNotEmpty()) {
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        if (autoFetch && (toFetch.isNotEmpty() || vaultEnabled)) {
+            defaultSubFetchJob?.cancel()
+            defaultSubFetchJob = repoScope.launch {
+                if (vaultEnabled) {
+                    runCatching { refreshVaultSubscriptions() }
+                }
                 toFetch.distinct().forEach { id ->
                     runCatching { updateSubscription(id) }
                 }
@@ -2153,6 +3686,8 @@ class ConfigRepository(private val store: KeyValueStore) {
         private const val KEY_NRG_DEVICE = "nrg_device_id"
         private const val KEY_NRG_RELAY_URL = "nrg_relay_url"
         private const val KEY_NRG_RELAY_TOKEN = "nrg_relay_token"
+        private const val KEY_VAULT_SECRET = "vault_redeemed_secret"
+        private const val KEY_VAULT_FP_PREFIX = "vault_fp:"
         const val KEY_SNISPOOF_IP = "snispoof_default_ip"
         const val KEY_SNISPOOF_PORT = "snispoof_default_port"
         const val KEY_SNISPOOF_SNI = "snispoof_default_sni"
@@ -2160,13 +3695,79 @@ class ConfigRepository(private val store: KeyValueStore) {
 
         const val DEFAULT_SUB_FIREFOX_VPN = dev.valid7996.narcicgeteway.domain.narcissus.NarcissusBuiltInServers.SUBSCRIPTION_ID
 
+        const val DEFAULT_SUB_URNW = dev.valid7996.narcicgeteway.domain.config.UrnetworkBuiltInServers.SUBSCRIPTION_ID
+
+        const val DEFAULT_SUB_TUNNELBEAR = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.SUBSCRIPTION_ID
+
+        const val DEFAULT_SUB_WINDSCRIBE = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.SUBSCRIPTION_ID
+
+        const val DEFAULT_SUB_GEPH = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.SUBSCRIPTION_ID
+
+        const val DEFAULT_SUB_WARP = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.SUBSCRIPTION_ID
+
+        const val DEFAULT_SUB_OUTLINE = dev.valid7996.narcicgeteway.domain.outline.OutlineBuiltInServers.SUBSCRIPTION_ID
+
+        const val DEFAULT_SUB_PROTON = dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.SUBSCRIPTION_ID
+
+        const val DEFAULT_SUB_ARGO = dev.valid7996.narcicgeteway.domain.argo.ArgoBuiltInServers.SUBSCRIPTION_ID
+
+        const val DEFAULT_SUB_GOLE_NARGES =
+            dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesBuiltInServers.SUBSCRIPTION_ID
+
+        const val DEFAULT_SUB_SOFTETHER =
+            dev.valid7996.narcicgeteway.domain.softether.SoftEtherBuiltInServers.SUBSCRIPTION_ID
+
+        const val BUILTIN_TOR_ID = "builtin-tor-webtunnel"
+
+        const val BUILTIN_TOR_DEFAULT_NAME = "تور + وب تانل"
+
+        val ENGINE_SUBSCRIPTION_IDS: Set<String> = setOf(
+            DEFAULT_SUB_FIREFOX_VPN,
+            DEFAULT_SUB_URNW,
+            DEFAULT_SUB_TUNNELBEAR,
+            DEFAULT_SUB_WINDSCRIBE,
+            DEFAULT_SUB_GEPH,
+            DEFAULT_SUB_WARP,
+            DEFAULT_SUB_OUTLINE,
+            DEFAULT_SUB_PROTON,
+            DEFAULT_SUB_ARGO,
+            DEFAULT_SUB_GOLE_NARGES,
+            DEFAULT_SUB_SOFTETHER,
+        )
+
         val DEFAULT_SUB_IDS: Set<String> by lazy {
-            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN
+            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH + DEFAULT_SUB_WARP + DEFAULT_SUB_OUTLINE + DEFAULT_SUB_PROTON + DEFAULT_SUB_ARGO + DEFAULT_SUB_GOLE_NARGES + DEFAULT_SUB_SOFTETHER
         }
+
+        fun isEngineSubscription(id: String?): Boolean {
+            if (id.isNullOrBlank()) return false
+            return id in ENGINE_SUBSCRIPTION_IDS
+        }
+
+        fun isEngineProfile(profile: VpnProfile): Boolean =
+            profile.isNarcissus ||
+                profile.isUrnetwork ||
+                profile.isTunnelBear ||
+                profile.isWindscribe ||
+                profile.isGeph ||
+                profile.isWarp ||
+                profile.isOutline ||
+                profile.isProton ||
+                profile.isArgo ||
+                profile.isGoleNarges ||
+                profile.isSoftEther ||
+                isEngineSubscription(profile.subscriptionId)
+
+        const val VAULT_SUB_ID_PREFIX = "vault:"
+
+        const val VAULT_OPAQUE_URL = "narcic-vault://"
+
+        fun isVaultSubscription(id: String?): Boolean =
+            id?.startsWith(VAULT_SUB_ID_PREFIX) == true
 
         fun isDefaultSubscription(id: String?): Boolean {
             if (id.isNullOrBlank()) return false
-            return id in DEFAULT_SUB_IDS
+            return id in DEFAULT_SUB_IDS || isVaultSubscription(id)
         }
 
         val DEFAULT_UA = "v2rayNG/${AppInfo.versionName}"

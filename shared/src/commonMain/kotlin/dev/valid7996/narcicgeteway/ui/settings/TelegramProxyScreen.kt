@@ -48,12 +48,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.valid7996.narcicgeteway.data.tools.TelegramProxyItem
 import dev.valid7996.narcicgeteway.data.tools.TelegramProxyRepository
+import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.*
 import org.jetbrains.compose.resources.stringResource
 import dev.valid7996.narcicgeteway.ui.components.PageHeader
+import dev.valid7996.narcicgeteway.ui.engines.tactilePressClick
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
+import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
+import dev.valid7996.narcicgeteway.ui.theme.MotionPolicy
+import dev.valid7996.narcicgeteway.ui.tgproxy.TgProxyBuilderPanel
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -61,6 +72,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun TelegramProxySheet(
     onDismiss: () -> Unit,
+    initialBuilderTab: Boolean = false,
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     androidx.compose.material3.ModalBottomSheet(
@@ -81,6 +93,7 @@ fun TelegramProxySheet(
         dev.valid7996.narcicgeteway.ui.components.ProvidePageBack(onBack = onDismiss) {
             TelegramProxyScreen(
                 contentPadding = PaddingValues(bottom = 28.dp),
+                initialBuilderTab = initialBuilderTab,
             )
         }
     }
@@ -91,6 +104,7 @@ fun TelegramProxyScreen(
     settings: AppSettings? = null,
     contentPadding: PaddingValues = PaddingValues(),
     modifier: Modifier = Modifier,
+    initialBuilderTab: Boolean = false,
 ) {
     val platform = LocalPlatform.current
     val toastProxiesFetched = stringResource(Res.string.tg_proxies_fetched)
@@ -149,6 +163,8 @@ fun TelegramProxyScreen(
     val cardBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
     val cardBorder = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
     val accentColor = Color(0xFF007AFF)
+    val motion = LocalMotionPolicy.current
+    var builderTab by remember { mutableStateOf(initialBuilderTab) }
 
     val quickChannels = listOf(
         "ProxyMTProto",
@@ -171,9 +187,82 @@ fun TelegramProxyScreen(
             item {
                 PageHeader(
                     title = stringResource(Res.string.tg_proxies_title),
-                    subtitle = "MTProto Direct & Fast Channel Fetcher",
+                    subtitle = if (builderTab) "Cloudflare Workers / Pages WEB Proxy" else "MTProto Direct & Fast Channel Fetcher",
                 )
             }
+
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = cardBg,
+                    border = BorderStroke(0.5.dp, cardBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val tabs = listOf(
+                            false to tr(
+                                en = "Ready Proxies (MTProto)",
+                                fa = "پروکسی‌های آماده (MTProto)",
+                                ar = "بروكسيات جاهزة (MTProto)",
+                                es = "Proxies listos (MTProto)",
+                                ru = "Готовые прокси (MTProto)",
+                                zh = "内置代理（MTProto）",
+                            ),
+                            true to tr(
+                                en = "Build on Cloudflare",
+                                fa = "ساخت پروکسی روی کلادفلر",
+                                ar = "إنشاء بروكسي على Cloudflare",
+                                es = "Crear en Cloudflare",
+                                ru = "Создать на Cloudflare",
+                                zh = "在 Cloudflare 部署代理",
+                            ),
+                        )
+                        tabs.forEach { (isBuilder, label) ->
+                            val selected = builderTab == isBuilder
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) accentColor else Color.Transparent)
+                                    .tactilePressClick(
+                                        motion = motion,
+                                        pressedScale = 0.97f,
+                                        hapticOnClick = true,
+                                        onClick = { builderTab = isBuilder },
+                                    )
+                                    .padding(vertical = 9.dp, horizontal = 8.dp),
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else (if (isDark) Color(0xFFE5E5EA) else Color(0xFF1C1C1E)),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (builderTab) {
+                item(key = "tg-builder-panel") {
+                    AnimatedContent(
+                        targetState = builderTab,
+                        transitionSpec = {
+                            if (motion.isOff) fadeIn(snap()).togetherWith(fadeOut(snap()))
+                            else fadeIn(tween(180, easing = MotionPolicy.EaseOutExpo))
+                                .togetherWith(fadeOut(tween(120, easing = MotionPolicy.EaseOutExpo)))
+                        },
+                        label = "tgProxyModeSwitch",
+                    ) { _ ->
+                        TgProxyBuilderPanel()
+                    }
+                }
+            } else {
 
             // Telegram Channel Source Card
             item {
@@ -520,6 +609,7 @@ fun TelegramProxyScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

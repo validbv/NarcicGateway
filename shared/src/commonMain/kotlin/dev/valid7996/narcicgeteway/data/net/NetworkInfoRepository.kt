@@ -4,9 +4,12 @@ import dev.valid7996.narcicgeteway.core.VpnManager
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.platform.currentTimeMillis
 import dev.valid7996.narcicgeteway.platform.httpGetViaSocks
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -73,7 +76,15 @@ class NetworkInfoRepository(
         val results = kotlinx.coroutines.channels.Channel<Pair<Int, NetworkInfo?>>(urls.size)
         val jobs = urls.mapIndexed { index, url ->
             launch(Dispatchers.IO) {
-                results.send(index to runCatching { GeoPayload.parse(get(url)) }.getOrNull())
+                val info = try {
+                    GeoPayload.parse(get(url))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                    null
+                }
+                results.send(index to info)
             }
         }
         try {
@@ -122,7 +133,7 @@ class NetworkInfoRepository(
     suspend fun health(url: String? = null): dev.valid7996.narcicgeteway.core.CoreProbe.DelayOutcome =
         PingService.activeConnectionHealth(url?.takeIf { it.isNotBlank() } ?: DELAY_TEST_URL)
 
-    private suspend fun lookupV6(): String? = runCatching {
+    private suspend fun lookupV6(): String? {
         val endpoints = listOf(
             "https://api6.ipify.org",
             "https://v6.ident.me",
@@ -130,24 +141,40 @@ class NetworkInfoRepository(
             "https://api64.ipify.org",
         )
         for (ep in endpoints) {
-            val res = runCatching { get(ep).trim() }.getOrNull()
+            currentCoroutineContext().ensureActive()
+            val res = try {
+                get(ep).trim()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                currentCoroutineContext().ensureActive()
+                null
+            }
             if (!res.isNullOrBlank() && isIpv6(res)) return res
         }
-        null
-    }.getOrNull()
+        return null
+    }
 
-    private suspend fun lookupV4(): String? = runCatching {
+    private suspend fun lookupV4(): String? {
         val endpoints = listOf(
             "https://api.ipify.org",
             "https://v4.ident.me",
             "https://ipv4.icanhazip.com",
         )
         for (ep in endpoints) {
-            val res = runCatching { get(ep).trim() }.getOrNull()
+            currentCoroutineContext().ensureActive()
+            val res = try {
+                get(ep).trim()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                currentCoroutineContext().ensureActive()
+                null
+            }
             if (!res.isNullOrBlank() && !isIpv6(res)) return res
         }
-        null
-    }.getOrNull()
+        return null
+    }
 
     private fun anyVpnNow(): Boolean =
         VpnManager.activeSocksPort != null ||

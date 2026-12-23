@@ -7,9 +7,12 @@ import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
+import javax.net.SocketFactory
+import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -21,7 +24,16 @@ internal object JvmRuntime {
     val resolvesThroughProxy: Boolean get() = !android
 }
 
-internal class RawHttpResponse(val code: Int, val body: String, val headers: Map<String, String>, val rawBytes: ByteArray = ByteArray(0))
+internal class RawHttpResponse(
+    val code: Int,
+    val body: String,
+    val headers: Map<String, String>,
+    val rawBytes: ByteArray = ByteArray(0),
+    val bytes: Long = rawBytes.size.toLong(),
+    val wallNanos: Long = 0L,
+    val ttfbNanos: Long = 0L,
+    val serverMillis: Double = 0.0,
+)
 
 internal fun socks5Handshake(raw: Socket, host: String, port: Int, auth: LocalProxyAuth.Credentials?) {
     val out = raw.getOutputStream()
@@ -77,6 +89,40 @@ internal fun rawHttpViaSocks(
     connectTimeoutMs: Int,
     readTimeoutMs: Int,
     redirects: Int = 5,
+    onOpenSocket: ((Socket) -> Unit)? = null,
+): RawHttpResponse = rawHttpExchange(
+    method = method,
+    url = url,
+    headers = headers,
+    body = body,
+    uploadBytes = 0,
+    socksPort = socksPort,
+    connectTimeoutMs = connectTimeoutMs,
+    readTimeoutMs = readTimeoutMs,
+    redirects = redirects,
+    discardBody = false,
+    onOpenSocket = onOpenSocket,
+)
+
+/**
+ * Executes an HTTP/1.1 (+ optional TLS) exchange directly over a raw [Socket] (or via local SOCKS5),
+ * invoking [onOpenSocket] before connect/IO so coroutine cancellation can immediately close the socket
+ * without contending on JDK `HttpURLConnection` monitors.
+ */
+internal fun rawHttpExchange(
+    method: String,
+    url: String,
+    headers: Map<String, String>,
+    body: ByteArray? = null,
+    uploadBytes: Int = 0,
+    socksPort: Int? = null,
+    connectTimeoutMs: Int,
+    readTimeoutMs: Int,
+    redirects: Int = 5,
+    discardBody: Boolean = false,
+    socketFactory: SocketFactory? = null,
+    hostResolver: ((String) -> Array<InetAddress>?)? = null,
+    onOpenSocket: ((Socket) -> Unit)? = null,
 ): RawHttpResponse {
     val uri = URI(url)
     val https = uri.scheme.equals("https", ignoreCase = true)
@@ -87,14 +133,35 @@ internal fun rawHttpViaSocks(
     val shownHost = if (host.contains(':')) "[$host]" else host
     val hostHeader = if (port == (if (https) 443 else 80)) shownHost else "$shownHost:$port"
 
-    val raw = Socket()
+    val raw = if (socksPort == null && socketFactory != null) socketFactory.createSocket() else Socket()
+    var redirectUrl: String? = null
+    var redirectMethod = method
+    var redirectBody = body
+    var redirectUploadBytes = uploadBytes
     try {
+        onOpenSocket?.invoke(raw)
         raw.tcpNoDelay = true
         raw.soTimeout = readTimeoutMs
-        raw.connect(InetSocketAddress("127.0.0.1", socksPort), connectTimeoutMs)
-        socks5Handshake(raw, host, port, LocalProxyAuth.current)
-        val socket: Socket = if (https) tlsOver(raw, host, port, readTimeoutMs) else raw
+        if (socksPort != null) {
+            raw.connect(InetSocketAddress("127.0.0.1", socksPort), connectTimeoutMs)
+            socks5Handshake(raw, host, port, LocalProxyAuth.current)
+        } else {
+            val resolved = hostResolver?.invoke(host)
+                ?.let { addrs -> addrs.firstOrNull { it is java.net.Inet4Address } ?: addrs.firstOrNull() }
+            val endpoint = resolved?.let { InetSocketAddress(it, port) } ?: InetSocketAddress(host, port)
+            raw.connect(endpoint, connectTimeoutMs)
+        }
+        val socket: Socket = if (https) {
+            tlsOver(raw, host, port, readTimeoutMs, permissive = (socksPort != null))
+        } else {
+            raw
+        }
         val out = BufferedOutputStream(socket.getOutputStream())
+        val contentLength = when {
+            uploadBytes > 0 -> uploadBytes
+            body != null -> body.size
+            else -> -1
+        }
         val head = buildString {
             append(method).append(' ').append(target).append(" HTTP/1.1\r\n")
             append("Host: ").append(hostHeader).append("\r\n")
@@ -106,11 +173,22 @@ internal fun rawHttpViaSocks(
             }
             if (headers.keys.none { it.equals("accept", ignoreCase = true) }) append("Accept: */*\r\n")
             append("Accept-Encoding: identity\r\n")
-            if (body != null) append("Content-Length: ").append(body.size).append("\r\n")
+            if (contentLength >= 0) append("Content-Length: ").append(contentLength).append("\r\n")
             append("Connection: close\r\n\r\n")
         }
+        val t0 = System.nanoTime()
         out.write(head.encodeToByteArray())
-        if (body != null) out.write(body)
+        if (uploadBytes > 0) {
+            val chunk = ByteArray(minOf(64 * 1024, uploadBytes))
+            var remaining = uploadBytes
+            while (remaining > 0) {
+                val n = minOf(chunk.size, remaining)
+                out.write(chunk, 0, n)
+                remaining -= n
+            }
+        } else if (body != null) {
+            out.write(body)
+        }
         out.flush()
 
         val inp = BufferedInputStream(socket.getInputStream())
@@ -132,39 +210,72 @@ internal fun rawHttpViaSocks(
             if (code in 100..199) continue
             break
         }
+        val ttfb = (System.nanoTime() - t0).coerceAtLeast(1L)
 
         val location = responseHeaders["location"]
         if (code in 300..399 && code != 304 && location != null && redirects > 0) {
             val keep = code == 307 || code == 308
-            return rawHttpViaSocks(
-                method = if (keep) method else "GET",
-                url = uri.resolve(location).toString(),
-                headers = headers,
-                body = if (keep) body else null,
-                socksPort = socksPort,
-                connectTimeoutMs = connectTimeoutMs,
-                readTimeoutMs = readTimeoutMs,
-                redirects = redirects - 1,
+            redirectUrl = uri.resolve(location).toString()
+            redirectMethod = if (keep) method else "GET"
+            redirectBody = if (keep) body else null
+            redirectUploadBytes = if (keep) uploadBytes else 0
+        } else {
+            val bodyless = method.equals("HEAD", ignoreCase = true) || code == 204 || code == 304
+            val (payload, bodyBytes) = if (bodyless) {
+                ByteArray(0) to 0L
+            } else {
+                readHttpBodyCounted(inp, responseHeaders, discardBody)
+            }
+            val wall = (System.nanoTime() - t0).coerceAtLeast(1L)
+            val measuredBytes = if (uploadBytes > 0) uploadBytes.toLong() else bodyBytes
+            val serverMillis = parseServerTimingMillis(responseHeaders["server-timing"])
+            return RawHttpResponse(
+                code = code,
+                body = if (discardBody) "" else payload.decodeToString(),
+                headers = responseHeaders,
+                rawBytes = payload,
+                bytes = measuredBytes,
+                wallNanos = wall,
+                ttfbNanos = ttfb,
+                serverMillis = serverMillis,
             )
         }
-
-        val bodyless = method.equals("HEAD", ignoreCase = true) || code == 204 || code == 304
-        val payload = if (bodyless) ByteArray(0) else readHttpBody(inp, responseHeaders)
-        return RawHttpResponse(code, payload.decodeToString(), responseHeaders, payload)
     } finally {
         runCatching { raw.close() }
     }
+    return rawHttpExchange(
+        method = redirectMethod,
+        url = redirectUrl!!,
+        headers = headers,
+        body = redirectBody,
+        uploadBytes = redirectUploadBytes,
+        socksPort = socksPort,
+        connectTimeoutMs = connectTimeoutMs,
+        readTimeoutMs = readTimeoutMs,
+        redirects = redirects - 1,
+        discardBody = discardBody,
+        socketFactory = socketFactory,
+        hostResolver = hostResolver,
+        onOpenSocket = onOpenSocket,
+    )
 }
 
-private fun tlsOver(raw: Socket, host: String, port: Int, readTimeoutMs: Int): SSLSocket {
-    val tls = (permissiveSslSocketFactory.createSocket(raw, host, port, true) as SSLSocket)
+private fun tlsOver(raw: Socket, host: String, port: Int, readTimeoutMs: Int, permissive: Boolean): SSLSocket {
+    val factory: SSLSocketFactory = if (permissive) {
+        permissiveSslSocketFactory
+    } else {
+        HttpsURLConnection.getDefaultSSLSocketFactory()
+    }
+    val tls = factory.createSocket(raw, host, port, true) as SSLSocket
     tls.useClientMode = true
     tls.sslParameters = tls.sslParameters.apply {
-        if (!isIpLiteral(host)) {
+        if (!permissive || !isIpLiteral(host)) {
             endpointIdentificationAlgorithm = "HTTPS"
-            serverNames = listOf(SNIHostName(host))
         } else {
             endpointIdentificationAlgorithm = null
+        }
+        if (!isIpLiteral(host)) {
+            serverNames = listOf(SNIHostName(host))
         }
     }
     tls.soTimeout = readTimeoutMs
@@ -186,8 +297,13 @@ private fun readHttpLine(inp: InputStream): String? {
     return line.toByteArray().decodeToString().removeSuffix("\r")
 }
 
-private fun readHttpBody(inp: InputStream, headers: Map<String, String>): ByteArray {
-    val out = ByteArrayOutputStream()
+private fun readHttpBodyCounted(
+    inp: InputStream,
+    headers: Map<String, String>,
+    discardBody: Boolean,
+): Pair<ByteArray, Long> {
+    val out = if (discardBody) null else ByteArrayOutputStream()
+    var total = 0L
     val buffer = ByteArray(16 * 1024)
     val chunked = headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true
     val length = headers["content-length"]?.substringBefore(',')?.trim()?.toLongOrNull()
@@ -206,7 +322,8 @@ private fun readHttpBody(inp: InputStream, headers: Map<String, String>): ByteAr
             while (left > 0) {
                 val n = inp.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
                 if (n < 0) throw EOFException("the chunked body was cut short")
-                out.write(buffer, 0, n)
+                out?.write(buffer, 0, n)
+                total += n
                 left -= n
             }
             readHttpLine(inp)
@@ -216,15 +333,17 @@ private fun readHttpBody(inp: InputStream, headers: Map<String, String>): ByteAr
             while (left > 0) {
                 val n = inp.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
                 if (n < 0) throw EOFException("the body was cut short")
-                out.write(buffer, 0, n)
+                out?.write(buffer, 0, n)
+                total += n
                 left -= n
             }
         }
         else -> while (true) {
             val n = inp.read(buffer)
             if (n < 0) break
-            out.write(buffer, 0, n)
+            out?.write(buffer, 0, n)
+            total += n
         }
     }
-    return out.toByteArray()
+    return (out?.toByteArray() ?: ByteArray(0)) to total
 }

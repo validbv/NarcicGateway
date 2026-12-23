@@ -25,7 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Checkbox
-import dev.valid7996.narcicgeteway.ui.components.CyberRadarIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -203,7 +203,11 @@ fun PerAppProxyScreen(
 
         if (apps == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                CyberRadarIndicator()
+                CircularProgressIndicator(
+                    modifier = Modifier.padding(top = 24.dp).size(32.dp),
+                    strokeWidth = 2.5.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         } else {
             LazyColumn(
@@ -356,9 +360,13 @@ private fun AppRow(
 private fun AppIcon(iconPng: ByteArray?, label: String) {
     if (iconPng != null) {
         val platformContext = LocalPlatformContext.current
+        val iconPx = with(androidx.compose.ui.platform.LocalDensity.current) { 30.dp.roundToPx().coerceAtLeast(1) }
         AsyncImage(
-            model = remember(iconPng) {
-                ImageRequest.Builder(platformContext).data(iconPng).build()
+            model = remember(iconPng, iconPx) {
+                ImageRequest.Builder(platformContext)
+                    .data(iconPng)
+                    .size(iconPx)
+                    .build()
             },
             contentDescription = null,
             modifier = Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)),

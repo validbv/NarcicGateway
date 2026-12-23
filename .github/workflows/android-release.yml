@@ -23,7 +23,7 @@ on:
 
 permissions:
   contents: write
-  actions: read
+  actions: write
 
 jobs:
   natives:
@@ -93,7 +93,15 @@ jobs:
           set -e
           df -h / | tail -1
           mkdir -p "$NRGCORE_TMPDIR"
-          bash tools/build-nrgcore.sh
+          # Engine cloning and Go module downloads hit many upstream hosts; a single
+          # transient failure used to kill the whole release, so retry once cleanly.
+          if ! bash tools/build-nrgcore.sh; then
+            echo "::warning::nrgcore build failed; clearing caches and retrying once"
+            rm -rf "$NRGCORE_TMPDIR" "$HOME/.cache/go-build"
+            go clean -cache || true
+            mkdir -p "$NRGCORE_TMPDIR"
+            bash tools/build-nrgcore.sh
+          fi
           ls -lh app/libs/nrgcore.aar
           rm -rf "$NRGCORE_TMPDIR" reference vendor "$HOME/.cache/go-build"
           go clean -modcache
@@ -107,6 +115,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
+      - name: Reclaim runner disk and add 4G swap
+        timeout-minutes: 3
+        continue-on-error: true
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet "$AGENT_TOOLSDIRECTORY/CodeQL" /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost /usr/local/lib/android/sdk/system-images /usr/local/lib/android/sdk/extras 2>/dev/null || true
+          sudo swapoff -a 2>/dev/null || true
+          sudo rm -f /swapfile_extra
+          sudo fallocate -l 4G /swapfile_extra || sudo dd if=/dev/zero of=/swapfile_extra bs=1M count=4096
+          sudo chmod 600 /swapfile_extra
+          sudo mkswap /swapfile_extra
+          sudo swapon /swapfile_extra
+          free -m
+          df -h / | tail -1
+
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
@@ -115,6 +138,16 @@ jobs:
       - name: Read the version
         id: v
         run: echo "name=$(grep '^narcicgeteway.versionName=' gradle.properties | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure NDK 28 and CMake for narcic_vault
+        run: |
+          set -e
+          TARGET_NDK="28.2.13676358"
+          TARGET_CMAKE="3.22.1"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$TARGET_NDK" "cmake;$TARGET_CMAKE"
+          [ -d "$ANDROID_HOME/ndk/$TARGET_NDK" ] || { echo "::error::failed to install NDK $TARGET_NDK"; exit 1; }
+          [ -d "$ANDROID_HOME/cmake/$TARGET_CMAKE" ] || { echo "::error::failed to install CMake $TARGET_CMAKE"; exit 1; }
 
       - uses: actions/download-artifact@v4
         with: { name: nrgcore, path: artifacts/nrgcore }
@@ -129,9 +162,12 @@ jobs:
           for a in artifacts/native-*/; do cp -r "$a"* app/src/main/jniLibs/ 2>/dev/null || true; done
           echo "engines in place:"; find app/src/main/jniLibs -name '*.so' | sort
           for abi in arm64-v8a armeabi-v7a x86_64; do
-            for lib in libtor libobfs4proxy libsnowflake libconjure libsnispoof libhev-socks5-tunnel libopenconnect libzeptun-jni libstormdns_client libcottendns_client libsoar_client libnarcissus; do
+            for lib in libtor libwebtunnel libsnispoof libhev-socks5-tunnel libopenconnect libzeptun-jni libstormdns_client libcottendns_client libsoar_client libnarcissus liburnetwork libgeph libwarp; do
               [ -f "app/src/main/jniLibs/$abi/$lib.so" ] || echo "::warning::$abi/$lib.so is missing; that protocol will not work"
             done
+            if [ "$abi" = "arm64-v8a" ] || [ "$abi" = "armeabi-v7a" ]; then
+              [ -f "app/src/main/jniLibs/$abi/libopera.so" ] || { echo "::error::$abi/libopera.so is missing; Daffodil will not work"; exit 1; }
+            fi
             for lib in libhev-socks5-tunnel libopenconnect libzeptun-jni; do
               so="app/src/main/jniLibs/$abi/$lib.so"
               [ -f "$so" ] || continue
@@ -176,7 +212,7 @@ jobs:
             echo "keyPassword=$KEY_PW"; echo "keyAlias=$ALIAS"; } > keystore.properties
 
       - name: Test and build
-        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=false
+        run: bash tools/gradle-ci.sh :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=false
 
       - name: Name them for people
         run: |
@@ -227,6 +263,10 @@ jobs:
         run: |
           set -e
           for apk in dist/NarcicGetway-*-clean.apk; do
+            if unzip -l "$apk" | grep -q 'libnarcic_vault\.so'; then
+              echo "::error::$apk must not package libnarcic_vault.so"
+              exit 1
+            fi
             TMP_DEX=$(mktemp -d)
             unzip -qq -o "$apk" 'classes*.dex' -d "$TMP_DEX"
             if grep -aEiq 'nargesbv|Narcic_APK|windscribewg|windscribe_openvpn|windscribe_ikev2|surfshark_ikev2_locked|surfshark_openvpn|surfshark_wireguard|hamedvpns|hamedp-71|default-surfshark|default-windscribe|default-narcic' "$TMP_DEX"/classes*.dex; then
@@ -237,8 +277,40 @@ jobs:
             rm -rf "$TMP_DEX"
           done
 
+      - name: Bind the Vault to the certificate this run actually signs with
+        id: vaultcert
+        run: |
+          set -e
+          prop() { grep "^$1=" keystore.properties 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r'; }
+          KS_FILE="$(prop storeFile)"
+          STORE_PW="$(prop storePassword)"
+          ALIAS="$(prop keyAlias)"
+          STORE_TYPE="$(prop storeType)"
+          ARGS=(-list -v -keystore "$KS_FILE" -storepass "$STORE_PW")
+          [ -n "$STORE_TYPE" ] && ARGS+=(-storetype "$STORE_TYPE")
+          [ -n "$ALIAS" ] && ARGS+=(-alias "$ALIAS")
+          FP=$("$JAVA_HOME/bin/keytool" "${ARGS[@]}" \
+            | sed -n 's/.*SHA256: //p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+          if [ -z "$FP" ]; then echo "::error::could not read the signing certificate fingerprint"; exit 1; fi
+          echo "fingerprint=$FP" >> "$GITHUB_OUTPUT"
+          echo "signing certificate SHA-256: $FP"
+
+      - name: Drop any CMake output that was built against an older certificate table
+        run: |
+          set -e
+          # The bound-certificate header is regenerated on every run with fresh random salts.
+          # Gradle's CMake tasks have been seen to keep an object file that was compiled
+          # against a previous header, which ships a table bound to the previous build's
+          # certificate and makes the Vault reject its own signed APK with CERT.
+          rm -rf app/.cxx app/build/intermediates/cxx app/build/intermediates/cmake \
+                 app/build/generated/vaultNative
+          echo "removed stale CMake output"
+
       - name: Build with default subscriptions
-        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=true
+        env:
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
+          VAULT_ALLOWED_SHA256S: ${{ secrets.VAULT_ALLOWED_SHA256S }},${{ steps.vaultcert.outputs.fingerprint }}
+        run: bash tools/gradle-ci.sh :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=true
 
       - name: Name the with-config APKs
         run: |
@@ -279,8 +351,51 @@ jobs:
           done
           "$BT/aapt2" dump badging "dist/NarcicGetway-$V-universal.apk" | grep -q "native-code: 'arm64-v8a' 'armeabi-v7a'" \
             || { echo "::error::the universal with-config APK does not carry both ARM ABIs"; exit 1; }
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            unzip -l "dist/NarcicGetway-$V-$abi.apk" | grep -q "lib/$abi/libnarcic_vault\.so" \
+              || { echo "::error::NarcicGetway-$V-$abi.apk is missing lib/$abi/libnarcic_vault.so"; exit 1; }
+          done
+          for abi in arm64-v8a armeabi-v7a; do
+            unzip -l "dist/NarcicGetway-$V-universal.apk" | grep -q "lib/$abi/libnarcic_vault\.so" \
+              || { echo "::error::NarcicGetway-$V-universal.apk is missing lib/$abi/libnarcic_vault.so"; exit 1; }
+          done
           ( cd dist && sha256sum NarcicGetway-*.apk > SHA256SUMS-android.txt )
           ls -l dist
+
+      - name: Verify the Vault accepts the certificate this build was signed with
+        run: |
+          set -e
+          V='${{ steps.v.outputs.name }}'
+          python3 tools/verify_vault_binding.py '${{ steps.vaultcert.outputs.fingerprint }}' \
+            "dist/NarcicGetway-$V-arm64-v8a.apk" \
+            "dist/NarcicGetway-$V-armeabi-v7a.apk" \
+            "dist/NarcicGetway-$V-x86_64.apk"
+
+      - name: Verify no plaintext worker host or GitHub subs leaked into binary
+        env:
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
+        run: |
+          set -e
+          WORKER_HOST=""
+          if [ -n "$VAULT_WORKER_URL" ]; then
+            WORKER_HOST=$(printf '%s' "$VAULT_WORKER_URL" | sed -E 's#^https?://([^/:]+).*#\1#')
+          fi
+          V='${{ steps.v.outputs.name }}'
+          for apk in "dist/NarcicGetway-$V-arm64-v8a.apk" "dist/NarcicGetway-$V-armeabi-v7a.apk" "dist/NarcicGetway-$V-x86_64.apk"; do
+            TMP_CHK=$(mktemp -d)
+            unzip -qq -o "$apk" 'lib/*/libnarcic_vault.so' 'classes*.dex' -d "$TMP_CHK"
+            if [ -n "$WORKER_HOST" ] && grep -aFq "$WORKER_HOST" "$TMP_CHK"/lib/*/libnarcic_vault.so "$TMP_CHK"/classes*.dex; then
+              rm -rf "$TMP_CHK"
+              echo "::error::plaintext worker host leaked into $apk"
+              exit 1
+            fi
+            if grep -aEiq 'nargesbv|Narcic_APK|hamedp-71' "$TMP_CHK"/classes*.dex; then
+              rm -rf "$TMP_CHK"
+              echo "::error::GitHub subscription references leaked into $apk"
+              exit 1
+            fi
+            rm -rf "$TMP_CHK"
+          done
 
       - name: Forget the key
         if: always()
@@ -290,6 +405,7 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v4
+        if: ${{ inputs.release_tag == '' }}
         with: { name: android-apks, path: dist/*, retention-days: 30 }
 
       - uses: actions/upload-artifact@v4
@@ -322,3 +438,14 @@ jobs:
             gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
               --title "Narcic Getway $V" --notes "Release $V for Android."
           fi
+
+      - name: Cleanup intermediate build artifacts under 500 MB quota
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids=$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.name == "nrgcore" or (.name | startswith("native-"))) | .id')
+          for aid in $ids; do
+            gh api -X DELETE "/repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" >/dev/null 2>&1 || true
+          done

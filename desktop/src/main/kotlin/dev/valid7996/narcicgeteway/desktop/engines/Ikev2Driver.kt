@@ -232,6 +232,14 @@ class Ikev2Driver {
         if (WindowsNative.trySetWindowsInterfaceMtu(WIN_CONN_NAME, mtu)) {
             LogBus.append("I/$logTag set $WIN_CONN_NAME interface MTU=$mtu")
         }
+        val dnsOk = WindowsNative.applyIkev2Dns(WIN_CONN_NAME)
+        LogBus.append(
+            if (dnsOk) {
+                "I/$logTag DNS assigned on $WIN_CONN_NAME"
+            } else {
+                "W/$logTag DNS could not be assigned on $WIN_CONN_NAME; hostnames may not resolve"
+            },
+        )
         WindowsNative.flushDnsCache()
     }
 

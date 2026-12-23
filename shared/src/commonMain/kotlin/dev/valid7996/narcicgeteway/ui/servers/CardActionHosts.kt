@@ -97,6 +97,33 @@ internal fun CardActionHosts(
             }.getOrNull()
 
         when {
+            target.isNarcissus -> {
+                dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.requestAuth(
+                    profileId = target.id,
+                    serverName = target.name,
+                    autoConnectAfterAuth = false,
+                    reason = null,
+                )
+                onDismissEdit()
+            }
+            target.isUrnetwork -> {
+                dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.requestAuth(
+                    profileId = target.id,
+                    serverName = target.name,
+                    autoConnectAfterAuth = false,
+                    reason = null,
+                )
+                onDismissEdit()
+            }
+            target.isTunnelBear -> {
+                dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.requestAuth(
+                    profileId = target.id,
+                    serverName = target.name,
+                    autoConnectAfterAuth = false,
+                    reason = null,
+                )
+                onDismissEdit()
+            }
             singBoxLink != null && SingBoxLinks.handles(singBoxLink) && !forceEditJson -> {
                 ManualConfigSheet(
                     initialSingBoxLink = singBoxLink,
@@ -253,15 +280,6 @@ internal fun CardActionHosts(
                         onDismissEdit()
                     },
                 )
-            }
-            target.isNarcissus -> {
-                dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.requestAuth(
-                    profileId = target.id,
-                    serverName = target.name,
-                    autoConnectAfterAuth = false,
-                    reason = null,
-                )
-                onDismissEdit()
             }
             target.isIkev2 -> {
                 Ikev2Sheet(

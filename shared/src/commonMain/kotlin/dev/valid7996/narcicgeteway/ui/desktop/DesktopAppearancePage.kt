@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.domain.model.AnimationMode
 import dev.valid7996.narcicgeteway.domain.model.AppLanguage
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
@@ -54,7 +55,7 @@ import dev.valid7996.narcicgeteway.shared.resources.personalize_font_smallest
 import dev.valid7996.narcicgeteway.shared.resources.personalize_reset_all
 import dev.valid7996.narcicgeteway.shared.resources.settings_anim_normal
 import dev.valid7996.narcicgeteway.shared.resources.settings_anim_off
-import dev.valid7996.narcicgeteway.shared.resources.settings_anim_slow
+import dev.valid7996.narcicgeteway.shared.resources.settings_anim_medium
 import dev.valid7996.narcicgeteway.shared.resources.settings_animation_mode
 import dev.valid7996.narcicgeteway.shared.resources.settings_import_mode_ask
 import dev.valid7996.narcicgeteway.shared.resources.settings_import_mode_manual
@@ -72,6 +73,8 @@ import dev.valid7996.narcicgeteway.shared.resources.title_ui_settings
 import dev.valid7996.narcicgeteway.shared.resources.traffic_style_cards_title
 import dev.valid7996.narcicgeteway.shared.resources.traffic_style_duo_title
 import dev.valid7996.narcicgeteway.shared.resources.traffic_style_gauges_title
+import dev.valid7996.narcicgeteway.ui.theme.localizedSubtitle
+import dev.valid7996.narcicgeteway.ui.theme.localizedTitle
 import dev.valid7996.narcicgeteway.shared.resources.traffic_style_graph_title
 import dev.valid7996.narcicgeteway.shared.resources.traffic_style_minimal_title
 import dev.valid7996.narcicgeteway.shared.resources.traffic_style_neon_pills_title
@@ -192,12 +195,26 @@ fun DesktopAppearancePage(
             ) {
                 Column {
                     Text(
-                        text = "قالب‌های آماده هماهنگ (شب و روز)",
+                        text = tr(
+                            "Harmonized Presets (Night & Day)",
+                            "قالب‌های آماده هماهنگ (شب و روز)",
+                            "السمات المنسّقة (الليل والنهار)",
+                            "Temas predefinidos (Día y Noche)",
+                            "Готовые темы (День и Ночь)",
+                            "协调主题预设 (深色与浅色)",
+                        ),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = activePalette.ink,
                     )
                     Text(
-                        text = "هر قالب به‌طور خودکار رنگ‌های هماهنگ حالت شب و روز را تنظیم می‌کند",
+                        text = tr(
+                            "Each preset automatically tunes matched colors for both dark and light mode",
+                            "هر قالب به‌طور خودکار رنگ‌های هماهنگ حالت شب و روز را تنظیم می‌کند",
+                            "يضبط كل قالب ألوانًا متناسقة تلقائيًا للوضعين الداكن والفاتح",
+                            "Cada tema ajusta colores armonizados para modo oscuro y claro",
+                            "Каждая тема подбирает цвета для тёмного и светлого режимов",
+                            "每个预设都会自动搭配深色和浅色模式配色",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = activePalette.subInk,
                     )
@@ -304,6 +321,7 @@ fun DesktopAppearancePage(
                     AppLanguage.Arabic to "العربية",
                     AppLanguage.Chinese to "中文",
                     AppLanguage.Russian to "Русский",
+                    AppLanguage.Spanish to "Español",
                 ),
                 selected = s.language,
                 onSelected = onLanguage,
@@ -326,12 +344,18 @@ fun DesktopAppearancePage(
                 title = stringResource(Res.string.settings_animation_mode),
                 options = listOf(
                     AnimationMode.Normal to stringResource(Res.string.settings_anim_normal),
-                    AnimationMode.Slow to stringResource(Res.string.settings_anim_slow),
+                    AnimationMode.Medium to stringResource(Res.string.settings_anim_medium),
                     AnimationMode.Off to stringResource(Res.string.settings_anim_off),
                 ),
                 selected = s.animationMode,
                 onSelected = { v ->
-                    onUpdate { it.copy(animationMode = v, reduceMotion = (v == AnimationMode.Off)) }
+                    onUpdate {
+                        it.copy(
+                            animationMode = v,
+                            animationModeExplicit = true,
+                            reduceMotion = (v == AnimationMode.Off),
+                        )
+                    }
                 },
             )
             SettingsDivider(hasIcon = false)
@@ -347,7 +371,14 @@ fun DesktopAppearancePage(
             SettingsDivider(hasIcon = false)
             SettingsActionRow(
                 title = stringResource(Res.string.personalize_reset_all),
-                summary = "بازگردانی قالب پیش‌فرض نرسیس بدون حذف سرورها",
+                summary = tr(
+                    "Restore default Narcic preset without deleting servers",
+                    "بازگردانی قالب پیش‌فرض نرسیس بدون حذف سرورها",
+                    "استعادة السمة الافتراضية دون حذف الخوادم",
+                    "Restaurar el tema predeterminado sin borrar servidores",
+                    "Сбросить тему по умолчанию без удаления серверов",
+                    "恢复默认主题（不删除服务器）",
+                ),
                 onClick = { onUpdate { it.applyDesktopPreset("obsidian_silver").copy(amoledBlack = false) } },
             )
         }
@@ -427,7 +458,7 @@ private fun PresetPreviewCard(
                         .padding(horizontal = 7.dp, vertical = 2.dp),
                 ) {
                     Text(
-                        text = "فعال",
+                        text = tr("Active", "فعال", "نشط", "Activo", "Активна", "已启用"),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
                         color = activeOutline,
                     )
@@ -437,13 +468,13 @@ private fun PresetPreviewCard(
 
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = current.title,
+                text = current.localizedTitle(),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = current.ink,
                 maxLines = 1,
             )
             Text(
-                text = current.subtitle,
+                text = current.localizedSubtitle(),
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                 color = current.subInk,
                 maxLines = 2,

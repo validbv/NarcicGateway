@@ -39,6 +39,7 @@ data class ConnectionFault(
             Cause.TlsHandshake to listOf("tls: handshake failure", "remote error: tls",
                 "tls: first record does not look like", "tls: bad certificate", "handshake failure"),
             Cause.Auth to listOf("invalid user", "authentication failed", "auth failed",
+                "auth_failed", "auth-failed",
                 "permission denied", "unauthorized", "status code 401", "status code 403",
                 "wrong password", "invalid password", "bad password"),
             Cause.Transport to listOf("websocket: bad handshake", "bad handshake", "status code 404",

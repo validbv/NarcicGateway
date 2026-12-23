@@ -62,6 +62,7 @@ import dev.valid7996.narcicgeteway.core.AutoSelect
 import dev.valid7996.narcicgeteway.data.net.PingCoordinator
 import dev.valid7996.narcicgeteway.domain.config.Subscription
 import dev.valid7996.narcicgeteway.domain.config.VpnProfile
+import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.action_cancel
 import dev.valid7996.narcicgeteway.shared.resources.action_delete
@@ -191,12 +192,19 @@ fun DesktopServersPanel(
             ) {
                 Column {
                     Text(
-                        text = "فهرست اشتراک‌ها",
+                        text = tr("Subscriptions", "فهرست اشتراک‌ها", "قائمة الاشتراكات", "Suscripciones", "Подписки", "订阅列表"),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = palette.ink,
                     )
                     Text(
-                        text = "${subscriptions.size} اشتراک · ${servers.size} سرور",
+                        text = tr(
+                            "${subscriptions.size} subs · ${servers.size} servers",
+                            "${subscriptions.size} اشتراک · ${servers.size} سرور",
+                            "${subscriptions.size} اشتراك · ${servers.size} خادم",
+                            "${subscriptions.size} subs · ${servers.size} servidores",
+                            "Подписок: ${subscriptions.size} · серверов: ${servers.size}",
+                            "${subscriptions.size} 个订阅 · ${servers.size} 个服务器",
+                        ),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = palette.subInk,
                     )
@@ -219,7 +227,7 @@ fun DesktopServersPanel(
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            text = "اشتراک‌ها",
+                            text = stringResource(Res.string.subs_title),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = if (isDark) palette.ink else palette.accent,
                         )
@@ -338,7 +346,7 @@ fun DesktopServersPanel(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = if (visibleServers.isEmpty()) "بدون مورد" else stringResource(Res.string.servers_count, visibleServers.size),
+                            text = if (visibleServers.isEmpty()) tr("No items", "بدون مورد", "لا توجد عناصر", "Sin elementos", "Нет элементов", "无项目") else stringResource(Res.string.servers_count, visibleServers.size),
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.subInk,
                         )
@@ -352,7 +360,14 @@ fun DesktopServersPanel(
                     singleLine = true,
                     placeholder = {
                         Text(
-                            text = "جستجوی سرور، کشور یا پروتکل...",
+                            text = tr(
+                                "Search server, country, or protocol...",
+                                "جستجوی سرور، کشور یا پروتکل...",
+                                "ابحث عن الخادم أو الدولة أو البروتوكول...",
+                                "Buscar servidor, país o protocolo...",
+                                "Поиск сервера, страны или протокола...",
+                                "搜索服务器、国家或协议...",
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.subInk,
                         )
@@ -442,7 +457,7 @@ fun DesktopServersPanel(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = "توقف تست",
+                                text = stringResource(Res.string.ping_stop),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                             )
@@ -468,7 +483,7 @@ fun DesktopServersPanel(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
-                                    text = "تست پینگ",
+                                    text = stringResource(Res.string.ping_test),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = palette.ink,
                                 )
@@ -596,7 +611,7 @@ fun DesktopServersPanel(
                                     }
                                 }
                                 Text(
-                                    text = "مدیریت اشتراک",
+                                    text = tr("Manage subscription", "مدیریت اشتراک", "إدارة الاشتراك", "Gestionar suscripción", "Управление подпиской", "管理订阅"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = palette.accent,
                                 )
@@ -682,12 +697,37 @@ fun DesktopServersPanel(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            text = if (searchQuery.isNotBlank()) "هیچ سروری با این جستجو یافت نشد" else "در این بخش سروری ثبت نشده است",
+                            text = if (searchQuery.isNotBlank()) {
+                                tr(
+                                    "No servers matched your search",
+                                    "هیچ سروری با این جستجو یافت نشد",
+                                    "لم يتم العثور على خوادم تطابق بحثك",
+                                    "No hay servidores que coincidan",
+                                    "Серверы по запросу не найдены",
+                                    "未找到匹配的服务器",
+                                )
+                            } else {
+                                tr(
+                                    "No servers in this section yet",
+                                    "در این بخش سروری ثبت نشده است",
+                                    "لا توجد خوادم في هذا القسم بعد",
+                                    "Aún no hay servidores en esta sección",
+                                    "В этом разделе пока нет серверов",
+                                    "此分组暂无服务器",
+                                )
+                            },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = palette.ink,
                         )
                         Text(
-                            text = "با دکمه «افزودن سرور» یا «اشتراک‌ها» می‌توانید پیکربندی یا لینک ساب خود را اضافه کنید.",
+                            text = tr(
+                                "Use Add Server or Subscriptions to import configs or subscription links.",
+                                "با دکمه «افزودن سرور» یا «اشتراک‌ها» می‌توانید پیکربندی یا لینک ساب خود را اضافه کنید.",
+                                "استخدم زر إضافة خادم أو الاشتراكات لإضافة إعداداتك أو روابط الاشتراك.",
+                                "Usa Añadir servidor o Suscripciones para agregar configuraciones o enlaces.",
+                                "Используйте «Добавить» или «Подписки» для добавления конфигов или ссылок.",
+                                "使用“添加服务器”或“订阅”来导入配置或订阅链接。",
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.subInk,
                         )

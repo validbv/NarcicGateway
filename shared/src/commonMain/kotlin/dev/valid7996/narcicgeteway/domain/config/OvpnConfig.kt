@@ -36,6 +36,19 @@ object OvpnConfig {
         val name: String,
     )
 
+    fun isOvpnFileName(fileName: String): Boolean =
+        fileName.endsWith(".ovpn", ignoreCase = true) || fileName.endsWith(".ovpn.txt", ignoreCase = true)
+
+    fun stripOvpnExtension(fileName: String): String? {
+        val trimmed = fileName.trim()
+        val stripped = when {
+            trimmed.endsWith(".ovpn.txt", ignoreCase = true) -> trimmed.dropLast(".ovpn.txt".length)
+            trimmed.endsWith(".ovpn", ignoreCase = true) -> trimmed.dropLast(".ovpn".length)
+            else -> trimmed.substringBeforeLast('.')
+        }.trim()
+        return stripped.takeIf { it.isNotBlank() }
+    }
+
     fun looksLikeOvpn(text: String): Boolean {
         val trimmed = text.trim()
         if (trimmed.isEmpty() || trimmed.startsWith("{") || trimmed.startsWith("[")) return false
@@ -48,7 +61,7 @@ object OvpnConfig {
 
     fun inspect(text: String): Info {
         val directives = directives(text)
-        val blocks = blocks(text)
+        val blocks = resolveBuiltInBlocks(directives, blocks(text))
         refuseWhatCannotRun(directives, blocks)
         val remote = remotes(directives).firstOrNull() ?: throw UnsupportedException(Reason.NoRemote)
         val credentials = inlineCredentials(blocks)
@@ -69,7 +82,7 @@ object OvpnConfig {
         password: String? = null,
     ): String {
         val directives = directives(text)
-        val blocks = blocks(text)
+        val blocks = resolveBuiltInBlocks(directives, blocks(text))
         refuseWhatCannotRun(directives, blocks)
         val remotes = remotes(directives)
         val first = remotes.firstOrNull() ?: throw UnsupportedException(Reason.NoRemote)
@@ -329,6 +342,21 @@ object OvpnConfig {
     private data class Directive(val name: String, val args: List<String>)
 
     private data class Remote(val host: String, val port: Int, val network: String)
+
+    private fun resolveBuiltInBlocks(
+        directives: List<Directive>,
+        blocks: Map<String, List<String>>,
+    ): Map<String, List<String>> {
+        if (blocks.containsKey("ca")) return blocks
+        val caNamed = directives.first("ca")?.firstOrNull()?.trim()
+        val hasTunnelBearHost = remotes(directives).any {
+            dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.isTunnelBearHost(it.host)
+        }
+        if (hasTunnelBearHost || caNamed.equals("openvpn-server-ca.crt", ignoreCase = true)) {
+            return blocks + ("ca" to dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.CA_CERT_LINES)
+        }
+        return blocks
+    }
 
     private fun refuseWhatCannotRun(directives: List<Directive>, blocks: Map<String, List<String>>) {
         directives.first("dev")?.firstOrNull()?.let {

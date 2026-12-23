@@ -1,5 +1,6 @@
 package dev.valid7996.narcicgeteway.platform
 
+import kotlinx.coroutines.ensureActive
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -24,14 +25,18 @@ internal actual suspend fun httpPatchJson(
         connectTimeout = connectTimeoutMs
         readTimeout = readTimeoutMs
         doOutput = true
+        setRequestProperty("Connection", "close")
         headers.forEach { (k, v) -> setRequestProperty(k, v) }
     }
     try {
-        connection.outputStream.use { it.write(body.encodeToByteArray()) }
-        val code = connection.responseCode
-        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        HttpTextResponse(code, stream?.bufferedReader()?.use { it.readText() }.orEmpty(), emptyMap())
+        withImmediateCancel(onCancel = { connection.disconnectAsync() }) {
+            connection.outputStream.use { it.write(body.encodeToByteArray()) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            HttpTextResponse(code, stream?.bufferedReader()?.use { it.readText() }.orEmpty(), emptyMap())
+        }
     } catch (e: NullPointerException) {
+        ensureActive()
         throw platformHttpFailure(e)
     } finally {
         connection.disconnectQuietly()

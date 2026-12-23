@@ -18,6 +18,10 @@ object AetherCommands {
     const val API_HOST = "--api-host"
     const val ENROLL_ADDRESS = "--enroll-address"
     const val GOOL_PEER = "--gool-peer"
+    const val OPENER = "--opener"
+    const val HANDSHAKE_VIA = "--handshake-via"
+    const val NAT64 = "--nat64"
+    const val PSIPHON_TACTICS = "--psiphon-tactics"
     const val LOG_LEVEL = "--log-level"
     const val DEFAULT_LOG_LEVEL = "info"
 
@@ -45,30 +49,24 @@ object AetherCommands {
     ): Boolean = AetherProfile.overMasque(protocol) &&
         (transport == AetherProfile.TRANSPORT_H2 || tor == AetherProfile.CARRIER_REVERSE || psiphon == AetherProfile.CARRIER_REVERSE)
 
-    private fun fingerprintArguments(fingerprint: String): List<String> {
-        val (ciphers, grease) = when (fingerprint) {
-            AetherProfile.FINGERPRINT_FIREFOX -> (
-                "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:" +
-                    "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES128-SHA:ECDHE-RSA-AES256-SHA:" +
-                    "AES128-GCM-SHA256:AES256-GCM-SHA384:AES128-SHA:AES256-SHA"
-            ) to false
+    /** Whether the core takes --handshake-via for this tunnel (aether 2.5: HTTP/3 over MASQUE without a TCP-only carrier). */
+    fun takesHandshakeVia(
+        protocol: String,
+        transport: String,
+        tor: String,
+        psiphon: String,
+    ): Boolean = AetherProfile.overMasque(protocol) &&
+        tor != AetherProfile.CARRIER_ONLY && psiphon != AetherProfile.CARRIER_ONLY &&
+        !masqueOverHttp2(protocol, transport, tor, psiphon)
 
-            AetherProfile.FINGERPRINT_SEMI_PYTHON -> (
-                "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:" +
-                    "ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES256-SHA:ECDHE-RSA-AES256-SHA:" +
-                    "ECDHE-ECDSA-AES128-SHA256:ECDHE-RSA-AES128-SHA256"
-            ) to false
+    private val REGION = Regex("[A-Z]{2}")
 
-            AetherProfile.FINGERPRINT_GO -> (
-                "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:" +
-                    "ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-SHA:ECDHE-RSA-AES128-SHA:" +
-                    "ECDHE-ECDSA-AES256-SHA:ECDHE-RSA-AES256-SHA"
-            ) to false
+    /** [value] as a two-letter country for --handshake-via; null for a proxy URL or anything else. */
+    fun handshakeRegionOf(value: String?): String? =
+        value?.trim()?.uppercase()?.takeIf { REGION.matches(it) }
 
-            else -> "ALL:!aPSK:!ECDSA+SHA1:!3DES" to true
-        }
-        return listOf("--tls-ciphers", ciphers) + if (grease) emptyList() else listOf("--disable-grease")
-    }
+    private fun fingerprintArguments(fingerprint: String): List<String> =
+        AetherFingerprint.fromString(fingerprint).arguments
 
     /**
      * [text] as a range of [bounds]: "16" or "8-16", trimmed; null when out of bounds or malformed.
@@ -129,6 +127,10 @@ object AetherCommands {
             AetherProfile.CARRIER_REVERSE -> 0
             else -> null
         }
+        val overHttp2 = masqueOverHttp2(profile.protocol, profile.transport, tor, psiphon)
+        val handshakeVia = handshakeRegionOf(profile.handshakeVia)?.takeIf {
+            takesHandshakeVia(profile.protocol, profile.transport, tor, psiphon)
+        }
         return buildList {
             addAll(listOf(BIND, "127.0.0.1:$own"))
             if (psiphon != AetherProfile.CARRIER_ONLY && tor != AetherProfile.CARRIER_ONLY) {
@@ -139,15 +141,20 @@ object AetherCommands {
                 // know the flag, and its gool is the classic one already: AetherSupport.adapt drops it there.
                 if (profile.protocol == AetherProfile.PROTO_GOOL) add(GOOL_CLASSIC)
                 addAll(listOf("--scan", profile.scanMode))
-                masqueOverHttp2(profile.protocol, profile.transport, tor, psiphon).let { overHttp2 ->
-                    if (profile.obfuscation != AetherProfile.OBF_AUTO && !overHttp2) {
-                        addAll(listOf("--noize", profile.obfuscation))
-                    }
+                if (profile.obfuscation != AetherProfile.OBF_AUTO && !overHttp2) {
+                    addAll(listOf("--noize", profile.obfuscation))
                 }
                 addAll(listOf("--ip", profile.ipVersion))
                 settingValue(profile.dns)?.let { addAll(listOf("--dns", it)) }
                 // A scan keeps the exit rule as well, so that it ends on an endpoint the session will accept.
                 settingValue(profile.exitLoc)?.let { addAll(listOf("--exit-loc", it)) }
+                // aether 2.5: what goes ahead of every HTTP/3 handshake (STUN / QUIC v2 / off), and a country whose
+                // Psiphon makes the handshake. Both only matter on the UDP (HTTP/3) path.
+                if (AetherProfile.overMasque(profile.protocol) && !overHttp2) {
+                    settingValue(profile.opener)?.takeIf { it != AetherProfile.OPENER_AUTO }
+                        ?.let { addAll(listOf(OPENER, it)) }
+                    handshakeVia?.let { addAll(listOf(HANDSHAKE_VIA, it)) }
+                }
 
                 if (AetherProfile.overMasque(profile.protocol) && profile.transport == AetherProfile.TRANSPORT_H2) {
                     add("--h2")
@@ -173,6 +180,9 @@ object AetherCommands {
                 }
 
                 if (profile.protocol == AetherProfile.PROTO_WG_OVER_MASQUE) {
+                    // aether 2.5: how the inner WireGuard hop is reached (off / a country list / /96).
+                    AetherProfile.normalizeNat64(profile.nat64).takeIf { it.isNotEmpty() }
+                        ?.let { addAll(listOf(NAT64, it)) }
                     // The outer hop is a MASQUE gateway, which a scan looks for afresh. The inner one is the WireGuard
                     // endpoint dialled inside the tunnel, the one WARP assigned the key unless one is named; no scan
                     // looks for it, so a scan keeps the profile's own and finds a gateway that works with it.
@@ -231,6 +241,10 @@ object AetherCommands {
             psiphonBind?.let { addAll(listOf(PSIPHON_BIND, "127.0.0.1:$it")) }
             if (psiphon != AetherProfile.CARRIER_OFF) {
                 addAll(listOf("--psiphon-mode", profile.psiphonMode))
+                when (profile.psiphonTactics) {
+                    AetherProfile.PSIPHON_TACTICS_OFF -> addAll(listOf(PSIPHON_TACTICS, "0"))
+                    AetherProfile.PSIPHON_TACTICS_ON -> addAll(listOf(PSIPHON_TACTICS, "1"))
+                }
                 // The addresses and names are cleaned the way Shirokhorshid cleans them (separators, schemes, junk); a list
                 // as typed, with new lines or a "https://" in it, was not read by the core. A name alone is allowed: it
                 // is then presented to the built-in edges.

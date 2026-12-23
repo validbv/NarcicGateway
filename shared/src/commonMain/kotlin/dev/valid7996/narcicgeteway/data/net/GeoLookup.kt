@@ -4,6 +4,9 @@ import dev.valid7996.narcicgeteway.domain.config.LocalProxy
 import dev.valid7996.narcicgeteway.platform.httpGetViaSocks
 import dev.valid7996.narcicgeteway.platform.currentTimeMillis
 import dev.valid7996.narcicgeteway.platform.resolveHostAddress
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
@@ -32,9 +35,21 @@ object GeoLookup {
         val ip = withTimeoutOrNull(RESOLVE_TIMEOUT_MS) { resolveHostAddress(host) }
             ?: return null.also { rememberFailure(host) }
 
-        val body = runCatching { httpGetViaSocks("https://api.ip.sb/geoip/$ip", socksPort = null, connectTimeoutMs = 6_000, readTimeoutMs = 6_000) }.getOrNull()
-            ?: runCatching { httpGetViaSocks("https://api.ip.sb/geoip/$ip", socksPort = LocalProxy.SOCKS_PORT, connectTimeoutMs = 6_000, readTimeoutMs = 6_000) }.getOrNull()
-            ?: return null.also { rememberFailure(host) }
+        val body = try {
+            httpGetViaSocks("https://api.ip.sb/geoip/$ip", socksPort = null, connectTimeoutMs = 6_000, readTimeoutMs = 6_000)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            currentCoroutineContext().ensureActive()
+            try {
+                httpGetViaSocks("https://api.ip.sb/geoip/$ip", socksPort = LocalProxy.SOCKS_PORT, connectTimeoutMs = 6_000, readTimeoutMs = 6_000)
+            } catch (e2: CancellationException) {
+                throw e2
+            } catch (_: Throwable) {
+                currentCoroutineContext().ensureActive()
+                null
+            }
+        } ?: return null.also { rememberFailure(host) }
 
         val code = runCatching {
             val obj = json.parseToJsonElement(body).jsonObject
