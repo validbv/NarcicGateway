@@ -7,22 +7,22 @@ package dev.valid7996.narcicgeteway.domain.config
  */
 internal enum class AetherFingerprint(
     val type: String,
-    private val ciphers: String,
-    private val grease: Boolean,
-    private val groups: String,
-    private val sigalgs: String,
-    private val tls13Ciphers: String? = null,
-    private val keyShares: String? = null,
-    private val greaseSigalgs: Boolean = false,
-    private val certCompression: String? = null,
-    private val alps: String? = null,
-    private val trustAnchors: String? = null,
-    private val serverPadding: Int? = null,
-    private val echGrease: Boolean = false,
-    private val ocspStapling: Boolean = true,
-    private val sct: Boolean = true,
-    private val sessionTicket: Boolean = true,
-    private val permuteExtensions: Boolean = true,
+    val ciphers: String,
+    val grease: Boolean,
+    val groups: String,
+    val sigalgs: String,
+    val tls13Ciphers: String? = null,
+    val keyShares: String? = null,
+    val greaseSigalgs: Boolean = false,
+    val certCompression: String? = null,
+    val alps: String? = null,
+    val trustAnchors: String? = null,
+    val serverPadding: Int? = null,
+    val echGrease: Boolean = false,
+    val ocspStapling: Boolean = true,
+    val sct: Boolean = true,
+    val sessionTicket: Boolean = true,
+    val permuteExtensions: Boolean = false,
 ) {
     CHROME(
         "chrome",
@@ -64,7 +64,6 @@ internal enum class AetherFingerprint(
         certCompression = "zlib:brotli:zstd",
         echGrease = true,
         sessionTicket = false,
-        permuteExtensions = false,
     ),
 
     SEMI_PYTHON(
@@ -80,7 +79,6 @@ internal enum class AetherFingerprint(
         tls13Ciphers = "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256",
         ocspStapling = false,
         sct = false,
-        permuteExtensions = false,
     ),
 
     GO(
@@ -94,8 +92,34 @@ internal enum class AetherFingerprint(
             "rsa_pss_rsae_sha512:rsa_pkcs1_sha256:rsa_pkcs1_sha384:rsa_pkcs1_sha512:ecdsa_secp384r1_sha384:" +
             "ecdsa_secp521r1_sha512",
         sessionTicket = false,
-        permuteExtensions = false,
-    );
+    ),
+
+    CHROME_SHUFFLE(CHROME),
+    CHROME_120_SHUFFLE(CHROME_120),
+    FIREFOX_SHUFFLE(FIREFOX),
+    SEMI_PYTHON_SHUFFLE(SEMI_PYTHON),
+    GO_SHUFFLE(GO);
+
+    /** [plain] with its extensions in a new order on each handshake. */
+    constructor(plain: AetherFingerprint) : this(
+        "${plain.type}-shuffle",
+        plain.ciphers,
+        plain.grease,
+        plain.groups,
+        plain.sigalgs,
+        tls13Ciphers = plain.tls13Ciphers,
+        keyShares = plain.keyShares,
+        greaseSigalgs = plain.greaseSigalgs,
+        certCompression = plain.certCompression,
+        alps = plain.alps,
+        trustAnchors = plain.trustAnchors,
+        serverPadding = plain.serverPadding,
+        echGrease = plain.echGrease,
+        ocspStapling = plain.ocspStapling,
+        sct = plain.sct,
+        sessionTicket = plain.sessionTicket,
+        permuteExtensions = true,
+    )
 
     /** The core's flags for this fingerprint. */
     val arguments: List<String>
