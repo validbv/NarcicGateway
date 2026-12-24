@@ -97,6 +97,11 @@ data class AetherProfile(
         const val FINGERPRINT_FIREFOX = "firefox"
         const val FINGERPRINT_SEMI_PYTHON = "semi-python"
         const val FINGERPRINT_GO = "go"
+        const val FINGERPRINT_CHROME_SHUFFLE = "chrome-shuffle"
+        const val FINGERPRINT_CHROME_120_SHUFFLE = "chrome-120-shuffle"
+        const val FINGERPRINT_FIREFOX_SHUFFLE = "firefox-shuffle"
+        const val FINGERPRINT_SEMI_PYTHON_SHUFFLE = "semi-python-shuffle"
+        const val FINGERPRINT_GO_SHUFFLE = "go-shuffle"
 
         const val OPENER_AUTO = "auto"
         const val OPENER_STUN = "stun"
@@ -166,7 +171,7 @@ data class AetherProfile(
             PSIPHON_TACTICS_ON to "On",
         )
 
-        const val DEFAULT_MASQUE_SNI = "www.cloudflare.com"
+        const val DEFAULT_MASQUE_SNI = "chatgpt.com"
         const val DEFAULT_ECH_DNS = "udp://1.1.1.1"
         const val DEFAULT_ECH_DOMAIN = "cloudflare-ech.com"
         const val DEFAULT_ENROLL_ADDRESS = ""
@@ -238,6 +243,11 @@ data class AetherProfile(
             FINGERPRINT_FIREFOX to "Firefox",
             FINGERPRINT_SEMI_PYTHON to "Semi-Python",
             FINGERPRINT_GO to "Go",
+            FINGERPRINT_CHROME_SHUFFLE to "Chrome shuffle extensions",
+            FINGERPRINT_CHROME_120_SHUFFLE to "Chrome 120 shuffle extensions",
+            FINGERPRINT_FIREFOX_SHUFFLE to "Firefox shuffle extensions",
+            FINGERPRINT_SEMI_PYTHON_SHUFFLE to "Semi-Python shuffle extensions",
+            FINGERPRINT_GO_SHUFFLE to "Go shuffle extensions",
         )
 
         val carrierModes = listOf(
