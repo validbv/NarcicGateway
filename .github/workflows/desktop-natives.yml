@@ -2,7 +2,18 @@ name: desktop-natives
 
 on:
   workflow_dispatch:
+    inputs:
+      build_macos:
+        description: "Build macOS natives"
+        type: boolean
+        required: false
+        default: true
   workflow_call:
+    inputs:
+      build_macos:
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
@@ -40,6 +51,7 @@ jobs:
         with: { name: xray, path: "vendor/xray-core/out/*", retention-days: 30 }
 
   aether:
+    if: ${{ inputs.build_macos || !startsWith(matrix.name, 'macos') }}
     # The Aether core (a Rust program, github.com/patterniha/Aether) for the desktop, the same core the Android app
     # ships as libaether.so. It is optional for a release: if this job fails the desktop says the core is missing.
     continue-on-error: true
@@ -59,9 +71,7 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-          if [ -n "${{ matrix.target }}" ]; then
-            rustup target add "${{ matrix.target }}"
-          fi
+          if [ -n "${{ matrix.target }}" ]; then rustup target add "${{ matrix.target }}"; fi
       - name: Build the core
         shell: bash
         run: |
@@ -69,24 +79,27 @@ jobs:
           cd aether-core/aether
           if [ -n "${{ matrix.target }}" ]; then
             cargo build --release --locked --target "${{ matrix.target }}" --features tor --bin aether
+            produced="$(find "$GITHUB_WORKSPACE/aether-core" -type f -name "${{ matrix.bin }}" -path "*${{ matrix.target }}/release*" | head -1)"
           else
             cargo build --release --locked --features tor --bin aether
+            produced="$(find "$GITHUB_WORKSPACE/aether-core" -type f -name "${{ matrix.bin }}" -path "*release*" | head -1)"
           fi
           mkdir -p "$GITHUB_WORKSPACE/out"
-          produced="$(find "$GITHUB_WORKSPACE/aether-core" -type f -name "${{ matrix.bin }}" -path "*release*" | head -1)"
           test -n "$produced"
           cp "$produced" "$GITHUB_WORKSPACE/out/${{ matrix.bin }}"
+          file "$GITHUB_WORKSPACE/out/${{ matrix.bin }}" || true
           ls -l "$GITHUB_WORKSPACE/out"
       - uses: actions/upload-artifact@v4
         with: { name: "aether-${{ matrix.name }}", path: "out/*", retention-days: 30 }
 
   xray-macos:
+    if: ${{ inputs.build_macos }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15-intel, arch: arm64, goarch: arm64, clang_arch: arm64 }
-          - { runner: macos-15-intel, arch: x86_64, goarch: amd64, clang_arch: x86_64 }
+          - { runner: macos-15-intel, arch: arm64, goarch: arm64 }
+          - { runner: macos-15-intel, arch: x86_64, goarch: amd64 }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -103,20 +116,15 @@ jobs:
           set -e
           mkdir -p out
           TAGS="$(paste -sd, "$GITHUB_WORKSPACE/tools/singbox-tags.txt")"
-          export GOOS=darwin GOARCH=${{ matrix.goarch }}
-          export CC="clang -arch ${{ matrix.clang_arch }}"
-          export CXX="clang++ -arch ${{ matrix.clang_arch }}"
-          CGO_ENABLED=1 go build -trimpath -tags "$TAGS" \
+          CGO_ENABLED=1 GOOS=darwin GOARCH=${{ matrix.goarch }} CC="clang -arch ${{ matrix.arch }}" go build -trimpath -tags "$TAGS" \
             -ldflags="-checklinkname=0 -s -w -X runtime.godebugDefault=multipathtcp=0,tlssha1=1" \
             -o "out/xray-macos-${{ matrix.arch }}" ./main
-          arch_out=$(file "out/xray-macos-${{ matrix.arch }}")
-          echo "$arch_out"
-          echo "$arch_out" | grep -q "${{ matrix.arch }}" || { echo "::error::xray-macos-${{ matrix.arch }} has wrong architecture: $arch_out"; exit 1; }
+          file "out/xray-macos-${{ matrix.arch }}"
           minos=$(otool -l "out/xray-macos-${{ matrix.arch }}" | awk '/LC_BUILD_VERSION/{f=1} f&&$1=="minos"{print $2; exit}')
           echo "minimum macOS: $minos"
           [ "$minos" = "12.0" ] || { echo "::error::xray needs macOS $minos, not 12.0; Macs on older systems could not start it"; exit 1; }
-          # The arm64 binary cannot run on the Intel runner; the file check above covers it.
-          if [ "${{ matrix.arch }}" = "x86_64" ]; then "out/xray-macos-${{ matrix.arch }}" version | head -1; fi
+          file "out/xray-macos-${{ matrix.arch }}" | grep -q "${{ matrix.arch }}" || { echo "::error::xray-macos-${{ matrix.arch }} is not ${{ matrix.arch }}"; exit 1; }
+          if [ "$(uname -m)" = "${{ matrix.arch }}" ]; then "out/xray-macos-${{ matrix.arch }}" version | head -1; fi
       - uses: actions/upload-artifact@v4
         with: { name: "xray-macos-${{ matrix.arch }}", path: "vendor/xray-core/out/*", retention-days: 30 }
 
@@ -284,6 +292,7 @@ jobs:
         with: { name: hev-macos, path: "macos/*", retention-days: 30 }
 
   geph:
+    if: ${{ inputs.build_macos || !startsWith(matrix.name, 'macos') }}
     # Geph5 engine (geph5-client v0.5.5, MPL-2.0) built across desktop OS/architectures.
     continue-on-error: true
     strategy:
@@ -351,6 +360,7 @@ jobs:
         with: { name: "geph-${{ matrix.name }}", path: "out/*", retention-days: 30 }
 
   warp:
+    if: ${{ inputs.build_macos || !startsWith(matrix.name, 'macos') }}
     # Upgraded Cloudflare WARP core (tools/warp-core, Aether v1.6.0) built across desktop OS/architectures.
     continue-on-error: true
     strategy:
@@ -429,6 +439,7 @@ jobs:
         with: { name: "warp-${{ matrix.name }}", path: "out/*", retention-days: 30 }
 
   gole-narges:
+    if: ${{ inputs.build_macos || !startsWith(matrix.name, 'macos') }}
     # Daffodil = Opera's free SurfEasy proxy, driven by Snawoot's MIT-licensed opera-proxy core.
     # It is not continue-on-error any more: the desktop release needs this artifact, and a
     # silent failure used to ship clients whose engine reported a missing core.
