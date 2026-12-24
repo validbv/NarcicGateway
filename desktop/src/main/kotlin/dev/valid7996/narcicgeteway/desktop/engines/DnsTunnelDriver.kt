@@ -14,13 +14,16 @@ class DnsTunnelDriver {
     private var process: ManagedProcess? = null
 
     fun startMasterDns(profile: MasterDnsProfile, preferredPort: Int): Result<Int> {
-        val converted = DnsTunnelProfile(
-            domain = profile.domains.split(',', '\n', ' ').map { it.trim().trimEnd('.') }.firstOrNull { it.isNotBlank() } ?: profile.domains,
-            publicKey = profile.encryptionKey,
-            resolvers = profile.resolvers,
-            engine = "masterdns",
+        // MasterDNS has its own protocol and core; it must not be silently run through
+        // the zeddns (dnstt/vaydns) engine, which cannot speak it and would never connect.
+        // Until a real MasterDNS core is bundled for desktop, fail loudly instead.
+        stop()
+        return Result.failure(
+            IllegalStateException(
+                "MasterDNS is not supported on desktop yet: no MasterDNS core is bundled. " +
+                    "Use a Dnstt/VayDns profile on desktop, or this profile on Android.",
+            ),
         )
-        return startDnsTunnel(converted, preferredPort)
     }
 
     fun startDnsTunnel(profile: DnsTunnelProfile, preferredPort: Int): Result<Int> {
