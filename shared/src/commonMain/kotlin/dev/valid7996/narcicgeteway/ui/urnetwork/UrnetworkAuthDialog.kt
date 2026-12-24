@@ -151,12 +151,12 @@ private fun UrnetworkAuthDialog(
                 if (!actions.isCoreAvailable()) {
                     Text(
                         text = tr(
-                            "URnetwork core (liburnetwork.so) is missing from this build.",
-                            "هسته URnetwork (liburnetwork.so) در این نسخه موجود نیست.",
-                            "نواة URnetwork (liburnetwork.so) غير متوفرة في هذا الإصدار.",
-                            "Falta el núcleo URnetwork (liburnetwork.so).",
-                            "Ядро URnetwork (liburnetwork.so) отсутствует в этой сборке.",
-                            "此版本缺少 URnetwork 核心 (liburnetwork.so)。",
+                            "URnetwork core is missing from this build.",
+                            "هسته URnetwork در این نسخه موجود نیست.",
+                            "نواة URnetwork غير متوفرة في هذا الإصدار.",
+                            "Falta el núcleo URnetwork en esta versión.",
+                            "Ядро URnetwork отсутствует в этой сборке.",
+                            "此版本缺少 URnetwork 核心。",
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color(0xFFEF4444),

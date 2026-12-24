@@ -142,6 +142,9 @@ MasterDNS
 ---------
 Source: https://github.com/masterking32/MasterDnsVPN — Amin Mahmoudi
 License: MIT
+The desktop client is built by the desktop-natives workflow from the pinned fork
+https://github.com/CluvexStudio/MasterDnsVPN at commit
+50b447bc41e6c930a0027507a1a9f492b6fc63b9 (the same revision as tools/core-sources.txt).
 
 AmneziaWG
 ---------
@@ -191,8 +194,40 @@ The native executables `libstormdns_client.so` and `libcottendns_client.so`
 StormDNS / MasterDnsVPN and CottenDns (MIT) and Soar (Apache-2.0); their
 licence texts are in `app/src/main/assets/whitedns/`.
 
+On desktop the proprietary WhiteDNS shell above is not bundled. The desktop
+clients are built by the desktop-natives workflow from the pinned MIT upstream
+sources: StormDNS https://github.com/nullroute1970/StormDNS at commit
+a9a8e92a51f08c3030d7a1656cafd3bf07c9903b and CottenDns
+https://github.com/WhiteDNS/CottenDns at commit
+ac8e86ed83a5006ab320468daaebe759d9574da6.
+
 Soar client (tools/soar-engine)
 -------------------------------
 Lantern Soar (Apache-2.0, https://github.com/getlantern/soar) with the WhiteDNS transport fixes, as shipped in
 WhiteDNS Android 1.6.7. The modified sources and the original attribution are in
 `tools/soar-engine/third_party/soar` (LICENSE, WHITEDNS_CHANGES.md). Used with the WhiteDNS owner's permission.
+
+URnetwork core (MLM VPN wrapper + URnetwork SDK)
+------------------------------------------------
+Wrapper source: https://github.com/mlmvpn/mlmvpn_android (third_party/urnetwork-core)
+Wrapper commit: fa64b25dd61237a3f6738f1494deb20cf756eee7 (fetched at build time, never committed here)
+Wrapper license: GPL-3.0 (MLM VPN)
+SDK source: https://github.com/urnetwork/sdk and siblings (connect, glog, goidenticons,
+gvisor, quic-go, proxy, userwireguard), pinned in the build workflows
+SDK license: MPL-2.0 (© BringYour, Inc.)
+
+The URnetwork tile/engine runs URnetwork's own SDK as a child process of the app,
+through MLM VPN's thin Go wrapper around it: `liburnetwork.so` on Android and
+`urnetwork` / `urnetwork.exe` on the desktop, built by
+`.github/workflows/android-natives.yml`, `.github/workflows/desktop-natives.yml`
+and `tools/build-urnetwork-core.sh`. The SDK is used unmodified. The desktop
+build applies the small patches listed at the top of
+`tools/build-urnetwork-core.sh` to the fetched wrapper copy (the Android
+TUN-descriptor socket stubbed out on Windows, the real OS reported as the
+device spec, this app's client name); the corresponding source is the pinned
+commit above plus that script. The full GPL-3.0 license text is in the MLM VPN
+repository's LICENSE file.
+
+Provide is off in every build: the wrapper sets ProvideModeNone and disables
+the provide extender, and `tools/build-urnetwork-core.sh` refuses to build if
+that ever changes. This device never relays traffic for other URnetwork users.

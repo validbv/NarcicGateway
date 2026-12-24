@@ -70,12 +70,12 @@ fun UrnetworkManagementPanel(
         ) {
             Text(
                 text = tr(
-                    "URnetwork controller is currently available on Android only.",
-                    "کنترلر URnetwork فعلاً فقط در نسخه اندروید فعال است.",
-                    "وحدة تحكم URnetwork متوفرة حاليًا على أندرويد فقط.",
-                    "El controlador URnetwork actualmente solo está disponible en Android.",
-                    "Контроллер URnetwork сейчас доступен только на Android.",
-                    "URnetwork 控制器目前仅在 Android 端可用。",
+                    "URnetwork controller is not available in this build.",
+                    "کنترلر URnetwork در این نسخه فعال نیست.",
+                    "وحدة تحكم URnetwork غير متوفرة في هذا الإصدار.",
+                    "El controlador URnetwork no está disponible en esta versión.",
+                    "Контроллер URnetwork недоступен в этой сборке.",
+                    "此版本不提供 URnetwork 控制器。",
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = URNETWORK_ACCENT,
@@ -93,12 +93,12 @@ fun UrnetworkManagementPanel(
         ) {
             Text(
                 text = tr(
-                    "URnetwork core (liburnetwork.so) is missing from this build.",
-                    "هستهٔ URnetwork (liburnetwork.so) در این نسخهٔ برنامه موجود نیست.",
-                    "نواة URnetwork (liburnetwork.so) غير موجودة في هذا الإصدار.",
-                    "Falta el núcleo URnetwork (liburnetwork.so).",
-                    "Ядро URnetwork (liburnetwork.so) отсутствует в этой сборке.",
-                    "此版本缺少 URnetwork 核心 (liburnetwork.so)。",
+                    "URnetwork core is missing from this build.",
+                    "هستهٔ URnetwork در این نسخهٔ برنامه موجود نیست.",
+                    "نواة URnetwork غير موجودة في هذا الإصدار.",
+                    "Falta el núcleo URnetwork en esta versión.",
+                    "Ядро URnetwork отсутствует в этой сборке.",
+                    "此版本缺少 URnetwork 核心。",
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(12.dp),
@@ -284,6 +284,19 @@ fun UrnetworkManagementPanel(
                     }
                 }
 
+                Text(
+                    text = tr(
+                        "Concurrent devices are limited on the free account: if the phone is connected with this account, disconnect one side. Provide is off — this device never relays for others.",
+                        "دستگاه‌های هم‌زمان در حساب رایگان محدود است: اگر گوشی با این حساب وصل است، یکی از دو طرف را قطع کنید. Provide خاموش است — این دستگاه برای دیگران رله نمی‌شود.",
+                        "الأجهزة المتزامنة محدودة في الحساب المجاني: إذا كان الهاتف متصلًا بهذا الحساب فافصل أحد الطرفين. Provide متوقف — هذا الجهاز لا يرحّل للآخرين.",
+                        "Los dispositivos simultáneos están limitados en la cuenta gratuita: si el teléfono está conectado con esta cuenta, desconecta un lado. Provide está apagado: este dispositivo nunca retransmite para otros.",
+                        "Одновременные устройства ограничены на бесплатном аккаунте: если телефон подключён с этим аккаунтом, отключите одну сторону. Provide выключен — это устройство никогда не ретранслирует для других.",
+                        "免费账户的同时在线设备有限：若手机已用此账户连接，请断开一端。Provide 已关闭——本设备绝不为他人转发。",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = URNETWORK_ACCENT,
+                )
+
                 if (showSeed) {
                     Text(
                         text = seed ?: tr("Recovery phrase is not saved on this device.", "عبارت بازیابی در این دستگاه ذخیره نشده است.", "عبارة الاسترداد غير محفوظة على هذا الجهاز.", "La frase de recuperación no está guardada.", "Фраза восстановления не сохранена.", "此设备未保存恢复助记词。"),
@@ -309,6 +322,18 @@ fun UrnetworkManagementPanel(
                     }
                 }
             } else {
+                Text(
+                    text = tr(
+                        "Note: the free account limits concurrent devices — using the same account on phone and desktop at once can hit the cap; disconnect one side first. Provide is off: this device never relays traffic for others.",
+                        "توجه: حساب رایگان سقف دستگاه هم‌زمان دارد؛ استفاده هم‌زمان از یک حساب روی گوشی و دسکتاپ ممکن است به سقف بخورد، اول یکی را قطع کنید. Provide خاموش است: این دستگاه برای دیگران رله نمی‌شود.",
+                        "ملاحظة: الحساب المجاني يحدّ الأجهزة المتزامنة — استخدام نفس الحساب على الهاتف والمكتب معًا قد يبلغ الحد؛ افصل أحد الطرفين أولًا. Provide متوقف: هذا الجهاز لا يرحّل حركة الآخرين أبدًا.",
+                        "Nota: la cuenta gratuita limita los dispositivos simultáneos; usar la misma cuenta en teléfono y escritorio a la vez puede alcanzar el límite, desconecta un lado primero. Provide está apagado: este dispositivo nunca retransmite tráfico ajeno.",
+                        "Примечание: бесплатный аккаунт ограничивает одновременные устройства — один аккаунт на телефоне и ПК одновременно может упереться в лимит, сначала отключите одну сторону. Provide выключен: это устройство никогда не ретранслирует чужой трафик.",
+                        "注意：免费账户限制同时在线设备数——同一账户在手机和桌面同时使用可能触及上限，请先断开一端。Provide 已关闭：本设备绝不为他人转发流量。",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = URNETWORK_ACCENT,
+                )
                 Text(
                     text = tr(
                         "No email or password required; 30 GB free daily quota activates immediately.",

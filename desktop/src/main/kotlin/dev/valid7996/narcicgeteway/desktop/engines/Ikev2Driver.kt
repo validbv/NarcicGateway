@@ -10,13 +10,21 @@ import dev.valid7996.narcicgeteway.ui.servers.CertImport
 import dev.valid7996.narcicgeteway.ui.servers.CertInspector
 import java.io.File
 import java.net.InetAddress
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
-class Ikev2Driver {
+class Ikev2Driver internal constructor(
+    private val commandRunner: ProtocolCommandRunner,
+    private val sleeper: (Long) -> Unit,
+) {
+    constructor() : this(::runProtocolCommand, { Thread.sleep(it) })
+
     companion object {
         const val WIN_CONN_NAME = "NarcicGetway-IKEv2"
+        const val MAC_CONN_NAME = WIN_CONN_NAME
         const val LINUX_CONN_NAME = "narcicgeteway-ikev2"
 
         internal const val IPSEC_POLICY_GCMAES128 = "020000000500000004000000060000000300000004000000"
@@ -53,7 +61,7 @@ class Ikev2Driver {
             runCatching { WindowsNative.clearIkev2HostsMapping(HostOs.workDir("ikev2")) }
         }
         HostOs.LINUX -> runCmd(listOf("nmcli", "connection", "down", LINUX_CONN_NAME))
-        HostOs.MACOS -> runCmd(listOf("scutil", "--nc", "stop", WIN_CONN_NAME))
+        HostOs.MACOS -> disconnectMacos(HostOs.workDir("ikev2"))
     }.also {
         LogBus.append("I/$logTag disconnected")
     }
@@ -64,8 +72,61 @@ class Ikev2Driver {
         HostOs.WINDOWS -> runCmdOutput(listOf("rasdial"))?.contains(WIN_CONN_NAME, ignoreCase = true) == true
         HostOs.LINUX -> runCmdOutput(listOf("nmcli", "-t", "-f", "NAME", "connection", "show", "--active"))
             ?.lines()?.any { it.trim() == LINUX_CONN_NAME } == true
-        HostOs.MACOS -> runCmdOutput(listOf("scutil", "--nc", "status", WIN_CONN_NAME))
-            ?.lines()?.firstOrNull()?.trim()?.equals("Connected", ignoreCase = true) == true
+        HostOs.MACOS -> macStatus() == MacVpnStatus.CONNECTED
+    }
+
+    internal enum class MacVpnStatus {
+        CONNECTED,
+        CONNECTING,
+        DISCONNECTED,
+        DISCONNECTING,
+        MISSING,
+        UNKNOWN,
+    }
+
+    internal fun parseMacStatus(output: String, exitCode: Int? = 0): MacVpnStatus {
+        val first = output.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        return when {
+            first.equals("Connected", ignoreCase = true) -> MacVpnStatus.CONNECTED
+            first.equals("Connecting", ignoreCase = true) -> MacVpnStatus.CONNECTING
+            first.equals("Disconnected", ignoreCase = true) -> MacVpnStatus.DISCONNECTED
+            first.equals("Disconnecting", ignoreCase = true) -> MacVpnStatus.DISCONNECTING
+            exitCode != 0 && (
+                "no such" in output.lowercase() ||
+                    "not found" in output.lowercase() ||
+                    "does not exist" in output.lowercase() ||
+                    "invalid" in output.lowercase()
+                ) -> MacVpnStatus.MISSING
+            else -> MacVpnStatus.UNKNOWN
+        }
+    }
+
+    /** Parses `scutil --nc list` output; returns the status for [serviceName], if present. */
+    internal fun parseMacServiceList(output: String, serviceName: String = MAC_CONN_NAME): MacVpnStatus? {
+        for (line in output.lineSequence()) {
+            if (!line.contains("\"$serviceName\"")) continue
+            val status = Regex("""\(([^)]+)\)""").find(line)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            return parseMacStatus(status)
+        }
+        return null
+    }
+
+    internal fun macStatusCommand(serviceName: String = MAC_CONN_NAME): List<String> =
+        listOf("scutil", "--nc", "status", serviceName)
+
+    internal fun macStartCommand(serviceName: String = MAC_CONN_NAME): List<String> =
+        listOf("scutil", "--nc", "start", serviceName)
+
+    internal fun macStopCommand(serviceName: String = MAC_CONN_NAME): List<String> =
+        listOf("scutil", "--nc", "stop", serviceName)
+
+    private fun macStatus(): MacVpnStatus {
+        val result = commandRunner(macStatusCommand(), 5_000L, null)
+        val parsed = parseMacStatus(result.output, result.exitCode)
+        if (parsed != MacVpnStatus.UNKNOWN) return parsed
+        // Some macOS versions print nothing useful for a missing service; the list is authoritative.
+        val list = commandRunner(listOf("scutil", "--nc", "list"), 5_000L, null)
+        return parseMacServiceList(list.output) ?: MacVpnStatus.MISSING
     }
 
     internal fun resolveCaPem(profile: Ikev2Profile): String? {
@@ -489,20 +550,81 @@ class Ikev2Driver {
         return if (upOk) Result.success(Unit) else Result.failure(IllegalStateException("NetworkManager failed to bring up strongSwan IKEv2 connection"))
     }
 
+    /**
+     * Fingerprint of everything that ends up in the installed macOS profile.
+     * Stored next to the work dir so a later connect can tell "the profile for
+     * this exact server/credential is already installed" (just `scutil start`)
+     * apart from "a stale NarcicGetway-IKEv2 service exists" (must reinstall).
+     * Only a SHA-256 digest is stored, never the secret itself.
+     */
+    internal fun macProfileFingerprint(profile: Ikev2Profile): String {
+        val material = listOf(
+            profile.server.trim(),
+            profile.effectiveRemoteId.trim(),
+            profile.localId.trim(),
+            profile.effectiveAuth.name,
+            profile.username,
+            if (profile.effectiveAuth == Ikev2Auth.PSK) profile.plainPsk() else profile.plainPassword(),
+            resolveCaPem(profile).orEmpty(),
+        ).joinToString("\u0000")
+        return MessageDigest.getInstance("SHA-256")
+            .digest(material.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    private fun macDeterministicUuid(seed: String): String =
+        UUID.nameUUIDFromBytes(seed.toByteArray(Charsets.UTF_8)).toString().uppercase()
+
     internal fun buildMacProfileXml(profile: Ikev2Profile): String {
-        val remoteId = escXml(profile.effectiveRemoteId.ifBlank { profile.server })
-        val server = escXml(profile.server)
+        val fingerprint = macProfileFingerprint(profile)
+        val remoteIdRaw = profile.effectiveRemoteId.ifBlank { profile.server }.trim()
+        val remoteId = escXml(remoteIdRaw)
+        val server = escXml(profile.server.trim())
         val user = escXml(profile.username)
+        val localId = escXml(profile.localId.ifBlank { profile.username })
         val pass = escXml(profile.plainPassword())
         val psk = escXml(profile.plainPsk())
         val isPsk = profile.effectiveAuth == Ikev2Auth.PSK
-        val uuid1 = UUID.randomUUID().toString().uppercase()
-        val uuid2 = UUID.randomUUID().toString().uppercase()
+        val vpnUuid = macDeterministicUuid("narcic-ikev2-vpn:$fingerprint")
+        val profileUuid = macDeterministicUuid("narcic-ikev2-profile:$fingerprint")
         val authBlock = if (isPsk) {
-            "<key>AuthenticationMethod</key><string>SharedSecret</string>\n        <key>SharedSecret</key><string>$psk</string>"
+            "<key>AuthenticationMethod</key><string>SharedSecret</string>\n" +
+                "        <key>SharedSecret</key><string>$psk</string>"
         } else {
-            "<key>AuthenticationMethod</key><string>None</string>\n        <key>ExtendedAuthEnabled</key><integer>1</integer>\n        <key>AuthName</key><string>$user</string>\n        <key>AuthPassword</key><string>$pass</string>"
+            "<key>AuthenticationMethod</key><string>None</string>\n" +
+                "        <key>ExtendedAuthEnabled</key><integer>1</integer>\n" +
+                "        <key>AuthName</key><string>$user</string>\n" +
+                "        <key>AuthPassword</key><string>$pass</string>"
         }
+        val serverCertBlock = if (!isIpAddressLiteral(remoteIdRaw)) {
+            "\n        <key>ServerCertificateCommonName</key><string>$remoteId</string>"
+        } else {
+            ""
+        }
+
+        // Bundle the CA (e.g. Surfshark root) as a root-certificate payload so
+        // macOS can verify the IKE server instead of failing trust checks.
+        val caPayload = resolveCaPem(profile)?.let { pem ->
+            val certs = CertInspector.readCertificates(pem.toByteArray())
+            certs.mapIndexed { index, cert ->
+                val caUuid = macDeterministicUuid("narcic-ikev2-ca:$fingerprint:$index")
+                val derBase64 = Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(cert.encoded)
+                """
+    <dict>
+      <key>PayloadCertificateFileName</key><string>narcic-ikev2-ca-$index.cer</string>
+      <key>PayloadContent</key>
+      <data>
+$derBase64
+      </data>
+      <key>PayloadDescription</key><string>Narcic Getway IKEv2 CA</string>
+      <key>PayloadDisplayName</key><string>Narcic Getway IKEv2 CA</string>
+      <key>PayloadIdentifier</key><string>dev.valid7996.narcicgeteway.ikev2.ca.$index</string>
+      <key>PayloadType</key><string>com.apple.security.root</string>
+      <key>PayloadUUID</key><string>$caUuid</string>
+      <key>PayloadVersion</key><integer>1</integer>
+    </dict>""".trimIndent()
+            }.joinToString("\n")
+        }.orEmpty()
 
         return """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -510,37 +632,175 @@ class Ikev2Driver {
 <dict>
   <key>PayloadContent</key>
   <array>
+$caPayload
     <dict>
       <key>IKEv2</key>
       <dict>
         <key>RemoteAddress</key><string>$server</string>
         <key>RemoteIdentifier</key><string>$remoteId</string>
-        <key>LocalIdentifier</key><string>$user</string>
-        $authBlock
+        <key>LocalIdentifier</key><string>$localId</string>
+        $authBlock$serverCertBlock
+        <key>DeadPeerDetectionRate</key><string>Medium</string>
+        <key>DisableMOBIKE</key><integer>0</integer>
+        <key>DisableRedirect</key><integer>0</integer>
+        <key>EnableCertificateRevocationCheck</key><integer>1</integer>
+        <key>EnablePFS</key><integer>1</integer>
+        <key>UseConfigurationAttributeInternalIPSubnet</key><integer>0</integer>
       </dict>
       <key>PayloadDescription</key><string>Narcic Getway IKEv2</string>
-      <key>PayloadDisplayName</key><string>$WIN_CONN_NAME</string>
+      <key>PayloadDisplayName</key><string>$MAC_CONN_NAME</string>
       <key>PayloadIdentifier</key><string>dev.valid7996.narcicgeteway.ikev2</string>
       <key>PayloadType</key><string>com.apple.vpn.managed</string>
-      <key>PayloadUUID</key><string>$uuid1</string>
+      <key>PayloadUUID</key><string>$vpnUuid</string>
       <key>PayloadVersion</key><integer>1</integer>
-      <key>UserDefinedName</key><string>$WIN_CONN_NAME</string>
+      <key>UserDefinedName</key><string>$MAC_CONN_NAME</string>
       <key>VPNType</key><string>IKEv2</string>
     </dict>
   </array>
+  <key>PayloadDescription</key><string>Narcic Getway IKEv2 VPN</string>
   <key>PayloadDisplayName</key><string>Narcic Getway IKEv2</string>
   <key>PayloadIdentifier</key><string>dev.valid7996.narcicgeteway.profile</string>
+  <key>PayloadRemovalDisallowed</key><false/>
   <key>PayloadType</key><string>Configuration</string>
-  <key>PayloadUUID</key><string>$uuid2</string>
+  <key>PayloadUUID</key><string>$profileUuid</string>
   <key>PayloadVersion</key><integer>1</integer>
 </dict>
 </plist>"""
     }
 
-    private fun connectMacos(profile: Ikev2Profile, workDir: File): Result<Unit> {
-        val file = File(workDir, "narcic-ikev2.mobileconfig").apply { writeText(buildMacProfileXml(profile)) }
-        runCmd(listOf("open", file.absolutePath))
-        return Result.failure(IllegalStateException("Opened macOS configuration profile (${file.name}). Please install it in System Settings -> Privacy & Security -> Profiles, then connect."))
+    private fun macFingerprintFile(workDir: File): File = File(workDir, "mac-profile.fingerprint")
+    private fun macPendingFingerprintFile(workDir: File): File = File(workDir, "mac-profile.pending")
+    private fun macProfileFile(workDir: File): File = File(workDir, "narcic-ikev2.mobileconfig")
+
+    /**
+     * macOS IKEv2 flow:
+     * 1. If the installed service matches this profile's fingerprint, start it
+     *    with `scutil --nc start` and wait until status is Connected.
+     * 2. Otherwise write a private .mobileconfig, open it for the user to
+     *    install (macOS has no silent install for user profiles), then poll
+     *    for the service to appear and start it automatically.
+     * Success is only reported once scutil reports Connected; routes/DNS are
+     * owned by the OS VPN service and are torn down by `scutil --nc stop`.
+     */
+    internal fun connectMacos(
+        profile: Ikev2Profile,
+        workDir: File,
+        installWaitMs: Long = 90_000L,
+        connectWaitMs: Long = 45_000L,
+    ): Result<Unit> {
+        if (profile.server.isBlank()) {
+            return Result.failure(IllegalStateException("IKEv2 server is empty"))
+        }
+        trafficTracker.captureBaseline()
+        workDir.mkdirs()
+        val fingerprint = macProfileFingerprint(profile)
+        val installedFingerprint = runCatching { macFingerprintFile(workDir).readText().trim() }.getOrNull()
+        val pendingFingerprint = runCatching { macPendingFingerprintFile(workDir).readText().trim() }.getOrNull()
+        val status = macStatus()
+
+        if (status != MacVpnStatus.MISSING &&
+            (installedFingerprint == fingerprint || pendingFingerprint == fingerprint)
+        ) {
+            macFingerprintFile(workDir).writeText(fingerprint)
+            runCatching { macPendingFingerprintFile(workDir).delete() }
+            if (status == MacVpnStatus.CONNECTED) return Result.success(Unit)
+            return startMacServiceAndWait(workDir, connectWaitMs)
+        }
+        if (status == MacVpnStatus.CONNECTED || status == MacVpnStatus.CONNECTING) {
+            // A different (stale) profile is up; stop it before replacing it.
+            commandRunner(macStopCommand(), 10_000L, null)
+            waitForMacStatus(setOf(MacVpnStatus.DISCONNECTED, MacVpnStatus.MISSING), 15_000L)
+        }
+
+        macPendingFingerprintFile(workDir).writeText(fingerprint)
+        val profileFile = writePrivateFile(macProfileFile(workDir), buildMacProfileXml(profile))
+        LogBus.append("I/$logTag opening macOS IKEv2 profile for install ($MAC_CONN_NAME)")
+        val opened = commandRunner(listOf("open", profileFile.absolutePath), 10_000L, null)
+        if (!opened.succeeded) {
+            return Result.failure(
+                IllegalStateException(
+                    "Could not open the macOS IKEv2 profile (${opened.firstUsefulLine()}). " +
+                        "Install ${profileFile.absolutePath} manually in System Settings, then connect again.",
+                ),
+            )
+        }
+
+        // Wait for the user to approve the profile in System Settings.
+        val deadline = System.currentTimeMillis() + installWaitMs
+        while (System.currentTimeMillis() < deadline) {
+            if (macStatus() != MacVpnStatus.MISSING) {
+                macFingerprintFile(workDir).writeText(fingerprint)
+                runCatching { macPendingFingerprintFile(workDir).delete() }
+                return startMacServiceAndWait(workDir, connectWaitMs)
+            }
+            sleeper(1_000L)
+        }
+        return Result.failure(
+            IllegalStateException(
+                "macOS IKEv2 profile was opened but not installed yet. Install \"$MAC_CONN_NAME\" in " +
+                    "System Settings > General > VPN & Device Management (or Privacy & Security > Profiles), " +
+                    "then press Connect again — it will start automatically with scutil.",
+            ),
+        )
+    }
+
+    private fun startMacServiceAndWait(workDir: File, connectWaitMs: Long): Result<Unit> {
+        val started = commandRunner(macStartCommand(), 15_000L, null)
+        if (!started.succeeded && macStatus() == MacVpnStatus.MISSING) {
+            return Result.failure(
+                IllegalStateException(
+                    "macOS VPN service \"$MAC_CONN_NAME\" is not installed (${started.firstUsefulLine()}). " +
+                        "Install the opened profile in System Settings, then connect again.",
+                ),
+            )
+        }
+        return when (val finalStatus = waitForMacStatus(setOf(MacVpnStatus.CONNECTED), connectWaitMs)) {
+            MacVpnStatus.CONNECTED -> {
+                // The installed profile now holds the credential; drop our copy.
+                runCatching { macProfileFile(workDir).delete() }
+                LogBus.append("I/$logTag macOS IKEv2 connected via scutil")
+                Result.success(Unit)
+            }
+            else -> {
+                commandRunner(macStopCommand(), 10_000L, null)
+                Result.failure(
+                    IllegalStateException(
+                        "macOS IKEv2 did not reach Connected state (last status: $finalStatus). " +
+                            "Check the server address, Remote ID, username/password and CA certificate, " +
+                            "or try the same server over OpenVPN.",
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun waitForMacStatus(wanted: Set<MacVpnStatus>, timeoutMs: Long): MacVpnStatus {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var last = macStatus()
+        while (last !in wanted && System.currentTimeMillis() < deadline) {
+            if (last == MacVpnStatus.DISCONNECTED && MacVpnStatus.CONNECTED in wanted) {
+                // Give the service a moment to move Disconnected -> Connecting;
+                // if it stays Disconnected the start was rejected.
+                sleeper(1_000L)
+                val again = macStatus()
+                if (again == MacVpnStatus.DISCONNECTED) return again
+                last = again
+                continue
+            }
+            sleeper(500L)
+            last = macStatus()
+        }
+        return last
+    }
+
+    internal fun disconnectMacos(workDir: File): Boolean {
+        val stopped = commandRunner(macStopCommand(), 10_000L, null).succeeded
+        waitForMacStatus(setOf(MacVpnStatus.DISCONNECTED, MacVpnStatus.MISSING), 15_000L)
+        // OS service removes its routes/DNS on stop; flush resolver cache so
+        // stale tunnel DNS answers do not linger.
+        commandRunner(listOf("dscacheutil", "-flushcache"), 5_000L, null)
+        runCatching { macProfileFile(workDir).delete() }
+        return stopped || macStatus() != MacVpnStatus.CONNECTED
     }
 
     private fun escXml(s: String): String = s

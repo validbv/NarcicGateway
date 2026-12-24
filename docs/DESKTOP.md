@@ -27,3 +27,22 @@ name and its first line of output, never its arguments.
 ## Still the same
 WhiteDNS is Android only on desktop; the choice of VPN (TUN) mode falling back to the system proxy when TUN cannot
 start is unchanged, but it is now written to the log.
+
+## IKEv2 / SSTP / SoftEther on desktop
+
+* **IKEv2 on macOS** generates a private `.mobileconfig` (EAP-MSCHAPv2 or PSK, bundled CA payload when the
+  profile has one) and opens it for install — macOS has no silent install for user profiles. The app then
+  polls for the `NarcicGetway-IKEv2` service, starts it with `scutil --nc start`, and only reports
+  "connected" once `scutil --nc status` says Connected. Later connects reuse the installed profile when it
+  still matches the selected server/credential; disconnect is `scutil --nc stop` plus a DNS cache flush.
+* **SSTP on macOS is experimental.** macOS has no native SSTP client, so the app drives an installed
+  `sstpc` + `pppd` pair as root (`brew install sstp-client`). The password is never in process arguments:
+  it lives in a private (0600) pppd options file that the root wrapper deletes on exit. Certificate
+  verification is mandatory in this mode — trust-all profiles are refused with a message pointing at
+  IKEv2 or OpenVPN on TCP 443 to the same server. The wrapper snapshots/restores the primary DNS service
+  and removes any stale ppp default route on cleanup. Linux uses the same sstpc+pppd path via `pkexec`.
+* **SoftEther native is optional and Windows/Linux only.** Direct `softether://` profiles drive an
+  installed SoftEther VPN Client service through `vpncmd` (virtual adapter `NARCIC`, temporary account
+  deleted on disconnect, password fed on stdin). Nothing is bundled or installed silently; a missing
+  client is a clear error. macOS cannot host the TAP adapter (utun is L3-only), so there the same server
+  is reached through its OpenVPN function (VPN Gate profiles already do this) or L2TP/IPsec.

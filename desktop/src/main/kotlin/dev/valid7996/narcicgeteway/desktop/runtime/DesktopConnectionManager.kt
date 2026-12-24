@@ -11,6 +11,7 @@ import dev.valid7996.narcicgeteway.desktop.engines.NarcissusDriver
 import dev.valid7996.narcicgeteway.desktop.engines.PsiphonDriver
 import dev.valid7996.narcicgeteway.desktop.engines.SingBoxDriver
 import dev.valid7996.narcicgeteway.desktop.engines.SniSpoofDriver
+import dev.valid7996.narcicgeteway.desktop.engines.SoftEtherNativeDriver
 import dev.valid7996.narcicgeteway.desktop.engines.SstpDriver
 import dev.valid7996.narcicgeteway.desktop.engines.TorDriver
 import dev.valid7996.narcicgeteway.desktop.engines.XrayDriver
@@ -54,6 +55,8 @@ class DesktopConnectionManager(
         dev.valid7996.narcicgeteway.desktop.engines.WarpDriver(),
     private val goleNargesDriver: dev.valid7996.narcicgeteway.desktop.engines.GoleNargesDriver =
         dev.valid7996.narcicgeteway.desktop.engines.GoleNargesDriver(),
+    private val urnetworkDriver: dev.valid7996.narcicgeteway.desktop.engines.UrnetworkDriver =
+        dev.valid7996.narcicgeteway.desktop.engines.UrnetworkDriver(),
 ) {
     private val busy = AtomicBoolean(false)
 
@@ -62,6 +65,7 @@ class DesktopConnectionManager(
     private val singBoxDriver = SingBoxDriver()
     private val ikev2Driver = Ikev2Driver()
     private val sstpDriver = SstpDriver()
+    private val softEtherNativeDriver = SoftEtherNativeDriver()
     private val torDriver = TorDriver()
     private val psiphonDriver = PsiphonDriver()
     private val dnsTunnelDriver = DnsTunnelDriver()
@@ -79,6 +83,7 @@ class DesktopConnectionManager(
     private var monitorJob: Job? = null
     private var activeHttpPort: Int? = null
     private var isSystemTunnelEngine: Boolean = false
+    @Volatile private var perAppTunActive: Boolean = false
 
     init {
         torDriver.wireRuntime(settingsRepository)
@@ -87,7 +92,8 @@ class DesktopConnectionManager(
     fun isDeviceVpnActive(): Boolean {
         val state = VpnManager.status.value.state
         if (!state.isActive) return false
-        return tunController.isRunning || ikev2Driver.isConnected() || sstpDriver.isConnected()
+        return tunController.isAlive() || ikev2Driver.isConnected() || sstpDriver.isConnected() ||
+            softEtherNativeDriver.isConnected()
     }
 
     fun toggleConnection() {
@@ -114,6 +120,16 @@ class DesktopConnectionManager(
                 if (plan is DesktopPlanner.Plan.NeedsNarcissusAuth) {
                     VpnManager.onDisconnected()
                     dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.requestAuth(
+                        profileId = plan.profileId,
+                        serverName = plan.remark,
+                        autoConnectAfterAuth = true,
+                        reason = plan.reason,
+                    )
+                    return@launch
+                }
+                if (plan is DesktopPlanner.Plan.NeedsUrnetworkAuth) {
+                    VpnManager.onDisconnected()
+                    dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.requestAuth(
                         profileId = plan.profileId,
                         serverName = plan.remark,
                         autoConnectAfterAuth = true,
@@ -149,6 +165,13 @@ class DesktopConnectionManager(
                 }
 
                 val settings = settingsRepository.settings.value
+                // Clear a stale loopback system proxy before the engine starts: a DNS engine
+                // scans resolvers for minutes, and traffic must not keep flowing into a dead
+                // proxy (or an old tunnel) while it does. The proxy is re-applied, verified,
+                // only once the new engine and its bridge are actually accepting.
+                if (settings.runMode != RunMode.ProxyOnly) {
+                    SystemProxyController.clearIfLocalProxyActive()
+                }
                 val startResult = executePlan(plan, settings)
                 if (startResult.isFailure) {
                     val msg = startResult.exceptionOrNull()?.message ?: "Connection failed"
@@ -164,6 +187,26 @@ class DesktopConnectionManager(
                 activeHttpPort = endpointInfo.httpPort
                 isSystemTunnelEngine = endpointInfo.systemTunnel
 
+                // Per-app routing only exists on the sing-box TUN. Fail closed
+                // instead of silently proxying every app through a mode the
+                // user did not pick for it (system proxy, proxy-only, or an
+                // OS tunnel such as IKEv2/SSTP that has no SOCKS port).
+                if (settings.perAppProxyEnabled && (endpointInfo.systemTunnel || settings.runMode != RunMode.Vpn)) {
+                    val err = trRuntime(
+                        "Per-app routing works only in VPN (TUN) mode. Switch the run mode to VPN or turn per-app off.",
+                        "تفکیک برنامه‌ها فقط در حالت VPN (TUN) کار می‌کند. حالت اجرا را روی VPN بگذارید یا تفکیک برنامه‌ها را خاموش کنید.",
+                        "يعمل التوجيه لكل تطبيق في وضع VPN (TUN) فقط. بدّل وضع التشغيل إلى VPN أو أوقف التوجيه لكل تطبيق.",
+                        "El enrutamiento por app solo funciona en modo VPN (TUN). Cambia el modo a VPN o desactívalo.",
+                        "Маршрутизация по приложениям работает только в режиме VPN (TUN). Переключите режим на VPN или отключите её.",
+                        "按应用分流仅在 VPN (TUN) 模式下可用。请将运行模式切换为 VPN，或关闭按应用分流。",
+                    )
+                    LogBus.append("E/DesktopVpn per-app refused outside TUN mode")
+                    stopAllDriversAndRouting()
+                    VpnManager.onError(err)
+                    onToast(err)
+                    return@launch
+                }
+
                 // Apply System Proxy or TUN when not a built-in OS tunnel (IKEv2/SSTP)
                 if (endpointInfo.systemTunnel) {
                     SystemProxyController.clearIfLocalProxyActive()
@@ -172,15 +215,35 @@ class DesktopConnectionManager(
                     when (mode) {
                         RunMode.Vpn -> {
                             SystemProxyController.clearIfLocalProxyActive()
-                            val bypassIps = ServerEndpointExtractor.resolveBypassIpv4s(endpointInfo.bypassHosts)
-                            val tunEngine = if (settings.useZepTun) DesktopTunEngine.ZEPTUN else DesktopTunEngine.HEV
-                            val tunRes = tunController.start(
-                                socksPort = endpointInfo.socksPort,
-                                engine = tunEngine,
-                                mtu = settings.vpnMtu,
-                                bypassIpv4s = bypassIps,
-                                allowLan = settings.proxySharing,
-                            )
+                            // Resolver routes bypass the TUN: a DNS engine's own queries must
+                            // reach its resolvers directly, never loop back through the tunnel.
+                            val bypassIps = (
+                                ServerEndpointExtractor.resolveBypassIpv4s(endpointInfo.bypassHosts) +
+                                    endpointInfo.bypassRoutes
+                                ).distinct()
+                            val tunRes = if (settings.perAppProxyEnabled) {
+                                tunController.startPerApp(
+                                    socksPort = endpointInfo.socksPort,
+                                    mtu = endpointInfo.tunMtu ?: settings.vpnMtu,
+                                    bypassIpv4s = bypassIps,
+                                    bypassMode = settings.perAppBypassMode,
+                                    selections = settings.perAppPackages,
+                                    enableIpv6 = settings.enableIpv6,
+                                    stack = settings.singBoxTunStack.value,
+                                    strictRoute = settings.singBoxStrictRoute,
+                                    endpointIndependentNat = settings.singBoxEndpointIndependentNat,
+                                )
+                            } else {
+                                val tunEngine = if (settings.useZepTun) DesktopTunEngine.ZEPTUN else DesktopTunEngine.HEV
+                                tunController.start(
+                                    socksPort = endpointInfo.socksPort,
+                                    engine = tunEngine,
+                                    mtu = endpointInfo.tunMtu ?: settings.vpnMtu,
+                                    bypassIpv4s = bypassIps,
+                                    allowLan = settings.proxySharing,
+                                    dnsServers = tunDnsServers(settings, bypassIps),
+                                )
+                            }
                             if (tunRes.isFailure) {
                                 val err = tunRes.exceptionOrNull()?.message ?: "TUN startup failed"
                                 LogBus.append("E/DesktopVpn TUN failed: $err")
@@ -189,12 +252,36 @@ class DesktopConnectionManager(
                                 onToast(err)
                                 return@launch
                             }
-                            val http = endpointInfo.httpPort ?: endpointInfo.socksPort
-                            SystemProxyController.enable(httpPort = http, socksPort = endpointInfo.socksPort)
+                            perAppTunActive = settings.perAppProxyEnabled
+                            if (!settings.perAppProxyEnabled) {
+                                // With per-app on, a system proxy would send
+                                // every app into the tunnel and undo the split.
+                                val http = endpointInfo.httpPort ?: endpointInfo.socksPort
+                                if (!SystemProxyController.enable(httpPort = http, socksPort = endpointInfo.socksPort)) {
+                                    LogBus.append("W/DesktopVpn system proxy could not be applied; TUN routing still covers traffic")
+                                }
+                            }
                         }
                         RunMode.SystemProxy -> {
                             val http = endpointInfo.httpPort ?: endpointInfo.socksPort
-                            SystemProxyController.enable(httpPort = http, socksPort = endpointInfo.socksPort)
+                            // Safe start: only claim "connected" once the bridge accepts and the
+                            // OS proxy really points at it. Otherwise apps would silently go
+                            // direct while the UI says connected.
+                            val bridgeReady = portAccepts(http) && portAccepts(endpointInfo.socksPort)
+                            val applied = bridgeReady &&
+                                SystemProxyController.enable(httpPort = http, socksPort = endpointInfo.socksPort)
+                            if (!applied) {
+                                val err = if (!bridgeReady) {
+                                    "Local proxy bridge did not open its ports"
+                                } else {
+                                    "System proxy could not be applied"
+                                }
+                                LogBus.append("E/DesktopVpn $err")
+                                stopAllDriversAndRouting()
+                                VpnManager.onError(err)
+                                onToast(err)
+                                return@launch
+                            }
                         }
                         RunMode.ProxyOnly -> {
                             SystemProxyController.clearIfLocalProxyActive()
@@ -266,8 +353,17 @@ class DesktopConnectionManager(
         val socksPort: Int?,
         val httpPort: Int?,
         val bypassHosts: Set<String> = emptySet(),
+        /** Ready-made TUN bypass routes (IPv4 literals / CIDRs), e.g. a DNS engine's resolvers. */
+        val bypassRoutes: List<String> = emptyList(),
+        /** TUN MTU override; DNS tunnels run at 1280, as on Android. */
+        val tunMtu: Int? = null,
         val systemTunnel: Boolean = false,
     )
+
+    private fun portAccepts(port: Int): Boolean = runCatching {
+        java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 800) }
+        true
+    }.getOrDefault(false)
 
     private fun executePlan(plan: DesktopPlanner.Plan, settings: AppSettings): Result<EndpointResult> {
         return when (plan) {
@@ -282,6 +378,19 @@ class DesktopConnectionManager(
                         "Crea e inicia sesión en un perfil de Firefox VPN primero",
                         "Сначала создайте профиль Firefox VPN и войдите",
                         "请先创建并登录 Firefox VPN 配置文件",
+                    ),
+                ),
+            )
+
+            is DesktopPlanner.Plan.NeedsUrnetworkAuth -> Result.failure(
+                IllegalStateException(
+                    trRuntime(
+                        "Create a URnetwork account first",
+                        "اول حساب URnetwork را بسازید",
+                        "أنشئ حساب URnetwork أولاً",
+                        "Crea una cuenta URnetwork primero",
+                        "Сначала создайте аккаунт URnetwork",
+                        "请先创建 URnetwork 账户",
                     ),
                 ),
             )
@@ -376,6 +485,13 @@ class DesktopConnectionManager(
                 }
             }
 
+            is DesktopPlanner.Plan.SoftEtherNative -> {
+                VpnManager.setActiveKind(VpnManager.KIND_SOFTETHER)
+                softEtherNativeDriver.connect(plan.profile).map {
+                    EndpointResult(remark = plan.remark, socksPort = null, httpPort = null, systemTunnel = true)
+                }
+            }
+
             is DesktopPlanner.Plan.Tor -> {
                 VpnManager.setActiveKind(VpnManager.KIND_TOR)
                 val backendPort = PortAllocator.allocateTcp()
@@ -419,15 +535,41 @@ class DesktopConnectionManager(
                 VpnManager.setActiveKind(VpnManager.KIND_DNS_TUNNEL)
                 val backendPort = PortAllocator.allocateTcp()
                 dnsTunnelDriver.startDnsTunnel(plan.profile, backendPort).flatMap { socks ->
-                    wrapWithHttpAndStatsBridge(plan.remark, socks, plan.socksPort, settings)
+                    wrapWithHttpAndStatsBridge(
+                        plan.remark, socks, plan.socksPort, settings,
+                        bypassRoutes = dev.valid7996.narcicgeteway.desktop.engines.DnsTunnelDriver
+                            .bypassRoutes(
+                                plan.profile.resolvers.split(',', '\n').map { it.trim() }
+                                    .filter { it.isNotEmpty() }
+                                    .ifEmpty { listOf("8.8.8.8") },
+                                emptyList(),
+                            ),
+                        tunMtu = DNS_TUN_MTU,
+                    )
                 }
             }
 
             is DesktopPlanner.Plan.MasterDns -> {
                 VpnManager.setActiveKind(VpnManager.KIND_MASTERDNS)
                 val backendPort = PortAllocator.allocateTcp()
-                dnsTunnelDriver.startMasterDns(plan.profile, backendPort).flatMap { socks ->
-                    wrapWithHttpAndStatsBridge(plan.remark, socks, plan.socksPort, settings)
+                dnsTunnelDriver.startMasterDns(plan.profile, settings, backendPort).flatMap { started ->
+                    wrapWithHttpAndStatsBridge(
+                        plan.remark, started.socksPort, plan.socksPort, settings,
+                        bypassRoutes = started.bypassRoutes,
+                        tunMtu = DNS_TUN_MTU,
+                    )
+                }
+            }
+
+            is DesktopPlanner.Plan.WhiteDns -> {
+                VpnManager.setActiveKind(VpnManager.KIND_WHITEDNS)
+                val backendPort = PortAllocator.allocateTcp()
+                dnsTunnelDriver.startWhiteDns(plan.profile, settings, backendPort).flatMap { started ->
+                    wrapWithHttpAndStatsBridge(
+                        plan.remark, started.socksPort, plan.socksPort, settings,
+                        bypassRoutes = started.bypassRoutes,
+                        tunMtu = DNS_TUN_MTU,
+                    )
                 }
             }
 
@@ -452,6 +594,23 @@ class DesktopConnectionManager(
                         preferredFrontPort = plan.socksPort,
                         settings = settings,
                         bypassHosts = narcissusDriver.currentBypassHosts(plan.profile),
+                    )
+                }
+            }
+
+            is DesktopPlanner.Plan.Urnetwork -> {
+                VpnManager.setActiveKind(VpnManager.KIND_URNW)
+                val backendPort = PortAllocator.allocateTcp()
+                urnetworkDriver.start(
+                    profile = plan.profile,
+                    preferredSocksPort = backendPort,
+                    tunMode = settings.runMode == RunMode.Vpn,
+                ).flatMap { socks ->
+                    wrapWithHttpAndStatsBridge(
+                        remark = plan.remark,
+                        backendSocksPort = socks,
+                        preferredFrontPort = plan.socksPort,
+                        settings = settings,
                     )
                 }
             }
@@ -681,6 +840,8 @@ class DesktopConnectionManager(
         preferredFrontPort: Int,
         settings: AppSettings,
         bypassHosts: Set<String> = emptySet(),
+        bypassRoutes: List<String> = emptyList(),
+        tunMtu: Int? = null,
     ): Result<EndpointResult> {
         val bridgeConfig = buildJsonObject {
             putJsonObject("log") { put("loglevel", "warning") }
@@ -721,6 +882,8 @@ class DesktopConnectionManager(
                 socksPort = prepared.socksPort,
                 httpPort = prepared.httpPort,
                 bypassHosts = bypassHosts,
+                bypassRoutes = bypassRoutes,
+                tunMtu = tunMtu,
             )
         }
     }
@@ -748,6 +911,7 @@ class DesktopConnectionManager(
                     singBoxDriver.isAlive() -> singBoxDriver.queryTrafficTotals()
                     kind == VpnManager.KIND_IKEV2 -> ikev2Driver.queryTrafficTotals()
                     kind == VpnManager.KIND_SSTP -> sstpDriver.queryTrafficTotals()
+                    kind == VpnManager.KIND_SOFTETHER -> softEtherNativeDriver.queryTrafficTotals()
                     else -> null
                 }
                 val totalDown = totals?.first ?: prevDown
@@ -764,12 +928,18 @@ class DesktopConnectionManager(
                 val died = when (kind) {
                     VpnManager.KIND_XRAY, VpnManager.KIND_MHRV, VpnManager.KIND_PROTON, VpnManager.KIND_ARGO -> !xrayDriver.isAlive()
                     VpnManager.KIND_SNISPOOF -> !xrayDriver.isAlive() || !sniSpoofDriver.isAlive()
-                    VpnManager.KIND_SINGBOX, VpnManager.KIND_OPENCONNECT, VpnManager.KIND_SOFTETHER -> !singBoxDriver.isAlive()
+                    VpnManager.KIND_SINGBOX, VpnManager.KIND_OPENCONNECT ->
+                        !singBoxDriver.isAlive()
+                    VpnManager.KIND_SOFTETHER ->
+                        !singBoxDriver.isAlive() && !softEtherNativeDriver.isConnected()
                     VpnManager.KIND_PSIPHON -> !psiphonDriver.isAlive()
                     VpnManager.KIND_NARCISSUS -> !narcissusDriver.isAlive() || !bridgeXrayDriver.isAlive()
+                    VpnManager.KIND_URNW -> !urnetworkDriver.isAlive() || !bridgeXrayDriver.isAlive()
                     VpnManager.KIND_GEPH -> !gephDriver.isAlive() || !bridgeXrayDriver.isAlive()
                     VpnManager.KIND_WARP -> !warpDriver.isAlive() || !bridgeXrayDriver.isAlive()
                     VpnManager.KIND_GOLE_NARGES -> !goleNargesDriver.isAlive()
+                    VpnManager.KIND_DNS_TUNNEL, VpnManager.KIND_MASTERDNS, VpnManager.KIND_WHITEDNS ->
+                        !dnsTunnelDriver.isAlive() || !bridgeXrayDriver.isAlive()
                     VpnManager.KIND_IKEV2 -> {
                         systemMissCount = if (ikev2Driver.isConnected()) 0 else systemMissCount + 1
                         systemMissCount >= 2
@@ -779,6 +949,12 @@ class DesktopConnectionManager(
                         systemMissCount >= 2
                     }
                     else -> false
+                }
+                if (perAppTunActive && !tunController.isAlive()) {
+                    LogBus.append("E/DesktopVpn per-app TUN (sing-box) exited unexpectedly")
+                    stopAllDriversAndRouting()
+                    VpnManager.onError("Per-app TUN terminated unexpectedly")
+                    break
                 }
                 if (died) {
                     LogBus.append("E/DesktopVpn engine process exited unexpectedly")
@@ -803,6 +979,7 @@ class DesktopConnectionManager(
 
         runCatching { ikev2Driver.disconnect() }
         runCatching { sstpDriver.disconnect() }
+        runCatching { softEtherNativeDriver.disconnect() }
         runCatching { bridgeXrayDriver.stop() }
         runCatching { xrayDriver.stop() }
         runCatching { singBoxDriver.stop() }
@@ -812,6 +989,7 @@ class DesktopConnectionManager(
         runCatching { aetherDriver.stop() }
         runCatching { narcissusDriver.stopTunnel() }
         runCatching { gephDriver.stopTunnel() }
+        runCatching { urnetworkDriver.stop() }
         runCatching { warpDriver.stop() }
         runCatching { goleNargesDriver.stop() }
         runCatching { sniSpoofDriver.stop() }
@@ -830,5 +1008,26 @@ class DesktopConnectionManager(
 
         activeHttpPort = null
         isSystemTunnelEngine = false
+        perAppTunActive = false
+    }
+
+    companion object {
+        /** DNS tunnels run the TUN at 1280, as on Android. */
+        const val DNS_TUN_MTU = 1280
+
+        /**
+         * DNS servers for the TUN interface. They must not be among the bypass routes: if the TUN's
+         * own DNS server bypassed the TUN, system DNS would go direct (a leak) instead of through
+         * the tunnel. A DNS engine's accepted resolvers often include 8.8.8.8 / 1.1.1.1.
+         */
+        internal fun tunDnsServers(settings: AppSettings, bypassRoutes: List<String>): List<String> {
+            val bypassIps = bypassRoutes.map { it.substringBefore('/') }.toSet()
+            val candidates = buildList {
+                settings.vpnDns.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
+                addAll(listOf("8.8.8.8", "1.1.1.1", "9.9.9.9", "8.8.4.4", "1.0.0.1", "149.112.112.112"))
+            }
+            return candidates.filter { it !in bypassIps }.distinct().take(2)
+                .ifEmpty { listOf("9.9.9.9") }
+        }
     }
 }

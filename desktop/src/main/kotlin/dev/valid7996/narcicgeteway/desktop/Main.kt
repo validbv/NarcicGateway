@@ -204,6 +204,7 @@ fun main(args: Array<String>) {
                         dev.valid7996.narcicgeteway.domain.windscribe.LocalWindscribeActions provides container.windscribeActions,
                         dev.valid7996.narcicgeteway.domain.geph.LocalGephActions provides container.gephActions,
                         dev.valid7996.narcicgeteway.domain.warp.LocalWarpActions provides container.warpActions,
+                        dev.valid7996.narcicgeteway.ui.servers.LocalUrnetworkActions provides container.urnetworkActions,
                     ) {
                         Box(Modifier.fillMaxSize()) {
                             MainScaffold(

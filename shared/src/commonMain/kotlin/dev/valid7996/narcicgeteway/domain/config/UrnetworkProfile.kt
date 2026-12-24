@@ -7,7 +7,7 @@ import kotlinx.serialization.json.putJsonObject
 
 /**
  * Built-in URnetwork profile: one URnetwork account (30 GB a day, free) carried by the
- * bundled `liburnetwork.so` core daemon. One profile per chosen exit location; the
+ * bundled URnetwork core daemon (`liburnetwork.so` on Android, `urnetwork[.exe]` on desktop). One profile per chosen exit location; the
  * account itself lives in the app, not in the profile.
  */
 @Serializable

@@ -42,6 +42,13 @@ class DesktopPlatform(
     override val supportsTun: Boolean = true
     override val choosesTunEngine: Boolean = true
 
+    // Per-app routing runs on the sing-box TUN (process_name/process_path);
+    // it applies in VPN/TUN mode only, never to system-proxy mode.
+    override val supportsPerAppProxy: Boolean = true
+
+    override fun installedApps(): List<dev.valid7996.narcicgeteway.ui.platform.InstalledApp> =
+        dev.valid7996.narcicgeteway.desktop.sys.DesktopInstalledApps.list()
+
     // GPU acceleration avoids sluggish CPU Skia rendering on Windows/macOS/Linux
     override val automaticRendering: AutomaticRendering = AutomaticRendering.Gpu
 

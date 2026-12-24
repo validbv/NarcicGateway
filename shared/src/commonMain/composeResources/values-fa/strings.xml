@@ -374,8 +374,12 @@
     <string name="per_app_import_ok">%1$d برنامه وارد شد</string>
     <string name="per_app_import_failed">کلیپ‌بورد فهرست برنامه ندارد</string>
     <string name="per_app_export_ok">فهرست برنامه‌ها در کلیپ‌بورد کپی شد</string>
-    <string name="per_app_unsupported">مسیریابی جداگانه برای هر برنامه یک قابلیت اندروید است. روی دسکتاپ تونل کل سیستم را می‌برد، پس فهرستی برای انتخاب وجود ندارد.</string>
+    <string name="per_app_unsupported">تفکیک برنامه‌ها روی این پلتفرم در دسترس نیست.</string>
     <string name="per_app_reconnect_hint">برای اعمال تغییرات دوباره وصل شوید.</string>
+    <string name="per_app_tun_only">دسکتاپ: تفکیک برنامه‌ها روی TUN سینگ‌باکس اجرا می‌شود و فقط در حالت VPN (TUN) اعمال می‌شود. در حالت پروکسی سیستمی یا فقط‌پروکسی، تا وقتی تفکیک برنامه‌ها روشن است اتصال رد می‌شود تا هیچ برنامه‌ای اشتباهی وارد تونل نشود.</string>
+    <string name="per_app_manual_hint">نام پردازش یا مسیر فایل اجرایی را اضافه کنید (مثل chrome.exe)</string>
+    <string name="per_app_add">افزودن</string>
+    <string name="per_app_empty_selection">هنوز برنامه‌ای انتخاب نشده — دست‌کم یک برنامه انتخاب کنید یا تفکیک برنامه‌ها را خاموش کنید.</string>
 
     <string name="assets_title">فایل‌های داده</string>
     <string name="assets_subtitle">فایل‌های geoip.dat و geosite.dat برای مسیریابی</string>

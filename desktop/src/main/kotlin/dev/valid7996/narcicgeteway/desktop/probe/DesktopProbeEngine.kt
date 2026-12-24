@@ -185,15 +185,37 @@ object DesktopProbeEngine {
 
     suspend fun runDnsEngineDelayProbe(
         profile: VpnProfile,
+        settings: AppSettings,
         measure: suspend (Int) -> Long,
     ): Long? {
+        // While a DNS tunnel is connected (TUN up), a second engine's resolver traffic would
+        // loop through it; the caller falls back to a resolver query, as on Android.
+        val activeKind = VpnManager.activeKind.value
+        if (VpnManager.status.value.state.isActive &&
+            activeKind in setOf(VpnManager.KIND_DNS_TUNNEL, VpnManager.KIND_MASTERDNS, VpnManager.KIND_WHITEDNS)
+        ) {
+            return null
+        }
         val driver = DnsTunnelDriver()
-        val portRes = when {
-            profile.masterDnsSettings() != null -> driver.startMasterDns(profile.masterDnsSettings()!!, PortAllocator.allocateTcp())
-            profile.dnsTunnelSettings() != null -> driver.startDnsTunnel(profile.dnsTunnelSettings()!!, PortAllocator.allocateTcp())
+        val portRes: Result<Int> = when {
+            profile.whiteDnsSettings() != null -> driver.startWhiteDns(
+                profile.whiteDnsSettings()!!, settings, PortAllocator.allocateTcp(),
+                idleTimeoutMs = DnsTunnelDriver.PROBE_IDLE_TIMEOUT_MS,
+                maxTimeoutMs = DnsTunnelDriver.PROBE_MAX_TIMEOUT_MS,
+            ).map { it.socksPort }
+            profile.masterDnsSettings() != null -> driver.startMasterDns(
+                profile.masterDnsSettings()!!, settings, PortAllocator.allocateTcp(),
+                idleTimeoutMs = DnsTunnelDriver.PROBE_IDLE_TIMEOUT_MS,
+                maxTimeoutMs = DnsTunnelDriver.PROBE_MAX_TIMEOUT_MS,
+            ).map { it.socksPort }
+            profile.dnsTunnelSettings() != null ->
+                driver.startDnsTunnel(profile.dnsTunnelSettings()!!, PortAllocator.allocateTcp())
             else -> return null
         }
-        if (portRes.isFailure) return -1L
+        if (portRes.isFailure) {
+            LogBus.append("W/DesktopProbe DNS engine probe failed: ${portRes.exceptionOrNull()?.message}")
+            return -1L
+        }
         return try {
             measure(portRes.getOrThrow())
         } finally {

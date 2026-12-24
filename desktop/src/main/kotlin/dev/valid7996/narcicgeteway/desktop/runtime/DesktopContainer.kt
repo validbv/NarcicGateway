@@ -53,6 +53,11 @@ class DesktopContainer {
             ensureDaemonStartedFn = { narcissusDriver.ensureDaemonStarted().getOrThrow() },
             hasUsableAccountFn = { narcissusDriver.hasUsableAccount() },
         )
+    val urnetworkDriver = dev.valid7996.narcicgeteway.desktop.engines.UrnetworkDriver(store)
+    val urnetworkActions = dev.valid7996.narcicgeteway.desktop.engines.DesktopUrnetworkActions(
+        driver = urnetworkDriver,
+        configRepository = configRepository,
+    )
     val planner = DesktopPlanner(
         configRepository = configRepository,
         settingsRepository = settingsRepository,
@@ -62,6 +67,8 @@ class DesktopContainer {
         gephAvailable = { gephDriver.isAvailable() },
         warpAvailable = { warpDriver.isAvailable() },
         goleNargesAvailable = { goleNargesDriver.isAvailable() },
+        urnetworkAvailable = { urnetworkDriver.isAvailable() },
+        urnetworkHasAccount = { urnetworkDriver.hasAccount() },
     )
     val connectionManager = DesktopConnectionManager(
         configRepository = configRepository,
@@ -73,6 +80,7 @@ class DesktopContainer {
         gephDriver = gephDriver,
         warpDriver = warpDriver,
         goleNargesDriver = goleNargesDriver,
+        urnetworkDriver = urnetworkDriver,
     )
 
     val aiBridge: AiAppBridge = AppAiBridge(
@@ -154,6 +162,7 @@ class DesktopContainer {
         configRepository.ensureBuiltInGoleNargesServers()
         configRepository.ensureBuiltInSoftEtherServers()
         configRepository.ensureBuiltInTorServers()
+        configRepository.ensureBuiltInUrnetworkServers()
         if (DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             val workerUrl = DesktopBuildConfig.vaultWorkerUrl()
             if (workerUrl.isNotEmpty()) {
@@ -195,6 +204,8 @@ class DesktopContainer {
         }
         dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.setCoreAvailable(narcissusDriver.isAvailable())
         dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRuntime.setCoreAvailable(goleNargesDriver.isAvailable())
+        dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.setCoreAvailable(urnetworkDriver.isAvailable())
+        dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.setHasAccount(urnetworkDriver.hasAccount())
         scope.launch(Dispatchers.IO) {
             narcissusDriver.syncAccountsQuietly()
             if (gephDriver.isAvailable()) {
@@ -226,7 +237,7 @@ class DesktopContainer {
             DesktopProbeEngine.runAetherDelayProbe(settingsRepository.settings.value, profile, measure)
         }
         PingService.dnsEngineTunnel = { profile, measure ->
-            DesktopProbeEngine.runDnsEngineDelayProbe(profile, measure)
+            DesktopProbeEngine.runDnsEngineDelayProbe(profile, settingsRepository.settings.value, measure)
         }
         PingService.rstaSpoofLease = {
             SniSpoofDriver.lease(settingsRepository.settings.value)
@@ -260,6 +271,39 @@ class DesktopContainer {
             warpDriver.installHost()
             val wp = profile.warpSettings() ?: dev.valid7996.narcicgeteway.domain.config.WarpProfile()
             dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.measureDelay(wp)
+        }
+        PingService.urnetworkLocations = {
+            urnetworkActions.fetchLocations()
+        }
+        PingService.urnetworkProbe = { profiles ->
+            val locations = urnetworkActions.fetchLocations()
+            val liveIds = locations.map { it.id }.toSet()
+            val controlMs = measureTlsHandshakeMs("api.bringyour.com", 443, 3_000)
+            val activeId = configRepository.activeProfile()?.id
+            val urnUp = VpnManager.activeKind.value == VpnManager.KIND_URNW &&
+                VpnManager.status.value.state == ConnectionState.Connected
+            val activeMs = if (urnUp) {
+                runCatching {
+                    DesktopProbeEngine.measureActiveDelay(
+                        dev.valid7996.narcicgeteway.data.net.NetworkInfoRepository.DELAY_TEST_URL,
+                    )
+                }.getOrDefault(-1L)
+            } else {
+                -1L
+            }
+            profiles.associate { profile ->
+                val settings = profile.urNetworkSettings()
+                when {
+                    settings == null -> profile.id to -1L
+                    urnUp && profile.id == activeId && activeMs > 0L -> profile.id to activeMs
+                    settings.isBest -> profile.id to controlMs
+                    else -> {
+                        val id = dev.valid7996.narcicgeteway.desktop.engines.DesktopUrnetworkActions
+                            .locationIdFrom(settings.locationJson)
+                        profile.id to if (id.isNotBlank() && id in liveIds) controlMs else -1L
+                    }
+                }
+            }
         }
         PingService.goleNargesProbe = { profile ->
             val region = profile.goleNargesSettings()?.region
@@ -357,8 +401,23 @@ class DesktopContainer {
 
     fun shutdown() {
         connectionManager.shutdownSync()
+        urnetworkDriver.shutdown()
         narcissusDriver.shutdown()
         gephDriver.shutdown()
         ProcessSupervisor.stopAll()
     }
+
+    private fun measureTlsHandshakeMs(host: String, port: Int, timeoutMs: Int): Long = runCatching {
+        val start = System.nanoTime()
+        java.net.Socket().use { raw ->
+            raw.tcpNoDelay = true
+            raw.connect(java.net.InetSocketAddress(host, port), timeoutMs)
+            raw.soTimeout = timeoutMs
+            val ssl = (javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory)
+                .createSocket(raw, host, port, true) as javax.net.ssl.SSLSocket
+            ssl.soTimeout = timeoutMs
+            ssl.use { it.startHandshake() }
+        }
+        ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+    }.getOrDefault(-1L)
 }

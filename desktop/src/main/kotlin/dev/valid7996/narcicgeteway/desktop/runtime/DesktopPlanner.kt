@@ -60,6 +60,8 @@ class DesktopPlanner(
     private val gephAvailable: () -> Boolean = { true },
     private val warpAvailable: () -> Boolean = { true },
     private val goleNargesAvailable: () -> Boolean = { true },
+    private val urnetworkAvailable: () -> Boolean = { true },
+    private val urnetworkHasAccount: () -> Boolean = { true },
 ) {
     sealed interface Plan {
         data class Xray(
@@ -80,11 +82,20 @@ class DesktopPlanner(
 
         data class Ikev2(val remark: String, val profile: Ikev2Profile) : Plan
         data class Sstp(val remark: String, val profile: SstpProfile) : Plan
+        data class SoftEtherNative(
+            val remark: String,
+            val profile: dev.valid7996.narcicgeteway.domain.softether.SoftEtherProfile,
+        ) : Plan
         data class Tor(val remark: String, val settings: AppSettings, val socksPort: Int) : Plan
         data class Psiphon(val remark: String, val profile: PsiphonProfile, val socksPort: Int, val httpPort: Int) : Plan
         data class Ssh(val remark: String, val profile: SshProfile, val socksPort: Int) : Plan
         data class DnsTunnel(val remark: String, val profile: DnsTunnelProfile, val socksPort: Int) : Plan
         data class MasterDns(val remark: String, val profile: MasterDnsProfile, val socksPort: Int) : Plan
+        data class WhiteDns(
+            val remark: String,
+            val profile: dev.valid7996.narcicgeteway.domain.config.WhiteDnsProfile,
+            val socksPort: Int,
+        ) : Plan
         data class Aether(val remark: String, val profile: AetherProfile, val frontConfigJson: String?, val socksPort: Int) : Plan
         data class Narcissus(val remark: String, val profile: NarcissusProfile, val socksPort: Int) : Plan
         data class Geph(val remark: String, val profile: dev.valid7996.narcicgeteway.domain.config.GephProfile, val socksPort: Int) : Plan
@@ -110,6 +121,12 @@ class DesktopPlanner(
             val socksPort: Int,
             val httpPort: Int,
         ) : Plan
+        data class Urnetwork(
+            val remark: String,
+            val profile: dev.valid7996.narcicgeteway.domain.config.UrnetworkProfile,
+            val socksPort: Int,
+        ) : Plan
+        data class NeedsUrnetworkAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
         data class NeedsNarcissusAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
         data class NeedsTunnelBearAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
         data class NeedsWindscribeAuth(val profileId: String, val remark: String, val reason: String? = null) : Plan
@@ -155,6 +172,14 @@ class DesktopPlanner(
     ): Plan {
         if (profile.isCrossChain) {
             val (innerProfile, outerProfile) = configRepository.crossChainMembers(profile)
+            // A DNS engine talks to its resolvers directly; it has no upstream-proxy option, so
+            // putting it in a chain would silently send its resolver traffic outside the carrier.
+            // Refuse instead of leaking.
+            for (member in listOf(innerProfile, outerProfile)) {
+                val resolved = member.resolveUnsealed() ?: member
+                resolved.masterDnsSettings()?.let { return dnsInChainFailure("MasterDNS") }
+                resolved.whiteDnsSettings()?.let { return dnsInChainFailure(it.engineLabel) }
+            }
             val innerPlan = planEffective(
                 innerProfile.resolveUnsealed() ?: innerProfile,
                 innerProfile.name,
@@ -180,22 +205,28 @@ class DesktopPlanner(
         profile.psiphonSettings()?.let { return Plan.Psiphon(displayName, it, socksPort, httpPort) }
         if (profile.isTor) return Plan.Tor(displayName, settings, socksPort)
 
-        profile.masterDnsSettings()?.let { return Plan.MasterDns(displayName, it, socksPort) }
+        profile.masterDnsSettings()?.let { master ->
+            if (isCarrier) return dnsInChainFailure("MasterDNS")
+            if (!master.isValid) return Plan.Failure("MasterDNS needs domains and an encryption key")
+            return Plan.MasterDns(displayName, master, socksPort)
+        }
         profile.dnsTunnelSettings()?.let { raw ->
             val effective = applyGlobalDnsTunnelSettings(raw, settings)
             return Plan.DnsTunnel(displayName, effective, socksPort)
         }
-        profile.whiteDnsSettings()?.let {
-            return Plan.Failure(
-                trRuntime(
-                    "WhiteDNS needs the Android native DNS cores and cannot run in the desktop build",
-                    "WhiteDNS به هسته‌های بومی DNS اندروید نیاز دارد و در نسخه دسکتاپ اجرا نمی‌شود",
-                    "يحتاج WhiteDNS إلى نوى DNS الأصلية في أندرويد ولا يعمل في إصدار المكتب",
-                    "WhiteDNS necesita los núcleos DNS nativos de Android y no funciona en escritorio",
-                    "WhiteDNS требует нативные DNS-ядра Android и не работает в сборке для ПК",
-                    "WhiteDNS 需要 Android 原生 DNS 内核，桌面版无法运行",
-                ),
-            )
+        profile.whiteDnsSettings()?.let { white ->
+            if (isCarrier) return dnsInChainFailure(white.engineLabel)
+            val normalized = white.normalized()
+            if (!normalized.isValid) {
+                return Plan.Failure(
+                    if (normalized.isSoar) {
+                        "Soar needs one ASCII tunnel domain (max 45 characters) and a base64 32-byte server public key"
+                    } else {
+                        "${normalized.engineLabel} needs domains and an encryption key"
+                    },
+                )
+            }
+            return Plan.WhiteDns(displayName, normalized, socksPort)
         }
 
         profile.mhrvRelaySettings()?.let { mhrv ->
@@ -235,17 +266,16 @@ class DesktopPlanner(
             return Plan.Narcissus(displayName, narcissus, socksPort)
         }
 
-        profile.urNetworkSettings()?.let {
-            return Plan.Failure(
-                trRuntime(
-                    "URnetwork core is currently supported on Android only",
-                    "هسته URnetwork در حال حاضر فقط روی نسخه اندروید پشتیبانی می‌شود",
-                    "نواة URnetwork مدعومة حاليًا على أندرويد فقط",
-                    "El núcleo URnetwork actualmente solo es compatible con Android",
-                    "Ядро URnetwork сейчас поддерживается только на Android",
-                    "URnetwork 核心目前仅支持 Android 端",
-                ),
-            )
+        profile.urNetworkSettings()?.let { urnetwork ->
+            if (!urnetworkAvailable()) {
+                return Plan.Failure(
+                    dev.valid7996.narcicgeteway.desktop.engines.UrnetworkDriver.MSG_MISSING_BINARY,
+                )
+            }
+            if (!urnetworkHasAccount()) {
+                return Plan.NeedsUrnetworkAuth(profile.id, displayName)
+            }
+            return Plan.Urnetwork(displayName, urnetwork, socksPort)
         }
 
         profile.gephSettings()?.let { geph ->
@@ -307,16 +337,19 @@ class DesktopPlanner(
 
         profile.softEtherSettings()?.let { se ->
             val ovpnText = dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.ovpnTextFor(se.hostName)
-                ?: return Plan.Failure(
-                    trRuntime(
-                        "Direct softether:// native tunnels run on Android; on Desktop select a server from the VPN Gate list.",
-                        "اتصال مستقیم softether:// روی اندروید فعال است؛ در دسکتاپ یکی از سرورهای فهرست VPN Gate را انتخاب کنید.",
-                        "تعمل روابط softether:// المباشرة على أندرويد؛ على المكتب اختر خادمًا من قائمة VPN Gate.",
-                        "Los enlaces softether:// directos se ejecutan en Android; en escritorio elige un servidor de la lista VPN Gate.",
-                        "Прямые ссылки softether:// работают на Android; на ПК выберите сервер из списка VPN Gate.",
-                        "桌面端不支持自定义 softether:// 直连，请从 VPN Gate 列表中选择服务器。",
-                    ),
-                )
+            if (ovpnText == null) {
+                // Direct softether:// profile with no OpenVPN clone config:
+                // optional native client on Windows/Linux; macOS cannot host
+                // the TAP adapter, so point at OpenVPN/L2TP on the same server.
+                return if (HostOs.current == HostOs.MACOS) {
+                    Plan.Failure(
+                        dev.valid7996.narcicgeteway.desktop.engines.SoftEtherNativeDriver
+                            .macFallbackMessage(se),
+                    )
+                } else {
+                    Plan.SoftEtherNative(displayName, se)
+                }
+            }
             val singBoxJson = runCatching {
                 dev.valid7996.narcicgeteway.domain.config.OvpnConfig.toSingBoxFragment(
                     text = ovpnText,
@@ -382,6 +415,17 @@ class DesktopPlanner(
         }
         return Plan.Xray(displayName, configJson, socksPort, httpPort, VpnManager.KIND_XRAY)
     }
+
+    private fun dnsInChainFailure(engine: String): Plan.Failure = Plan.Failure(
+        trRuntime(
+            "$engine cannot be used in a cross-chain on desktop: its resolver traffic cannot go through the carrier",
+            "$engine در دسکتاپ داخل زنجیرهٔ متقاطع قابل استفاده نیست: ترافیک ریزالورهایش از حامل رد نمی‌شود",
+            "لا يمكن استخدام $engine في سلسلة متقاطعة على المكتب: حركة محللاته لا تمر عبر الحامل",
+            "$engine no puede usarse en una cadena cruzada en escritorio: su tráfico de resolutores no pasa por el portador",
+            "$engine нельзя использовать в кросс-цепочке на ПК: его трафик к резолверам не идёт через носитель",
+            "$engine 在桌面端不能用于交叉链：其解析器流量无法通过载体",
+        ),
+    )
 
     private fun AppSettings.buildOptions(
         geoReady: Boolean,

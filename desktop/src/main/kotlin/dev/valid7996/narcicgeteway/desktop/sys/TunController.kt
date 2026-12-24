@@ -168,10 +168,24 @@ class TunController {
     private var stopSignalFile: File? = null
     private var logTailThread: Thread? = null
     private var managedProcess: ManagedProcess? = null
+    private var perAppConfigFile: File? = null
+    private var helperRunningFile: File? = null
 
     @Volatile
     var isRunning: Boolean = false
         private set
+
+    /**
+     * True while the TUN core process is actually alive. [isRunning] alone
+     * stays set after a crash; the unix wrapper script and the Windows
+     * helper both exit when their core dies, which is what this observes.
+     */
+    fun isAlive(): Boolean {
+        if (!isRunning) return false
+        managedProcess?.let { return it.isAlive }
+        helperRunningFile?.let { return it.exists() }
+        return true
+    }
 
     fun start(
         socksPort: Int,
@@ -179,8 +193,13 @@ class TunController {
         mtu: Int,
         bypassIpv4s: List<String>,
         allowLan: Boolean = false,
+        dnsServers: List<String> = listOf("8.8.8.8", "1.1.1.1"),
     ): Result<Unit> {
         stop()
+        // Only plain IPv4 literals / CIDRs may reach route commands and shell scripts.
+        val bypass = bypassIpv4s.mapNotNull { normalizeBypassRoute(it) }.distinct()
+        val dns = dnsServers.filter { isIpv4(it) }.distinct().take(2)
+            .ifEmpty { listOf("8.8.8.8", "1.1.1.1") }
         val effectiveEngine = when {
             HostOs.current == HostOs.LINUX -> DesktopTunEngine.HEV
             engine == DesktopTunEngine.ZEPTUN -> EngineWorkspace.ensureZeptunSet()?.let { DesktopTunEngine.ZEPTUN } ?: DesktopTunEngine.HEV
@@ -190,16 +209,93 @@ class TunController {
         }
 
         return when (HostOs.current) {
-            HostOs.WINDOWS -> startWindows(socksPort, effectiveEngine, mtu, bypassIpv4s)
-            HostOs.MACOS -> startUnixTun(socksPort, effectiveEngine, mtu, bypassIpv4s, isMacos = true)
-            HostOs.LINUX -> startUnixTun(socksPort, effectiveEngine, mtu, bypassIpv4s, isMacos = false)
+            HostOs.WINDOWS -> startWindows(socksPort, effectiveEngine, mtu, bypass, dns)
+            HostOs.MACOS -> startUnixTun(socksPort, effectiveEngine, mtu, bypass, isMacos = true)
+            HostOs.LINUX -> startUnixTun(socksPort, effectiveEngine, mtu, bypass, isMacos = false)
         }
+    }
+
+    /**
+     * Per-app TUN: sing-box owns the TUN inbound and splits traffic by
+     * process, forwarding the selected side to the engine's SOCKS port.
+     * Only meaningful in VPN (TUN) mode; the caller enforces that.
+     */
+    fun startPerApp(
+        socksPort: Int,
+        mtu: Int,
+        bypassIpv4s: List<String>,
+        bypassMode: Boolean,
+        selections: Collection<String>,
+        enableIpv6: Boolean = false,
+        stack: String = "",
+        strictRoute: Boolean = false,
+        endpointIndependentNat: Boolean = false,
+    ): Result<Unit> {
+        stop()
+        val configJson = runCatching {
+            PerAppTunConfig.build(
+                socksPort = socksPort,
+                mtu = mtu,
+                bypassMode = bypassMode,
+                selections = selections,
+                bypassIpv4s = bypassIpv4s,
+                enableIpv6 = enableIpv6,
+                stack = stack,
+                strictRoute = strictRoute,
+                endpointIndependentNat = endpointIndependentNat,
+            )
+        }.getOrElse { return Result.failure(it) }
+        val problems = PerAppTunConfig.validate(configJson, bypassMode, selections)
+        if (problems.isNotEmpty()) {
+            return Result.failure(
+                IllegalStateException("Per-app TUN config is invalid: ${problems.joinToString("; ")}"),
+            )
+        }
+        if (EngineWorkspace.ensureXraySet() == null) {
+            return Result.failure(IllegalStateException("sing-box core (xray binary) is not bundled"))
+        }
+        if (HostOs.current == HostOs.WINDOWS) {
+            // sing-box creates its TUN through wintun.dll next to the core.
+            EngineWorkspace.ensureZeptunSet() ?: EngineWorkspace.ensureHevSet()
+            if (!File(HostOs.coresDir(), "wintun.dll").exists()) {
+                return Result.failure(IllegalStateException("wintun.dll is not bundled; per-app TUN cannot start"))
+            }
+        }
+
+        val work = HostOs.workDir("tun").apply { mkdirs() }
+        val cfgFile = File(work, "perapp-singbox.json").apply {
+            writeText(configJson)
+            setReadable(false, false)
+            setReadable(true, true)
+            setWritable(false, false)
+            setWritable(true, true)
+        }
+        perAppConfigFile = cfgFile
+        LogBus.append(
+            "I/$TAG per-app TUN via sing-box: mode=${if (bypassMode) "bypass" else "only-selected"}, " +
+                "apps=${selections.size}, socks=$socksPort, bypass=${bypassIpv4s.size} IPs",
+        )
+        val result = when (HostOs.current) {
+            HostOs.WINDOWS -> startWindows(socksPort, DesktopTunEngine.HEV, mtu, bypassIpv4s, listOf("8.8.8.8", "1.1.1.1"), perAppConfig = cfgFile)
+            HostOs.MACOS -> startUnixTun(socksPort, DesktopTunEngine.HEV, mtu, bypassIpv4s, isMacos = true, perAppConfig = cfgFile)
+            HostOs.LINUX -> startUnixTun(socksPort, DesktopTunEngine.HEV, mtu, bypassIpv4s, isMacos = false, perAppConfig = cfgFile)
+        }
+        if (result.isFailure) {
+            stop()
+        }
+        return result
     }
 
     fun stop() {
         isRunning = false
         stopSignalFile?.let { sig ->
             runCatching { sig.writeText("stop") }
+        }
+        // Give the elevated unix script a moment to kill the core and remove
+        // its routes itself before the wrapper process is torn down.
+        val scriptDeadline = System.currentTimeMillis() + 3_000
+        while (managedProcess?.isAlive == true && System.currentTimeMillis() < scriptDeadline) {
+            Thread.sleep(100)
         }
         managedProcess?.let { proc ->
             runCatching { proc.stop(1500) }
@@ -214,6 +310,9 @@ class TunController {
         logTailThread?.interrupt()
         logTailThread = null
         stopSignalFile = null
+        perAppConfigFile?.let { runCatching { it.delete() } }
+        perAppConfigFile = null
+        helperRunningFile = null
     }
 
     private fun startWindows(
@@ -221,6 +320,8 @@ class TunController {
         engine: DesktopTunEngine,
         mtu: Int,
         bypassIpv4s: List<String>,
+        dnsServers: List<String>,
+        perAppConfig: File? = null,
     ): Result<Unit> {
         val route = PhysicalRouteDetector.detect()
             ?: return Result.failure(IllegalStateException("Could not detect default physical network gateway"))
@@ -231,6 +332,7 @@ class TunController {
         val logFile = File(work, "tun.log").apply { writeText("") }
         val readyFile = File(work, "tun.ready").apply { delete() }
         val runningFile = File(work, "tun.running").apply { delete() }
+        helperRunningFile = runningFile
         val sigFile = File(work, "tun.stop").apply { delete() }
         stopSignalFile = sigFile
 
@@ -241,7 +343,15 @@ class TunController {
 
         val binPath: String
         val binArgs: List<String>
-        if (useZeptun) {
+        if (perAppConfig != null) {
+            // sing-box sets its own address/routes (auto_route); the elevated
+            // helper only installs the engine bypass host routes and watches
+            // the process, it must not reconfigure the adapter.
+            val core = EngineWorkspace.ensureXraySet()
+                ?: return Result.failure(IllegalStateException("sing-box core (xray binary) is not bundled"))
+            binPath = core.absolutePath
+            binArgs = listOf("singbox", "-c", perAppConfig.absolutePath)
+        } else if (useZeptun) {
             binPath = zeptunBin!!.absolutePath
             binArgs = buildList {
                 add("run")
@@ -252,8 +362,8 @@ class TunController {
                 add("--socks5"); add("127.0.0.1:$socksPort")
                 add("--fake-ip")
                 add("--dns-hijack")
-                bypassIpv4s.distinct().forEach { ip ->
-                    add("--exclude"); add("$ip/32")
+                bypassIpv4s.distinct().forEach { route ->
+                    add("--exclude"); add(if ('/' in route) route else "$route/32")
                 }
             }
         } else {
@@ -272,11 +382,13 @@ class TunController {
             gateway = route.gateway,
             interfaceIndex = route.interfaceIndex ?: 0,
             bypassIps = bypassIpv4s.distinct(),
+            dnsServers = dnsServers,
             mtu = tunMtu,
             logPath = logFile.absolutePath,
             readyPath = readyFile.absolutePath,
             runningPath = runningFile.absolutePath,
             stopPath = sigFile.absolutePath,
+            manageRoutes = perAppConfig == null,
         )
         val jobFile = File(work, "tun-job.json").apply {
             writeText(helperJson.encodeToString(WindowsTunJob.serializer(), job))
@@ -337,32 +449,42 @@ class TunController {
         mtu: Int,
         bypassIpv4s: List<String>,
         isMacos: Boolean,
+        perAppConfig: File? = null,
     ): Result<Unit> {
         val route = PhysicalRouteDetector.detect()
             ?: return Result.failure(IllegalStateException("Could not detect physical default route"))
-        val hev = EngineWorkspace.ensureHevSet()
-            ?: return Result.failure(IllegalStateException("hev-socks5-tunnel binary missing"))
 
         val work = HostOs.workDir("tun").apply { mkdirs() }
         val tunName = if (isMacos) "utun99" else "tun0"
-        val yml = File(work, "hev-tun.yml").apply {
-            writeText(buildHevYaml(socksPort, mtu.coerceIn(1280, 1500), tunName))
+        // Per-app: sing-box creates and routes its own TUN (auto_route), the
+        // root script only adds the engine bypass host routes around it.
+        val coreBin: File
+        val coreArgs: List<String>
+        if (perAppConfig != null) {
+            coreBin = EngineWorkspace.ensureXraySet()
+                ?: return Result.failure(IllegalStateException("sing-box core (xray binary) is not bundled"))
+            coreArgs = listOf("singbox", "-c", perAppConfig.absolutePath)
+        } else {
+            coreBin = EngineWorkspace.ensureHevSet()
+                ?: return Result.failure(IllegalStateException("hev-socks5-tunnel binary missing"))
+            val yml = File(work, "hev-tun.yml").apply {
+                writeText(buildHevYaml(socksPort, mtu.coerceIn(1280, 1500), tunName))
+            }
+            coreArgs = listOf(yml.absolutePath)
         }
+        val coreLog = File(work, "tun-core.log").apply { writeText("") }
+        val coreCmd = (listOf(coreBin.absolutePath) + coreArgs).joinToString(" ") { shellQuote(it) }
 
         val sigFile = File(work, "tun.stop").apply { delete() }
         val readyFile = File(work, "tun.ready").apply { delete() }
         stopSignalFile = sigFile
 
-        val bypassLines = if (isMacos) {
-            bypassIpv4s.joinToString("\n") { "route -n add -host $it ${route.gateway} >/dev/null 2>&1 || true" }
-        } else {
-            bypassIpv4s.joinToString("\n") { "ip route replace $it/32 via ${route.gateway} dev ${route.interfaceName} >/dev/null 2>&1 || true" }
-        }
-        val cleanupBypassLines = if (isMacos) {
-            bypassIpv4s.joinToString("\n") { "route -n delete -host $it >/dev/null 2>&1 || true" }
-        } else {
-            bypassIpv4s.joinToString("\n") { "ip route del $it/32 >/dev/null 2>&1 || true" }
-        }
+        // Bypass routes go in before the TUN default routes (and come out after them), so a
+        // DNS engine's resolver traffic never enters the TUN it feeds.
+        val bypassLines = bypassRouteCommands(bypassIpv4s, route.gateway, route.interfaceName, isMacos, add = true)
+            .joinToString("\n")
+        val cleanupBypassLines = bypassRouteCommands(bypassIpv4s, route.gateway, route.interfaceName, isMacos, add = false)
+            .joinToString("\n")
 
         val upCmds = if (isMacos) {
             """
@@ -391,28 +513,50 @@ class TunController {
             """.trimIndent()
         }
 
+        val readyCheck = if (perAppConfig != null) {
+            // sing-box logs "sing-box started" once the TUN and routes are up.
+            """
+            for i in $(seq 1 80); do
+              grep -qi "started" '${coreLog.absolutePath}' 2>/dev/null && break
+              kill -0 ${'$'}HPID 2>/dev/null || break
+              sleep 0.25
+            done
+            if ! grep -qi "started" '${coreLog.absolutePath}' 2>/dev/null; then
+              echo "ERR:sing-box per-app TUN did not start: $(tail -n 3 '${coreLog.absolutePath}' 2>/dev/null | tr '\n' ' ')" > '${readyFile.absolutePath}'
+              kill ${'$'}HPID 2>/dev/null || true
+              $cleanupBypassLines
+              exit 1
+            fi
+            """.trimIndent()
+        } else {
+            """
+            sleep 1
+            if ! kill -0 ${'$'}HPID 2>/dev/null; then
+              echo "ERR:hev-socks5-tunnel exited: $(tail -n 3 '${coreLog.absolutePath}' 2>/dev/null | tr '\n' ' ')" > '${readyFile.absolutePath}'
+              $cleanupBypassLines
+              exit 1
+            fi
+            $upCmds
+            """.trimIndent()
+        }
+        val effectiveDownCmds = if (perAppConfig != null) "" else downCmds
+
         val script = File(work, "tun-unix.sh").apply {
             writeText(
                 """
                 #!/usr/bin/env bash
                 set +e
                 $bypassLines
-                '${hev.absolutePath}' '${yml.absolutePath}' &
+                $coreCmd > '${coreLog.absolutePath}' 2>&1 &
                 HPID=$!
-                sleep 1
-                if ! kill -0 ${'$'}HPID 2>/dev/null; then
-                  echo "ERR:hev-socks5-tunnel exited" > '${readyFile.absolutePath}'
-                  $cleanupBypassLines
-                  exit 1
-                fi
-                $upCmds
+                $readyCheck
                 echo "OK" > '${readyFile.absolutePath}'
                 while kill -0 ${'$'}HPID 2>/dev/null && [ ! -f '${sigFile.absolutePath}' ]; do
                   sleep 0.25
                 done
                 kill ${'$'}HPID 2>/dev/null || true
                 wait ${'$'}HPID 2>/dev/null || true
-                $downCmds
+                $effectiveDownCmds
                 $cleanupBypassLines
                 """.trimIndent() + "\n",
             )
@@ -426,7 +570,8 @@ class TunController {
         }
         managedProcess = ProcessSupervisor.start(TAG, cmd, work)
 
-        val deadline = System.currentTimeMillis() + 25_000L
+        // Includes the time the user needs to answer the admin prompt.
+        val deadline = System.currentTimeMillis() + 60_000L
         while (System.currentTimeMillis() < deadline) {
             if (readyFile.exists()) {
                 val res = readyFile.readText().trim()
@@ -471,6 +616,8 @@ class TunController {
         }
     }
 
+    private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
     internal fun buildHevYaml(socksPort: Int, mtu: Int, tunName: String): String =
         """
         tunnel:
@@ -496,15 +643,68 @@ class TunController {
         val gateway: String,
         val interfaceIndex: Int,
         val bypassIps: List<String>,
+        val dnsServers: List<String> = listOf("8.8.8.8", "1.1.1.1"),
         val mtu: Int,
         val logPath: String,
         val readyPath: String,
         val runningPath: String,
         val stopPath: String,
+        /** False for sing-box per-app TUN: it routes itself, helper only bypasses + watches. */
+        val manageRoutes: Boolean = true,
     )
 
     companion object {
         private val helperJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+        internal fun isIpv4(host: String): Boolean {
+            val parts = host.split('.')
+            return parts.size == 4 && parts.all { p ->
+                p.isNotEmpty() && p.all { it.isDigit() } && p.toIntOrNull()?.let { it in 0..255 } == true
+            }
+        }
+
+        /** A bypass entry as a plain IPv4 literal or CIDR, or null when it is anything else. */
+        internal fun normalizeBypassRoute(raw: String): String? {
+            val text = raw.trim()
+            val slash = text.indexOf('/')
+            if (slash < 0) return text.takeIf { isIpv4(it) }
+            val host = text.substring(0, slash)
+            val prefix = text.substring(slash + 1).toIntOrNull() ?: return null
+            if (!isIpv4(host) || prefix !in 0..32) return null
+            if (prefix == 32) return host
+            return "${routeNetworkAndMask(text).first}/$prefix"
+        }
+
+        internal fun routeNetworkAndMask(route: String): Pair<String, String> {
+            val slash = route.indexOf('/')
+            if (slash < 0) return route to "255.255.255.255"
+            val host = route.substring(0, slash)
+            val prefix = route.substring(slash + 1).toIntOrNull()?.coerceIn(0, 32) ?: 32
+            val maskValue = if (prefix == 0) 0 else (-1 shl (32 - prefix))
+            val parts = host.split('.').map { it.toIntOrNull() ?: 0 }
+            var value = (parts.getOrElse(0) { 0 } shl 24) or (parts.getOrElse(1) { 0 } shl 16) or
+                (parts.getOrElse(2) { 0 } shl 8) or parts.getOrElse(3) { 0 }
+            value = value and maskValue
+            fun dotted(v: Int) = listOf(24, 16, 8, 0).joinToString(".") { ((v ushr it) and 0xFF).toString() }
+            return dotted(value) to dotted(maskValue)
+        }
+
+        /** Shell lines that install (or remove) TUN bypass routes on Linux/macOS. */
+        internal fun bypassRouteCommands(
+            routes: List<String>,
+            gateway: String,
+            interfaceName: String,
+            isMacos: Boolean,
+            add: Boolean,
+        ): List<String> = routes.mapNotNull { normalizeBypassRoute(it) }.distinct().map { route ->
+            val cidr = if ('/' in route) route else "$route/32"
+            when {
+                isMacos && add -> "route -n add -net $cidr $gateway >/dev/null 2>&1 || true"
+                isMacos -> "route -n delete -net $cidr >/dev/null 2>&1 || true"
+                add -> "ip route replace $cidr via $gateway dev $interfaceName >/dev/null 2>&1 || true"
+                else -> "ip route del $cidr >/dev/null 2>&1 || true"
+            }
+        }
 
         internal fun findWindowsTunInterface(ifaceOut: String, preferredName: String): Pair<Int, String>? {
             val lineRegex = Regex("^\\s*(\\d+)\\s+\\d+\\s+\\d+\\s+\\S+\\s+(.+?)\\s*$")
@@ -555,16 +755,17 @@ class TunController {
             var proc: Process? = null
 
             try {
-                for (ip in job.bypassIps) {
+                for (route in job.bypassIps) {
+                    val (network, mask) = routeNetworkAndMask(route)
                     val cmd = buildList {
-                        add("route"); add("add"); add(ip); add("mask"); add("255.255.255.255")
+                        add("route"); add("add"); add(network); add("mask"); add(mask)
                         add(job.gateway); add("metric"); add("1")
                         if (job.interfaceIndex > 0) {
                             add("if"); add(job.interfaceIndex.toString())
                         }
                     }
                     execQuiet(cmd)
-                    addedRoutes += ip
+                    addedRoutes += route
                 }
                 writeLog("Installed ${addedRoutes.size} bypass host routes")
 
@@ -586,11 +787,11 @@ class TunController {
                 }
 
                 var matched: Pair<Int, String>? = null
-                repeat(120) {
-                    if (!proc.isAlive) return@repeat
+                for (attempt in 0 until 160) {
+                    if (!proc.isAlive) break
                     val ifOut = execCapture(listOf("netsh", "interface", "ipv4", "show", "interfaces"), timeoutSec = 3)
                     matched = findWindowsTunInterface(ifOut, job.tunName)
-                    if (matched != null) return@repeat
+                    if (matched != null) break
                     Thread.sleep(100)
                 }
 
@@ -605,14 +806,21 @@ class TunController {
                 }
 
                 val (tunIfIdx, tunName) = found
-                execQuiet(listOf("netsh", "interface", "ipv4", "set", "address", "name=$tunName", "static", "172.19.0.1", "255.255.255.0"))
-                execQuiet(listOf("netsh", "interface", "ipv4", "set", "interface", tunName, "metric=1", "mtu=${job.mtu}", "store=active"))
-                execQuiet(listOf("netsh", "interface", "ipv4", "set", "dnsservers", "name=$tunName", "static", "8.8.8.8", "primary"))
-                execQuiet(listOf("netsh", "interface", "ipv4", "add", "dnsservers", "name=$tunName", "1.1.1.1", "index=2"))
-                execQuiet(listOf("route", "add", "0.0.0.0", "mask", "128.0.0.0", "172.19.0.2", "metric", "1", "if", tunIfIdx.toString()))
-                execQuiet(listOf("route", "add", "128.0.0.0", "mask", "128.0.0.0", "172.19.0.2", "metric", "1", "if", tunIfIdx.toString()))
-                execQuiet(listOf("ipconfig", "/flushdns"))
-                writeLog("TUN interface $tunName (#$tunIfIdx) configured cleanly")
+                if (job.manageRoutes) {
+                    execQuiet(listOf("netsh", "interface", "ipv4", "set", "address", "name=$tunName", "static", "172.19.0.1", "255.255.255.0"))
+                    execQuiet(listOf("netsh", "interface", "ipv4", "set", "interface", tunName, "metric=1", "mtu=${job.mtu}", "store=active"))
+                    val dnsServers = job.dnsServers.filter { isIpv4(it) }.ifEmpty { listOf("8.8.8.8", "1.1.1.1") }
+                    execQuiet(listOf("netsh", "interface", "ipv4", "set", "dnsservers", "name=$tunName", "static", dnsServers[0], "primary"))
+                    dnsServers.getOrNull(1)?.let { second ->
+                        execQuiet(listOf("netsh", "interface", "ipv4", "add", "dnsservers", "name=$tunName", second, "index=2"))
+                    }
+                    execQuiet(listOf("route", "add", "0.0.0.0", "mask", "128.0.0.0", "172.19.0.2", "metric", "1", "if", tunIfIdx.toString()))
+                    execQuiet(listOf("route", "add", "128.0.0.0", "mask", "128.0.0.0", "172.19.0.2", "metric", "1", "if", tunIfIdx.toString()))
+                    execQuiet(listOf("ipconfig", "/flushdns"))
+                    writeLog("TUN interface $tunName (#$tunIfIdx) configured cleanly")
+                } else {
+                    writeLog("TUN interface $tunName (#$tunIfIdx) up (sing-box per-app, self-routed)")
+                }
                 readyFile.writeText("OK")
 
                 while (proc.isAlive && !stopFile.exists()) {
@@ -629,10 +837,13 @@ class TunController {
                 runCatching {
                     if (proc != null && proc.isAlive) proc.destroyForcibly()
                 }
-                execQuiet(listOf("route", "delete", "0.0.0.0", "mask", "128.0.0.0", "172.19.0.2"))
-                execQuiet(listOf("route", "delete", "128.0.0.0", "mask", "128.0.0.0", "172.19.0.2"))
-                for (ip in addedRoutes) {
-                    execQuiet(listOf("route", "delete", ip, "mask", "255.255.255.255"))
+                if (job.manageRoutes) {
+                    execQuiet(listOf("route", "delete", "0.0.0.0", "mask", "128.0.0.0", "172.19.0.2"))
+                    execQuiet(listOf("route", "delete", "128.0.0.0", "mask", "128.0.0.0", "172.19.0.2"))
+                }
+                for (route in addedRoutes) {
+                    val (network, mask) = routeNetworkAndMask(route)
+                    execQuiet(listOf("route", "delete", network, "mask", mask))
                 }
                 execQuiet(listOf("ipconfig", "/flushdns"))
                 runCatching { runningFile.delete() }

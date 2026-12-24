@@ -72,6 +72,7 @@ fun PerAppProxyScreen(
     val platform = LocalPlatform.current
     var query by rememberSaveable { mutableStateOf("") }
     var showSystem by rememberSaveable { mutableStateOf(false) }
+    var manualEntry by rememberSaveable { mutableStateOf("") }
 
     if (!platform.supportsPerAppProxy) {
         Column(modifier.fillMaxSize().padding(contentPadding)) {
@@ -122,7 +123,19 @@ fun PerAppProxyScreen(
     }
 
     val visible = remember(apps, query, settings.perAppPackages) {
-        val list = apps.orEmpty()
+        val discovered = apps.orEmpty()
+        val known = discovered.map { it.packageName.lowercase() }.toSet()
+        val missingSelected = settings.perAppPackages
+            .filter { it.lowercase() !in known }
+            .map { id ->
+                InstalledApp(
+                    packageName = id,
+                    label = id.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+                        .removeSuffix(".exe").ifEmpty { id },
+                    isSystem = false,
+                )
+            }
+        val list = discovered + missingSelected
         val filtered = if (query.isBlank()) list else list.filter {
             it.label.contains(query, ignoreCase = true) ||
                 it.packageName.contains(query, ignoreCase = true)
@@ -174,6 +187,43 @@ fun PerAppProxyScreen(
                     }
                 },
             )
+            if (platform.isComputer) {
+                Text(
+                    stringResource(Res.string.per_app_tun_only),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (settings.perAppProxyEnabled && settings.perAppPackages.isEmpty()) {
+                    Text(
+                        stringResource(Res.string.per_app_empty_selection),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = manualEntry,
+                        onValueChange = { manualEntry = it },
+                        label = { Text(stringResource(Res.string.per_app_manual_hint)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    AssistChip(
+                        onClick = {
+                            val entry = manualEntry.trim().trim('"', '\'')
+                            if (entry.isNotEmpty()) {
+                                onUpdate { it.copy(perAppPackages = it.perAppPackages + entry) }
+                                manualEntry = ""
+                            }
+                        },
+                        label = { Text(stringResource(Res.string.per_app_add)) },
+                    )
+                }
+            }
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -242,9 +292,16 @@ fun PerAppProxyScreen(
                         AssistChip(
                             onClick = {
                                 val parsed = platform.readClipboard().orEmpty()
-                                    .split('\n', ',')
-                                    .map { it.trim() }
-                                    .filter { it.isNotEmpty() && it.none(Char::isWhitespace) }
+                                    .lines()
+                                    .flatMap { line ->
+                                        val trimmed = line.trim()
+                                        // Desktop executable paths may contain spaces;
+                                        // package/process names never do.
+                                        if ('/' in trimmed || '\\' in trimmed) listOf(trimmed)
+                                        else trimmed.split(',', ' ', '\t')
+                                    }
+                                    .map { it.trim().trim('"', '\'') }
+                                    .filter { it.isNotEmpty() }
                                 if (parsed.isEmpty()) platform.toast(importFailMsg)
                                 else {
                                     setSelection(parsed.toSet())

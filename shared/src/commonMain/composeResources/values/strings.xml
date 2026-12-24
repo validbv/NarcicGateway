@@ -413,8 +413,12 @@
     <string name="per_app_import_ok">Imported %1$d apps</string>
     <string name="per_app_import_failed">Clipboard does not contain an app list</string>
     <string name="per_app_export_ok">App list copied to clipboard</string>
-    <string name="per_app_unsupported">Per-app routing is an Android feature. On desktop the tunnel carries the whole system, so there is no per-app list to choose from.</string>
+    <string name="per_app_unsupported">Per-app routing is not available on this platform.</string>
     <string name="per_app_reconnect_hint">Reconnect for changes to take effect.</string>
+    <string name="per_app_tun_only">Desktop: per-app routing runs on the sing-box TUN and applies in VPN (TUN) mode only. In system-proxy or proxy-only mode the connection is refused while per-app is on, so no app leaks into the tunnel by accident.</string>
+    <string name="per_app_manual_hint">Add process name or executable path (e.g. chrome.exe)</string>
+    <string name="per_app_add">Add</string>
+    <string name="per_app_empty_selection">No app selected yet — pick at least one app, or turn per-app off.</string>
 
     <string name="assets_title">Asset files</string>
     <string name="assets_subtitle">geoip.dat and geosite.dat used by routing</string>
