@@ -398,7 +398,6 @@ object ConfigParser {
                 headers = q["headers"]?.takeIf { it.isNotBlank() },
                 xhttpExtra = q["extra"]?.takeIf { it.isNotBlank() },
                 finalMask = q["fm"]?.takeIf { it.isNotBlank() },
-        dialMode = q["dialMode"]?.takeIf { it.isNotBlank() },
                 dialMode = q["dialMode"]?.takeIf { it.isNotBlank() },
             ),
             tls = securityFrom(q, defaultSecurity = "tls"),
