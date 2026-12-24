@@ -157,6 +157,45 @@ class AetherCommandsTest {
         assertTrue("--enable-grease-sigalgs" in chrome)
         assertTrue("--enable-ech-grease" in chrome)
         assertTrue("--tls-alps" in chrome)
+        // Plain fingerprints keep the server name in the first packet.
+        assertTrue("--disable-extension-permutation" in chrome)
+    }
+
+    @Test
+    fun shuffleFingerprintsPermuteAndDefaultMasqueSniIsChatgpt() {
+        for ((plain, shuffled) in listOf(
+            AetherProfile.FINGERPRINT_CHROME to AetherProfile.FINGERPRINT_CHROME_SHUFFLE,
+            AetherProfile.FINGERPRINT_CHROME_120 to AetherProfile.FINGERPRINT_CHROME_120_SHUFFLE,
+            AetherProfile.FINGERPRINT_FIREFOX to AetherProfile.FINGERPRINT_FIREFOX_SHUFFLE,
+            AetherProfile.FINGERPRINT_SEMI_PYTHON to AetherProfile.FINGERPRINT_SEMI_PYTHON_SHUFFLE,
+            AetherProfile.FINGERPRINT_GO to AetherProfile.FINGERPRINT_GO_SHUFFLE,
+        )) {
+            val plainArgs = AetherCommands.buildArguments(
+                AetherProfile(protocol = AetherProfile.PROTO_MASQUE, fingerprint = plain),
+                LocalPorts.AETHER_SOCKS,
+            )
+            val shuffledArgs = AetherCommands.buildArguments(
+                AetherProfile(protocol = AetherProfile.PROTO_MASQUE, fingerprint = shuffled),
+                LocalPorts.AETHER_SOCKS,
+            )
+            assertTrue("--disable-extension-permutation" in plainArgs)
+            assertFalse("--disable-extension-permutation" in shuffledArgs)
+            assertEquals(plainArgs.filterNot { it == "--disable-extension-permutation" }, shuffledArgs)
+            val back = AetherLink.parse(
+                AetherLink.build(AetherProfile(protocol = AetherProfile.PROTO_MASQUE, fingerprint = shuffled), "x"),
+            )!!.second
+            assertEquals(shuffled, back.fingerprint)
+        }
+        val args = AetherCommands.buildArguments(
+            AetherProfile(protocol = AetherProfile.PROTO_MASQUE),
+            LocalPorts.AETHER_SOCKS,
+        )
+        assertEquals("chatgpt.com", args[args.indexOf("--masque-sni") + 1])
+        val custom = AetherCommands.buildArguments(
+            AetherProfile(protocol = AetherProfile.PROTO_MASQUE, masqueSni = "example.com"),
+            LocalPorts.AETHER_SOCKS,
+        )
+        assertEquals("example.com", custom[custom.indexOf("--masque-sni") + 1])
     }
 
     @Test
