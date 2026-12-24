@@ -22,6 +22,13 @@ env:
   HEV_RELEASE: "2.18.0"
   TOR_BUNDLE: "14.5.1"
   ZEPTUN_RELEASE: "v1.1.3"
+  # DNS-tunnel upstream clients, pinned by commit. MasterDNS is the same fork/revision the
+  # Android core uses (tools/core-sources.txt); StormDNS and CottenDNS are the MIT upstream
+  # clients behind WhiteDNS. The proprietary WhiteDNS shell from the Android app
+  # (libstormdns_client.so / libcottendns_client.so) is never bundled on desktop.
+  MASTERDNS_COMMIT: "50b447bc41e6c930a0027507a1a9f492b6fc63b9"
+  STORMDNS_COMMIT: "a9a8e92a51f08c3030d7a1656cafd3bf07c9903b"
+  COTTENDNS_COMMIT: "ac8e86ed83a5006ab320468daaebe759d9574da6"
 
 jobs:
   # jobs.<job>.if cannot see the matrix context, so the macOS entries cannot be
@@ -35,6 +42,7 @@ jobs:
       geph: ${{ steps.matrix.outputs.geph }}
       warp: ${{ steps.matrix.outputs.warp }}
       gole-narges: ${{ steps.matrix.outputs.gole-narges }}
+      urnetwork: ${{ steps.matrix.outputs.urnetwork }}
     steps:
       - id: matrix
         env:
@@ -65,6 +73,17 @@ jobs:
               ] + ([
                   {"runner": "macos-15-intel", "name": "macos-arm64", "bin": "gole-narges", "goos": "darwin", "goarch": "arm64"},
                   {"runner": "macos-15-intel", "name": "macos-x86_64", "bin": "gole-narges", "goos": "darwin", "goarch": "amd64"},
+              ] if mac else []),
+              # URnetwork: MLM VPN's GPLv3 Go wrapper around the MPL-2.0 SDK,
+              # the same core Android ships as liburnetwork.so (see NOTICE).
+              # Windows and macOS build with CGO (native resolver/interface
+              # listing); Linux is a static pure-Go binary.
+              "urnetwork": [
+                  {"runner": "ubuntu-latest", "name": "linux", "bin": "urnetwork", "goos": "linux", "goarch": "amd64", "cgo": "0", "cc": "", "smoke": "1"},
+                  {"runner": "windows-latest", "name": "windows", "bin": "urnetwork.exe", "goos": "windows", "goarch": "amd64", "cgo": "1", "cc": "gcc", "smoke": "1"},
+              ] + ([
+                  {"runner": "macos-15-intel", "name": "macos-arm64", "bin": "urnetwork", "goos": "darwin", "goarch": "arm64", "cgo": "1", "cc": "clang -arch arm64", "smoke": ""},
+                  {"runner": "macos-15-intel", "name": "macos-x86_64", "bin": "urnetwork", "goos": "darwin", "goarch": "amd64", "cgo": "1", "cc": "clang -arch x86_64", "smoke": "1"},
               ] if mac else []),
           }
           with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
@@ -153,12 +172,13 @@ jobs:
       - run: bash tools/fetch-cores.sh vendor/xray-core reference/amneziawg-go reference/sing-openvpn
       - name: Build patched Xray with every protocol, cronet linked in
         working-directory: vendor/xray-core
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "12.0"
-          CGO_CFLAGS: "-mmacosx-version-min=12.0"
-          CGO_LDFLAGS: "-mmacosx-version-min=12.0"
         run: |
           set -e
+          if [ "${{ matrix.goos }}" = "darwin" ]; then
+            export MACOSX_DEPLOYMENT_TARGET="12.0"
+            export CGO_CFLAGS="-mmacosx-version-min=12.0"
+            export CGO_LDFLAGS="-mmacosx-version-min=12.0"
+          fi
           mkdir -p out
           TAGS="$(paste -sd, "$GITHUB_WORKSPACE/tools/singbox-tags.txt")"
           CGO_ENABLED=1 GOOS=darwin GOARCH=${{ matrix.goarch }} CC="clang -arch ${{ matrix.arch }}" go build -trimpath -tags "$TAGS" \
@@ -174,24 +194,52 @@ jobs:
         with: { name: "xray-macos-${{ matrix.arch }}", path: "vendor/xray-core/out/*", retention-days: 30 }
 
   dns-tunnels:
+    # zeddns (DNSTT/VayDNS), MasterDNS, and the WhiteDNS engines (StormDNS / CottenDNS / Soar)
+    # for every desktop target. MasterDNS/StormDNS/CottenDNS are built from the pinned upstream
+    # commits above; Soar is built from tools/soar-engine in this repo. The proprietary
+    # WhiteDNS shell is not bundled.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version: "1.27" }
       - run: bash tools/fetch-cores.sh vendor/AndroidLibXrayLite reference/vaydns
-      - name: Build zeddns
+      - name: Fetch pinned DNS upstream clients
+        run: |
+          set -e
+          clone_pinned() {
+            git init -q "$3" && ( cd "$3" && git remote add origin "$1" &&
+              git fetch -q --depth 1 origin "$2" && git checkout -q "$2" )
+            test "$(git -C "$3" rev-parse HEAD)" = "$2"
+          }
+          clone_pinned https://github.com/CluvexStudio/MasterDnsVPN.git "$MASTERDNS_COMMIT" "$RUNNER_TEMP/masterdns"
+          clone_pinned https://github.com/nullroute1970/StormDNS.git "$STORMDNS_COMMIT" "$RUNNER_TEMP/stormdns"
+          clone_pinned https://github.com/WhiteDNS/CottenDns.git "$COTTENDNS_COMMIT" "$RUNNER_TEMP/cottendns"
+      - name: Build DNS tunnel clients
         run: |
           set -e
           mkdir -p out
-          for t in "linux amd64 -linux" "windows amd64 -windows.exe" "darwin arm64 -macos-arm64" "darwin amd64 -macos-x86_64"; do
-            set -- $t
-            (cd vendor/AndroidLibXrayLite/zeddns && CGO_ENABLED=0 GOOS=$1 GOARCH=$2 \
-              go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/out/zeddns$3" ./cmd/zeddns)
+          build_engine() {
+            name=$1; dir=$2; pkg=$3
+            for t in "linux amd64 -linux" "windows amd64 -windows.exe" "darwin arm64 -macos-arm64" "darwin amd64 -macos-x86_64"; do
+              set -- $t
+              (cd "$dir" && CGO_ENABLED=0 GOOS=$1 GOARCH=$2 \
+                go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$GITHUB_WORKSPACE/out/$name$3" "$pkg")
+            done
+          }
+          build_engine zeddns vendor/AndroidLibXrayLite/zeddns ./cmd/zeddns
+          build_engine masterdns "$RUNNER_TEMP/masterdns" ./cmd/client
+          build_engine stormdns "$RUNNER_TEMP/stormdns" ./cmd/client
+          build_engine cottendns "$RUNNER_TEMP/cottendns" ./cmd/client
+          build_engine soar tools/soar-engine .
+          chmod +x out/*-linux out/*-macos-* 2>/dev/null || true
+          # Smoke-test the Linux clients: each must answer -version without a config.
+          for bin in masterdns stormdns cottendns soar; do
+            "./out/$bin-linux" -version
           done
           ls -l out
       - uses: actions/upload-artifact@v4
-        with: { name: dns-tunnels, path: "out/zeddns*", retention-days: 30 }
+        with: { name: dns-tunnels, path: "out/*", retention-days: 30 }
 
   psiphon:
     runs-on: ubuntu-latest
@@ -502,3 +550,63 @@ jobs:
           ls -lh out
       - uses: actions/upload-artifact@v4
         with: { name: "gole-narges-${{ matrix.name }}", path: "${{ runner.temp }}/opera-proxy/out/*", retention-days: 30 }
+
+  urnetwork:
+    # URnetwork core for the desktop: MLM VPN's third_party/urnetwork-core
+    # (GPLv3) around the URnetwork SDK (MPL-2.0), fetched at a pinned commit
+    # and cross-compiled by tools/build-urnetwork-core.sh — the desktop twin
+    # of the Android job in android-natives.yml. Provide is off in the
+    # wrapper (ProvideModeNone) and the script refuses to build otherwise.
+    # Not continue-on-error: the desktop bundle test requires this binary.
+    needs: prepare-matrix
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare-matrix.outputs.urnetwork) }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.27.4" }
+      - name: MinGW gcc for the Windows CGO build
+        if: matrix.name == 'windows'
+        shell: bash
+        run: |
+          set -e
+          if ! command -v gcc >/dev/null 2>&1; then
+            choco install -y mingw
+          fi
+          for d in "/c/ProgramData/chocolatey/lib/mingw/tools/install/mingw64/bin" "/c/mingw64/bin"; do
+            [ -d "$d" ] && export PATH="$d:$PATH"
+          done
+          command -v gcc
+          gcc --version | head -1
+          echo "PATH=$PATH" >> "$GITHUB_ENV"
+      - name: Build the URnetwork core
+        shell: bash
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+          CGO_CFLAGS: "-mmacosx-version-min=12.0"
+          CGO_LDFLAGS: "-mmacosx-version-min=12.0"
+        run: |
+          set -e
+          mkdir -p out
+          OUT="$GITHUB_WORKSPACE/out/${{ matrix.bin }}" \
+          GOOS="${{ matrix.goos }}" GOARCH="${{ matrix.goarch }}" \
+          CGO_ENABLED="${{ matrix.cgo }}" CC="${{ matrix.cc }}" \
+          WORK="$RUNNER_TEMP/urnetwork-build" \
+            bash tools/build-urnetwork-core.sh
+          ls -lh out
+          file "out/${{ matrix.bin }}" || true
+      - name: Smoke check (native runners only)
+        if: matrix.smoke == '1'
+        shell: bash
+        run: |
+          set -e
+          # No -state/-account: the core must refuse with its contract line,
+          # which proves the binary starts and speaks the [ur] protocol.
+          out="$("./out/${{ matrix.bin }}" 2>&1 || true)"
+          echo "$out"
+          echo "$out" | grep -q '\[ur\] error -state and -account are required'
+      - uses: actions/upload-artifact@v4
+        with: { name: "urnetwork-${{ matrix.name }}", path: "out/*", retention-days: 30 }

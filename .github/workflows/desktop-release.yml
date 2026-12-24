@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag"
+        description: "Release tag (empty = <version>-desk, currently 4.3.9-desk)"
         required: false
-        default: "4.3.4-desk"
+        default: ""
       build_macos:
         description: "Build macOS (uncheck to publish Windows/Linux now)"
         type: boolean
@@ -60,10 +60,13 @@ jobs:
           set -e
           V=$(grep '^narcicgeteway.versionName=' gradle.properties | cut -d= -f2)
           TAG='${{ inputs.tag_name }}'
-          if [ -z "$TAG" ]; then
+          # A dispatch from a branch must not publish to a release named
+          # after the branch: only a pushed tag names the release, anything
+          # else falls back to <version>-desk (4.3.9-desk for this version).
+          if [ -z "$TAG" ] && [ "$GITHUB_REF_TYPE" = "tag" ]; then
             TAG="$GITHUB_REF_NAME"
           fi
-          if [ -z "$TAG" ] || [ "$TAG" = "main" ]; then
+          if [ -z "$TAG" ]; then
             TAG="${V}-desk"
           fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
@@ -83,7 +86,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
       - uses: actions/setup-go@v5
-        with: { go-version: "1.27.3" }
+        with: { go-version: "1.27.4" }
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Read the version
@@ -114,6 +117,10 @@ jobs:
           for pair in "xray:xray-linux:xray" \
                       "hev-linux:hev-socks5-tunnel:hev-socks5-tunnel" \
                       "dns-tunnels:zeddns-linux:zeddns" \
+                      "dns-tunnels:masterdns-linux:masterdns" \
+                      "dns-tunnels:stormdns-linux:stormdns" \
+                      "dns-tunnels:cottendns-linux:cottendns" \
+                      "dns-tunnels:soar-linux:soar" \
                       "psiphon:psiphon-linux:psiphon"; do
             art=${pair%%:*}; rest=${pair#*:}; from=${rest%%:*}; to=${rest#*:}
             rm -rf /tmp/nat/$art
@@ -182,6 +189,17 @@ jobs:
             ( cd "$RUNNER_TEMP/opera-proxy" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
                 go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$dest/gole-narges" . )
           fi
+          rm -rf "/tmp/nat/urnetwork-linux"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "urnetwork-linux" --dir "/tmp/nat/urnetwork-linux" \
+             && src=$(find "/tmp/nat/urnetwork-linux" -type f -name "urnetwork" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/urnetwork"
+          else
+            echo "::warning::urnetwork-linux artifact missing; building the URnetwork core from source"
+            OUT="$GITHUB_WORKSPACE/$dest/urnetwork" GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
+              WORK="$RUNNER_TEMP/urnetwork-build" bash tools/build-urnetwork-core.sh \
+              || { echo "::error::URnetwork core build failed"; exit 1; }
+          fi
+          [ -x "$dest/urnetwork" ] || { echo "::error::urnetwork core missing for linux"; exit 1; }
           ( cd tools/narcissus-core && go test -mod=readonly ./internal/proxy ./internal/service && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
             go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
             -o "$GITHUB_WORKSPACE/$dest/narcissus" ./cmd/arman-vpn-core )
@@ -352,7 +370,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
       - uses: actions/setup-go@v5
-        with: { go-version: "1.27.3" }
+        with: { go-version: "1.27.4" }
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Read the version
@@ -380,6 +398,10 @@ jobs:
                       "zeptun-windows:wintun.dll:wintun.dll" \
                       "zeptun-windows:wintun-LICENSE.txt:wintun-LICENSE.txt" \
                       "dns-tunnels:zeddns-windows.exe:zeddns.exe" \
+                      "dns-tunnels:masterdns-windows.exe:masterdns.exe" \
+                      "dns-tunnels:stormdns-windows.exe:stormdns.exe" \
+                      "dns-tunnels:cottendns-windows.exe:cottendns.exe" \
+                      "dns-tunnels:soar-windows.exe:soar.exe" \
                       "psiphon:psiphon-windows.exe:psiphon.exe"; do
             art=${pair%%:*}; rest=${pair#*:}; from=${rest%%:*}; to=${rest#*:}
             if [ ! -d "/tmp/nat/$art" ]; then
@@ -445,6 +467,21 @@ jobs:
             ( cd "$RUNNER_TEMP/opera-proxy" && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
                 go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$dest/gole-narges.exe" . )
           fi
+          rm -rf "/tmp/nat/urnetwork-windows"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "urnetwork-windows" --dir "/tmp/nat/urnetwork-windows" \
+             && src=$(find "/tmp/nat/urnetwork-windows" -type f -name "urnetwork.exe" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/urnetwork.exe"
+          else
+            echo "::warning::urnetwork-windows artifact missing; building the URnetwork core from source (CGO/mingw)"
+            if ! command -v gcc >/dev/null 2>&1; then choco install -y mingw; fi
+            for d in "/c/ProgramData/chocolatey/lib/mingw/tools/install/mingw64/bin" "/c/mingw64/bin"; do
+              [ -d "$d" ] && export PATH="$d:$PATH"
+            done
+            OUT="$GITHUB_WORKSPACE/$dest/urnetwork.exe" GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC=gcc \
+              WORK="$RUNNER_TEMP/urnetwork-build" bash tools/build-urnetwork-core.sh \
+              || { echo "::error::URnetwork core build failed"; exit 1; }
+          fi
+          [ -f "$dest/urnetwork.exe" ] || { echo "::error::urnetwork core missing for windows"; exit 1; }
           ( cd tools/narcissus-core && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
             go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
             -o "$GITHUB_WORKSPACE/$dest/narcissus.exe" ./cmd/arman-vpn-core )
@@ -562,7 +599,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
       - uses: actions/setup-go@v5
-        with: { go-version: "1.27.3" }
+        with: { go-version: "1.27.4" }
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Read the version
@@ -585,6 +622,10 @@ jobs:
                       "hev-macos:hev-socks5-tunnel-$ARCH:hev-socks5-tunnel" \
                       "zeptun-macos:zeptun:zeptun" \
                       "dns-tunnels:zeddns-macos-$ARCH:zeddns" \
+                      "dns-tunnels:masterdns-macos-$ARCH:masterdns" \
+                      "dns-tunnels:stormdns-macos-$ARCH:stormdns" \
+                      "dns-tunnels:cottendns-macos-$ARCH:cottendns" \
+                      "dns-tunnels:soar-macos-$ARCH:soar" \
                       "psiphon:psiphon-macos-$ARCH:psiphon"; do
             art=${pair%%:*}; rest=${pair#*:}; from=${rest%%:*}; to=${rest#*:}
             if [ ! -d "/tmp/nat/$art" ]; then
@@ -661,6 +702,18 @@ jobs:
           if [ "$GO_ARCH" = "x86_64" ]; then
             GO_ARCH="amd64"
           fi
+          rm -rf "/tmp/nat/urnetwork-macos-$ARCH"
+          if gh run download "$NATIVES_RUN" --repo "$GITHUB_REPOSITORY" --name "urnetwork-macos-$ARCH" --dir "/tmp/nat/urnetwork-macos-$ARCH" \
+             && src=$(find "/tmp/nat/urnetwork-macos-$ARCH" -type f -name "urnetwork" | head -1) && [ -n "$src" ]; then
+            cp "$src" "$dest/urnetwork"
+          else
+            echo "::warning::urnetwork-macos-$ARCH artifact missing; building the URnetwork core from source (CGO/clang)"
+            MACOSX_DEPLOYMENT_TARGET="12.0" CGO_CFLAGS="-mmacosx-version-min=12.0" CGO_LDFLAGS="-mmacosx-version-min=12.0" \
+            OUT="$GITHUB_WORKSPACE/$dest/urnetwork" GOOS=darwin GOARCH="$GO_ARCH" CGO_ENABLED=1 CC="clang -arch $ARCH" \
+              WORK="$RUNNER_TEMP/urnetwork-build" bash tools/build-urnetwork-core.sh \
+              || { echo "::error::URnetwork core build failed"; exit 1; }
+          fi
+          [ -x "$dest/urnetwork" ] || { echo "::error::urnetwork core missing for macos $ARCH"; exit 1; }
           ( cd tools/narcissus-core && CGO_ENABLED=0 GOOS=darwin GOARCH="$GO_ARCH" \
             go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
             -o "$GITHUB_WORKSPACE/$dest/narcissus" ./cmd/arman-vpn-core )
@@ -707,6 +760,32 @@ jobs:
           cp desktop/build/compose/binaries/main/dmg/*.dmg "dist/NarcicGetway-$V-macos-${{ matrix.arch }}.dmg"
           ( cd dist && shasum -a 256 NarcicGetway-* > "SHA256SUMS-macos-${{ matrix.arch }}.txt" )
           ls -l dist
+
+      - name: Verify the disk image carries the engines and starts
+        run: |
+          set -e
+          V='${{ steps.v.outputs.name }}'
+          DMG="dist/NarcicGetway-$V-macos-${{ matrix.arch }}.dmg"
+          MNT=$(mktemp -d)
+          hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MNT" >/dev/null
+          trap 'hdiutil detach "$MNT" >/dev/null 2>&1 || true' EXIT
+          APP=$(ls -d "$MNT"/*.app | head -1)
+          [ -n "$APP" ] || { echo "::error::no .app inside $DMG"; exit 1; }
+          # The engines ride inside the app jars as bin/macos/* resources;
+          # a DMG without them installs an app whose engines all report a
+          # missing core (per-app TUN needs xray+sing-box and hev/zeptun).
+          listing=$(mktemp)
+          for jar in "$APP"/Contents/app/*.jar "$APP"/Contents/lib/app/*.jar; do
+            [ -f "$jar" ] && unzip -l "$jar" >> "$listing" || true
+          done
+          for bin in xray hev-socks5-tunnel zeptun warp aether geph gole-narges narcissus zeddns psiphon; do
+            grep -q "bin/macos/$bin" "$listing" || { echo "::error::engine '$bin' is missing from the macOS app"; exit 1; }
+          done
+          grep -q "bin/macos/tor/" "$listing" || { echo "::error::tor tree is missing from the macOS app"; exit 1; }
+          BIN=$(find "$APP/Contents/MacOS" -maxdepth 1 -type f -perm -u+x | head -1)
+          got=$("$BIN" --version)
+          echo "macOS app: $got"
+          [ "$got" = "Narcic Getway $V" ]
 
       - name: Upload desktop release assets
         env:
