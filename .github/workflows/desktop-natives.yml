@@ -602,10 +602,18 @@ jobs:
             unset MACOSX_DEPLOYMENT_TARGET CGO_CFLAGS CGO_LDFLAGS
           fi
           mkdir -p out
-          OUT="$GITHUB_WORKSPACE/out/${{ matrix.bin }}" \
+          # Windows: GITHUB_WORKSPACE/RUNNER_TEMP are D:\\... paths; the
+          # build script prepends $PWD to non-/ paths, producing
+          # /d/.../D: which go build cannot mkdir. Convert to D:/... form.
+          WS="$GITHUB_WORKSPACE"; TMP="$RUNNER_TEMP"
+          if command -v cygpath >/dev/null 2>&1; then
+            WS="$(cygpath -m "$GITHUB_WORKSPACE")"
+            TMP="$(cygpath -m "$RUNNER_TEMP")"
+          fi
+          OUT="$WS/out/${{ matrix.bin }}" \
           GOOS="${{ matrix.goos }}" GOARCH="${{ matrix.goarch }}" \
           CGO_ENABLED="${{ matrix.cgo }}" CC="${{ matrix.cc }}" \
-          WORK="$RUNNER_TEMP/urnetwork-build" \
+          WORK="$TMP/urnetwork-build" \
             bash tools/build-urnetwork-core.sh
           ls -lh out
           file "out/${{ matrix.bin }}" || true
