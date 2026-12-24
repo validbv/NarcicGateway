@@ -30,7 +30,7 @@ CGO_ENABLED="${CGO_ENABLED:-0}"
 WORK="${WORK:-$(mktemp -d)}"
 mkdir -p "$WORK" "$(dirname "$OUT")"
 case "$OUT" in
-  /*) ;;
+  /*|[A-Za-z]:/*) ;;
   *) OUT="$PWD/$OUT" ;;
 esac
 
