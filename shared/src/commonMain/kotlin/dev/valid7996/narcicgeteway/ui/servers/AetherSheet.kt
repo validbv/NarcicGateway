@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import dev.valid7996.narcicgeteway.domain.config.AetherCommands
 import dev.valid7996.narcicgeteway.domain.config.AetherProfile
 import dev.valid7996.narcicgeteway.domain.config.LocalPorts
+import dev.valid7996.narcicgeteway.domain.config.XrayEditPresets
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.*
 import dev.valid7996.narcicgeteway.ui.components.PickerField
@@ -457,6 +458,13 @@ fun AetherSheet(
                     onDismissRequest = { showFinalMaskPresets = false },
                     shape = RoundedCornerShape(16.dp),
                 ) {
+                    DropdownMenuItem(
+                        text = { Text("default", style = MaterialTheme.typography.bodyMedium) },
+                        onClick = {
+                            finalMask = ""
+                            showFinalMaskPresets = false
+                        },
+                    )
                     AetherProfile.finalMaskPresets.forEach { (label, value) ->
                         DropdownMenuItem(
                             text = { Text(label, style = MaterialTheme.typography.bodyMedium) },
@@ -469,13 +477,12 @@ fun AetherSheet(
                 }
             }
 
-            OutlinedTextField(
-                value = dialMode,
-                onValueChange = { dialMode = it },
-                label = { Text(stringResource(Res.string.aether_dial_mode)) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
+            PickerField(
+                label = stringResource(Res.string.aether_dial_mode),
+                options = XrayEditPresets.dialModes +
+                    listOfNotNull(dialMode.takeIf { v -> XrayEditPresets.dialModes.none { it.first == v } }?.let { it to it }),
+                selected = dialMode,
+                onSelect = { dialMode = it },
             )
 
             // Psiphon Carrier Section

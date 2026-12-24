@@ -101,4 +101,71 @@ class PattNgFinalMaskTest {
         assertNotNull("the user's tcp masks must be present", mask["tcp"])
         assertNotNull("mKCP's own udp masks must survive", mask["udp"])
     }
+
+    @Test
+    fun `every dialMode preset round-trips and reaches sockopt`() {
+        for ((value, _) in XrayEditPresets.dialModes) {
+            val c = ConfigParser.parse(link("&dialMode=" + urlEncode(value)))
+            assertEquals(value.ifBlank { null }, c.transport.dialMode)
+            val reparsed = ConfigParser.parse(ShareLink.build(c))
+            assertEquals(value.ifBlank { null }, reparsed.transport.dialMode)
+            val stream = streamOf(XrayJsonBuilder.build(c))
+            if (value.isBlank()) {
+                assertNull(stream["sockopt"]?.jsonObject?.get("dialMode"))
+            } else {
+                assertEquals(
+                    value,
+                    stream["sockopt"]!!.jsonObject["dialMode"]!!.jsonPrimitive.content,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `every curvePreferences preset round-trips and reaches tlsSettings`() {
+        for ((value, _) in XrayEditPresets.curvePreferences) {
+            val c = ConfigParser.parse(link("&cp=" + urlEncode(value)))
+            assertEquals(value.ifBlank { null }, c.tls.curvePreferences)
+            val reparsed = ConfigParser.parse(ShareLink.build(c))
+            assertEquals(value.ifBlank { null }, reparsed.tls.curvePreferences)
+            val tls = streamOf(XrayJsonBuilder.build(c))["tlsSettings"]!!.jsonObject
+            if (value.isBlank()) {
+                assertNull(tls["curvePreferences"])
+            } else {
+                assertEquals(
+                    value.split(","),
+                    tls["curvePreferences"]!!.jsonArray.map { it.jsonPrimitive.content },
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `every cipherSuites preset round-trips and reaches tlsSettings`() {
+        for ((value, _) in XrayEditPresets.cipherSuites) {
+            val base = ConfigParser.parse(link())
+            val c = base.copy(tls = base.tls.copy(cipherSuites = value.ifBlank { null }))
+            val reparsed = ConfigParser.parse(ShareLink.build(c))
+            assertEquals(value.ifBlank { null }, reparsed.tls.cipherSuites)
+            val tls = streamOf(XrayJsonBuilder.build(c))["tlsSettings"]!!.jsonObject
+            if (value.isBlank()) assertNull(tls["cipherSuites"])
+            else assertEquals(value, tls["cipherSuites"]!!.jsonPrimitive.content)
+        }
+    }
+
+    @Test
+    fun `every finalMask preset is valid json and reaches streamSettings`() {
+        for ((label, value) in XrayEditPresets.finalMasks) {
+            val base = ConfigParser.parse(link())
+            val c = base.copy(transport = base.transport.copy(finalMask = value.ifBlank { null }))
+            val reparsed = ConfigParser.parse(ShareLink.build(c))
+            assertEquals(label, value.ifBlank { null }, reparsed.transport.finalMask)
+            val stream = streamOf(XrayJsonBuilder.build(c))
+            if (value.isBlank() || label == "merge") {
+                // The pinned core has no merge mask and would refuse the
+                // config, so the pick stays in the profile unemitted.
+                assertNull(label, stream["finalmask"])
+            } else assertNotNull(label, stream["finalmask"])
+        }
+    }
 }

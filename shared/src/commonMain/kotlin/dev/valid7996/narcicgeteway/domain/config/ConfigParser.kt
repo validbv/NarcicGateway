@@ -117,6 +117,7 @@ object ConfigParser {
                 mode = if (isGrpc) type else str("mode"),
                 xhttpExtra = str("extra")?.takeIf { it.isNotBlank() },
                 finalMask = str("fm")?.takeIf { it.isNotBlank() },
+                dialMode = str("dialMode")?.takeIf { it.isNotBlank() },
             ),
             tls = SecurityConfig(
                 security = tls,
@@ -124,6 +125,7 @@ object ConfigParser {
                 fingerprint = str("fp"),
                 alpn = str("alpn"),
                 cipherSuites = str("cs")?.takeIf { it.isNotBlank() },
+                curvePreferences = (str("cp") ?: str("curvePreferences"))?.takeIf { it.isNotBlank() },
                 publicKey = str("pbk")?.takeIf { it.isNotBlank() },
                 shortId = str("sid")?.takeIf { it.isNotBlank() },
                 spiderX = str("spx")?.takeIf { it.isNotBlank() },
@@ -348,7 +350,10 @@ object ConfigParser {
             userId = p.userInfo,
             secretKey = p.userInfo,
             tls = securityFrom(p.query, defaultSecurity = "tls"),
-            transport = TransportConfig(finalMask = p.query["fm"]?.takeIf { it.isNotBlank() }),
+            transport = TransportConfig(
+                finalMask = p.query["fm"]?.takeIf { it.isNotBlank() },
+                dialMode = p.query["dialMode"]?.takeIf { it.isNotBlank() },
+            ),
             runOnSingBox = wantsSingBox(p.query["core"]),
 
             obfsPassword = p.query["obfs-password"]?.takeIf { it.isNotBlank() },
@@ -393,6 +398,8 @@ object ConfigParser {
                 headers = q["headers"]?.takeIf { it.isNotBlank() },
                 xhttpExtra = q["extra"]?.takeIf { it.isNotBlank() },
                 finalMask = q["fm"]?.takeIf { it.isNotBlank() },
+        dialMode = q["dialMode"]?.takeIf { it.isNotBlank() },
+                dialMode = q["dialMode"]?.takeIf { it.isNotBlank() },
             ),
             tls = securityFrom(q, defaultSecurity = "tls"),
         )
@@ -431,7 +438,10 @@ object ConfigParser {
                 ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty(),
             dnsServers = param(listOf("dns"))?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty(),
             awg = awg,
-            transport = TransportConfig(finalMask = p.query["fm"]?.takeIf { it.isNotBlank() }),
+            transport = TransportConfig(
+                finalMask = p.query["fm"]?.takeIf { it.isNotBlank() },
+                dialMode = p.query["dialMode"]?.takeIf { it.isNotBlank() },
+            ),
             runOnSingBox = wantsSingBox(p.query["core"]),
         )
     }
@@ -559,6 +569,7 @@ object ConfigParser {
         echOutbound = (q["echOutbound"] ?: q["ech_outbound"])?.takeIf { it.isNotBlank() },
 
         cipherSuites = q["cs"]?.takeIf { it.isNotBlank() },
+        curvePreferences = (q["cp"] ?: q["curvePreferences"])?.takeIf { it.isNotBlank() },
 
         verifyPeerCertByName = q["vcn"]?.takeIf { it.isNotBlank() },
 

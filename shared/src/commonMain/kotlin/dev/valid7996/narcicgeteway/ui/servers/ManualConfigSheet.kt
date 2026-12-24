@@ -44,6 +44,7 @@ import dev.valid7996.narcicgeteway.domain.config.ServerConfig
 import dev.valid7996.narcicgeteway.domain.config.ShareLink
 import dev.valid7996.narcicgeteway.domain.config.SingBoxConvert
 import dev.valid7996.narcicgeteway.domain.config.TransportConfig
+import dev.valid7996.narcicgeteway.domain.config.XrayEditPresets
 import dev.valid7996.narcicgeteway.ui.components.PickerField
 import dev.valid7996.narcicgeteway.ui.components.SectionTitle
 import dev.valid7996.narcicgeteway.ui.platform.appVerticalScroll
@@ -162,8 +163,10 @@ fun ManualConfigSheet(
     var echError by remember { mutableStateOf<String?>(null) }
     var echConfigList by remember { mutableStateOf(initial?.tls?.echConfigList ?: "") }
     var cipherSuites by remember { mutableStateOf(initial?.tls?.cipherSuites ?: "") }
+    var curvePreferences by remember { mutableStateOf(initial?.tls?.curvePreferences ?: "") }
 
     var finalMask by remember { mutableStateOf(initial?.transport?.finalMask ?: "") }
+    var dialMode by remember { mutableStateOf(initial?.transport?.dialMode ?: "") }
     var headers by remember { mutableStateOf(initial?.transport?.headers ?: "") }
     var xdriveSettings by remember { mutableStateOf(initial?.transport?.xdriveSettings ?: "") }
     var hopInterval by remember { mutableStateOf(initial?.hopInterval ?: "") }
@@ -229,6 +232,7 @@ fun ManualConfigSheet(
                 xhttpExtra = xhttpExtra.ifBlank { null },
                 kcpMtu = kcpMtu.toIntOrNull(),
                 finalMask = finalMask.ifBlank { null },
+                dialMode = dialMode.ifBlank { null },
                 kcpTti = kcpTti.toIntOrNull(),
                 headers = headers.takeIf { masque || protocol == Protocol.HTTP }?.ifBlank { null },
                 xdriveSettings = xdriveSettings.takeIf { !masque && network == "xdrive" }?.ifBlank { null },
@@ -248,6 +252,7 @@ fun ManualConfigSheet(
                 echConfigList = echConfigList.ifBlank { null },
                 echOutbound = echOutbound.ifBlank { null },
                 cipherSuites = cipherSuites.ifBlank { null },
+                curvePreferences = curvePreferences.ifBlank { null },
                 verifyPeerCertByName = verifyCertName.ifBlank { null },
                 mldsa65Verify = mldsa65Verify.ifBlank { null },
                 allowInsecure = allowInsecure,
@@ -602,7 +607,20 @@ fun ManualConfigSheet(
                     )
                     Field(echConfigList, { echConfigList = it }, Res.string.manual_ech)
 
-                    Field(cipherSuites, { cipherSuites = it }, Res.string.manual_cipher_suites)
+                    PickerField(
+                        label = stringResource(Res.string.manual_cipher_suites),
+                        options = XrayEditPresets.cipherSuites +
+                            listOfNotNull(cipherSuites.takeIf { v -> XrayEditPresets.cipherSuites.none { it.first == v } }?.let { it to it }),
+                        selected = cipherSuites,
+                        onSelect = { cipherSuites = it },
+                    )
+                    PickerField(
+                        label = "Curve Preferences",
+                        options = XrayEditPresets.curvePreferences +
+                            listOfNotNull(curvePreferences.takeIf { v -> XrayEditPresets.curvePreferences.none { it.first == v } }?.let { it to it }),
+                        selected = curvePreferences,
+                        onSelect = { curvePreferences = it },
+                    )
 
                     Field(pinnedCert, { pinnedCert = it }, Res.string.manual_pinned_cert)
                     Field(verifyCertName, { verifyCertName = it }, Res.string.manual_verify_cert_name)
@@ -616,6 +634,20 @@ fun ManualConfigSheet(
                 }
             }
 
+            PickerField(
+                label = "finalMask",
+                options = XrayEditPresets.finalMasks.map { (label, value) -> value to label } +
+                    listOfNotNull(finalMask.takeIf { v -> v.isNotBlank() && XrayEditPresets.finalMasks.none { it.second == v } }?.let { it to "custom" }),
+                selected = finalMask,
+                onSelect = { finalMask = it },
+            )
+            PickerField(
+                label = "dialMode",
+                options = XrayEditPresets.dialModes +
+                    listOfNotNull(dialMode.takeIf { v -> XrayEditPresets.dialModes.none { it.first == v } }?.let { it to it }),
+                selected = dialMode,
+                onSelect = { dialMode = it },
+            )
             OutlinedTextField(
                 value = finalMask,
                 onValueChange = { finalMask = it },

@@ -67,6 +67,8 @@ data class TransportConfig(
 
     val finalMask: String? = null,
 
+    val dialMode: String? = null,
+
     val headers: String? = null,
 
     val xdriveSettings: String? = null,
@@ -85,6 +87,8 @@ data class SecurityConfig(
     val echOutbound: String? = null,
 
     val cipherSuites: String? = null,
+
+    val curvePreferences: String? = null,
 
     val verifyPeerCertByName: String? = null,
 

@@ -36,6 +36,8 @@ object ShareLink {
             s.tls.echConfigList?.takeIf { it.isNotBlank() }?.let { add("ech" to it) }
             s.tls.echOutbound?.takeIf { it.isNotBlank() }?.let { add("echOutbound" to it) }
             s.tls.verifyPeerCertByName?.takeIf { it.isNotBlank() }?.let { add("vcn" to it) }
+            s.tls.cipherSuites?.takeIf { it.isNotBlank() }?.let { add("cs" to it) }
+            s.tls.curvePreferences?.takeIf { it.isNotBlank() }?.let { add("cp" to it) }
             if (s.tls.allowInsecure) add("allowInsecure" to "1")
             s.pinnedCertSha256?.takeIf { it.isNotBlank() }?.let { add("pcs" to it) }
             s.transport.host?.takeIf { it.isNotBlank() }?.let { add("host" to it) }
@@ -43,6 +45,7 @@ object ShareLink {
             s.transport.headers?.takeIf { it.isNotBlank() }?.let { add("headers" to it) }
             s.transport.xhttpExtra?.takeIf { it.isNotBlank() }?.let { add("extra" to it) }
             s.transport.finalMask?.takeIf { it.isNotBlank() }?.let { add("fm" to it) }
+            s.transport.dialMode?.takeIf { it.isNotBlank() }?.let { add("dialMode" to it) }
             if (s.dnsServers.isNotEmpty()) add("dns" to s.dnsServers.joinToString(","))
             if (s.secretKey.isNotBlank()) add("privatekey" to s.secretKey)
             if (s.peerPublicKey.isNotBlank()) add("publickey" to s.peerPublicKey)
@@ -82,6 +85,7 @@ object ShareLink {
             if (s.allowedIps.isNotEmpty()) add("allowedips" to s.allowedIps.joinToString(","))
             addAll(s.awg.entries)
             s.transport.finalMask?.takeIf { it.isNotBlank() }?.let { add("fm" to it) }
+            s.transport.dialMode?.takeIf { it.isNotBlank() }?.let { add("dialMode" to it) }
             if (s.runOnSingBox) add("core" to "singbox")
         }.joinToString("&") { (k, v) -> "$k=${enc(v)}" }
         val scheme = if (s.protocol == Protocol.AMNEZIAWG) "awg" else "wireguard"
@@ -109,11 +113,13 @@ object ShareLink {
             if (!isGrpc) s.transport.mode?.takeIf { it.isNotBlank() }?.let { put("mode", it) }
             s.transport.xhttpExtra?.takeIf { it.isNotBlank() }?.let { put("extra", it) }
             s.transport.finalMask?.takeIf { it.isNotBlank() }?.let { put("fm", it) }
+            s.transport.dialMode?.takeIf { it.isNotBlank() }?.let { put("dialMode", it) }
             put("tls", s.tls.security)
             put("sni", s.tls.sni ?: "")
             put("alpn", s.tls.alpn ?: "")
             put("fp", s.tls.fingerprint ?: "")
             put("cs", s.tls.cipherSuites ?: "")
+            s.tls.curvePreferences?.takeIf { it.isNotBlank() }?.let { put("cp", it) }
 
             s.tls.publicKey?.takeIf { it.isNotBlank() }?.let { put("pbk", it) }
             s.tls.shortId?.takeIf { it.isNotBlank() }?.let { put("sid", it) }
@@ -152,7 +158,9 @@ object ShareLink {
         s.tls.echConfigList?.takeIf { it.isNotBlank() }?.let { add("ech" to it) }
             s.tls.echOutbound?.takeIf { it.isNotBlank() }?.let { add("echOutbound" to it) }
         s.tls.cipherSuites?.takeIf { it.isNotBlank() }?.let { add("cs" to it) }
+        s.tls.curvePreferences?.takeIf { it.isNotBlank() }?.let { add("cp" to it) }
         s.transport.finalMask?.takeIf { it.isNotBlank() }?.let { add("fm" to it) }
+            s.transport.dialMode?.takeIf { it.isNotBlank() }?.let { add("dialMode" to it) }
         s.transport.xdriveSettings?.takeIf { it.isNotBlank() }?.let { add("xdrive" to it) }
 
         if (s.protocol != Protocol.HYSTERIA) {

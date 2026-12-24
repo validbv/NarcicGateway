@@ -1039,9 +1039,11 @@ object XrayJsonBuilder {
         dialerProxy: String?,
     ) {
         val pin = pinsServerHost(s, options)
-        if (dialerProxy == null && !pin) return
+        val dialMode = s.transport.dialMode?.trim()?.takeIf { it.isNotEmpty() }
+        if (dialerProxy == null && !pin && dialMode == null) return
         putJsonObject("sockopt") {
             if (dialerProxy != null) put("dialerProxy", dialerProxy)
+            if (dialMode != null) put("dialMode", dialMode)
             if (pin) {
                 put("domainStrategy", "UseIP")
                 putJsonObject("happyEyeballs") {
@@ -1898,6 +1900,11 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
         if (vcn != null) put("verifyPeerCertByName", vcn)
         else if (pinned == null && s.tls.allowInsecure && serverName != null) put("verifyPeerCertByName", serverName)
         s.tls.cipherSuites?.takeIf { it.isNotBlank() }?.let { put("cipherSuites", it) }
+        s.tls.curvePreferences?.takeIf { it.isNotBlank() }?.let { cp ->
+            putJsonArray("curvePreferences") {
+                cp.split(",").map(String::trim).filter(String::isNotEmpty).forEach { add(it) }
+            }
+        }
         val alpn = alpnOverride ?: s.tls.alpn?.split(",")?.map(String::trim)?.filter(String::isNotEmpty)
         if (!alpn.isNullOrEmpty()) putJsonArray("alpn") { alpn.forEach { add(it) } }
         s.tls.echConfigList?.takeIf { it.isNotBlank() }?.let { put("echConfigList", it) }
@@ -1940,7 +1947,11 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
             val type = maskType(mask)
             type in userTypes && type == "salamander" || type in DIAL_MASKS && userTypes.any { it in DIAL_MASKS }
         }
-        val tcp = masks(base?.get("tcp")) + masks(user["tcp"])
+        // The pinned core (26.11.9) has no "merge" tcp mask and refuses the
+        // whole config if it sees one, so keep the pick in the profile but
+        // leave it out of the generated config until the core is updated.
+        val tcp = (masks(base?.get("tcp")) + masks(user["tcp"]))
+            .filterNot { maskType(it) == "merge" }
         val udp = dialLast(baseUdp + userUdp)
         val baseQuic = base?.get("quicParams") as? JsonObject
         val userQuic = user["quicParams"] as? JsonObject
@@ -2071,6 +2082,11 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
                     }
 
                     s.tls.cipherSuites?.takeIf { it.isNotBlank() }?.let { put("cipherSuites", it) }
+                    s.tls.curvePreferences?.takeIf { it.isNotBlank() }?.let { cp ->
+                        putJsonArray("curvePreferences") {
+                            cp.split(",").map(String::trim).filter(String::isNotEmpty).forEach { add(it) }
+                        }
+                    }
                     s.tls.alpn?.takeIf { it.isNotBlank() }?.let { alpn ->
                         putJsonArray("alpn") {
                             alpn.split(",").map(String::trim).filter(String::isNotEmpty)
