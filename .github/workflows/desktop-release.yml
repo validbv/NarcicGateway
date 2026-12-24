@@ -7,7 +7,21 @@ on:
         description: "Release tag"
         required: false
         default: "4.3.4-desk"
+      build_macos:
+        description: "Build macOS (uncheck to publish Windows/Linux now)"
+        type: boolean
+        required: false
+        default: true
   workflow_call:
+    inputs:
+      tag_name:
+        type: string
+        required: false
+        default: ""
+      build_macos:
+        type: boolean
+        required: false
+        default: true
   push:
     tags:
       - "*desk*"
@@ -23,8 +37,13 @@ jobs:
     # so a release that ran without a fresh natives build failed with "artifact 'xray'
     # is missing" before it compiled anything.
     uses: ./.github/workflows/desktop-natives.yml
+    with:
+      build_macos: ${{ inputs.build_macos != false }}
 
   prepare-release:
+    # Run even if the macOS natives were cancelled/failed: Windows/Linux artifacts
+    # from this run are enough to publish those OSes now, macOS can follow later.
+    if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: natives
@@ -528,6 +547,7 @@ jobs:
           fi
 
   macos:
+    if: ${{ inputs.build_macos != false }}
     needs: prepare-release
     strategy:
       fail-fast: false
