@@ -550,6 +550,7 @@ object ConfigParser {
         kcpTti = q["tti"]?.toIntOrNull(),
 
         finalMask = q["fm"]?.takeIf { it.isNotBlank() },
+        dialMode = q["dialMode"]?.takeIf { it.isNotBlank() },
 
         xdriveSettings = q["xdrive"]?.takeIf { it.isNotBlank() },
     )

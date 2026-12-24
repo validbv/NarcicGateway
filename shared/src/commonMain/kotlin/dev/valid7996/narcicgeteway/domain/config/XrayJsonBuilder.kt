@@ -1923,7 +1923,9 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
         val merged = mergeFinalMask(stream["finalmask"] as? JsonObject, user)
         return buildJsonObject {
             stream.forEach { (k, v) -> if (k != "finalmask") put(k, v) }
-            put("finalmask", merged)
+            // A merge-only pick filters down to nothing on the pinned core;
+            // emitting an empty finalmask object would still reach the core.
+            if (merged.isNotEmpty()) put("finalmask", merged)
         }
     }
 
