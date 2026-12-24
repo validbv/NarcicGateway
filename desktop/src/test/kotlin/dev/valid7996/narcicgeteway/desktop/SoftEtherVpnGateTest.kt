@@ -6,6 +6,7 @@ import dev.valid7996.narcicgeteway.desktop.runtime.DesktopGeoAssets
 import dev.valid7996.narcicgeteway.desktop.runtime.DesktopKeyValueStore
 import dev.valid7996.narcicgeteway.desktop.runtime.DesktopPlanner
 import dev.valid7996.narcicgeteway.desktop.runtime.DesktopSettingsRepository
+import dev.valid7996.narcicgeteway.desktop.sys.HostOs
 import dev.valid7996.narcicgeteway.domain.config.VpnProfile
 import dev.valid7996.narcicgeteway.domain.softether.SoftEtherBuiltInServers
 import dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbe
@@ -238,7 +239,9 @@ class SoftEtherVpnGateTest {
         assertFalse(target.hostName in SoftEtherRuntime.hidden.value)
         assertTrue(SoftEtherRuntime.currentMyList().any { it.hostName == target.hostName })
 
-        // Verify DesktopPlanner produces SingBox KIND_SOFTETHER for bundled server and failure for bare link without ovpn
+        // Verify DesktopPlanner produces SingBox KIND_SOFTETHER for bundled server;
+        // a bare softether:// link without ovpn goes to the native client on
+        // Windows/Linux and is a clear failure only on macOS (no TAP adapter).
         val remaining = SoftEtherRuntime.servers.value.first()
         val ovpnText = SoftEtherRuntime.ovpnTextFor(remaining.hostName)
         assertNotNull(ovpnText)
@@ -263,7 +266,16 @@ class SoftEtherVpnGateTest {
             id = "custom-se-1",
             addedAt = 1L,
         )
-        assertTrue(planner.plan(bareLinkProfile) is DesktopPlanner.Plan.Failure)
+        val barePlan = planner.plan(bareLinkProfile)
+        if (HostOs.current == HostOs.MACOS) {
+            assertTrue(barePlan is DesktopPlanner.Plan.Failure, "expected Failure on macOS, got $barePlan")
+        } else {
+            assertTrue(
+                barePlan is DesktopPlanner.Plan.SoftEtherNative,
+                "expected SoftEtherNative plan for bare link, got $barePlan",
+            )
+            assertEquals("198.51.100.99", (barePlan as DesktopPlanner.Plan.SoftEtherNative).profile.hostName)
+        }
 
         // Default subscription isolation must remain intact when ensureDefaultSubscriptions runs alongside SoftEther
         val isolatedStore = DesktopKeyValueStore(dir.resolve("isolated.json"))

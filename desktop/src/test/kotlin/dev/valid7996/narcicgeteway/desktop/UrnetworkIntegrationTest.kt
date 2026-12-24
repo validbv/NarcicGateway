@@ -298,7 +298,10 @@ class UrnetworkIntegrationTest {
         val python = listOf("/usr/bin/python3", "/usr/local/bin/python3")
             .firstOrNull { java.io.File(it).canExecute() } ?: return
         val tmp = Files.createTempDirectory("urnw-driver-test").toFile().apply { deleteOnExit() }
-        val dataDir = tmp.resolve("urnetwork").apply { mkdirs() }
+        // Not "urnetwork": the stub launcher below is tmp/urnetwork, and a
+        // data directory with the same name makes writeText fail with
+        // FileNotFoundException (Is a directory) on Linux/macOS.
+        val dataDir = tmp.resolve("urnetwork-data").apply { mkdirs() }
         dataDir.resolve("account").mkdirs()
         dataDir.resolve("account/jwt").writeText("stub-token")
         val pidFile = tmp.resolve("stub.pid")
