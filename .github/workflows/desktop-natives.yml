@@ -174,11 +174,11 @@ jobs:
         working-directory: vendor/xray-core
         run: |
           set -e
-          if [ "${{ matrix.goos }}" = "darwin" ]; then
-            export MACOSX_DEPLOYMENT_TARGET="12.0"
-            export CGO_CFLAGS="-mmacosx-version-min=12.0"
-            export CGO_LDFLAGS="-mmacosx-version-min=12.0"
-          fi
+          # This job only runs on macOS runners, so the macOS flags are
+          # unconditional here (the matrix has no goos field to test).
+          export MACOSX_DEPLOYMENT_TARGET="12.0"
+          export CGO_CFLAGS="-mmacosx-version-min=12.0"
+          export CGO_LDFLAGS="-mmacosx-version-min=12.0"
           mkdir -p out
           TAGS="$(paste -sd, "$GITHUB_WORKSPACE/tools/singbox-tags.txt")"
           CGO_ENABLED=1 GOOS=darwin GOARCH=${{ matrix.goarch }} CC="clang -arch ${{ matrix.arch }}" go build -trimpath -tags "$TAGS" \
@@ -420,10 +420,13 @@ jobs:
       - name: Build geph5-client v0.5.5
         if: steps.geph-cache.outputs.cache-hit != 'true'
         shell: bash
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "12.0"
         run: |
           set -e
+          # macOS deployment target only on the macOS matrix entries.
+          case "${{ matrix.target }}" in
+            *apple-darwin) export MACOSX_DEPLOYMENT_TARGET="12.0" ;;
+            *) unset MACOSX_DEPLOYMENT_TARGET ;;
+          esac
           git clone --depth 1 --branch geph5-client-v0.5.5 https://github.com/geph-official/geph5.git "$RUNNER_TEMP/geph5"
           cd "$RUNNER_TEMP/geph5"
           test "$(git rev-parse HEAD)" = cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35
@@ -485,10 +488,13 @@ jobs:
       - name: Build Cloudflare WARP desktop binary
         if: steps.warp-cache.outputs.cache-hit != 'true'
         shell: bash
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "12.0"
         run: |
           set -e
+          # macOS deployment target only on the macOS matrix entries.
+          case "${{ matrix.target }}" in
+            *apple-darwin) export MACOSX_DEPLOYMENT_TARGET="12.0" ;;
+            *) unset MACOSX_DEPLOYMENT_TARGET ;;
+          esac
           if [ "${{ matrix.name }}" = "linux" ]; then
             export LIBCLANG_PATH="$(dirname "$(find /usr/lib /usr/lib/llvm-* -name 'libclang.so*' 2>/dev/null | head -1)")"
           elif [ "${{ matrix.name }}" = "windows" ]; then
@@ -584,12 +590,17 @@ jobs:
           echo "PATH=$PATH" >> "$GITHUB_ENV"
       - name: Build the URnetwork core
         shell: bash
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "12.0"
-          CGO_CFLAGS: "-mmacosx-version-min=12.0"
-          CGO_LDFLAGS: "-mmacosx-version-min=12.0"
         run: |
           set -e
+          # macOS flags only on the macOS matrix entries: MinGW gcc on Windows
+          # rejects -mmacosx-version-min, which broke the windows job.
+          if [ "${{ matrix.goos }}" = "darwin" ]; then
+            export MACOSX_DEPLOYMENT_TARGET="12.0"
+            export CGO_CFLAGS="-mmacosx-version-min=12.0"
+            export CGO_LDFLAGS="-mmacosx-version-min=12.0"
+          else
+            unset MACOSX_DEPLOYMENT_TARGET CGO_CFLAGS CGO_LDFLAGS
+          fi
           mkdir -p out
           OUT="$GITHUB_WORKSPACE/out/${{ matrix.bin }}" \
           GOOS="${{ matrix.goos }}" GOARCH="${{ matrix.goarch }}" \
