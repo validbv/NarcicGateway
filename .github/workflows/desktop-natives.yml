@@ -47,10 +47,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: ubuntu-latest, name: linux, bin: aether }
-          - { runner: windows-latest, name: windows, bin: aether.exe }
-          - { runner: macos-latest, name: macos-arm64, bin: aether }
-          - { runner: macos-15-intel, name: macos-x86_64, bin: aether }
+          - { runner: ubuntu-latest, name: linux, bin: aether, target: "" }
+          - { runner: windows-latest, name: windows, bin: aether.exe, target: "" }
+          - { runner: macos-15-intel, name: macos-arm64, bin: aether, target: aarch64-apple-darwin }
+          - { runner: macos-15-intel, name: macos-x86_64, bin: aether, target: x86_64-apple-darwin }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -59,12 +59,19 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+          if [ -n "${{ matrix.target }}" ]; then
+            rustup target add "${{ matrix.target }}"
+          fi
       - name: Build the core
         shell: bash
         run: |
           git clone --depth 1 https://github.com/patterniha/Aether.git aether-core
           cd aether-core/aether
-          cargo build --release --locked --features tor --bin aether
+          if [ -n "${{ matrix.target }}" ]; then
+            cargo build --release --locked --target "${{ matrix.target }}" --features tor --bin aether
+          else
+            cargo build --release --locked --features tor --bin aether
+          fi
           mkdir -p "$GITHUB_WORKSPACE/out"
           produced="$(find "$GITHUB_WORKSPACE/aether-core" -type f -name "${{ matrix.bin }}" -path "*release*" | head -1)"
           test -n "$produced"
@@ -78,8 +85,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-latest, arch: arm64 }
-          - { runner: macos-15-intel, arch: x86_64 }
+          - { runner: macos-15-intel, arch: arm64, goarch: arm64, clang_arch: arm64 }
+          - { runner: macos-15-intel, arch: x86_64, goarch: amd64, clang_arch: x86_64 }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -96,14 +103,20 @@ jobs:
           set -e
           mkdir -p out
           TAGS="$(paste -sd, "$GITHUB_WORKSPACE/tools/singbox-tags.txt")"
+          export GOOS=darwin GOARCH=${{ matrix.goarch }}
+          export CC="clang -arch ${{ matrix.clang_arch }}"
+          export CXX="clang++ -arch ${{ matrix.clang_arch }}"
           CGO_ENABLED=1 go build -trimpath -tags "$TAGS" \
             -ldflags="-checklinkname=0 -s -w -X runtime.godebugDefault=multipathtcp=0,tlssha1=1" \
             -o "out/xray-macos-${{ matrix.arch }}" ./main
-          file "out/xray-macos-${{ matrix.arch }}"
+          arch_out=$(file "out/xray-macos-${{ matrix.arch }}")
+          echo "$arch_out"
+          echo "$arch_out" | grep -q "${{ matrix.arch }}" || { echo "::error::xray-macos-${{ matrix.arch }} has wrong architecture: $arch_out"; exit 1; }
           minos=$(otool -l "out/xray-macos-${{ matrix.arch }}" | awk '/LC_BUILD_VERSION/{f=1} f&&$1=="minos"{print $2; exit}')
           echo "minimum macOS: $minos"
           [ "$minos" = "12.0" ] || { echo "::error::xray needs macOS $minos, not 12.0; Macs on older systems could not start it"; exit 1; }
-          "out/xray-macos-${{ matrix.arch }}" version | head -1
+          # The arm64 binary cannot run on the Intel runner; the file check above covers it.
+          if [ "${{ matrix.arch }}" = "x86_64" ]; then "out/xray-macos-${{ matrix.arch }}" version | head -1; fi
       - uses: actions/upload-artifact@v4
         with: { name: "xray-macos-${{ matrix.arch }}", path: "vendor/xray-core/out/*", retention-days: 30 }
 
@@ -279,7 +292,7 @@ jobs:
         include:
           - { runner: ubuntu-22.04, name: linux, bin: geph, target: "" }
           - { runner: windows-latest, name: windows, bin: geph.exe, target: "" }
-          - { runner: macos-latest, name: macos-arm64, bin: geph, target: aarch64-apple-darwin }
+          - { runner: macos-15-intel, name: macos-arm64, bin: geph, target: aarch64-apple-darwin }
           - { runner: macos-15-intel, name: macos-x86_64, bin: geph, target: x86_64-apple-darwin }
     runs-on: ${{ matrix.runner }}
     steps:
@@ -346,7 +359,7 @@ jobs:
         include:
           - { runner: ubuntu-22.04, name: linux, bin: warp, target: "" }
           - { runner: windows-latest, name: windows, bin: warp.exe, target: "" }
-          - { runner: macos-latest, name: macos-arm64, bin: warp, target: aarch64-apple-darwin }
+          - { runner: macos-15-intel, name: macos-arm64, bin: warp, target: aarch64-apple-darwin }
           - { runner: macos-15-intel, name: macos-x86_64, bin: warp, target: x86_64-apple-darwin }
     runs-on: ${{ matrix.runner }}
     steps:
@@ -426,7 +439,7 @@ jobs:
           - { runner: ubuntu-22.04, name: linux, bin: gole-narges, goos: linux, goarch: amd64 }
           - { runner: ubuntu-22.04, name: linux-arm64, bin: gole-narges, goos: linux, goarch: arm64 }
           - { runner: windows-latest, name: windows, bin: gole-narges.exe, goos: windows, goarch: amd64 }
-          - { runner: macos-latest, name: macos-arm64, bin: gole-narges, goos: darwin, goarch: arm64 }
+          - { runner: macos-15-intel, name: macos-arm64, bin: gole-narges, goos: darwin, goarch: arm64 }
           - { runner: macos-15-intel, name: macos-x86_64, bin: gole-narges, goos: darwin, goarch: amd64 }
     runs-on: ${{ matrix.runner }}
     steps:
