@@ -123,6 +123,15 @@ object SingBoxConfigs {
                 put("protocol", "dns")
                 put("action", "hijack-dns")
             })
+            // protocol:dns needs sniff to match; port:53 hijacks the
+            // phone's raw DNS queries even when sniffing misses them,
+            // instead of flooding the endpoint as packet connections.
+            if (rules.none {
+                    it.string("action") == "hijack-dns" && it.int("port") == 53
+                }) add(buildJsonObject {
+                put("port", 53)
+                put("action", "hijack-dns")
+            })
             rules.forEach { add(it) }
         }
         val newRoute = JsonObject(buildMap<String, JsonElement> {
@@ -147,10 +156,13 @@ object SingBoxConfigs {
             val noDetour = if (s.string("detour") == "direct" && s.string("type") != null) {
                 JsonObject(s.filterKeys { it != "detour" })
             } else s
-            // "local" DNS is broken on Android (no /etc/resolv.conf, falls back
-            // to 127.0.0.1:53); hostname endpoints would never resolve.
-            if (noDetour.string("tag") == "dns-direct" && noDetour.string("type") == "local") {
-                JsonObject(noDetour.filterKeys { it != "type" } +
+            // Plain TCP/UDP dns-remote on port 53 (older generated
+            // configs) times out inside the tunnel; migrate it to DoH
+            // on 443, keeping its detour to the endpoint.
+            val remoteFixed = if (noDetour.string("tag") == "dns-remote" &&
+                (noDetour.string("type") == "tcp" || noDetour.string("type") == "udp")
+            ) {
+                JsonObject(noDetour.filterKeys { it != "type" && it != "server" } +
                     ("type" to JsonPrimitive("https")) + ("server" to JsonPrimitive("1.1.1.1")) +
                     ("server_port" to JsonPrimitive(443)) + ("path" to JsonPrimitive("/dns-query")) +
                     ("tls" to buildJsonObject {
@@ -158,6 +170,17 @@ object SingBoxConfigs {
                         put("server_name", "cloudflare-dns.com")
                     }))
             } else noDetour
+            // "local" DNS is broken on Android (no /etc/resolv.conf, falls back
+            // to 127.0.0.1:53); hostname endpoints would never resolve.
+            if (remoteFixed.string("tag") == "dns-direct" && remoteFixed.string("type") == "local") {
+                JsonObject(remoteFixed.filterKeys { it != "type" } +
+                    ("type" to JsonPrimitive("https")) + ("server" to JsonPrimitive("1.1.1.1")) +
+                    ("server_port" to JsonPrimitive(443)) + ("path" to JsonPrimitive("/dns-query")) +
+                    ("tls" to buildJsonObject {
+                        put("enabled", true)
+                        put("server_name", "cloudflare-dns.com")
+                    }))
+            } else remoteFixed
         }
         val hasDirectDns = cleanedDnsServers.any { it.string("tag") == "dns-direct" }
         val finalDnsServers = if (!hasDirectDns && cleanedDnsServers.isNotEmpty()) {
@@ -288,6 +311,12 @@ object SingBoxConfigs {
             })
             if (!hijacks) add(buildJsonObject {
                 put("protocol", "dns")
+                put("action", "hijack-dns")
+            })
+            if (rules.none {
+                    it.string("action") == "hijack-dns" && it.int("port") == 53
+                }) add(buildJsonObject {
+                put("port", 53)
                 put("action", "hijack-dns")
             })
             rules.forEach { add(it) }

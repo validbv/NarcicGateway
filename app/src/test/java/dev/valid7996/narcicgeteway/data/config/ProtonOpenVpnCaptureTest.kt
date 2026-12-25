@@ -61,6 +61,40 @@ class ProtonOpenVpnCaptureTest {
         assertTrue(core.contains("cloudflare-dns.com"))
         // Endpoint session failures must be visible in the log.
         assertTrue(core.contains("\"level\": \"info\""))
+        // The phone's raw DNS (1.1.1.1:53) must be hijacked into the
+        // sing-box DNS module: protocol:dns only matches after sniff,
+        // and port:53 matches without it. Without these the queries
+        // flooded the OpenVPN endpoint as packet connections.
+        val coreJson = Json.parseToJsonElement(core) as JsonObject
+        val singBox = ((coreJson["outbounds"] as JsonArray)
+            .map { it as JsonObject }
+            .first { (it["protocol"] as? JsonPrimitive)?.content == "singbox" }
+            ["settings"] as JsonObject)["config"] as JsonObject
+        val routeRules = ((singBox["route"] as JsonObject)["rules"] as JsonArray)
+            .map { it as JsonObject }
+        assertTrue(routeRules.any {
+            (it["action"] as? JsonPrimitive)?.content == "sniff"
+        })
+        assertTrue(routeRules.any {
+            (it["action"] as? JsonPrimitive)?.content == "hijack-dns" &&
+                (it["port"] as? JsonPrimitive)?.content == "53"
+        })
+        // dns-remote resolves through the tunnel over DoH/443, never
+        // plain TCP DNS on filtered port 53.
+        val dnsServers = ((singBox["dns"] as JsonObject)["servers"] as JsonArray)
+            .map { it as JsonObject }
+        val dnsRemote = dnsServers.first {
+            (it["tag"] as? JsonPrimitive)?.content == "dns-remote"
+        }
+        assertEquals("https", (dnsRemote["type"] as JsonPrimitive).content)
+        assertEquals("1.1.1.1", (dnsRemote["server"] as JsonPrimitive).content)
+        assertEquals("443", (dnsRemote["server_port"] as JsonPrimitive).content)
+        assertEquals("/dns-query", (dnsRemote["path"] as JsonPrimitive).content)
+        assertTrue(dnsRemote.containsKey("detour"))
+        assertFalse(dnsServers.any {
+            (it["tag"] as? JsonPrimitive)?.content == "dns-remote" &&
+                (it["type"] as? JsonPrimitive)?.content == "tcp"
+        })
         assertFalse(core.contains("\"type\": \"local\""))
         assertFalse(core.contains("\"type\":\"local\""))
         assertTrue(added.rawPayload().orEmpty().contains("\"username\": \"alice\""))
