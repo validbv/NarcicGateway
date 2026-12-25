@@ -12,7 +12,6 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.putJsonObject
 
 object SingBoxConfigs {
     const val TUN_TAG = "nrg-tun"
@@ -123,15 +122,6 @@ object SingBoxConfigs {
                 put("protocol", "dns")
                 put("action", "hijack-dns")
             })
-            // protocol:dns needs sniff to match; port:53 hijacks raw
-            // DNS queries even when sniffing misses them, instead of
-            // flooding the endpoint as packet connections. Only add it
-            // alongside our own hijack above: a config that already
-            // hijacks DNS keeps its own rules in charge.
-            if (rules.none { it.string("action") == "hijack-dns" }) add(buildJsonObject {
-                put("port", 53)
-                put("action", "hijack-dns")
-            })
             rules.forEach { add(it) }
         }
         val newRoute = JsonObject(buildMap<String, JsonElement> {
@@ -153,47 +143,15 @@ object SingBoxConfigs {
         val rawDns = root["dns"] as? JsonObject
         val dnsServers = (rawDns?.get("servers") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
         val cleanedDnsServers = dnsServers.map { s ->
-            val noDetour = if (s.string("detour") == "direct" && s.string("type") != null) {
+            if (s.string("detour") == "direct" && s.string("type") != null) {
                 JsonObject(s.filterKeys { it != "detour" })
             } else s
-            // Plain TCP/UDP dns-remote on port 53 (older generated
-            // configs) times out inside the tunnel; migrate it to DoH
-            // on 443, keeping its detour to the endpoint.
-            val remoteFixed = if (noDetour.string("tag") == "dns-remote" &&
-                (noDetour.string("type") == "tcp" || noDetour.string("type") == "udp")
-            ) {
-                JsonObject(noDetour.filterKeys { it != "type" && it != "server" } +
-                    ("type" to JsonPrimitive("https")) + ("server" to JsonPrimitive("1.1.1.1")) +
-                    ("server_port" to JsonPrimitive(443)) + ("path" to JsonPrimitive("/dns-query")) +
-                    ("tls" to buildJsonObject {
-                        put("enabled", true)
-                        put("server_name", "cloudflare-dns.com")
-                    }))
-            } else noDetour
-            // "local" DNS is broken on Android (no /etc/resolv.conf, falls back
-            // to 127.0.0.1:53); hostname endpoints would never resolve.
-            if (remoteFixed.string("tag") == "dns-direct" && remoteFixed.string("type") == "local") {
-                JsonObject(remoteFixed.filterKeys { it != "type" } +
-                    ("type" to JsonPrimitive("https")) + ("server" to JsonPrimitive("1.1.1.1")) +
-                    ("server_port" to JsonPrimitive(443)) + ("path" to JsonPrimitive("/dns-query")) +
-                    ("tls" to buildJsonObject {
-                        put("enabled", true)
-                        put("server_name", "cloudflare-dns.com")
-                    }))
-            } else remoteFixed
         }
         val hasDirectDns = cleanedDnsServers.any { it.string("tag") == "dns-direct" }
         val finalDnsServers = if (!hasDirectDns && cleanedDnsServers.isNotEmpty()) {
             cleanedDnsServers + buildJsonObject {
                 put("tag", "dns-direct")
-                put("type", "https")
-                put("server", "1.1.1.1")
-                put("server_port", 443)
-                put("path", "/dns-query")
-                putJsonObject("tls") {
-                    put("enabled", true)
-                    put("server_name", "cloudflare-dns.com")
-                }
+                put("type", "local")
             }
         } else cleanedDnsServers
 
@@ -311,14 +269,6 @@ object SingBoxConfigs {
             })
             if (!hijacks) add(buildJsonObject {
                 put("protocol", "dns")
-                put("action", "hijack-dns")
-            })
-            // port:53 matches raw DNS without sniff, so the phone's
-            // 1.1.1.1:53 queries cannot fall through to the endpoint.
-            // Only alongside our own hijack: a config that already
-            // hijacks DNS (with its sniff above) keeps its own rules.
-            if (!hijacks) add(buildJsonObject {
-                put("port", 53)
                 put("action", "hijack-dns")
             })
             rules.forEach { add(it) }

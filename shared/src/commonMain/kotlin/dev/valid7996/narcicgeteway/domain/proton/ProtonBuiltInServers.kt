@@ -12,7 +12,6 @@ object ProtonBuiltInServers {
     const val SUBSCRIPTION_NAME = "Proton VPN"
     const val DEVICE_NAME = "NarcicGetway"
     const val SIGN_IN_URL = "https://account.protonvpn.com/downloads#wireguard-configuration"
-    const val OPENVPN_URL = "https://account.protonvpn.com/downloads#openvpn-configuration"
     const val SIGN_UP_URL = "https://account.protonvpn.com/signup?from=mobile"
 
     fun isProtonHost(host: String?): Boolean {
@@ -29,33 +28,6 @@ object ProtonBuiltInServers {
 
     fun isProtonProfile(profile: VpnProfile): Boolean =
         profile.source is ProfileSource.Proton || profile.subscriptionId == SUBSCRIPTION_ID
-
-    /** Captured Proton OpenVPN profiles live under the Proton subscription as sing-box profiles. */
-    fun isProtonOpenVpnProfile(profile: VpnProfile): Boolean =
-        profile.subscriptionId == SUBSCRIPTION_ID && profile.isOpenVpn
-
-    fun openVpnProfileId(host: String, port: Int, network: String, name: String): String {
-        val slug = listOf(host, port.toString(), network, name).joinToString("-")
-            .lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
-        return "proton-ovpn-$slug"
-    }
-
-    /** Server/country name for a captured Proton .ovpn, from the file name or first remote host. */
-    fun openVpnName(fileName: String?, ovpnText: String): String {
-        val fromFile = fileName?.trim()?.substringAfterLast('/')
-            ?.let { dev.valid7996.narcicgeteway.domain.config.OvpnConfig.stripOvpnExtension(it) }
-            ?.replace('_', ' ')?.trim()
-        if (!fromFile.isNullOrBlank()) return fromFile
-        val info = runCatching { dev.valid7996.narcicgeteway.domain.config.OvpnConfig.inspect(ovpnText) }.getOrNull()
-        return info?.name?.takeIf { it.isNotBlank() } ?: "Proton OpenVPN"
-    }
-
-    fun openVpnCountryCode(name: String, host: String): String {
-        val fromName = inferCountryCode(name)
-        if (fromName.isNotBlank()) return fromName
-        val m = Regex("^([a-z]{2})[-.]").find(host.trim().lowercase())
-        return m?.groupValues?.getOrNull(1)?.uppercase().orEmpty()
-    }
 
     fun toProfile(
         settings: ProtonProfile,

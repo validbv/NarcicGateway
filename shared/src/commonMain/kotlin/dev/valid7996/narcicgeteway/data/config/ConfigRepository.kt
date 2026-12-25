@@ -485,70 +485,6 @@ class ConfigRepository(private val store: KeyValueStore) {
         profile
     }
 
-    /**
-     * Adds a captured Proton OpenVPN (.ovpn) profile under the Proton subscription,
-     * next to the WireGuard servers. Re-capturing the same server refreshes it in place.
-     */
-    fun addProtonOpenVpn(
-        text: String,
-        fileName: String? = null,
-        username: String? = null,
-        password: String? = null,
-    ): Result<VpnProfile> = runCatching {
-        val info = OvpnConfig.inspect(text)
-        val name = dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.openVpnName(fileName, text)
-        val fragment = OvpnConfig.toSingBoxFragment(text, name = name, username = username, password = password)
-        val server = SingBoxJson.servers(fragment).firstOrNull()
-            ?: throw IllegalArgumentException("no OpenVPN server in the profile")
-        val id = dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers
-            .openVpnProfileId(info.host, info.port, info.network, name)
-        val existing = _profiles.value.firstOrNull { it.id == id }
-        val country = dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers
-            .openVpnCountryCode(name, info.host)
-        val profile = VpnProfile.fromSingBox(
-            server = server,
-            id = id,
-            addedAt = existing?.addedAt ?: currentTimeMillis(),
-            subscriptionId = DEFAULT_SUB_PROTON,
-            name = name,
-            countryCode = country.ifBlank { null }?.lowercase(),
-        ).copy(
-            transportLabel = "Proton · OpenVPN ${info.network.uppercase()}",
-            lastPingMs = existing?.lastPingMs,
-            bytesDown = existing?.bytesDown ?: 0L,
-            bytesUp = existing?.bytesUp ?: 0L,
-        )
-        profile.toXrayConfigJson()
-        _profiles.value = _profiles.value.filterNot { it.id == id } + profile
-        persistProfiles()
-        updateProtonSubscriptionMeta(
-            currentTimeMillis(),
-            _profiles.value.count { it.subscriptionId == DEFAULT_SUB_PROTON },
-        )
-        if (_activeId.value == null) setActive(profile.id)
-        profile
-    }
-
-    /** Applies the saved Proton OpenVPN credentials to every captured Proton OpenVPN profile. */
-    fun applyProtonOpenVpnCredentials(username: String?, password: String?): Int {
-        var changed = 0
-        _profiles.value = _profiles.value.map { profile ->
-            if (!dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.isProtonOpenVpnProfile(profile)) {
-                profile
-            } else {
-                val src = profile.source as? ProfileSource.SingBox ?: return@map profile
-                // Credentials belong inside the openvpn-client endpoint, not at the
-                // fragment root: the core rejects a root "password" as unknown.
-                val updated = SingBoxJson.withOpenVpnCredentials(src.json, username, password)
-                    ?: return@map profile
-                changed++
-                profile.copy(source = src.copy(json = updated))
-            }
-        }
-        if (changed > 0) persistProfiles()
-        return changed
-    }
-
     fun addSingBoxConfig(json: String, name: String? = null, subscriptionId: String = ""): Result<VpnProfile> = runCatching {
         require(SingBoxJson.shapeOf(json) != SingBoxJson.Shape.None) { "not a sing-box config" }
         val profile = VpnProfile.fromSingBoxConfig(
@@ -2350,24 +2286,12 @@ class ConfigRepository(private val store: KeyValueStore) {
                 is ProfileSource.SingBoxConfig -> source.json
                 else -> return@map profile
             }
-            var fixed = json
-            if (fixed.contains("\"openvpn\"")) {
-                SingBoxJson.retypeOpenVpn(fixed)?.let { fixed = it }
-            }
-            // Move credentials stored at the fragment root into the endpoint;
-            // the core fails to decode a root-level "password" field.
-            val root = runCatching { Json.parseToJsonElement(fixed) as? JsonObject }.getOrNull()
-            if (root != null && (root.containsKey("username") || root.containsKey("password")) &&
-                root.containsKey("endpoints")
-            ) {
-                SingBoxJson.withOpenVpnCredentials(fixed, null, null)?.let { fixed = it }
-            }
-            if (fixed == json) return@map profile
+            if (!json.contains("\"openvpn\"")) return@map profile
+            val fixed = SingBoxJson.retypeOpenVpn(json) ?: return@map profile
             changed = true
-            when (val source = profile.source) {
-                is ProfileSource.SingBox -> profile.copy(source = source.copy(json = fixed))
-                is ProfileSource.SingBoxConfig -> profile.copy(source = source.copy(json = fixed))
-                else -> profile
+            when (profile.source) {
+                is ProfileSource.SingBox -> profile.copy(source = ProfileSource.SingBox(fixed))
+                else -> profile.copy(source = ProfileSource.SingBoxConfig(fixed))
             }
         }
         if (changed) {
@@ -3006,11 +2930,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         }
         val incomingIds = incomingProfiles.map { it.id }.toHashSet()
         val keptProton = if (replaceExisting) {
-            // Captured Proton OpenVPN profiles survive a WireGuard re-sync.
-            existing.filter {
-                dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.isProtonOpenVpnProfile(it) &&
-                    it.id !in incomingIds
-            }
+            emptyList()
         } else {
             existing.filter { it.subscriptionId == DEFAULT_SUB_PROTON && it.id !in incomingIds }
         }

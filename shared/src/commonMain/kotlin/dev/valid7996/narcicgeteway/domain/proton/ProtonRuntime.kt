@@ -50,10 +50,6 @@ object ProtonRuntime {
     @kotlin.concurrent.Volatile
     var importConfAction: ((confText: String, fileName: String?) -> Result<ProtonProfile>)? = null
 
-    /** Captured Proton .ovpn download -> saved profile name. */
-    @kotlin.concurrent.Volatile
-    var importOpenVpnAction: ((ovpnText: String, fileName: String?) -> Result<String>)? = null
-
     @kotlin.concurrent.Volatile
     var signOutAction: (() -> Unit)? = null
 
