@@ -537,16 +537,12 @@ class ConfigRepository(private val store: KeyValueStore) {
                 profile
             } else {
                 val src = profile.source as? ProfileSource.SingBox ?: return@map profile
-                val obj = runCatching { Json.parseToJsonElement(src.json) as? JsonObject }.getOrNull()
+                // Credentials belong inside the openvpn-client endpoint, not at the
+                // fragment root: the core rejects a root "password" as unknown.
+                val updated = SingBoxJson.withOpenVpnCredentials(src.json, username, password)
                     ?: return@map profile
-                val updated = JsonObject(
-                    obj.toMutableMap().apply {
-                        if (!username.isNullOrBlank()) put("username", kotlinx.serialization.json.JsonPrimitive(username))
-                        if (!password.isNullOrBlank()) put("password", kotlinx.serialization.json.JsonPrimitive(password))
-                    },
-                )
                 changed++
-                profile.copy(source = src.copy(json = SingBoxJson.encode(updated)))
+                profile.copy(source = src.copy(json = updated))
             }
         }
         if (changed > 0) persistProfiles()
@@ -2354,12 +2350,24 @@ class ConfigRepository(private val store: KeyValueStore) {
                 is ProfileSource.SingBoxConfig -> source.json
                 else -> return@map profile
             }
-            if (!json.contains("\"openvpn\"")) return@map profile
-            val fixed = SingBoxJson.retypeOpenVpn(json) ?: return@map profile
+            var fixed = json
+            if (fixed.contains("\"openvpn\"")) {
+                SingBoxJson.retypeOpenVpn(fixed)?.let { fixed = it }
+            }
+            // Move credentials stored at the fragment root into the endpoint;
+            // the core fails to decode a root-level "password" field.
+            val root = runCatching { Json.parseToJsonElement(fixed) as? JsonObject }.getOrNull()
+            if (root != null && (root.containsKey("username") || root.containsKey("password")) &&
+                root.containsKey("endpoints")
+            ) {
+                SingBoxJson.withOpenVpnCredentials(fixed, null, null)?.let { fixed = it }
+            }
+            if (fixed == json) return@map profile
             changed = true
-            when (profile.source) {
-                is ProfileSource.SingBox -> profile.copy(source = ProfileSource.SingBox(fixed))
-                else -> profile.copy(source = ProfileSource.SingBoxConfig(fixed))
+            when (val source = profile.source) {
+                is ProfileSource.SingBox -> profile.copy(source = source.copy(json = fixed))
+                is ProfileSource.SingBoxConfig -> profile.copy(source = source.copy(json = fixed))
+                else -> profile
             }
         }
         if (changed) {

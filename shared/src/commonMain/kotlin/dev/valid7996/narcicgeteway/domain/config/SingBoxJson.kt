@@ -107,6 +107,47 @@ object SingBoxJson {
         return encode(JsonObject(root + ("endpoints" to fixed)))
     }
 
+    /**
+     * Puts OpenVPN credentials inside the `openvpn-client` endpoint, where the core
+     * expects them. Credentials mistakenly stored at the fragment root (which the core
+     * rejects as unknown fields) are moved into the endpoint and removed from the root.
+     * Returns null when there is no OpenVPN endpoint to update.
+     */
+    fun withOpenVpnCredentials(text: String, username: String?, password: String?): String? {
+        val root = parse(text) as? JsonObject ?: return null
+        val effectiveUser = username?.takeIf { it.isNotBlank() } ?: root.string("username")
+        val effectivePass = password?.takeIf { it.isNotBlank() } ?: root.string("password")
+        if (root.type() in setOf(OPENVPN_TYPE, "openvpn")) {
+            val updated = root.toMutableMap()
+            effectiveUser?.let { updated["username"] = JsonPrimitive(it) }
+            effectivePass?.let { updated["password"] = JsonPrimitive(it) }
+            return encode(JsonObject(updated))
+        }
+        val endpoints = root["endpoints"] as? JsonArray ?: return null
+        var found = false
+        val fixed = buildJsonArray {
+            endpoints.forEach { element ->
+                val endpoint = element as? JsonObject
+                if (endpoint != null && endpoint.type() in setOf(OPENVPN_TYPE, "openvpn")) {
+                    found = true
+                    val updated = endpoint.toMutableMap()
+                    effectiveUser?.let { updated["username"] = JsonPrimitive(it) }
+                    effectivePass?.let { updated["password"] = JsonPrimitive(it) }
+                    add(JsonObject(updated))
+                } else {
+                    add(element)
+                }
+            }
+        }
+        if (!found) return null
+        val cleaned = root.toMutableMap().apply {
+            remove("username")
+            remove("password")
+            put("endpoints", fixed)
+        }
+        return encode(JsonObject(cleaned))
+    }
+
     data class Server(
 
         val tag: String,

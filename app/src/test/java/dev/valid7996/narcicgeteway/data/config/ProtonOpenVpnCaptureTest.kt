@@ -2,7 +2,13 @@ package dev.valid7996.narcicgeteway.data.config
 
 import dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers
 import dev.valid7996.narcicgeteway.domain.proton.ProtonProfile
+import dev.valid7996.narcicgeteway.domain.config.SingBoxJson
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -58,8 +64,17 @@ class ProtonOpenVpnCaptureTest {
         assertEquals(1, repo.profiles.value.count { ProtonBuiltInServers.isProtonOpenVpnProfile(it) })
         assertEquals(1, repo.applyProtonOpenVpnCredentials("bob", "hunter2"))
         val payload = repo.profiles.value.single().rawPayload().orEmpty()
-        assertTrue(payload.contains("\"username\": \"bob\""))
-        assertTrue(payload.contains("\"password\": \"hunter2\""))
+        // Credentials must live inside the endpoint; a root-level "password"
+        // makes the core fail with: decode config > password: unknown field.
+        val root = Json.parseToJsonElement(payload) as JsonObject
+        assertFalse(root.containsKey("username"))
+        assertFalse(root.containsKey("password"))
+        val endpoint = (root["endpoints"] as JsonArray).single() as JsonObject
+        assertEquals("openvpn-client", (endpoint["type"] as JsonPrimitive).content)
+        assertEquals("bob", (endpoint["username"] as JsonPrimitive).content)
+        assertEquals("hunter2", (endpoint["password"] as JsonPrimitive).content)
+        val core = Json.parseToJsonElement(repo.profiles.value.single().toXrayConfigJson()) as JsonObject
+        assertFalse(core.containsKey("password"))
     }
 
     @Test
@@ -90,5 +105,25 @@ class ProtonOpenVpnCaptureTest {
         )
         assertEquals("NL", ProtonBuiltInServers.openVpnCountryCode("NL-FREE 1", "x.protonvpn.net"))
         assertEquals("NL", ProtonBuiltInServers.openVpnCountryCode("Free server", "nl-free-01.protonvpn.net"))
+    }
+
+    @Test
+    fun `root level credentials are moved into the endpoint`() {
+        val broken = """
+            {
+              "username": "bob",
+              "password": "hunter2",
+              "endpoints": [
+                { "type": "openvpn-client", "tag": "NL", "server": "nl-free-01.protonvpn.net", "server_port": 443 }
+              ]
+            }
+        """.trimIndent()
+        val fixed = SingBoxJson.withOpenVpnCredentials(broken, null, null)!!
+        val root = Json.parseToJsonElement(fixed) as JsonObject
+        assertFalse(root.containsKey("username"))
+        assertFalse(root.containsKey("password"))
+        val endpoint = (root["endpoints"] as JsonArray).single() as JsonObject
+        assertEquals("bob", (endpoint["username"] as JsonPrimitive).content)
+        assertEquals("hunter2", (endpoint["password"] as JsonPrimitive).content)
     }
 }
