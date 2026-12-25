@@ -533,7 +533,7 @@ fun ProtonWebAuthDialog() {
                                         val quotedUrl = org.json.JSONObject.quote(rawUrl)
                                         val quotedName = org.json.JSONObject.quote(guessedName.orEmpty())
                                         evaluateJavascript(
-                                            "(function(u,n){fetch(u).then(function(r){return r.text();}).then(function(t){if(!t||!window.NrgProtonBridge)return;if(t.indexOf('[Interface]')>=0&&t.indexOf('[Peer]')>=0){window.NrgProtonBridge.onConf(${org.json.JSONObject.quote(bridgeToken)},t,n);}else if(/(^|\n)\s*remote\s+\S+/.test(t)&&(t.indexOf('auth-user-pass')>=0||t.indexOf('<ca>')>=0)){window.NrgProtonBridge.onOvpn(${org.json.JSONObject.quote(bridgeToken)},t,n);}}).catch(function(){});})($quotedUrl,$quotedName);",
+                                            "(function(u,n){fetch(u).then(function(r){return r.text();}).then(function(t){if(!t||!window.NrgProtonBridge)return;if(t.indexOf('[Interface]')>=0&&t.indexOf('[Peer]')>=0){window.NrgProtonBridge.onConf(${org.json.JSONObject.quote(bridgeToken)},t,n);}else if(/(^|\\n)\\s*remote\\s+\\S+/.test(t)&&(t.indexOf('auth-user-pass')>=0||t.indexOf('<ca>')>=0)){window.NrgProtonBridge.onOvpn(${org.json.JSONObject.quote(bridgeToken)},t,n);}}).catch(function(){});})($quotedUrl,$quotedName);",
                                             null,
                                         )
                                     } else if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
@@ -548,7 +548,7 @@ fun ProtonWebAuthDialog() {
                                             val quotedUrl = org.json.JSONObject.quote(rawUrl)
                                             val quotedName = org.json.JSONObject.quote(guessedName.orEmpty())
                                             evaluateJavascript(
-                                                "(function(u,n){fetch(u,{credentials:'include'}).then(function(r){return r.text();}).then(function(t){if(!t||!window.NrgProtonBridge)return;if(t.indexOf('[Interface]')>=0&&t.indexOf('[Peer]')>=0){window.NrgProtonBridge.onConf(${org.json.JSONObject.quote(bridgeToken)},t,n);}else if(/(^|\n)\s*remote\s+\S+/.test(t)&&(t.indexOf('auth-user-pass')>=0||t.indexOf('<ca>')>=0)){window.NrgProtonBridge.onOvpn(${org.json.JSONObject.quote(bridgeToken)},t,n);}}).catch(function(){});})($quotedUrl,$quotedName);",
+                                                "(function(u,n){fetch(u,{credentials:'include'}).then(function(r){return r.text();}).then(function(t){if(!t||!window.NrgProtonBridge)return;if(t.indexOf('[Interface]')>=0&&t.indexOf('[Peer]')>=0){window.NrgProtonBridge.onConf(${org.json.JSONObject.quote(bridgeToken)},t,n);}else if(/(^|\\n)\\s*remote\\s+\\S+/.test(t)&&(t.indexOf('auth-user-pass')>=0||t.indexOf('<ca>')>=0)){window.NrgProtonBridge.onOvpn(${org.json.JSONObject.quote(bridgeToken)},t,n);}}).catch(function(){});})($quotedUrl,$quotedName);",
                                                 null,
                                             )
                                         } else {
