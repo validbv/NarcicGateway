@@ -33,6 +33,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -104,10 +105,10 @@ private const val PROTON_TOKEN_PLACEHOLDER = "__NRG_PROTON_TOKEN__"
 private const val PROTON_CAPTURE_JS = """(function(){
 if(window.__nrgProton)return;window.__nrgProton=1;
 var last='';
-function send(t,n){try{if(t&&t.indexOf('[Interface]')>=0&&t.indexOf('[Peer]')>=0&&t.length<20000&&window.NrgProtonBridge){window.NrgProtonBridge.onConf('__NRG_PROTON_TOKEN__',t,n||last||'');}}catch(e){}}
+function send(t,n){try{if(!t||!window.NrgProtonBridge)return;if(t.indexOf('[Interface]')>=0&&t.indexOf('[Peer]')>=0&&t.length<20000){window.NrgProtonBridge.onConf('__NRG_PROTON_TOKEN__',t,n||last||'');}else if(t.length<262144&&/(^|\n)\s*remote\s+\S+/.test(t)&&(t.indexOf('auth-user-pass')>=0||t.indexOf('<ca>')>=0||/(^|\n)\s*dev\s+tun/.test(t))){window.NrgProtonBridge.onOvpn('__NRG_PROTON_TOKEN__',t,n||last||'');}}catch(e){}}
 var oc=URL.createObjectURL;
 URL.createObjectURL=function(b){
-try{if(b&&b.size<20000&&typeof FileReader!=='undefined'){var r=new FileReader();r.onload=function(){send(String(r.result),'');};r.readAsText(b);}}catch(e){}
+try{if(b&&b.size<262144&&typeof FileReader!=='undefined'){var r=new FileReader();r.onload=function(){send(String(r.result),'');};r.readAsText(b);}}catch(e){}
 return oc.apply(this,arguments);};
 function note(a){try{if(a&&a.download)last=a.download;}catch(e){}}
 var ac=HTMLAnchorElement.prototype.click;
@@ -143,6 +144,11 @@ fun ProtonWebAuthDialog() {
     var appliedSocksPort by remember { mutableStateOf<Int?>(null) }
     var proxyInitialized by remember { mutableStateOf(false) }
     var autoAttempted by remember { mutableStateOf(false) }
+    var keepOpenForOpenVpn by remember { mutableStateOf(false) }
+    var pendingOvpn by remember { mutableStateOf<Pair<String, String?>?>(null) }
+    var ovpnUserInput by remember { mutableStateOf("") }
+    var ovpnPassInput by remember { mutableStateOf("") }
+    val protonSettings by ProtonRuntime.settings.collectAsStateWithLifecycle()
     val bridgeToken = remember { UUID.randomUUID().toString() }
 
     fun importConfOnMain(confText: String, fileName: String?) {
@@ -167,6 +173,38 @@ fun ProtonWebAuthDialog() {
                             ru = "Профиль ${p.logicalName} добавлен",
                             zh = "已添加配置文件 ${p.logicalName}",
                         ),
+                    )
+                }
+        }
+    }
+
+    fun importOvpnOnMain(ovpnText: String, fileName: String?) {
+        scope.launch(Dispatchers.Main) {
+            val imp = ProtonRuntime.importOpenVpnAction ?: return@launch
+            imp(ovpnText, fileName?.ifBlank { null })
+                .onSuccess { name ->
+                    val liveSettings = ProtonRuntime.settings.value
+                    val hasCreds = !liveSettings.openVpnUsername.isNullOrBlank() &&
+                        !liveSettings.openVpnPassword.isNullOrBlank()
+                    if (!hasCreds) pendingOvpn = ovpnText to fileName
+                    statusBanner = trRuntime(
+                        en = "OpenVPN profile $name saved" + if (hasCreds) "" else "; enter OpenVPN username/password below",
+                        fa = "پروفایل OpenVPN ‏$name ذخیره شد" + if (hasCreds) "" else "؛ یوزر و پسورد OpenVPN را پایین وارد کنید",
+                        ar = "تم حفظ ملف OpenVPN ‏$name",
+                        es = "Perfil OpenVPN $name guardado",
+                        ru = "Профиль OpenVPN $name сохранён",
+                        zh = "已保存 OpenVPN 配置文件 $name",
+                    )
+                    platform.toast(statusBanner.orEmpty())
+                }
+                .onFailure { err ->
+                    errorBanner = err.message ?: trRuntime(
+                        en = "Failed to import OpenVPN profile",
+                        fa = "خطا در واردکردن پروفایل OpenVPN",
+                        ar = "فشل استيراد ملف OpenVPN",
+                        es = "Error al importar el perfil OpenVPN",
+                        ru = "Ошибка импорта профиля OpenVPN",
+                        zh = "导入 OpenVPN 配置文件失败",
                     )
                 }
         }
@@ -269,7 +307,7 @@ fun ProtonWebAuthDialog() {
             val cookies = collectProtonCookies(cm, activeUrl)
             if (cookies.contains("AUTH-")) {
                 autoAttempted = true
-                runCookieTake(w, closeOnSuccess = true)
+                runCookieTake(w, closeOnSuccess = !keepOpenForOpenVpn)
                 return@LaunchedEffect
             }
         }
@@ -327,8 +365,8 @@ fun ProtonWebAuthDialog() {
                     text = statusBanner
                         ?: errorBanner
                         ?: tr(
-                            en = "Sign in to Proton; the app will automatically sync free WireGuard + Stealth servers or capture downloaded .conf files.",
-                            fa = "وارد حساب Proton شوید؛ اپ سرورهای رایگان WireGuard + Stealth را خودکار یا از روی دانلود .conf دریافت می‌کند.",
+                            en = "Sign in to Proton; the app syncs free WireGuard + Stealth servers and captures downloaded .conf / .ovpn files. For OpenVPN tap the OpenVPN button, then download a config.",
+                            fa = "وارد حساب Proton شوید؛ اپ سرورهای رایگان WireGuard + Stealth را می‌گیرد و دانلودهای .conf و .ovpn را capture می‌کند. برای OpenVPN دکمه OpenVPN را بزنید و کانفیگ دانلود کنید.",
                             ar = "سجّل الدخول إلى Proton؛ سيجلب التطبيق خوادم WireGuard + Stealth المجانية تلقائياً أو من ملفات .conf المنزّلة.",
                             es = "Inicia sesión en Proton; la app sincronizará automáticamente servidores gratuitos o capturará los .conf descargados.",
                             ru = "Войдите в Proton; приложение автоматически получит бесплатные серверы WireGuard + Stealth или загрузит .conf.",
@@ -388,6 +426,18 @@ fun ProtonWebAuthDialog() {
                     }
                     OutlinedButton(
                         onClick = {
+                            errorBanner = null
+                            keepOpenForOpenVpn = true
+                            currentUrl = ProtonBuiltInServers.OPENVPN_URL
+                            webViewRef?.loadUrl(ProtonBuiltInServers.OPENVPN_URL)
+                        },
+                        contentPadding = btnPad,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("OpenVPN", fontSize = 11.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
                             val openTarget = currentUrl.takeIf { it.startsWith("http") }
                                 ?: ProtonBuiltInServers.SIGN_IN_URL
                             platform.openUri(openTarget)
@@ -442,6 +492,12 @@ fun ProtonWebAuthDialog() {
                                             if (token != bridgeToken) return
                                             importConfOnMain(confText, fileName)
                                         }
+
+                                        @JavascriptInterface
+                                        fun onOvpn(token: String, ovpnText: String, fileName: String) {
+                                            if (token != bridgeToken) return
+                                            importOvpnOnMain(ovpnText, fileName)
+                                        }
                                     },
                                     "NrgProtonBridge",
                                 )
@@ -467,13 +523,17 @@ fun ProtonWebAuthDialog() {
                                                 decoded.contains("[Peer]")
                                             ) {
                                                 importConfOnMain(decoded, guessedName)
+                                            } else if (!decoded.isNullOrBlank() &&
+                                                dev.valid7996.narcicgeteway.domain.config.OvpnConfig.looksLikeOvpn(decoded)
+                                            ) {
+                                                importOvpnOnMain(decoded, guessedName)
                                             }
                                         }
                                     } else if (rawUrl.startsWith("blob:", ignoreCase = true)) {
                                         val quotedUrl = org.json.JSONObject.quote(rawUrl)
                                         val quotedName = org.json.JSONObject.quote(guessedName.orEmpty())
                                         evaluateJavascript(
-                                            "(function(u,n){fetch(u).then(function(r){return r.text();}).then(function(t){if(t&&t.indexOf('[Interface]')>=0&&t.indexOf('[Peer]')>=0&&window.NrgProtonBridge){window.NrgProtonBridge.onConf(${org.json.JSONObject.quote(bridgeToken)},t,n);}}).catch(function(){});})($quotedUrl,$quotedName);",
+                                            "(function(u,n){fetch(u).then(function(r){return r.text();}).then(function(t){if(!t||!window.NrgProtonBridge)return;if(t.indexOf('[Interface]')>=0&&t.indexOf('[Peer]')>=0){window.NrgProtonBridge.onConf(${org.json.JSONObject.quote(bridgeToken)},t,n);}else if(/(^|\n)\s*remote\s+\S+/.test(t)&&(t.indexOf('auth-user-pass')>=0||t.indexOf('<ca>')>=0)){window.NrgProtonBridge.onOvpn(${org.json.JSONObject.quote(bridgeToken)},t,n);}}).catch(function(){});})($quotedUrl,$quotedName);",
                                             null,
                                         )
                                     } else if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
@@ -481,11 +541,14 @@ fun ProtonWebAuthDialog() {
                                         val isConf = rawUrl.contains(".conf", ignoreCase = true) ||
                                             contentDisposition.orEmpty().contains(".conf", ignoreCase = true) ||
                                             guessedName.orEmpty().endsWith(".conf", ignoreCase = true)
-                                        if (ProtonBuiltInServers.isProtonHost(uri?.host) && isConf) {
+                                        val isOvpn = rawUrl.contains(".ovpn", ignoreCase = true) ||
+                                            contentDisposition.orEmpty().contains(".ovpn", ignoreCase = true) ||
+                                            guessedName.orEmpty().endsWith(".ovpn", ignoreCase = true)
+                                        if (ProtonBuiltInServers.isProtonHost(uri?.host) && (isConf || isOvpn)) {
                                             val quotedUrl = org.json.JSONObject.quote(rawUrl)
                                             val quotedName = org.json.JSONObject.quote(guessedName.orEmpty())
                                             evaluateJavascript(
-                                                "(function(u,n){fetch(u,{credentials:'include'}).then(function(r){return r.text();}).then(function(t){if(t&&t.indexOf('[Interface]')>=0&&t.indexOf('[Peer]')>=0&&window.NrgProtonBridge){window.NrgProtonBridge.onConf(${org.json.JSONObject.quote(bridgeToken)},t,n);}}).catch(function(){});})($quotedUrl,$quotedName);",
+                                                "(function(u,n){fetch(u,{credentials:'include'}).then(function(r){return r.text();}).then(function(t){if(!t||!window.NrgProtonBridge)return;if(t.indexOf('[Interface]')>=0&&t.indexOf('[Peer]')>=0){window.NrgProtonBridge.onConf(${org.json.JSONObject.quote(bridgeToken)},t,n);}else if(/(^|\n)\s*remote\s+\S+/.test(t)&&(t.indexOf('auth-user-pass')>=0||t.indexOf('<ca>')>=0)){window.NrgProtonBridge.onOvpn(${org.json.JSONObject.quote(bridgeToken)},t,n);}}).catch(function(){});})($quotedUrl,$quotedName);",
                                                 null,
                                             )
                                         } else {
@@ -692,6 +755,59 @@ fun ProtonWebAuthDialog() {
                             }
                         },
                     )
+                }
+                if (pendingOvpn != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = tr(
+                                en = "OpenVPN username/password (from Proton Account page, saved once)",
+                                fa = "یوزر و پسورد OpenVPN (از صفحه Account پروتون، یک بار ذخیره می‌شود)",
+                                ar = "اسم مستخدم وكلمة مرور OpenVPN",
+                                es = "Usuario/contraseña OpenVPN",
+                                ru = "Логин/пароль OpenVPN",
+                                zh = "OpenVPN 用户名/密码",
+                            ),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = ovpnUserInput,
+                                onValueChange = { ovpnUserInput = it },
+                                label = { Text(tr("Username", "یوزرنیم", "اسم المستخدم", "Usuario", "Логин", "用户名"), fontSize = 11.sp) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = ovpnPassInput,
+                                onValueChange = { ovpnPassInput = it },
+                                label = { Text(tr("Password", "پسورد", "كلمة المرور", "Contraseña", "Пароль", "密码"), fontSize = 11.sp) },
+                                singleLine = true,
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(
+                                enabled = ovpnUserInput.isNotBlank() && ovpnPassInput.isNotBlank(),
+                                onClick = {
+                                    val user = ovpnUserInput.trim()
+                                    val pass = ovpnPassInput
+                                    ProtonRuntime.updateSettings {
+                                        it.copy(openVpnUsername = user, openVpnPassword = pass)
+                                    }
+                                    val pending = pendingOvpn
+                                    pendingOvpn = null
+                                    ovpnPassInput = ""
+                                    if (pending != null) importOvpnOnMain(pending.first, pending.second)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = PROTON_ACCENT, contentColor = Color.White),
+                            ) {
+                                Text(tr("Save", "ذخیره", "حفظ", "Guardar", "Сохранить", "保存"), fontSize = 12.sp)
+                            }
+                        }
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),

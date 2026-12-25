@@ -80,6 +80,10 @@ data class ProtonSettings(
     val ipv6ByIpv4: Map<String, String> = emptyMap(),
     val signedInLabel: String? = null,
     val lastSyncedAt: Long = 0L,
+    /** OpenVPN username from Proton Account page; entered once by the user. */
+    val openVpnUsername: String? = null,
+    /** OpenVPN password from Proton Account page; entered once by the user. */
+    val openVpnPassword: String? = null,
     /** Cloudflare WARP carrier chained in front of this Proton exit. */
     val chain: CarrierChainSettings = CarrierChainSettings(),
 )

@@ -81,13 +81,20 @@ fun ProtonManagementPanel(
     val settings by ProtonRuntime.settings.collectAsState()
     val syncing by ProtonRuntime.syncing.collectAsState()
     val profiles by repository.profiles.collectAsState()
-    val protonServers = remember(profiles) { profiles.filter { it.isProton } }
+    val protonServers = remember(profiles) {
+        profiles.filter { it.isProton || ProtonBuiltInServers.isProtonOpenVpnProfile(it) }
+    }
+    val protonOpenVpnCount = remember(protonServers) {
+        protonServers.count { ProtonBuiltInServers.isProtonOpenVpnProfile(it) }
+    }
     val aliveCount = remember(protonServers) { protonServers.count { (it.lastPingMs ?: -1) > 0 } }
 
     var showManualImport by rememberSaveable { mutableStateOf(false) }
     var confOrCookieInput by rememberSaveable { mutableStateOf("") }
     var uidInput by rememberSaveable { mutableStateOf("") }
     var busyImport by remember { mutableStateOf(false) }
+    var ovpnUserInput by rememberSaveable { mutableStateOf("") }
+    var ovpnPassInput by rememberSaveable { mutableStateOf("") }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -306,6 +313,113 @@ fun ProtonManagementPanel(
             )
         }
 
+        Surface(
+            color = cardColor,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, palette.hairline, RoundedCornerShape(14.dp)),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = tr(
+                        en = "Proton OpenVPN ($protonOpenVpnCount profiles captured)",
+                        fa = "OpenVPN پروتون ($protonOpenVpnCount پروفایل capture شده)",
+                        ar = "Proton OpenVPN ($protonOpenVpnCount)",
+                        es = "Proton OpenVPN ($protonOpenVpnCount perfiles)",
+                        ru = "Proton OpenVPN ($protonOpenVpnCount профилей)",
+                        zh = "Proton OpenVPN（$protonOpenVpnCount 个配置文件）",
+                    ),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary,
+                )
+                Text(
+                    text = tr(
+                        en = "In the sign-in window tap OpenVPN and download a config; it is captured automatically. Username/password are on the Proton Account page and are saved once here.",
+                        fa = "در پنجره ورود دکمه OpenVPN را بزنید و کانفیگ دانلود کنید؛ خودکار capture می‌شود. یوزر و پسورد در صفحه Account پروتون است و یک بار اینجا ذخیره می‌شود.",
+                        ar = "في نافذة الدخول اضغط OpenVPN ونزّل ملفاً؛ يُلتقط تلقائياً.",
+                        es = "En la ventana de acceso pulsa OpenVPN y descarga una configuración; se captura automáticamente.",
+                        ru = "В окне входа нажмите OpenVPN и скачайте конфиг; он захватится автоматически.",
+                        zh = "在登录窗口点击 OpenVPN 并下载配置，将自动捕获。",
+                    ),
+                    fontSize = 12.sp,
+                    color = palette.textSecondary,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = ovpnUserInput,
+                        onValueChange = { ovpnUserInput = it },
+                        label = {
+                            Text(
+                                if (settings.openVpnUsername.isNullOrBlank()) {
+                                    tr("OpenVPN username", "یوزرنیم OpenVPN", "اسم مستخدم OpenVPN", "Usuario OpenVPN", "Логин OpenVPN", "OpenVPN 用户名")
+                                } else {
+                                    tr("OpenVPN username (saved)", "یوزرنیم OpenVPN (ذخیره شده)", "اسم مستخدم OpenVPN (محفوظ)", "Usuario OpenVPN (guardado)", "Логин OpenVPN (сохранён)", "OpenVPN 用户名（已保存）")
+                                },
+                                fontSize = 11.sp,
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = ovpnPassInput,
+                        onValueChange = { ovpnPassInput = it },
+                        label = {
+                            Text(
+                                if (settings.openVpnPassword.isNullOrBlank()) {
+                                    tr("OpenVPN password", "پسورد OpenVPN", "كلمة مرور OpenVPN", "Contraseña OpenVPN", "Пароль OpenVPN", "OpenVPN 密码")
+                                } else {
+                                    tr("OpenVPN password (saved)", "پسورد OpenVPN (ذخیره شده)", "كلمة مرور OpenVPN (محفوظة)", "Contraseña OpenVPN (guardada)", "Пароль OpenVPN (сохранён)", "OpenVPN 密码（已保存）")
+                                },
+                                fontSize = 11.sp,
+                            )
+                        },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Button(
+                    enabled = ovpnUserInput.isNotBlank() && ovpnPassInput.isNotBlank(),
+                    onClick = {
+                        val user = ovpnUserInput.trim()
+                        val pass = ovpnPassInput
+                        ProtonRuntime.updateSettings {
+                            it.copy(openVpnUsername = user, openVpnPassword = pass)
+                        }
+                        val applied = repository.applyProtonOpenVpnCredentials(user, pass)
+                        ovpnPassInput = ""
+                        platform.toast(
+                            trRuntime(
+                                en = "OpenVPN credentials saved and applied to $applied profile(s)",
+                                fa = "اعتبارنامه OpenVPN ذخیره و روی $applied پروفایل اعمال شد",
+                                ar = "تم حفظ بيانات OpenVPN وتطبيقها على $applied ملف",
+                                es = "Credenciales OpenVPN guardadas y aplicadas a $applied perfil(es)",
+                                ru = "Учётные данные OpenVPN сохранены и применены к $applied профилям",
+                                zh = "OpenVPN 凭据已保存并应用到 $applied 个配置文件",
+                            ),
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PROTON_ACCENT, contentColor = Color.White),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        tr("Save OpenVPN credentials", "ذخیره اعتبارنامه OpenVPN", "حفظ بيانات OpenVPN", "Guardar credenciales OpenVPN", "Сохранить учётные данные OpenVPN", "保存 OpenVPN 凭据"),
+                        fontSize = 12.5.sp,
+                    )
+                }
+            }
+        }
+
         AnimatedVisibility(
             visible = showManualImport || protonServers.isEmpty(),
             enter = if (motion.isOff) fadeIn(snap()) else fadeIn(tween(180)) + expandVertically(tween(220, easing = MotionPolicy.EaseOutExpo)),
@@ -397,7 +511,33 @@ fun ProtonManagementPanel(
                                 busyImport = true
                                 scope.launch(Dispatchers.IO) {
                                     try {
-                                        if (raw.contains("[Interface]") && raw.contains("[Peer]")) {
+                                        if (dev.valid7996.narcicgeteway.domain.config.OvpnConfig.looksLikeOvpn(raw)) {
+                                            val imp = ProtonRuntime.importOpenVpnAction
+                                            val res = imp?.invoke(raw, null) ?: runCatching {
+                                                repository.addProtonOpenVpn(
+                                                    text = raw,
+                                                    username = settings.openVpnUsername,
+                                                    password = settings.openVpnPassword,
+                                                ).getOrThrow().name
+                                            }
+                                            withContext(Dispatchers.Main) {
+                                                res.onSuccess { name ->
+                                                    confOrCookieInput = ""
+                                                    platform.toast(
+                                                        trRuntime(
+                                                            en = "OpenVPN profile $name added",
+                                                            fa = "پروفایل OpenVPN ‏$name اضافه شد",
+                                                            ar = "تمت إضافة ملف OpenVPN ‏$name",
+                                                            es = "Perfil OpenVPN $name añadido",
+                                                            ru = "Профиль OpenVPN $name добавлен",
+                                                            zh = "已添加 OpenVPN 配置文件 $name",
+                                                        ),
+                                                    )
+                                                }.onFailure { err ->
+                                                    platform.toast(err.message ?: "OpenVPN import failed")
+                                                }
+                                            }
+                                        } else if (raw.contains("[Interface]") && raw.contains("[Peer]")) {
                                             val imp = ProtonRuntime.importConfAction
                                             val res = imp?.invoke(raw, null) ?: runCatching {
                                                 val p = ProtonBuiltInServers.parseWireGuardConf(raw)

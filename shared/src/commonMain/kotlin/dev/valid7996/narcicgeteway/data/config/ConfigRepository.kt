@@ -485,6 +485,74 @@ class ConfigRepository(private val store: KeyValueStore) {
         profile
     }
 
+    /**
+     * Adds a captured Proton OpenVPN (.ovpn) profile under the Proton subscription,
+     * next to the WireGuard servers. Re-capturing the same server refreshes it in place.
+     */
+    fun addProtonOpenVpn(
+        text: String,
+        fileName: String? = null,
+        username: String? = null,
+        password: String? = null,
+    ): Result<VpnProfile> = runCatching {
+        val info = OvpnConfig.inspect(text)
+        val name = dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.openVpnName(fileName, text)
+        val fragment = OvpnConfig.toSingBoxFragment(text, name = name, username = username, password = password)
+        val server = SingBoxJson.servers(fragment).firstOrNull()
+            ?: throw IllegalArgumentException("no OpenVPN server in the profile")
+        val id = dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers
+            .openVpnProfileId(info.host, info.port, info.network, name)
+        val existing = _profiles.value.firstOrNull { it.id == id }
+        val country = dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers
+            .openVpnCountryCode(name, info.host)
+        val profile = VpnProfile.fromSingBox(
+            server = server,
+            id = id,
+            addedAt = existing?.addedAt ?: currentTimeMillis(),
+            subscriptionId = DEFAULT_SUB_PROTON,
+            name = name,
+            countryCode = country.ifBlank { null }?.lowercase(),
+        ).copy(
+            transportLabel = "Proton · OpenVPN ${info.network.uppercase()}",
+            lastPingMs = existing?.lastPingMs,
+            bytesDown = existing?.bytesDown ?: 0L,
+            bytesUp = existing?.bytesUp ?: 0L,
+        )
+        profile.toXrayConfigJson()
+        _profiles.value = _profiles.value.filterNot { it.id == id } + profile
+        persistProfiles()
+        updateProtonSubscriptionMeta(
+            currentTimeMillis(),
+            _profiles.value.count { it.subscriptionId == DEFAULT_SUB_PROTON },
+        )
+        if (_activeId.value == null) setActive(profile.id)
+        profile
+    }
+
+    /** Applies the saved Proton OpenVPN credentials to every captured Proton OpenVPN profile. */
+    fun applyProtonOpenVpnCredentials(username: String?, password: String?): Int {
+        var changed = 0
+        _profiles.value = _profiles.value.map { profile ->
+            if (!dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.isProtonOpenVpnProfile(profile)) {
+                profile
+            } else {
+                val src = profile.source as? ProfileSource.SingBox ?: return@map profile
+                val obj = runCatching { Json.parseToJsonElement(src.json) as? JsonObject }.getOrNull()
+                    ?: return@map profile
+                val updated = JsonObject(
+                    obj.toMutableMap().apply {
+                        if (!username.isNullOrBlank()) put("username", kotlinx.serialization.json.JsonPrimitive(username))
+                        if (!password.isNullOrBlank()) put("password", kotlinx.serialization.json.JsonPrimitive(password))
+                    },
+                )
+                changed++
+                profile.copy(source = src.copy(json = updated.toString()))
+            }
+        }
+        if (changed > 0) persistProfiles()
+        return changed
+    }
+
     fun addSingBoxConfig(json: String, name: String? = null, subscriptionId: String = ""): Result<VpnProfile> = runCatching {
         require(SingBoxJson.shapeOf(json) != SingBoxJson.Shape.None) { "not a sing-box config" }
         val profile = VpnProfile.fromSingBoxConfig(
@@ -2930,7 +2998,11 @@ class ConfigRepository(private val store: KeyValueStore) {
         }
         val incomingIds = incomingProfiles.map { it.id }.toHashSet()
         val keptProton = if (replaceExisting) {
-            emptyList()
+            // Captured Proton OpenVPN profiles survive a WireGuard re-sync.
+            existing.filter {
+                dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.isProtonOpenVpnProfile(it) &&
+                    it.id !in incomingIds
+            }
         } else {
             existing.filter { it.subscriptionId == DEFAULT_SUB_PROTON && it.id !in incomingIds }
         }

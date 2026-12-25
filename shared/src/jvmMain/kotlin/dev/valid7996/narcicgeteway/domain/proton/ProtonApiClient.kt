@@ -44,6 +44,9 @@ class JvmProtonActions(
         ProtonRuntime.importConfAction = { confText, fileName ->
             importWireGuardConf(confText = confText, fileName = fileName)
         }
+        ProtonRuntime.importOpenVpnAction = { ovpnText, fileName ->
+            importOpenVpn(ovpnText = ovpnText, fileName = fileName)
+        }
         ProtonRuntime.signOutAction = { signOut() }
         ProtonRuntime.startRelayAction = { profile ->
             val socksPort = activeProxyPort()
@@ -71,10 +74,21 @@ class JvmProtonActions(
         parsed
     }
 
+    fun importOpenVpn(ovpnText: String, fileName: String? = null): Result<String> = runCatching {
+        val settings = ProtonRuntime.settings.value
+        val profile = repository.addProtonOpenVpn(
+            text = ovpnText,
+            fileName = fileName,
+            username = settings.openVpnUsername,
+            password = settings.openVpnPassword,
+        ).getOrThrow()
+        profile.name
+    }
+
     fun signOut() {
         repository.clearProtonServers()
         ProtonRuntime.updateSettings {
-            it.copy(accountKey = null, signedInLabel = null)
+            it.copy(accountKey = null, signedInLabel = null, openVpnUsername = null, openVpnPassword = null)
         }
     }
 
