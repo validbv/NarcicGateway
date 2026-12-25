@@ -30,8 +30,13 @@ class SingBoxConfigsTest {
 
         assertEquals(10808, prepared.socksPort)
         val route = parse(prepared.json)["route"]!!.jsonObject
-        val actions = route["rules"]!!.jsonArray.map { it.jsonObject.str("action") }
-        assertEquals(listOf("sniff", "hijack-dns", null), actions)
+        val rules = route["rules"]!!.jsonArray.map { it.jsonObject }
+        val actions = rules.map { it.str("action") }
+        // protocol:dns hijack plus a port:53 hijack, so raw DNS is
+        // caught even when sniffing misses it.
+        assertEquals(listOf("sniff", "hijack-dns", "hijack-dns", null), actions)
+        assertEquals("dns", rules[1].str("protocol"))
+        assertEquals("53", rules[2].str("port"))
         assertEquals("the user's own route stays", "t", route.str("final"))
     }
 

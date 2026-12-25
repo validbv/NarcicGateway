@@ -123,12 +123,12 @@ object SingBoxConfigs {
                 put("protocol", "dns")
                 put("action", "hijack-dns")
             })
-            // protocol:dns needs sniff to match; port:53 hijacks the
-            // phone's raw DNS queries even when sniffing misses them,
-            // instead of flooding the endpoint as packet connections.
-            if (rules.none {
-                    it.string("action") == "hijack-dns" && it.int("port") == 53
-                }) add(buildJsonObject {
+            // protocol:dns needs sniff to match; port:53 hijacks raw
+            // DNS queries even when sniffing misses them, instead of
+            // flooding the endpoint as packet connections. Only add it
+            // alongside our own hijack above: a config that already
+            // hijacks DNS keeps its own rules in charge.
+            if (rules.none { it.string("action") == "hijack-dns" }) add(buildJsonObject {
                 put("port", 53)
                 put("action", "hijack-dns")
             })
@@ -313,9 +313,11 @@ object SingBoxConfigs {
                 put("protocol", "dns")
                 put("action", "hijack-dns")
             })
-            if (rules.none {
-                    it.string("action") == "hijack-dns" && it.int("port") == 53
-                }) add(buildJsonObject {
+            // port:53 matches raw DNS without sniff, so the phone's
+            // 1.1.1.1:53 queries cannot fall through to the endpoint.
+            // Only alongside our own hijack: a config that already
+            // hijacks DNS (with its sniff above) keeps its own rules.
+            if (!hijacks) add(buildJsonObject {
                 put("port", 53)
                 put("action", "hijack-dns")
             })
