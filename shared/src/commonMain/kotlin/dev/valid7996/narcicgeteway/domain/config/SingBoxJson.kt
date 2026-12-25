@@ -227,7 +227,9 @@ object SingBoxJson {
         val server = entry.string("server")
         if (server != null) return server to entry.int("server_port")
         val peer = (entry["peers"] as? JsonArray)?.firstOrNull() as? JsonObject
-        return peer?.string("address") to peer?.int("port")
+        if (peer != null) return peer.string("address") to peer.int("port")
+        val first = (entry["servers"] as? JsonArray)?.firstOrNull() as? JsonObject
+        return first?.string("server") to first?.int("server_port")
     }
 
     fun probeServer(configJson: String): Server? {

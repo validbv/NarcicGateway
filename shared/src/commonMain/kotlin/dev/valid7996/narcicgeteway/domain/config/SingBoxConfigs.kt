@@ -12,6 +12,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 
 object SingBoxConfigs {
     const val TUN_TAG = "nrg-tun"
@@ -150,15 +151,26 @@ object SingBoxConfigs {
             // to 127.0.0.1:53); hostname endpoints would never resolve.
             if (noDetour.string("tag") == "dns-direct" && noDetour.string("type") == "local") {
                 JsonObject(noDetour.filterKeys { it != "type" } +
-                    ("type" to JsonPrimitive("tcp")) + ("server" to JsonPrimitive("8.8.8.8")))
+                    ("type" to JsonPrimitive("https")) + ("server" to JsonPrimitive("1.1.1.1")) +
+                    ("server_port" to JsonPrimitive(443)) + ("path" to JsonPrimitive("/dns-query")) +
+                    ("tls" to buildJsonObject {
+                        put("enabled", true)
+                        put("server_name", "cloudflare-dns.com")
+                    }))
             } else noDetour
         }
         val hasDirectDns = cleanedDnsServers.any { it.string("tag") == "dns-direct" }
         val finalDnsServers = if (!hasDirectDns && cleanedDnsServers.isNotEmpty()) {
             cleanedDnsServers + buildJsonObject {
                 put("tag", "dns-direct")
-                put("type", "tcp")
-                put("server", "8.8.8.8")
+                put("type", "https")
+                put("server", "1.1.1.1")
+                put("server_port", 443)
+                put("path", "/dns-query")
+                putJsonObject("tls") {
+                    put("enabled", true)
+                    put("server_name", "cloudflare-dns.com")
+                }
             }
         } else cleanedDnsServers
 

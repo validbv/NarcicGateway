@@ -55,6 +55,12 @@ class ProtonOpenVpnCaptureTest {
         // The OpenVPN remote is a hostname; its resolver must not be sing-box
         // "local" DNS, which is broken on Android (no /etc/resolv.conf).
         assertTrue(core.contains("\"dns-direct\""))
+        // Plain DNS on port 53 is filtered on the user's network; the direct
+        // resolver must be DoH on 443 or hostname remotes never resolve.
+        assertTrue(core.contains("\"type\": \"https\""))
+        assertTrue(core.contains("cloudflare-dns.com"))
+        // Endpoint session failures must be visible in the log.
+        assertTrue(core.contains("\"level\": \"info\""))
         assertFalse(core.contains("\"type\": \"local\""))
         assertFalse(core.contains("\"type\":\"local\""))
         assertTrue(added.rawPayload().orEmpty().contains("\"username\": \"alice\""))

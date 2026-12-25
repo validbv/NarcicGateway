@@ -380,6 +380,12 @@ object XrayJsonBuilder {
         val enrichedConfig = if (!parsed.containsKey("dns") || !parsed.containsKey("route")) {
             JsonObject(buildMap {
                 putAll(parsed)
+                if (!parsed.containsKey("log")) {
+                    // The core defaults sing-box logging to warn, which hides
+                    // endpoint session failures (they log at debug/info), so a
+                    // dead OpenVPN profile showed no sing-box line at all.
+                    put("log", buildJsonObject { put("level", "info") })
+                }
                 if (!parsed.containsKey("route")) {
                     put("route", buildJsonObject {
                         put("default_domain_resolver", "dns-remote")
@@ -405,10 +411,20 @@ object XrayJsonBuilder {
                             // for it, which does not exist, so it falls back to
                             // 127.0.0.1:53 and hostname endpoints (Proton OpenVPN
                             // remotes) never resolve. Dial a real resolver directly.
+                            // DoH on 443, not plain DNS on 53: port 53 to
+                            // public resolvers is filtered on the user's
+                            // network, so a tcp/udp dns-direct never answers
+                            // and hostname remotes never resolve.
                             addJsonObject {
                                 put("tag", "dns-direct")
-                                put("type", "tcp")
-                                put("server", "8.8.8.8")
+                                put("type", "https")
+                                put("server", "1.1.1.1")
+                                put("server_port", 443)
+                                put("path", "/dns-query")
+                                putJsonObject("tls") {
+                                    put("enabled", true)
+                                    put("server_name", "cloudflare-dns.com")
+                                }
                             }
                         }
                         putJsonArray("rules") {
@@ -1132,7 +1148,10 @@ object XrayJsonBuilder {
             val peers = (item["peers"] as? JsonArray).orEmpty().mapNotNull { peer ->
                 ((peer as? JsonObject)?.get("address") as? JsonPrimitive)?.contentOrNull
             }
-            listOfNotNull(server) + peers
+            val servers = (item["servers"] as? JsonArray).orEmpty().mapNotNull { entry ->
+                ((entry as? JsonObject)?.get("server") as? JsonPrimitive)?.contentOrNull
+            }
+            listOfNotNull(server) + peers + servers
         }
     }
 
