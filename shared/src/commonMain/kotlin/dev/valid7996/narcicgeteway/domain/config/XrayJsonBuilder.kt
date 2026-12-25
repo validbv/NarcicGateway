@@ -401,9 +401,14 @@ object XrayJsonBuilder {
                                 put("server", "8.8.8.8")
                                 put("detour", targetTag)
                             }
+                            // NOT type "local": on Android sing-box reads /etc/resolv.conf
+                            // for it, which does not exist, so it falls back to
+                            // 127.0.0.1:53 and hostname endpoints (Proton OpenVPN
+                            // remotes) never resolve. Dial a real resolver directly.
                             addJsonObject {
                                 put("tag", "dns-direct")
-                                put("type", "local")
+                                put("type", "tcp")
+                                put("server", "8.8.8.8")
                             }
                         }
                         putJsonArray("rules") {

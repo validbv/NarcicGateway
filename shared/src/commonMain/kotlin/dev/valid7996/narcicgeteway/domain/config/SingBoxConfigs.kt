@@ -143,15 +143,22 @@ object SingBoxConfigs {
         val rawDns = root["dns"] as? JsonObject
         val dnsServers = (rawDns?.get("servers") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
         val cleanedDnsServers = dnsServers.map { s ->
-            if (s.string("detour") == "direct" && s.string("type") != null) {
+            val noDetour = if (s.string("detour") == "direct" && s.string("type") != null) {
                 JsonObject(s.filterKeys { it != "detour" })
             } else s
+            // "local" DNS is broken on Android (no /etc/resolv.conf, falls back
+            // to 127.0.0.1:53); hostname endpoints would never resolve.
+            if (noDetour.string("tag") == "dns-direct" && noDetour.string("type") == "local") {
+                JsonObject(noDetour.filterKeys { it != "type" } +
+                    ("type" to JsonPrimitive("tcp")) + ("server" to JsonPrimitive("8.8.8.8")))
+            } else noDetour
         }
         val hasDirectDns = cleanedDnsServers.any { it.string("tag") == "dns-direct" }
         val finalDnsServers = if (!hasDirectDns && cleanedDnsServers.isNotEmpty()) {
             cleanedDnsServers + buildJsonObject {
                 put("tag", "dns-direct")
-                put("type", "local")
+                put("type", "tcp")
+                put("server", "8.8.8.8")
             }
         } else cleanedDnsServers
 

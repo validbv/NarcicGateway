@@ -52,6 +52,11 @@ class ProtonOpenVpnCaptureTest {
         assertTrue(ProtonBuiltInServers.isProtonOpenVpnProfile(added))
         val core = added.toXrayConfigJson()
         assertTrue(core.contains("\"openvpn-client\""))
+        // The OpenVPN remote is a hostname; its resolver must not be sing-box
+        // "local" DNS, which is broken on Android (no /etc/resolv.conf).
+        assertTrue(core.contains("\"dns-direct\""))
+        assertFalse(core.contains("\"type\": \"local\""))
+        assertFalse(core.contains("\"type\":\"local\""))
         assertTrue(added.rawPayload().orEmpty().contains("\"username\": \"alice\""))
     }
 
