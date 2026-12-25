@@ -546,7 +546,7 @@ class ConfigRepository(private val store: KeyValueStore) {
                     },
                 )
                 changed++
-                profile.copy(source = src.copy(json = updated.toString()))
+                profile.copy(source = src.copy(json = SingBoxJson.encode(updated)))
             }
         }
         if (changed > 0) persistProfiles()
