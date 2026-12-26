@@ -46,4 +46,18 @@ object XrayEditPresets {
     /** Label first, then the FinalMaskObject JSON a pick puts in the field. */
     val finalMasks: List<Pair<String, String>> =
         listOf("default" to "") + AetherProfile.finalMaskPresets
+
+    /**
+     * PattNG's TlsSettingsCheck: under TLS, cipherSuites and
+     * curvePreferences only take effect with the "unsafe" fingerprint,
+     * which builds the ClientHello with Go's crypto/tls; any other
+     * fingerprint is uTLS and the core passes it neither. True when the
+     * picks would silently do nothing, so the editor refuses them.
+     * REALITY and no security keep the values without this check, as
+     * PattNG's editor does.
+     */
+    fun tlsPicksNeedUnsafe(security: String, fingerprint: String?, cipherSuites: String?, curvePreferences: String?): Boolean =
+        security.equals("tls", ignoreCase = true) &&
+            fingerprint?.trim()?.lowercase() != "unsafe" &&
+            (!cipherSuites.isNullOrBlank() || !curvePreferences.isNullOrBlank())
 }

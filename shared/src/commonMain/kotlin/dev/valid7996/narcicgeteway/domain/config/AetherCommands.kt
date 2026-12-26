@@ -65,8 +65,58 @@ object AetherCommands {
     fun handshakeRegionOf(value: String?): String? =
         value?.trim()?.uppercase()?.takeIf { REGION.matches(it) }
 
-    private fun fingerprintArguments(fingerprint: String): List<String> =
-        AetherFingerprint.fromString(fingerprint).arguments
+    /**
+     * The fingerprint's ClientHello flags, with the profile's own curve
+     * preferences and cipher suites in place of the fingerprint's groups
+     * and suites when it picks any. The picks are written as an Xray
+     * profile writes them (curves comma-joined, suites colon-joined in
+     * Go names); the Aether core takes colon-joined BoringSSL names.
+     */
+    fun fingerprintArguments(
+        fingerprint: String,
+        curvePreferences: String = "",
+        cipherSuites: String = "",
+    ): List<String> {
+        val groups = curvePreferences.split(",").map(String::trim).filter { it.isNotEmpty() }
+        val suites = cipherSuites.split(":").map(String::trim).filter { it.isNotEmpty() }
+            .map(::boringSslCipherName)
+        if (groups.isEmpty() && suites.isEmpty()) return AetherFingerprint.fromString(fingerprint).arguments
+        val args = AetherFingerprint.fromString(fingerprint).arguments.toMutableList()
+        fun replace(flag: String, value: String) {
+            val i = args.indexOf(flag)
+            if (i >= 0 && i + 1 < args.size) args[i + 1] = value else args.addAll(listOf(flag, value))
+        }
+        if (groups.isNotEmpty()) {
+            replace("--tls-groups", groups.joinToString(":"))
+            // Key shares of the fingerprint may name groups the pick left
+            // out; the core then refuses the hello, so they go with it.
+            val shares = args.indexOf("--tls-key-shares")
+            if (shares >= 0) { args.removeAt(shares + 1); args.removeAt(shares) }
+        }
+        if (suites.isNotEmpty()) replace("--tls-ciphers", suites.joinToString(":"))
+        return args
+    }
+
+    /** A cipher suite in the BoringSSL name the Aether core takes, from the Go name an Xray profile holds. */
+    fun boringSslCipherName(name: String): String = when (name) {
+        "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256" -> "ECDHE-ECDSA-AES128-GCM-SHA256"
+        "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256" -> "ECDHE-RSA-AES128-GCM-SHA256"
+        "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384" -> "ECDHE-ECDSA-AES256-GCM-SHA384"
+        "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384" -> "ECDHE-RSA-AES256-GCM-SHA384"
+        "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256" -> "ECDHE-ECDSA-CHACHA20-POLY1305"
+        "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256" -> "ECDHE-RSA-CHACHA20-POLY1305"
+        "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA" -> "ECDHE-ECDSA-AES128-SHA"
+        "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA" -> "ECDHE-RSA-AES128-SHA"
+        "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA" -> "ECDHE-ECDSA-AES256-SHA"
+        "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA" -> "ECDHE-RSA-AES256-SHA"
+        "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256" -> "ECDHE-ECDSA-AES128-SHA256"
+        "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256" -> "ECDHE-RSA-AES128-SHA256"
+        "TLS_RSA_WITH_AES_128_GCM_SHA256" -> "AES128-GCM-SHA256"
+        "TLS_RSA_WITH_AES_256_GCM_SHA384" -> "AES256-GCM-SHA384"
+        "TLS_RSA_WITH_AES_128_CBC_SHA" -> "AES128-SHA"
+        "TLS_RSA_WITH_AES_256_CBC_SHA" -> "AES256-SHA"
+        else -> name
+    }
 
     /**
      * [text] as a range of [bounds]: "16" or "8-16", trimmed; null when out of bounds or malformed.
@@ -176,7 +226,7 @@ object AetherCommands {
                     // hops, the default named as well so that the command shows what is sent. A core that does not
                     // know the flag (older than 2.3) has it dropped by AetherSupport.adapt.
                     addAll(listOf(MASQUE_SNI, settingValue(profile.masqueSni) ?: AetherProfile.DEFAULT_MASQUE_SNI))
-                    addAll(fingerprintArguments(profile.fingerprint))
+                    addAll(fingerprintArguments(profile.fingerprint, profile.curvePreferences, profile.cipherSuites))
                 }
 
                 if (profile.protocol == AetherProfile.PROTO_WG_OVER_MASQUE) {
@@ -442,6 +492,8 @@ object AetherCommands {
         val fingerprint: String = AetherProfile.FINGERPRINT_CHROME,
         val finalMask: String = "",
         val dialMode: String = "",
+        val curvePreferences: String = "",
+        val cipherSuites: String = "",
     )
 
     /**
@@ -463,7 +515,7 @@ object AetherCommands {
             addAll(listOf("--ech-dns", settingValue(request.echDns) ?: AetherProfile.DEFAULT_ECH_DNS))
             addAll(listOf("--ech-domain", settingValue(request.echDomain) ?: AetherProfile.DEFAULT_ECH_DOMAIN))
         }
-        addAll(fingerprintArguments(request.fingerprint))
+        addAll(fingerprintArguments(request.fingerprint, request.curvePreferences, request.cipherSuites))
         addAll(listOf(LOG_LEVEL, logLevel))
     }
 

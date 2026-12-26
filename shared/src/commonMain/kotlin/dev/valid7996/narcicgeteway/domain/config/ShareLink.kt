@@ -86,6 +86,8 @@ object ShareLink {
             addAll(s.awg.entries)
             s.transport.finalMask?.takeIf { it.isNotBlank() }?.let { add("fm" to it) }
             s.transport.dialMode?.takeIf { it.isNotBlank() }?.let { add("dialMode" to it) }
+            s.tls.cipherSuites?.takeIf { it.isNotBlank() }?.let { add("cs" to it) }
+            s.tls.curvePreferences?.takeIf { it.isNotBlank() }?.let { add("cp" to it) }
             if (s.runOnSingBox) add("core" to "singbox")
         }.joinToString("&") { (k, v) -> "$k=${enc(v)}" }
         val scheme = if (s.protocol == Protocol.AMNEZIAWG) "awg" else "wireguard"

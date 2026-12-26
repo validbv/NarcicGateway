@@ -1923,8 +1923,6 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
         val merged = mergeFinalMask(stream["finalmask"] as? JsonObject, user)
         return buildJsonObject {
             stream.forEach { (k, v) -> if (k != "finalmask") put(k, v) }
-            // A merge-only pick filters down to nothing on the pinned core;
-            // emitting an empty finalmask object would still reach the core.
             if (merged.isNotEmpty()) put("finalmask", merged)
         }
     }
@@ -1949,11 +1947,10 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
             val type = maskType(mask)
             type in userTypes && type == "salamander" || type in DIAL_MASKS && userTypes.any { it in DIAL_MASKS }
         }
-        // The pinned core (26.11.9) has no "merge" tcp mask and refuses the
-        // whole config if it sees one, so keep the pick in the profile but
-        // leave it out of the generated config until the core is updated.
-        val tcp = (masks(base?.get("tcp")) + masks(user["tcp"]))
-            .filterNot { maskType(it) == "merge" }
+        // Every mask the user picked goes out as picked, "merge" included:
+        // the patterniha core takes it, and dropping it here made the pick
+        // silently do nothing.
+        val tcp = masks(base?.get("tcp")) + masks(user["tcp"])
         val udp = dialLast(baseUdp + userUdp)
         val baseQuic = base?.get("quicParams") as? JsonObject
         val userQuic = user["quicParams"] as? JsonObject
@@ -2062,12 +2059,11 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
             val serverName = s.tls.sni?.takeIf { it.isNotBlank() }
                 ?: hostHeader?.split(",")?.firstOrNull()?.takeIf { it.isNotBlank() }
 
+            // PattNG passes the fingerprint as picked for TLS and REALITY
+            // alike, "unsafe" included: it is the one fingerprint under
+            // which cipherSuites and curvePreferences take effect.
             val fingerprint = s.tls.fingerprint?.lowercase()?.takeIf { fp ->
-                if (sec == "reality") {
-                    fp != "unsafe" && fp != "hellogolang" && (fp in PRESET_FINGERPRINTS || fp.startsWith("hello"))
-                } else {
-                    fp == "unsafe" || fp in PRESET_FINGERPRINTS || fp.startsWith("hello")
-                }
+                fp == "unsafe" || fp in PRESET_FINGERPRINTS || fp.startsWith("hello")
             }
             val pinned = s.pinnedCertSha256?.takeIf { it.isNotBlank() }
 
@@ -2083,12 +2079,6 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
                         put("verifyPeerCertByName", serverName)
                     }
 
-                    s.tls.cipherSuites?.takeIf { it.isNotBlank() }?.let { put("cipherSuites", it) }
-                    s.tls.curvePreferences?.takeIf { it.isNotBlank() }?.let { cp ->
-                        putJsonArray("curvePreferences") {
-                            cp.split(",").map(String::trim).filter(String::isNotEmpty).forEach { add(it) }
-                        }
-                    }
                     s.tls.alpn?.takeIf { it.isNotBlank() }?.let { alpn ->
                         putJsonArray("alpn") {
                             alpn.split(",").map(String::trim).filter(String::isNotEmpty)
@@ -2105,6 +2095,17 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
                     s.tls.spiderX?.takeIf { it.isNotBlank() }?.let { put("spiderX", it) }
 
                     s.tls.mldsa65Verify?.takeIf { it.isNotBlank() }?.let { put("mldsa65Verify", it) }
+                }
+                // PattNG writes cipherSuites and curvePreferences into the
+                // same settings object for TLS and REALITY, so a pick made
+                // under one security is not silently lost under the other.
+                // With no security there is no settings object and the
+                // values stay in the profile and its link, unused.
+                s.tls.cipherSuites?.takeIf { it.isNotBlank() }?.let { put("cipherSuites", it) }
+                s.tls.curvePreferences?.takeIf { it.isNotBlank() }?.let { cp ->
+                    putJsonArray("curvePreferences") {
+                        cp.split(",").map(String::trim).filter(String::isNotEmpty).forEach { add(it) }
+                    }
                 }
             }
             put(if (sec == "reality") "realitySettings" else "tlsSettings", settings)

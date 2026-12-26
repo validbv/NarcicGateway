@@ -52,6 +52,10 @@ data class AetherProfile(
     val psiphonBeast: Boolean = true,
     val finalMask: String = "",
     val dialMode: String = "",
+    /** Curve preferences for the MASQUE ClientHello, comma-joined as in an Xray profile; blank keeps the fingerprint's groups. */
+    val curvePreferences: String = "",
+    /** Cipher suites for the MASQUE ClientHello, colon-joined as in an Xray profile; blank keeps the fingerprint's suites. */
+    val cipherSuites: String = "",
     val targetStrategy: String = "",
         val command: String = "",
     ) {

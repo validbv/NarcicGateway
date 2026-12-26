@@ -87,10 +87,20 @@ object AetherExitJson {
                     buildJsonObject {
                         put("tag", EXIT_OUTBOUND_TAG)
                         put("protocol", "freedom")
-                        putJsonObject("settings") {
-                            if (dial != null) put("dialMode", dial)
-                            if (maskObj != null) put("finalMask", maskObj)
-                            if (strategy != null) put("domainStrategy", strategy)
+                        if (strategy != null) {
+                            putJsonObject("settings") { put("domainStrategy", strategy) }
+                        }
+                        // As PattNG's exit-node: the dialMode in
+                        // streamSettings.sockopt and the finalMask in
+                        // streamSettings.finalmask, where the core reads
+                        // them; under freedom settings both were ignored.
+                        if (dial != null || maskObj != null) {
+                            putJsonObject("streamSettings") {
+                                if (maskObj != null) put("finalmask", maskObj)
+                                if (dial != null) {
+                                    putJsonObject("sockopt") { put("dialMode", dial) }
+                                }
+                            }
                         }
                     },
                 )

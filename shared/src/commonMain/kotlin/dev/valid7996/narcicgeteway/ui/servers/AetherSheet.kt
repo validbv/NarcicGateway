@@ -144,6 +144,8 @@ fun AetherSheet(
     var psiphonBundledList by remember { mutableStateOf(initial?.psiphonBundledList ?: true) }
     var finalMask by remember { mutableStateOf(initial?.finalMask.orEmpty()) }
     var dialMode by remember { mutableStateOf(initial?.dialMode.orEmpty()) }
+    var curvePreferences by remember { mutableStateOf(initial?.curvePreferences.orEmpty()) }
+    var cipherSuites by remember { mutableStateOf(initial?.cipherSuites.orEmpty()) }
     var masqueSni by remember { mutableStateOf(initial?.masqueSni ?: AetherProfile.DEFAULT_MASQUE_SNI) }
     var command by remember { mutableStateOf(initial?.command.orEmpty()) }
     var showOther by remember { mutableStateOf(dns.isNotBlank() || exitLoc.isNotBlank() || targetStrategy.isNotBlank()) }
@@ -215,6 +217,8 @@ fun AetherSheet(
         psiphonBundledList = psiphonBundledList,
         finalMask = finalMask.trim(),
         dialMode = dialMode.trim(),
+        curvePreferences = curvePreferences.trim(),
+        cipherSuites = cipherSuites.trim(),
         targetStrategy = targetStrategy.trim(),
         masqueSni = masqueSni.trim(),
     )
@@ -483,6 +487,20 @@ fun AetherSheet(
                     listOfNotNull(dialMode.takeIf { v -> XrayEditPresets.dialModes.none { it.first == v } }?.let { it to it }),
                 selected = dialMode,
                 onSelect = { dialMode = it },
+            )
+            PickerField(
+                label = stringResource(Res.string.manual_curve_preferences),
+                options = XrayEditPresets.curvePreferences +
+                    listOfNotNull(curvePreferences.takeIf { v -> XrayEditPresets.curvePreferences.none { it.first == v } }?.let { it to it }),
+                selected = curvePreferences,
+                onSelect = { curvePreferences = it },
+            )
+            PickerField(
+                label = stringResource(Res.string.manual_cipher_suites),
+                options = XrayEditPresets.cipherSuites +
+                    listOfNotNull(cipherSuites.takeIf { v -> XrayEditPresets.cipherSuites.none { it.first == v } }?.let { it to it }),
+                selected = cipherSuites,
+                onSelect = { cipherSuites = it },
             )
 
             // Psiphon Carrier Section
@@ -1086,6 +1104,8 @@ private fun AetherKeysPage(
     var keyFingerprint by remember { mutableStateOf(AetherProfile.FINGERPRINT_CHROME) }
     var keyFinalMask by remember { mutableStateOf("") }
     var keyDialMode by remember { mutableStateOf("") }
+    var keyCurvePreferences by remember { mutableStateOf("") }
+    var keyCipherSuites by remember { mutableStateOf("") }
     var showKeyFinalMaskPresets by remember { mutableStateOf(false) }
 
     var isRenewing by remember { mutableStateOf(false) }
@@ -1311,6 +1331,20 @@ private fun AetherKeysPage(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
+            PickerField(
+                label = stringResource(Res.string.manual_curve_preferences),
+                options = XrayEditPresets.curvePreferences +
+                    listOfNotNull(keyCurvePreferences.takeIf { v -> XrayEditPresets.curvePreferences.none { it.first == v } }?.let { it to it }),
+                selected = keyCurvePreferences,
+                onSelect = { keyCurvePreferences = it },
+            )
+            PickerField(
+                label = stringResource(Res.string.manual_cipher_suites),
+                options = XrayEditPresets.cipherSuites +
+                    listOfNotNull(keyCipherSuites.takeIf { v -> XrayEditPresets.cipherSuites.none { it.first == v } }?.let { it to it }),
+                selected = keyCipherSuites,
+                onSelect = { keyCipherSuites = it },
+            )
 
             // Renew button
             Button(
@@ -1334,6 +1368,8 @@ private fun AetherKeysPage(
                             fingerprint = keyFingerprint,
                             finalMask = keyFinalMask,
                             dialMode = keyDialMode,
+                            curvePreferences = keyCurvePreferences,
+                            cipherSuites = keyCipherSuites,
                         )
                         val ok = actions.registerKeys(request) { line ->
                             keyLog(4, line)

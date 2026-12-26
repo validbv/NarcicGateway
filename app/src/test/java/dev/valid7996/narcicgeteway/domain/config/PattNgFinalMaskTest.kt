@@ -161,9 +161,7 @@ class PattNgFinalMaskTest {
             val reparsed = ConfigParser.parse(ShareLink.build(c))
             assertEquals(label, value.ifBlank { null }, reparsed.transport.finalMask)
             val stream = streamOf(XrayJsonBuilder.build(c))
-            if (value.isBlank() || label == "merge") {
-                // The pinned core has no merge mask and would refuse the
-                // config, so the pick stays in the profile unemitted.
+            if (value.isBlank()) {
                 assertNull(label, stream["finalmask"])
             } else assertNotNull(label, stream["finalmask"])
         }

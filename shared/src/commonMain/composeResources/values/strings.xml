@@ -49,6 +49,8 @@
     <string name="manual_alpn">ALPN</string>
     <string name="manual_fingerprint">Fingerprint</string>
     <string name="manual_cipher_suites">Cipher suites (unsafe fp)</string>
+    <string name="manual_curve_preferences">Curve preferences</string>
+    <string name="manual_cs_cp_need_unsafe">Cipher suites and curve preferences only take effect with the unsafe fingerprint</string>
     <string name="manual_public_key">Public key (pbk)</string>
     <string name="manual_short_id">Short ID (sid)</string>
 
@@ -2028,6 +2030,8 @@
     <string name="subs_preset_finalmask">Fragment / finalmask JSON (fm)</string>
     
     <string name="subs_preset_ciphers">Cipher suites (cs)</string>
+    <string name="subs_preset_dialmode">dialMode</string>
+    <string name="subs_preset_curves">Curve preferences (cp)</string>
     
     <string name="subs_preset_ech">ECH config (ech)</string>
     

@@ -637,6 +637,8 @@ fun SubscriptionEditDialog(
                         preset = preset.copy(finalMask = it)
                     }
                     PresetField(Res.string.subs_preset_ciphers, preset.cipherSuites) { preset = preset.copy(cipherSuites = it) }
+                    PresetField(Res.string.subs_preset_dialmode, preset.dialMode) { preset = preset.copy(dialMode = it) }
+                    PresetField(Res.string.subs_preset_curves, preset.curvePreferences) { preset = preset.copy(curvePreferences = it) }
                     PresetField(Res.string.subs_preset_ech, preset.echConfigList) { preset = preset.copy(echConfigList = it) }
                     dev.valid7996.narcicgeteway.ui.components.PickerField(
                         label = stringResource(Res.string.subs_preset_core),

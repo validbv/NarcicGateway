@@ -441,6 +441,10 @@ object ConfigParser {
                 finalMask = p.query["fm"]?.takeIf { it.isNotBlank() },
                 dialMode = p.query["dialMode"]?.takeIf { it.isNotBlank() },
             ),
+            tls = SecurityConfig(
+                cipherSuites = p.query["cs"]?.takeIf { it.isNotBlank() },
+                curvePreferences = (p.query["cp"] ?: p.query["curvePreferences"])?.takeIf { it.isNotBlank() },
+            ),
             runOnSingBox = wantsSingBox(p.query["core"]),
         )
     }

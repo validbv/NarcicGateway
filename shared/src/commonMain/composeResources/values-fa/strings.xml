@@ -60,6 +60,8 @@
     <string name="manual_alpn">ALPN</string>
     <string name="manual_fingerprint">اثر انگشت</string>
     <string name="manual_cipher_suites">سایفرسوئیت‌ها (fp‏ unsafe)</string>
+    <string name="manual_curve_preferences">ترجیحات منحنی (Curve)</string>
+    <string name="manual_cs_cp_need_unsafe">سایفرسوئیت و ترجیحات منحنی فقط با فینگرپرینت unsafe اثر می‌کنند</string>
     <string name="manual_public_key">کلید عمومی (pbk)</string>
     <string name="manual_short_id">شناسه کوتاه (sid)</string>
 
@@ -2022,6 +2024,8 @@
     <string name="subs_preset_finalmask">JSON فرگمنت / finalmask (fm)</string>
     
     <string name="subs_preset_ciphers">Cipher suites (cs)</string>
+    <string name="subs_preset_dialmode">dialMode</string>
+    <string name="subs_preset_curves">ترجیحات منحنی (cp)</string>
     
     <string name="subs_preset_ech">پیکربندی ECH (ech)</string>
     

@@ -14,12 +14,14 @@ data class SubscriptionPreset(
     val fingerprint: String = "",
     val alpn: String = "",
     val finalMask: String = "",
+    val dialMode: String = "",
     val cipherSuites: String = "",
+    val curvePreferences: String = "",
     val echConfigList: String = "",
     val core: String = "",
 ) {
     val isEmpty: Boolean
-        get() = listOf(address, fingerprint, alpn, finalMask, cipherSuites, echConfigList, core).all { it.isBlank() }
+        get() = listOf(address, fingerprint, alpn, finalMask, dialMode, cipherSuites, curvePreferences, echConfigList, core).all { it.isBlank() }
 
     fun apply(link: String): String {
         if (isEmpty) return link
@@ -48,7 +50,14 @@ internal object SubscriptionPresets {
         return when (scheme) {
             "vmess" -> rewriteVmess(link, preset)
             in URL_SCHEMES -> rewriteUrl(scheme, link, preset)
-            in MASK_ONLY_SCHEMES -> preset.finalMask.trim().takeIf { it.isNotEmpty() }?.let { setQuery(link, "fm", it) } ?: link
+            in MASK_ONLY_SCHEMES -> {
+                var out = link
+                preset.finalMask.trim().takeIf { it.isNotEmpty() }?.let { out = setQuery(out, "fm", it) }
+                preset.dialMode.trim().takeIf { it.isNotEmpty() }?.let { out = setQuery(out, "dialMode", it) }
+                preset.cipherSuites.trim().takeIf { it.isNotEmpty() }?.let { out = setQuery(out, "cs", it) }
+                preset.curvePreferences.trim().takeIf { it.isNotEmpty() }?.let { out = setQuery(out, "cp", it) }
+                out
+            }
             else -> link
         }
     }
@@ -144,10 +153,13 @@ internal object SubscriptionPresets {
                 set("ech", ech)
                 if (preset.finalMask.isBlank()) remove("fm")
                 if (preset.cipherSuites.isBlank()) remove("cs")
+                if (preset.curvePreferences.isBlank()) remove("cp")
             }
             preset.cipherSuites.trim().takeIf { it.isNotEmpty() }?.let { set("cs", it) }
+            preset.curvePreferences.trim().takeIf { it.isNotEmpty() }?.let { set("cp", it) }
         }
         preset.finalMask.trim().takeIf { it.isNotEmpty() }?.let { set("fm", it) }
+        preset.dialMode.trim().takeIf { it.isNotEmpty() }?.let { set("dialMode", it) }
 
         val hostOut = if (':' in newHost && !newHost.startsWith("[")) "[$newHost]" else newHost
         val portOut = port?.let { ":$it" }.orEmpty()
@@ -195,9 +207,12 @@ internal object SubscriptionPresets {
             updates["ech"] = ech
             if (preset.finalMask.isBlank() && obj.containsKey("fm")) updates["fm"] = ""
             if (preset.cipherSuites.isBlank() && obj.containsKey("cs")) updates["cs"] = ""
+            if (preset.curvePreferences.isBlank() && obj.containsKey("cp")) updates["cp"] = ""
         }
         preset.cipherSuites.trim().takeIf { it.isNotEmpty() }?.let { updates["cs"] = it }
+        preset.curvePreferences.trim().takeIf { it.isNotEmpty() }?.let { updates["cp"] = it }
         preset.finalMask.trim().takeIf { it.isNotEmpty() }?.let { updates["fm"] = it }
+        preset.dialMode.trim().takeIf { it.isNotEmpty() }?.let { updates["dialMode"] = it }
         if (updates.isEmpty()) return link
         val rebuilt = buildJsonObject {
             obj.forEach { (k, v) -> if (k !in updates) put(k, v) }

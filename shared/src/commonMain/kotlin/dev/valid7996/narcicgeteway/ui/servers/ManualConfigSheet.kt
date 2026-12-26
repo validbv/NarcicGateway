@@ -446,6 +446,22 @@ fun ManualConfigSheet(
                             onSelect = { fingerprint = it },
                         )
                     }
+                    PickerField(
+                        label = stringResource(Res.string.manual_curve_preferences),
+                        options = XrayEditPresets.curvePreferences +
+                            listOfNotNull(curvePreferences.takeIf { v -> XrayEditPresets.curvePreferences.none { it.first == v } }?.let { it to it }),
+                        selected = curvePreferences,
+                        onSelect = { curvePreferences = it },
+                    )
+                    if (alpn.trim().lowercase() == "h2") {
+                        PickerField(
+                            label = stringResource(Res.string.manual_cipher_suites),
+                            options = XrayEditPresets.cipherSuites +
+                                listOfNotNull(cipherSuites.takeIf { v -> XrayEditPresets.cipherSuites.none { it.first == v } }?.let { it to it }),
+                            selected = cipherSuites,
+                            onSelect = { cipherSuites = it },
+                        )
+                    }
                     Field(path, { path = it }, Res.string.manual_masque_path)
                     Field(host, { host = it }, Res.string.manual_masque_authority)
                     Field(headers, { headers = it }, Res.string.manual_masque_headers)
@@ -607,21 +623,6 @@ fun ManualConfigSheet(
                     )
                     Field(echConfigList, { echConfigList = it }, Res.string.manual_ech)
 
-                    PickerField(
-                        label = stringResource(Res.string.manual_cipher_suites),
-                        options = XrayEditPresets.cipherSuites +
-                            listOfNotNull(cipherSuites.takeIf { v -> XrayEditPresets.cipherSuites.none { it.first == v } }?.let { it to it }),
-                        selected = cipherSuites,
-                        onSelect = { cipherSuites = it },
-                    )
-                    PickerField(
-                        label = "Curve Preferences",
-                        options = XrayEditPresets.curvePreferences +
-                            listOfNotNull(curvePreferences.takeIf { v -> XrayEditPresets.curvePreferences.none { it.first == v } }?.let { it to it }),
-                        selected = curvePreferences,
-                        onSelect = { curvePreferences = it },
-                    )
-
                     Field(pinnedCert, { pinnedCert = it }, Res.string.manual_pinned_cert)
                     Field(verifyCertName, { verifyCertName = it }, Res.string.manual_verify_cert_name)
                     InsecureSwitch(allowInsecure, { allowInsecure = it }, sni.isBlank() && pinnedCert.isBlank() && !singBoxChosen)
@@ -631,6 +632,30 @@ fun ManualConfigSheet(
                     Field(spiderX, { spiderX = it }, Res.string.manual_spider_x)
 
                     Field(mldsa65Verify, { mldsa65Verify = it }, Res.string.manual_mldsa65_verify)
+                }
+                // Under TLS and REALITY alike, as the builder writes both
+                // into tlsSettings / realitySettings.
+                PickerField(
+                    label = stringResource(Res.string.manual_cipher_suites),
+                    options = XrayEditPresets.cipherSuites +
+                        listOfNotNull(cipherSuites.takeIf { v -> XrayEditPresets.cipherSuites.none { it.first == v } }?.let { it to it }),
+                    selected = cipherSuites,
+                    onSelect = { cipherSuites = it },
+                )
+                PickerField(
+                    label = stringResource(Res.string.manual_curve_preferences),
+                    options = XrayEditPresets.curvePreferences +
+                        listOfNotNull(curvePreferences.takeIf { v -> XrayEditPresets.curvePreferences.none { it.first == v } }?.let { it to it }),
+                    selected = curvePreferences,
+                    onSelect = { curvePreferences = it },
+                )
+                if (XrayEditPresets.tlsPicksNeedUnsafe(security, fingerprint, cipherSuites, curvePreferences)) {
+                    Text(
+                        stringResource(Res.string.manual_cs_cp_need_unsafe),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    )
                 }
             }
 
@@ -689,7 +714,19 @@ fun ManualConfigSheet(
                     val config = buildConfig()
                     onSave(ShareLink.build(config))
                 },
-                enabled = problems.isEmpty() && address.isNotBlank() && when (protocol) {
+                enabled = problems.isEmpty() &&
+                    !XrayEditPresets.tlsPicksNeedUnsafe(
+                        // MASQUE over HTTP/3 dials QUIC with Go's TLS, so
+                        // the picks apply there whatever the fingerprint;
+                        // over HTTP/2 and plain TLS they need "unsafe".
+                        when {
+                            protocol == Protocol.MASQUE && alpn.trim().lowercase() == "h2" -> "tls"
+                            protocol == Protocol.MASQUE || protocol == Protocol.HYSTERIA -> ""
+                            else -> security
+                        },
+                        fingerprint, cipherSuites, curvePreferences,
+                    ) &&
+                    address.isNotBlank() && when (protocol) {
                     Protocol.SOCKS, Protocol.HTTP -> true
                     Protocol.WIREGUARD, Protocol.AMNEZIAWG ->
                         secretKey.isNotBlank() && peerPublicKey.isNotBlank()

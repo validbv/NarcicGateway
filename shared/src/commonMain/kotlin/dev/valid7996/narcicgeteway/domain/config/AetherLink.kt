@@ -75,6 +75,8 @@ object AetherLink {
         }
         profile.finalMask.takeIf { it.isNotBlank() }?.let { query["fm"] = it }
         profile.dialMode.takeIf { it.isNotBlank() }?.let { query["dialMode"] = it }
+        profile.cipherSuites.takeIf { it.isNotBlank() }?.let { query["cs"] = it }
+        profile.curvePreferences.takeIf { it.isNotBlank() }?.let { query["cp"] = it }
         profile.targetStrategy.takeIf { it.isNotBlank() }?.let { query["target"] = it }
         profile.command.takeIf { it.isNotBlank() }?.let { query["cmd"] = it }
 
@@ -145,6 +147,8 @@ object AetherLink {
             psiphonBeast = params["psiphon_beast"] != "0",
             finalMask = params["fm"]?.trim().orEmpty(),
             dialMode = params["dialMode"]?.trim().orEmpty(),
+            cipherSuites = params["cs"]?.trim().orEmpty(),
+            curvePreferences = (params["cp"] ?: params["curvePreferences"])?.trim().orEmpty(),
             targetStrategy = params["target"]?.trim().orEmpty(),
             command = params["cmd"]?.trim().orEmpty(),
         )
