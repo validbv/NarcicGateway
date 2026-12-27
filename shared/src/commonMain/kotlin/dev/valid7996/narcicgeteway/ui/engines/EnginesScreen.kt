@@ -1942,7 +1942,7 @@ private fun EngineDetailSubPage(
                             profile.countryCode,
                             persist = true,
                         )
-                        val msg = tr(
+                        val msg = trRuntime(
                             "Connect to this Lantern location first to measure its ping",
                             "برای پینگ این لوکیشن لنترنت اول بهش وصل شو",
                             "اتصل بموقع Lantern هذا أولاً لقياس البينغ",
