@@ -146,6 +146,73 @@ go mod edit \
 go mod edit -exclude=cloud.google.com/go@v0.26.0
 export GOFLAGS=-mod=mod
 
+# sing-box-minimal v1.14.2-lantern.9 is an older sing-box generation than
+# this project pins, so three shared deps must match ITS go.mod, not ours
+# (run #34 compile errors):
+# - sing-openvpn: minimal sets PacketHeadroom on the data-channel options;
+#   the CluvexStudio fork (reference/sing-openvpn, replaced in
+#   AndroidLibXrayLite's go.mod) only has IncomingPacketHeadroom. Use the
+#   upstream revision minimal requires. TRADEOFF: the fork's OpenVPN fixes
+#   (per-session outbound queues, CA purpose / Netscape cert type, suiteb
+#   TLS groups, renegotiation fixes) are not in this build until the fork
+#   merges the PacketHeadroom API.
+# - wireguard-go: minimal's transport/wireguard calls device.InputPacket;
+#   the pinned v0.0.8-dev renamed it to InputPackets. Use v0.0.7.
+# - tailscale: the pinned mod.5.0.20261028 build expects the newer
+#   wireguard-go device API (NewPeerConfig.PresharedKey); use the mod.5
+#   build lantern/minimal require, which matches wireguard-go v0.0.7.
+go mod edit \
+  -replace=github.com/sagernet/sing-openvpn=github.com/sagernet/sing-openvpn@v0.0.0-20260729104525-103eb5fe5eb6 \
+  -replace=github.com/sagernet/wireguard-go=github.com/sagernet/wireguard-go@v0.0.7 \
+  -replace=github.com/sagernet/tailscale=github.com/sagernet/tailscale@v1.102.1-sing-box-1.14-mod.5
+
+# Psiphon's pion-webrtc fork is built on pion/transport/v4, but Lantern's
+# stack selects pion/srtp v3.1.3, whose Config.BufferFactory is typed with
+# transport/v5's packetio. The only crossing point is dtlstransport.go
+# passing SettingEngine.BufferFactory into srtp.Config. Copy the fork (like
+# psiphon-tls above) and wrap that one assignment with a type conversion;
+# BufferPacketType is an int in both transport versions. The wrapper is
+# only installed when a factory is set, preserving srtp's nil check.
+go mod edit -dropreplace github.com/Psiphon-Labs/pion-webrtc/v4 2>/dev/null || true
+PSI_WEBRTC_PATCH_DIR="$ROOT/vendor/pion-webrtc-patched"
+rm -rf "$PSI_WEBRTC_PATCH_DIR"
+go mod download github.com/Psiphon-Labs/pion-webrtc/v4
+PSI_WEBRTC_MOD_DIR="$(go list -m -f '{{.Dir}}' github.com/Psiphon-Labs/pion-webrtc/v4)"
+cp -r "$PSI_WEBRTC_MOD_DIR" "$PSI_WEBRTC_PATCH_DIR"
+chmod -R u+w "$PSI_WEBRTC_PATCH_DIR"
+python3 - "$PSI_WEBRTC_PATCH_DIR/dtlstransport.go" <<'PYEOF'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+t = p.read_text()
+t = t.replace('"fmt"\n', '"fmt"\n\t"io"\n', 1)
+t = t.replace(
+    '"github.com/pion/rtcp"\n',
+    '"github.com/pion/rtcp"\n\t"github.com/pion/transport/v4/packetio"'
+    '\n\tpacketio5 "github.com/pion/transport/v5/packetio"\n', 1)
+old = "\t\tBufferFactory: t.api.settingEngine.BufferFactory,\n"
+assert old in t, "BufferFactory assignment not found"
+t = t.replace(old, "", 1)
+anchor = "\tif t.api.settingEngine.replayProtection.SRTP != nil {"
+assert anchor in t, "replayProtection anchor not found"
+add = (
+    "\tif t.api.settingEngine.BufferFactory != nil {\n"
+    "\t\tsrtpConfig.BufferFactory = func(packetType packetio5.BufferPacketType, ssrc uint32) io.ReadWriteCloser {\n"
+    "\t\t\treturn t.api.settingEngine.BufferFactory(packetio.BufferPacketType(packetType), ssrc)\n"
+    "\t\t}\n"
+    "\t}\n"
+)
+t = t.replace(anchor, add + anchor, 1)
+p.write_text(t)
+PYEOF
+go mod edit -replace=github.com/Psiphon-Labs/pion-webrtc/v4="$PSI_WEBRTC_PATCH_DIR"
+
+# The Xray fork's singbox DNS transport implements the newer sing-box
+# lifecycle signature Start(StartStage, *adapter.Scope); sing-box-minimal
+# has no adapter.Scope and its Lifecycle is Start(StartStage). Adjust the
+# fetched clone in place (idempotent: a no-op once patched / on retry).
+sed -i 's/func (t \*lookupTransport) Start(adapter.StartStage, \*adapter.Scope) error/func (t *lookupTransport) Start(adapter.StartStage) error/' \
+  "$ROOT/vendor/xray-core/proxy/singbox/dns.go"
+
 gomobile bind -v -x -trimpath -androidapi "$ANDROID_API" -target="$TARGETS" -tags="$SINGBOX_TAGS,novpn" -ldflags="$LDFLAGS" -o "$RAW" \
   github.com/2dust/AndroidLibXrayLite \
   github.com/sagernet/sing-box/experimental/libbox \
