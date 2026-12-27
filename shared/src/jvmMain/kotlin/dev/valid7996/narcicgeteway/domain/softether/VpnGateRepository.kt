@@ -33,8 +33,10 @@ import javax.net.ssl.HttpsURLConnection
  * Pure-JVM repository and 3,000-entry rolling archive for VPN Gate SoftEther servers.
  *
  * Load tiers:
- * 1. Live fetch (`active tunnel SOCKS`, `direct` with private-IP poison guard, `resolved` DoH IP with
- *    `Host: www.vpngate.net`, optional user relay/mirror URL, public CORS/text relays).
+ * 1. Live fetch (default source: jsDelivr mirror of the VPN Gate list; then the official
+ *    `www.vpngate.net` API as fallback via `active tunnel SOCKS`, `direct` with private-IP poison
+ *    guard, `resolved` DoH IP with `Host: www.vpngate.net`, optional user relay/mirror URL,
+ *    public CORS/text relays).
  * 2. Atomic on-disk CSV cache (`servers.csv`).
  * 3. Bundled offline CSV (`composeResources/.../files/vpngate/default_servers.csv`).
  */
@@ -46,7 +48,12 @@ class VpnGateRepository(
     private val onMyListUpdated: ((List<VpnGateServer>, Long) -> Unit)? = null,
 ) {
     companion object {
-        const val DEFAULT_API_URL = "http://www.vpngate.net/api/iphone/"
+        // Default main source: jsDelivr mirror of the VPN Gate server list (same CSV format as
+        // the official API, harder to block than www.vpngate.net). The official API stays as
+        // the fallback route below.
+        const val DEFAULT_API_URL =
+            "https://cdn.jsdelivr.net/gh/GeorgeXie2333/vpngate-list-mirror@latest/data/vpngate.csv"
+        const val OFFICIAL_API_URL = "http://www.vpngate.net/api/iphone/"
         private const val CACHE_FILE = "servers.csv"
         private const val POOL_FILE = "pool.json"
         private const val MAX_POOL = 3000
@@ -78,21 +85,25 @@ class VpnGateRepository(
         internal fun fetchRoutes(userRelays: List<String>, customApiUrl: String? = null): List<Pair<String, String>> {
             val apiUrl = customApiUrl?.trim()?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
             val targetUrl = apiUrl ?: DEFAULT_API_URL
-            val enc = URLEncoder.encode(targetUrl, "UTF-8")
-            val encHttps = URLEncoder.encode(targetUrl.replaceFirst("http://", "https://"), "UTF-8")
+            // Public relays wrap the official API (the mirror is already on a CDN).
+            val enc = URLEncoder.encode(OFFICIAL_API_URL, "UTF-8")
+            val encHttps = URLEncoder.encode(OFFICIAL_API_URL.replaceFirst("http://", "https://"), "UTF-8")
             return buildList {
                 add("socks" to targetUrl)
                 if (apiUrl != null) {
                     add("custom" to apiUrl)
+                } else {
+                    // Default main source first, official VPN Gate API as fallback.
+                    add("mirror" to DEFAULT_API_URL)
+                    add("official" to OFFICIAL_API_URL)
                 }
-                add("direct" to DEFAULT_API_URL)
                 add("resolved" to "")
                 userRelays.forEachIndexed { idx, url ->
                     if (url.isNotBlank()) add("relay${idx + 1}" to url.trim())
                 }
                 add("allorigins" to "https://api.allorigins.win/raw?url=$enc")
                 add("codetabs" to "https://api.codetabs.com/v1/proxy?quest=$enc")
-                add("jina" to "https://r.jina.ai/$targetUrl")
+                add("jina" to "https://r.jina.ai/$OFFICIAL_API_URL")
                 add("allorigins-tls" to "https://api.allorigins.win/raw?url=$encHttps")
             }
         }
@@ -205,7 +216,7 @@ class VpnGateRepository(
                                 if (resp.code !in 200..299) throw IllegalStateException("HTTP ${resp.code}")
                                 resp.body
                             }
-                            "direct", "custom" -> {
+                            "direct", "custom", "mirror", "official" -> {
                                 if (resolvesToPrivate(url)) {
                                     throw IllegalStateException("DNS poisoned ($label points to private address)")
                                 }
