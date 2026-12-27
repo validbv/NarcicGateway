@@ -562,6 +562,14 @@
     <string name="logs_empty">还没有日志。</string>
     <string name="logs_copied">日志已复制</string>
     <string name="psiphon_add_title">添加 Psiphon</string>
+    <string name="lantern_add_title">添加 Lantern</string>
+    <string name="lantern_add_title_sub">添加 Lantern 服务器到应用</string>
+    <string name="lantern_server_tag">服务器标签（可选）</string>
+    <string name="lantern_server_tag_hint">留空则自动选择服务器；填写标签将固定使用某个 Lantern 服务器。</string>
+    <string name="lantern_smart_routing_title">智能路由</string>
+    <string name="lantern_smart_routing_summary">让 Lantern 将无需隧道的流量直接发送，以提升速度。</string>
+    <string name="lantern_block_ads_title">拦截广告</string>
+    <string name="lantern_block_ads_summary">在 Lantern 隧道内拦截广告与跟踪器。</string>
     <string name="psiphon_country">出口国家/地区</string>
     <string name="psiphon_country_auto">自动 (最快)</string>
     <string name="psiphon_country_pick">选择出口国家/地区</string>

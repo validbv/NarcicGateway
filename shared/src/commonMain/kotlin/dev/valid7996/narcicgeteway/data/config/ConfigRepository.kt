@@ -611,6 +611,30 @@ class ConfigRepository(private val store: KeyValueStore) {
         return profile
     }
 
+    fun addLantern(
+        settings: dev.valid7996.narcicgeteway.domain.config.LanternProfile,
+        name: String,
+        id: String? = null,
+        subscriptionId: String = "",
+    ): VpnProfile {
+        val existing = id?.let { profile(it) }
+        val profile = VpnProfile.fromLantern(
+            settings = settings,
+            id = existing?.id ?: newId(),
+            addedAt = existing?.addedAt ?: currentTimeMillis(),
+            name = name,
+            subscriptionId = subscriptionId.ifBlank { existing?.subscriptionId ?: "" },
+        ).let { carryOver(existing, it) }
+        _profiles.value = if (existing != null) {
+            _profiles.value.map { if (it.id == profile.id) profile else it }
+        } else {
+            listOf(profile) + _profiles.value
+        }
+        persistProfiles()
+        if (_activeId.value == null && subscriptionId.isBlank()) setActive(profile.id)
+        return profile
+    }
+
     fun addDnsTunnel(
         settings: dev.valid7996.narcicgeteway.domain.config.DnsTunnelProfile,
         name: String,
@@ -1189,6 +1213,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         val name = payload.name
         return when (val src = payload.source) {
             is ProfileSource.Psiphon -> { addPsiphon(src.settings, name); 1 }
+            is ProfileSource.Lantern -> { addLantern(src.settings, name, subscriptionId = subscriptionId); 1 }
             is ProfileSource.DnsTunnel -> { addDnsTunnel(src.settings, name); 1 }
             is ProfileSource.Tor -> { addTor(name); 1 }
             is ProfileSource.Ssh -> { addSsh(src.settings, name); 1 }
@@ -3143,6 +3168,51 @@ class ConfigRepository(private val store: KeyValueStore) {
         return seeded.size
     }
 
+    /** Seeds the default Lantern auto entry so Lantern shows immediately inside the Engines tab. */
+    fun ensureBuiltInLanternServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_LANTERN }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_LANTERN }
+        if (existingServers.isNotEmpty() && hasSub) return 0
+
+        val seeded = if (existingServers.isEmpty()) {
+            listOf(
+                VpnProfile.fromLantern(
+                    settings = dev.valid7996.narcicgeteway.domain.config.LanternProfile(),
+                    id = BUILTIN_LANTERN_ID,
+                    addedAt = currentTimeMillis(),
+                    name = "Lantern",
+                    subscriptionId = DEFAULT_SUB_LANTERN,
+                ),
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            _profiles.value = _profiles.value + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_LANTERN }
+        val sub = Subscription(
+            id = DEFAULT_SUB_LANTERN,
+            name = "Lantern",
+            // Blank on purpose: the core fetches its own config, and a blank url
+            // makes updateSubscription() a no-op instead of a generic fetch.
+            url = "",
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_LANTERN) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
     /** Seeds the four Daffodil region entries (idempotent). */
     fun ensureBuiltInGoleNargesServers(): Int {
         val existingSubs = loadSubscriptions().toMutableList()
@@ -3703,6 +3773,10 @@ class ConfigRepository(private val store: KeyValueStore) {
 
         const val DEFAULT_SUB_GEPH = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.SUBSCRIPTION_ID
 
+        const val DEFAULT_SUB_LANTERN = "engine-lantern"
+
+        const val BUILTIN_LANTERN_ID = "lantern-auto"
+
         const val DEFAULT_SUB_WARP = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.SUBSCRIPTION_ID
 
         const val DEFAULT_SUB_OUTLINE = dev.valid7996.narcicgeteway.domain.outline.OutlineBuiltInServers.SUBSCRIPTION_ID
@@ -3727,6 +3801,7 @@ class ConfigRepository(private val store: KeyValueStore) {
             DEFAULT_SUB_TUNNELBEAR,
             DEFAULT_SUB_WINDSCRIBE,
             DEFAULT_SUB_GEPH,
+            DEFAULT_SUB_LANTERN,
             DEFAULT_SUB_WARP,
             DEFAULT_SUB_OUTLINE,
             DEFAULT_SUB_PROTON,
@@ -3736,7 +3811,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         )
 
         val DEFAULT_SUB_IDS: Set<String> by lazy {
-            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH + DEFAULT_SUB_WARP + DEFAULT_SUB_OUTLINE + DEFAULT_SUB_PROTON + DEFAULT_SUB_ARGO + DEFAULT_SUB_GOLE_NARGES + DEFAULT_SUB_SOFTETHER
+            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH + DEFAULT_SUB_LANTERN + DEFAULT_SUB_WARP + DEFAULT_SUB_OUTLINE + DEFAULT_SUB_PROTON + DEFAULT_SUB_ARGO + DEFAULT_SUB_GOLE_NARGES + DEFAULT_SUB_SOFTETHER
         }
 
         fun isEngineSubscription(id: String?): Boolean {
@@ -3750,6 +3825,7 @@ class ConfigRepository(private val store: KeyValueStore) {
                 profile.isTunnelBear ||
                 profile.isWindscribe ||
                 profile.isGeph ||
+                profile.isLantern ||
                 profile.isWarp ||
                 profile.isOutline ||
                 profile.isProton ||

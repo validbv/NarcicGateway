@@ -568,6 +568,14 @@
     <string name="logs_empty">هنوز لاگی نیست.</string>
     <string name="logs_copied">لاگ‌ها کپی شد</string>
     <string name="psiphon_add_title">افزودن سایفون</string>
+    <string name="lantern_add_title">افزودن Lantern</string>
+    <string name="lantern_add_title_sub">افزودن سرور Lantern به برنامه</string>
+    <string name="lantern_server_tag">تگ سرور (اختیاری)</string>
+    <string name="lantern_server_tag_hint">برای انتخاب خودکار سرور خالی بگذارید. تگ، یک سرور مشخص Lantern را ثابت می‌کند.</string>
+    <string name="lantern_smart_routing_title">مسیریابی هوشمند</string>
+    <string name="lantern_smart_routing_summary">به Lantern اجازه می‌دهد ترافیکی را که به تونل نیاز ندارد مستقیم عبور دهد تا سرعت بیشتر شود.</string>
+    <string name="lantern_block_ads_title">مسدودکردن تبلیغات</string>
+    <string name="lantern_block_ads_summary">تبلیغات و ردیاب‌ها را داخل تونل Lantern مسدود می‌کند.</string>
     <string name="psiphon_country">کشور خروج</string>
     <string name="psiphon_country_auto">خودکار (سریع‌ترین)</string>
     <string name="psiphon_country_pick">انتخاب کشور خروج</string>

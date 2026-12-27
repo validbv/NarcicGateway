@@ -2,6 +2,10 @@ zedcore      CluvexStudio/ZedSecure-Cores   zedcore-r9
 xray         CluvexStudio/ZedSecure-Cores   xray-r9
 dns-tunnels  CluvexStudio/ZedSecure-Cores   dns-tunnels-r8
 psiphon      CluvexStudio/ZedSecure-Cores   psiphon-r8
+# TODO: publish the lantern-r1 release in ZedSecure-Cores (lanternd built from
+# getlantern/radiance at the tools/core-sources.txt pin, novpn tags, with
+# SHA256SUMS) before tools/get-cores.sh can fetch the lantern assets.
+lantern      CluvexStudio/ZedSecure-Cores   lantern-r1
 tor          CluvexStudio/ZedSecure-Cores   tor-r5
 snispoof     CluvexStudio/ZedSecure-Cores   snispoof-r4
 hev          CluvexStudio/ZedSecure-Cores   hev-r4

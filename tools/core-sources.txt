@@ -9,6 +9,11 @@ reference/MasterDnsVPN          https://github.com/CluvexStudio/MasterDnsVPN.git
 reference/vaydns                https://github.com/anonvector/vaydns.git                  a0ff70110d5e96686ab8f4c8e1c44cd09be07a75
 reference/amneziawg-go          https://github.com/amnezia-vpn/amneziawg-go.git           b5928efb6ca19f0153958460c3d141f04abc5c2e
 reference/openconnect           https://github.com/CluvexStudio/Openconnect.git            be071398541d9b6bf5c29a50b41c489f2905db7c
+# Lantern (Android mobile package) + Radiance (its core, and the desktop lanternd).
+# The radiance pin is the revision lantern's go.mod requires
+# (v0.0.0-20261223202058-12674b8132c0); bump the two together.
+reference/lantern               https://github.com/getlantern/lantern.git                 d7a2419b2fc6756bca6f88e06719318c6e8496ac
+reference/radiance              https://github.com/getlantern/radiance.git                12674b8132c03399555954910413d87444220487
 
 # OLD vendor/AndroidLibXrayLite       https://github.com/CluvexStudio/AndroidLibXrayLite.git    b55323a6a9021edb7186967f2014c20cdca319ef
 # OLD vendor/xray-core                https://github.com/CluvexStudio/Xray-core.git             7b4c3ceb15346d601ca7ec08e1c9a0c3e1228b62

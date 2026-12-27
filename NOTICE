@@ -106,6 +106,27 @@ Psiphon
 Source: https://github.com/Psiphon-Labs/psiphon-tunnel-core
 License: GPL-3.0
 
+Lantern / Radiance
+------------------
+Source: https://github.com/getlantern/lantern (lantern-core/mobile) and
+        https://github.com/getlantern/radiance (the core, and the desktop `lanternd`)
+License: GPL-3.0
+Pinned commits: lantern d7a2419b2fc6756bca6f88e06719318c6e8496ac,
+                radiance 12674b8132c03399555954910413d87444220487
+                (the same revisions as tools/core-sources.txt)
+
+The Lantern engine is the Radiance core built with the `novpn` tag, so it only
+exposes a local mixed SOCKS/HTTP inbound and never creates a TUN of its own: on
+Android `lantern-core/mobile` is bound into `app/libs/nrgcore.aar` by
+`tools/build-nrgcore.sh` alongside the other Go cores, and on desktop the
+`lantern` / `lantern.exe` binary in the bundled engines is `cmd/lanternd` from
+Radiance, built by `.github/workflows/desktop-natives.yml` from the pinned
+commit above. The corresponding source is those two pinned commits; the full
+license text is in each repository's LICENSE file. Radiance in turn builds
+against Lantern's sing-box fork, https://github.com/getlantern/sing-box-minimal
+(GPL-3.0-or-later, like sing-box above). This is separate from the Soar client
+entry below, which is Apache-2.0.
+
 Tor, obfs4proxy, Snowflake
 --------------------------
 Source: https://gitlab.torproject.org/tpo/core/tor and the anti-censorship projects

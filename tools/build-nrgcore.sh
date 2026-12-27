@@ -7,6 +7,8 @@ export PATH="$HOME/go/bin:$PATH"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 ANDROID_API=24
 PSI_DIR="$ROOT/reference/psiphon-tunnel-core/MobileLibrary/Android"
+LANTERN_DIR="$ROOT/reference/lantern"
+RADIANCE_DIR="$ROOT/reference/radiance"
 
 pick_newest() { ls -d "$1"/*/ 2>/dev/null | sort -V | tail -1 | sed 's:/*$::'; }
 
@@ -53,7 +55,7 @@ RAW="$ROOT/app/libs/nrgcore-raw.aar"
 OUT="$ROOT/app/libs/nrgcore.aar"
 mkdir -p "$ROOT/app/libs"
 
-echo ">>> gomobile bind (Xray + sing-box + Psiphon + DNSTT + VayDNS + MasterDNS) with $(go version)"
+echo ">>> gomobile bind (Xray + sing-box + Psiphon + Lantern + DNSTT + VayDNS + MasterDNS) with $(go version)"
 cd "$ROOT/vendor/AndroidLibXrayLite"
 
 # The newest AndroidLibXrayLite go.mod no longer lists golang.org/x/mobile, and gomobile bind
@@ -83,10 +85,56 @@ for f in $(find "$GOPATH_DIR/pkg/mod/github.com/"*psiphon*tls* -name "unsafe.go"
   sed -i 's/if err != nil {/if false \&\& err != nil {/g' "$f" 2>/dev/null || true
 done
 
-gomobile bind -v -x -trimpath -androidapi "$ANDROID_API" -target="$TARGETS" -tags="$SINGBOX_TAGS" -ldflags="$LDFLAGS" -o "$RAW" \
+# Lantern (Radiance) joins this same bind, like Psiphon: a second gomobile AAR
+# would duplicate the go.* classes and libgojni.so. The mobile package comes
+# from the pinned clones in tools/core-sources.txt (tools/fetch-cores.sh), and
+# the `novpn` tag keeps Radiance proxy-only (mixed SOCKS/HTTP on
+# LocalPorts.LANTERN_SOCKS, no TUN of its own). novpn is passed to every
+# package in the bind; it is unknown to the others, which should make it a
+# no-op for them, but that has to be confirmed on the first real build.
+#
+# RISK, sing-box alignment: lantern/radiance do not build against stock
+# sing-box. Their go.mod files carry replaces (not inherited by this module)
+# swapping sing-box for getlantern/sing-box-minimal plus a set of getlantern
+# forks of sing, sing-tun, sing-quic, sing-shadowsocks, utls, yamux, wazero,
+# outline-sdk and water. Repeating those replaces here therefore also swaps
+# the sing-box that libbox above is built from. If libbox then fails to build
+# (missing features behind tools/singbox-tags.txt, e.g. with_clash_api) or
+# misbehaves, the fix is to align on one sing-box: either teach
+# sing-box-minimal the tags libbox needs, or carry the Lantern patches in the
+# sing-box this project already pins. Do not drop a replace silently: the
+# comments in lantern's go.mod say several of them are load-bearing.
+[ -d "$LANTERN_DIR/lantern-core/mobile" ] || {
+  echo "no Lantern sources at $LANTERN_DIR; run: bash tools/fetch-cores.sh reference/lantern reference/radiance" >&2
+  exit 1
+}
+[ -d "$RADIANCE_DIR" ] || {
+  echo "no Radiance sources at $RADIANCE_DIR; run: bash tools/fetch-cores.sh reference/lantern reference/radiance" >&2
+  exit 1
+}
+go mod edit \
+  -require=github.com/getlantern/lantern@v0.0.0 \
+  -replace="github.com/getlantern/lantern=$LANTERN_DIR" \
+  -replace="github.com/getlantern/radiance=$RADIANCE_DIR" \
+  -replace=github.com/sagernet/sing-box=github.com/getlantern/sing-box-minimal@v1.14.2-lantern.9 \
+  -replace=github.com/metacubex/utls=github.com/getlantern/utls-metacubex@v1.8.7-lantern.1 \
+  -replace=github.com/sagernet/sing-quic=github.com/getlantern/sing-quic@v0.7.1-lantern \
+  -replace=github.com/hashicorp/yamux=github.com/getlantern/yamux@v0.1.3-0.20261209132750-fc6505c7aee1 \
+  -replace=github.com/sagernet/sing=github.com/getlantern/sing@v0.9.7-lantern.9 \
+  -replace=github.com/sagernet/sing-shadowsocks=github.com/getlantern/sing-shadowsocks@v0.2.8-lantern.7 \
+  -replace=github.com/sagernet/sing-tun=github.com/getlantern/sing-tun@v0.9.6-lantern \
+  -replace=github.com/sagernet/gvisor=github.com/sagernet/gvisor@v0.0.0-20260727.0-sing-box-mod.1 \
+  -replace=google.golang.org/genproto@v0.0.0-20211118181313-81c1377c94b1=google.golang.org/genproto@v0.0.0-20250715232539-7130f93afb79 \
+  -replace=github.com/tetratelabs/wazero=github.com/getlantern/wazero@v1.11.0-water.1 \
+  -replace=golang.getoutline.org/sdk/x=github.com/getlantern/outline-sdk/x@v0.3.0-lantern.4 \
+  -replace=golang.getoutline.org/sdk=github.com/getlantern/outline-sdk@v0.1.1-lantern.2 \
+  -replace=github.com/refraction-networking/water=github.com/getlantern/water@v0.7.1-alpha.0.20260309190745-bd547c14b4aa
+
+gomobile bind -v -x -trimpath -androidapi "$ANDROID_API" -target="$TARGETS" -tags="$SINGBOX_TAGS,novpn" -ldflags="$LDFLAGS" -o "$RAW" \
   github.com/2dust/AndroidLibXrayLite \
   github.com/sagernet/sing-box/experimental/libbox \
   github.com/Psiphon-Labs/psiphon-tunnel-core/MobileLibrary/psi \
+  github.com/getlantern/lantern/lantern-core/mobile \
   zeddns \
   masterdnsvpn-go/mobile
 
@@ -106,7 +154,7 @@ cat > "$WORK/psi/AndroidManifest.xml" <<'EOF'
 EOF
 rm -rf "$WORK/psi/res/xml" 2>/dev/null || true
 
-printf -- '-keep class psi.** { *; }\n-keep class ca.psiphon.** { *; }\n-keep class libbox.** { *; }\n' >> "$WORK/psi/proguard.txt"
+printf -- '-keep class psi.** { *; }\n-keep class ca.psiphon.** { *; }\n-keep class libbox.** { *; }\n-keep class mobile.** { *; }\n' >> "$WORK/psi/proguard.txt"
 
 rm -f "$OUT.tmp"
 ( cd "$WORK/psi" && zip -r "$OUT.tmp" ./ >/dev/null )

@@ -271,6 +271,7 @@ class StartPlanner(context: Context) {
         profile.narcissusSettings() != null -> VpnManager.KIND_NARCISSUS
         profile.urNetworkSettings() != null -> VpnManager.KIND_URNW
         profile.gephSettings() != null -> VpnManager.KIND_GEPH
+        profile.lanternSettings() != null -> VpnManager.KIND_LANTERN
         profile.warpSettings() != null -> VpnManager.KIND_WARP
         profile.goleNargesSettings() != null -> VpnManager.KIND_GOLE_NARGES
         profile.protonSettings() != null -> VpnManager.KIND_PROTON
@@ -397,6 +398,16 @@ class StartPlanner(context: Context) {
         profile.gephSettings()?.let {
             return kotlinx.serialization.json.Json.encodeToString(
                 dev.valid7996.narcicgeteway.domain.config.GephProfile.serializer(), it,
+            )
+        }
+        profile.lanternSettings()?.let {
+            // Like Geph, the serialized profile is the whole config: the Radiance
+            // core fetches its own server config and keeps its account state in
+            // filesDir/lantern, so nothing else belongs in configJson. This also
+            // makes Lantern usable as a cross-chain carrier (carrier = true is a
+            // no-op here); as an inner engine it is rejected in NrgVpnService.
+            return kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.config.LanternProfile.serializer(), it,
             )
         }
         profile.warpSettings()?.let {
@@ -660,6 +671,7 @@ class StartPlanner(context: Context) {
             VpnManager.KIND_NARCISSUS,
             VpnManager.KIND_URNW,
             VpnManager.KIND_GEPH,
+            VpnManager.KIND_LANTERN,
             VpnManager.KIND_WARP,
             VpnManager.KIND_GOLE_NARGES,
         )

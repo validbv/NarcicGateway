@@ -441,6 +441,7 @@ private fun CoreCard(
         VpnManager.KIND_SINGBOX -> "Sing-Box Core"
         VpnManager.KIND_SNISPOOF -> "RSTA SNI-Spoof"
         VpnManager.KIND_PSIPHON -> "Psiphon Tunnel"
+        VpnManager.KIND_LANTERN -> "Lantern (Radiance)"
         VpnManager.KIND_TOR -> "Tor Onion Routing"
         VpnManager.KIND_SSH -> "SSH Tunnel"
         VpnManager.KIND_OPENCONNECT -> "OpenConnect (Cisco)"

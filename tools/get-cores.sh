@@ -73,8 +73,9 @@ case "$TARGET" in
     cp "$(fetch dns-tunnels "zeddns-linux$a")" "$bin/zeddns"
     cp "$(fetch dns-tunnels "masterdns-linux$a")" "$bin/masterdns"
     cp "$(fetch psiphon "psiphon-linux$a")" "$bin/psiphon"
+    cp "$(fetch lantern "lantern-linux$a")" "$bin/lantern"
     tor_tree "$(fetch tor "tor-linux$a.zip")" "$bin/tor"
-    chmod +x "$bin/xray" "$bin/hev-socks5-tunnel" "$bin/zeddns" "$bin/masterdns" "$bin/psiphon"
+    chmod +x "$bin/xray" "$bin/hev-socks5-tunnel" "$bin/zeddns" "$bin/masterdns" "$bin/psiphon" "$bin/lantern"
     ;;
   windows|windows-x86_64|windows-arm64)
     bin="$ROOT/desktop/src/main/resources/bin/windows"
@@ -97,6 +98,7 @@ case "$TARGET" in
     cp "$(fetch dns-tunnels "zeddns-windows$a.exe")" "$bin/zeddns.exe"
     cp "$(fetch dns-tunnels "masterdns-windows$a.exe")" "$bin/masterdns.exe"
     cp "$(fetch psiphon "psiphon-windows$a.exe")" "$bin/psiphon.exe"
+    cp "$(fetch lantern "lantern-windows$a.exe")" "$bin/lantern.exe"
     unpack "$(fetch openconnect openconnect-windows.zip)" "$bin/openconnect"
     tor_tree "$(fetch tor tor-windows.zip)" "$bin/tor"
     ;;
@@ -109,10 +111,11 @@ case "$TARGET" in
     cp "$(fetch dns-tunnels "zeddns-macos-$arch")" "$bin/zeddns"
     cp "$(fetch dns-tunnels "masterdns-macos-$arch")" "$bin/masterdns"
     cp "$(fetch psiphon "psiphon-macos-$arch")" "$bin/psiphon"
+    cp "$(fetch lantern "lantern-macos-$arch")" "$bin/lantern"
     cp "$(fetch hev "hev-macos-$arch")" "$bin/hev-socks5-tunnel"
     cp "$(fetch zedscan "libzedscan-macos-$arch.dylib")" "$bin/libzedscan.dylib"
     tor_tree "$(fetch tor "tor-macos-$arch.zip")" "$bin/tor"
-    chmod +x "$bin/xray" "$bin/zeptun" "$bin/zeddns" "$bin/masterdns" "$bin/psiphon" "$bin/hev-socks5-tunnel"
+    chmod +x "$bin/xray" "$bin/zeptun" "$bin/zeddns" "$bin/masterdns" "$bin/psiphon" "$bin/lantern" "$bin/hev-socks5-tunnel"
     ;;
   *)
     echo "unknown target $TARGET" >&2

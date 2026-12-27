@@ -221,6 +221,7 @@ data class DeepLinkPreview(
             is ProfileSource.Urnetwork -> "URnetwork"
             is ProfileSource.Windscribe -> "Windscribe"
             is ProfileSource.Geph -> "Geph"
+            is ProfileSource.Lantern -> "Lantern"
             is ProfileSource.Warp -> "Cloudflare WARP"
             is ProfileSource.Outline -> "Outline"
             is ProfileSource.Proton -> "Proton VPN"

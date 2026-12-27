@@ -70,6 +70,7 @@ object NrgLink {
         is ProfileSource.Urnetwork,
         is ProfileSource.Windscribe,
         is ProfileSource.Geph,
+        is ProfileSource.Lantern,
         is ProfileSource.Warp,
         is ProfileSource.Proton,
         is ProfileSource.Argo,

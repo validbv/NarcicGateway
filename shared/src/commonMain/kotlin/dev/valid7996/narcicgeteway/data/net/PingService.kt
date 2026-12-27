@@ -711,6 +711,8 @@ object PingService {
         if (effective.isProton) return protonDelay(effective, url)
         if (effective.isArgo) return argoDelay(effective)
         if (effective.isTor) return -1L
+        // Lantern has no standalone probe in v1; it is measured through the active tunnel.
+        if (effective.isLantern) return -1L
         if (effective.isOpenVpn) {
             val config = runCatching { effective.toXrayConfigJson(forSpeedtest = true) }.getOrNull()
             // A request through the real core is the answer; a port that happens to be open is not.
@@ -766,6 +768,7 @@ object PingService {
         if (effective.isNarcissus) return false
         if (effective.isUrnetwork) return false
         if (effective.isGeph) return false
+        if (effective.isLantern) return false
         if (effective.isWarp) return false
         if (effective.isOutline) return false
         if (effective.isProton) return false

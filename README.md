@@ -26,7 +26,7 @@
 
 ## ✨ Key Highlights
 
-- 🚀 **Next-Gen Multi-Core Engine:** Powered by Xray-core, Sing-box, Psiphon Tunnel, Aether, Tor, and WireGuard.
+- 🚀 **Next-Gen Multi-Core Engine:** Powered by Xray-core, Sing-box, Psiphon Tunnel, Lantern, Aether, Tor, and WireGuard.
 - 🔗 **Native `narcicgeteway://` Deep Links:** One-click import and export for complex subscription schemes and proxy profiles.
 - 🌐 **Interactive Route & Country Map:** Live visual traceroute showing your real connection path, ISP country routing, and IP details.
 - 🛰️ **Cyber Radar & Auto Server Selection:** Continuous background ping checks, latency metrics, and instant failover to the lowest-ping nodes.
@@ -44,6 +44,7 @@
 | **Aether** | WireGuard over MASQUE, WARP-in-WARP (`gool`), auto-scan IP, delay probe |
 | **Hysteria 2 (hy2)** | High-speed UDP congestion-resistant proxy over HTTP/3 QUIC |
 | **Psiphon** | Multi-hop fronted tunnels & automated censorship bypass |
+| **Lantern** | Official Lantern (Radiance) network, no config needed — automatic server selection |
 | **Tor & Bridges** | Tor circuit routing, Snowflake, obfs4, and Conjure pluggable transports |
 | **WireGuard / AWG** | WireGuard & AmneziaWG obfuscated UDP tunnels |
 | **DNS Tunnels** | DNSTT, VayDNS, MasterDNS for connectivity when all TCP/UDP traffic is blocked |

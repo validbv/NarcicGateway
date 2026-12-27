@@ -575,6 +575,14 @@
     <string name="logs_empty">No logs yet.</string>
     <string name="logs_copied">Logs copied</string>
     <string name="psiphon_add_title">Add Psiphon</string>
+    <string name="lantern_add_title">Add Lantern</string>
+    <string name="lantern_add_title_sub">Add a Lantern server to the app</string>
+    <string name="lantern_server_tag">Server tag (optional)</string>
+    <string name="lantern_server_tag_hint">Leave empty for automatic server selection. A tag pins one specific Lantern server.</string>
+    <string name="lantern_smart_routing_title">Smart routing</string>
+    <string name="lantern_smart_routing_summary">Lets Lantern route traffic that does not need the tunnel directly, for speed.</string>
+    <string name="lantern_block_ads_title">Block ads</string>
+    <string name="lantern_block_ads_summary">Blocks ads and trackers inside the Lantern tunnel.</string>
     <string name="psiphon_country">Egress country</string>
     <string name="psiphon_country_auto">Auto (fastest)</string>
     <string name="psiphon_country_pick">Choose egress country</string>

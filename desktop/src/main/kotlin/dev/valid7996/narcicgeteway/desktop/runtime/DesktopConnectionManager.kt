@@ -7,6 +7,7 @@ import dev.valid7996.narcicgeteway.data.config.ConfigRepository
 import dev.valid7996.narcicgeteway.desktop.engines.AetherDriver
 import dev.valid7996.narcicgeteway.desktop.engines.DnsTunnelDriver
 import dev.valid7996.narcicgeteway.desktop.engines.Ikev2Driver
+import dev.valid7996.narcicgeteway.desktop.engines.LanternDriver
 import dev.valid7996.narcicgeteway.desktop.engines.NarcissusDriver
 import dev.valid7996.narcicgeteway.desktop.engines.PsiphonDriver
 import dev.valid7996.narcicgeteway.desktop.engines.SingBoxDriver
@@ -68,6 +69,10 @@ class DesktopConnectionManager(
     private val softEtherNativeDriver = SoftEtherNativeDriver()
     private val torDriver = TorDriver()
     private val psiphonDriver = PsiphonDriver()
+    // One instance covers standalone and cross-chain carrier use: Lantern is
+    // never the inner engine, so it cannot need two processes at once
+    // (unlike Tor, which has outerTorDriver for that case).
+    private val lanternDriver = LanternDriver()
     private val dnsTunnelDriver = DnsTunnelDriver()
     private val aetherDriver = AetherDriver()
     private val sniSpoofDriver = SniSpoofDriver()
@@ -507,6 +512,17 @@ class DesktopConnectionManager(
                 }
             }
 
+            is DesktopPlanner.Plan.Lantern -> {
+                VpnManager.setActiveKind(VpnManager.KIND_LANTERN)
+                lanternDriver.start(plan.profile, plan.socksPort).map { socks ->
+                    // Mixed inbound: the same port serves SOCKS and HTTP, so
+                    // TUN/system-proxy wiring uses it for both, as Psiphon
+                    // does with its pair. No bridge and no bypass hosts,
+                    // also as Psiphon.
+                    EndpointResult(remark = plan.remark, socksPort = socks, httpPort = socks)
+                }
+            }
+
             is DesktopPlanner.Plan.Ssh -> {
                 VpnManager.setActiveKind(VpnManager.KIND_SSH)
                 val backendPort = PortAllocator.allocateTcp(startPortHint(plan.socksPort + 20))
@@ -815,6 +831,12 @@ class DesktopConnectionManager(
                     EndpointResult(plan.remark, s, h, bypassHosts = bypass)
                 }
             }
+            // DesktopPlanner already refuses Lantern as the inner engine;
+            // refuse here too so it can never fall through to executePlan
+            // and silently run outside the carrier.
+            is DesktopPlanner.Plan.Lantern -> Result.failure(
+                IllegalStateException("Lantern cannot be the inner engine of a cross-chain yet"),
+            )
             else -> executePlan(inner, settings)
         }
     }
@@ -830,6 +852,10 @@ class DesktopConnectionManager(
                 outerSingBoxDriver.start(p).map { p.socksPort to ServerEndpointExtractor.extractHosts(outer.configJson) }
             }
             is DesktopPlanner.Plan.Tor -> outerTorDriver.start(outer.settings, outer.socksPort).map { it to emptySet() }
+            // Lantern as carrier: its mixed SOCKS port feeds the inner
+            // engine. No bypass hosts are known (servers are dynamic),
+            // as with Tor above and standalone Psiphon.
+            is DesktopPlanner.Plan.Lantern -> lanternDriver.start(outer.profile, outer.socksPort).map { it to emptySet() }
             else -> Result.failure(IllegalStateException("Unsupported outer carrier in cross-chain"))
         }
     }
@@ -933,6 +959,7 @@ class DesktopConnectionManager(
                     VpnManager.KIND_SOFTETHER ->
                         !singBoxDriver.isAlive() && !softEtherNativeDriver.isConnected()
                     VpnManager.KIND_PSIPHON -> !psiphonDriver.isAlive()
+                    VpnManager.KIND_LANTERN -> !lanternDriver.isAlive()
                     VpnManager.KIND_NARCISSUS -> !narcissusDriver.isAlive() || !bridgeXrayDriver.isAlive()
                     VpnManager.KIND_URNW -> !urnetworkDriver.isAlive() || !bridgeXrayDriver.isAlive()
                     VpnManager.KIND_GEPH -> !gephDriver.isAlive() || !bridgeXrayDriver.isAlive()
@@ -985,6 +1012,7 @@ class DesktopConnectionManager(
         runCatching { singBoxDriver.stop() }
         runCatching { torDriver.stop() }
         runCatching { psiphonDriver.stop() }
+        runCatching { lanternDriver.stop() }
         runCatching { dnsTunnelDriver.stop() }
         runCatching { aetherDriver.stop() }
         runCatching { narcissusDriver.stopTunnel() }

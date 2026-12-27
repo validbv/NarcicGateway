@@ -197,6 +197,18 @@ internal fun CardActionHosts(
                 )
             }
 
+            target.isLantern -> {
+                LanternSheet(
+                    initial = target.lanternSettings(),
+                    initialName = target.name,
+                    onDismiss = onDismissEdit,
+                    onSave = { name, settings ->
+                        repository.addLantern(settings, name, id = target.id)
+                        toastSaved()
+                        onDismissEdit()
+                    },
+                )
+            }
             target.isPsiphon -> {
                 PsiphonSheet(
                     initial = target.psiphonSettings(),

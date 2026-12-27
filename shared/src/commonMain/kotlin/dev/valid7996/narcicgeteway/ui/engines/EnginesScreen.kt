@@ -111,6 +111,8 @@ private val OUTLINE_ACCENT = Color(0xFF10B981)
 
 private val GOLE_NARGES_ACCENT = Color(0xFFE4573D)
 
+private val LANTERN_ACCENT = Color(0xFFF59E0B)
+
 enum class BuiltInEngineKind(
     val title: String,
     val subtitle: String,
@@ -118,6 +120,7 @@ enum class BuiltInEngineKind(
 ) {
     Windscribe("Windscribe", "WireGuard · Iran Junk · .conf", WINDSCRIBE_ACCENT),
     Geph("Geph", "Free · No Email · Anti-Filter", GEPH_ACCENT),
+    Lantern("Lantern", "Free · No Config · Official Network", LANTERN_ACCENT),
     Warp("Cloudflare WARP", "MASQUE · HTTP/2 · H3 · WoW", WARP_ACCENT),
     Firefox("Firefox VPN", "HTTP/3 · Fastly MASQUE", NARCISSUS_ACCENT),
     Urnetwork("URnetwork", "30 GB Daily Free", URNETWORK_ACCENT),
@@ -132,6 +135,7 @@ fun engineKindForProfile(profile: VpnProfile?): BuiltInEngineKind? = when {
     profile == null -> null
     profile.isWindscribe || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_WINDSCRIBE -> BuiltInEngineKind.Windscribe
     profile.isGeph || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_GEPH -> BuiltInEngineKind.Geph
+    profile.isLantern || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_LANTERN -> BuiltInEngineKind.Lantern
     profile.isWarp || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_WARP -> BuiltInEngineKind.Warp
     profile.isNarcissus || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_FIREFOX_VPN -> BuiltInEngineKind.Firefox
     profile.isUrnetwork || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_URNW -> BuiltInEngineKind.Urnetwork
@@ -148,6 +152,7 @@ private fun EngineChoiceKind.icon(): ImageVector = when (this) {
     EngineChoiceKind.Warp -> EngineIcons.WbSunny
     EngineChoiceKind.Firefox -> EngineIcons.Pets
     EngineChoiceKind.Psiphon -> EngineIcons.Cloud
+    EngineChoiceKind.Lantern -> EngineIcons.WbSunny
     EngineChoiceKind.Geph -> EngineIcons.Hub
     EngineChoiceKind.Tor -> EngineIcons.Layers
     EngineChoiceKind.Windscribe -> EngineIcons.VpnKey
@@ -164,6 +169,7 @@ private fun EngineChoiceKind.accentFor(palette: NaturalPalette): Color = when (t
     EngineChoiceKind.Warp -> WARP_ACCENT
     EngineChoiceKind.Windscribe -> WINDSCRIBE_ACCENT
     EngineChoiceKind.Geph -> GEPH_ACCENT
+    EngineChoiceKind.Lantern -> LANTERN_ACCENT
     EngineChoiceKind.Firefox -> NARCISSUS_ACCENT
     EngineChoiceKind.Urnetwork -> URNETWORK_ACCENT
     EngineChoiceKind.TunnelBear -> TUNNELBEAR_ACCENT
@@ -1713,7 +1719,7 @@ private fun EngineDetailSubPage(
                                 }
                             }
                         }
-                        EngineChoiceKind.Xray, EngineChoiceKind.Psiphon -> {
+                        EngineChoiceKind.Xray, EngineChoiceKind.Psiphon, EngineChoiceKind.Lantern -> {
                             Surface(
                                 color = palette.cardSurface,
                                 shape = RoundedCornerShape(14.dp),
@@ -1728,8 +1734,8 @@ private fun EngineDetailSubPage(
                                 ) {
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
-                                            text = if (choice == EngineChoiceKind.Xray) {
-                                                tr(
+                                            text = when (choice) {
+                                                EngineChoiceKind.Xray -> tr(
                                                     "Xray configs & subscriptions",
                                                     "کانفیگ‌ها و اشتراک‌های Xray",
                                                     "إعدادات واشتراكات Xray",
@@ -1737,8 +1743,15 @@ private fun EngineDetailSubPage(
                                                     "Конфиги и подписки Xray",
                                                     "Xray 配置与订阅",
                                                 )
-                                            } else {
-                                                tr(
+                                                EngineChoiceKind.Lantern -> tr(
+                                                    "Automatic Lantern tunnel",
+                                                    "تونل خودکار Lantern",
+                                                    "نفق Lantern التلقائي",
+                                                    "Túnel automático de Lantern",
+                                                    "Автоматический туннель Lantern",
+                                                    "Lantern 自动隧道",
+                                                )
+                                                else -> tr(
                                                     "Automatic Psiphon tunnel",
                                                     "تونل خودکار Psiphon",
                                                     "نفق Psiphon التلقائي",
@@ -1752,8 +1765,8 @@ private fun EngineDetailSubPage(
                                             color = palette.textPrimary,
                                         )
                                         Text(
-                                            text = if (choice == EngineChoiceKind.Xray) {
-                                                tr(
+                                            text = when (choice) {
+                                                EngineChoiceKind.Xray -> tr(
                                                     "Ping or pick any Xray server below.",
                                                     "از لیست زیر می‌توانید سرور Xray را پینگ بگیرید یا مستقیماً فعال کنید.",
                                                     "يمكنك فحص بينغ أي خادم Xray أو تفعيله مباشرة من القائمة أدناه.",
@@ -1761,8 +1774,15 @@ private fun EngineDetailSubPage(
                                                     "Проверьте пинг или выберите сервер Xray ниже.",
                                                     "可从下方测速并直接选择任意 Xray 服务器。",
                                                 )
-                                            } else {
-                                                tr(
+                                                EngineChoiceKind.Lantern -> tr(
+                                                    "Ready out of the box on the official Lantern network (free).",
+                                                    "بدون نیاز به کانفیگ، روی شبکه رسمی Lantern (رایگان) آماده است.",
+                                                    "جاهز للاستخدام على شبكة Lantern الرسمية (مجانية) دون إعدادات.",
+                                                    "Listo para usar en la red oficial de Lantern (gratis).",
+                                                    "Готов к работе в официальной сети Lantern (бесплатно).",
+                                                    "无需配置即可使用 Lantern 官方网络（免费）。",
+                                                )
+                                                else -> tr(
                                                     "Ready out of the box without configs.",
                                                     "بدون نیاز به کانفیگ؛ تنظیمات پیشرفته‌ی Psiphon از کارت زیر قابل انتخاب است.",
                                                     "جاهز للاستخدام دون إعدادات مسبقة.",
