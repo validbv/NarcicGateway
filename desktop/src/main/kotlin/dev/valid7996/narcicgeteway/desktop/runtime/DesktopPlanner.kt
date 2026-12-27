@@ -16,7 +16,6 @@ import dev.valid7996.narcicgeteway.domain.config.AutoSelectNoMembersException
 import dev.valid7996.narcicgeteway.domain.config.DnsGuard
 import dev.valid7996.narcicgeteway.domain.config.DnsTunnelProfile
 import dev.valid7996.narcicgeteway.domain.config.Ikev2Profile
-import dev.valid7996.narcicgeteway.domain.config.LanternProfile
 import dev.valid7996.narcicgeteway.domain.config.MasterDnsProfile
 import dev.valid7996.narcicgeteway.domain.config.MhrvRelayProfile
 import dev.valid7996.narcicgeteway.domain.config.NarcissusProfile
@@ -89,8 +88,6 @@ class DesktopPlanner(
         ) : Plan
         data class Tor(val remark: String, val settings: AppSettings, val socksPort: Int) : Plan
         data class Psiphon(val remark: String, val profile: PsiphonProfile, val socksPort: Int, val httpPort: Int) : Plan
-        // Lantern's novpn inbound is mixed SOCKS/HTTP, so a single port serves both.
-        data class Lantern(val remark: String, val profile: LanternProfile, val socksPort: Int) : Plan
         data class Ssh(val remark: String, val profile: SshProfile, val socksPort: Int) : Plan
         data class DnsTunnel(val remark: String, val profile: DnsTunnelProfile, val socksPort: Int) : Plan
         data class MasterDns(val remark: String, val profile: MasterDnsProfile, val socksPort: Int) : Plan
@@ -178,10 +175,6 @@ class DesktopPlanner(
             // A DNS engine talks to its resolvers directly; it has no upstream-proxy option, so
             // putting it in a chain would silently send its resolver traffic outside the carrier.
             // Refuse instead of leaking.
-            // Lantern is the same as an inner engine: Radiance has no supported
-            // upstream-proxy option, so it cannot dial through a carrier yet.
-            // As the outer carrier it is fine: its SOCKS port feeds the inner engine.
-            if (innerProfile.isLantern) return lanternInChainFailure()
             for (member in listOf(innerProfile, outerProfile)) {
                 val resolved = member.resolveUnsealed() ?: member
                 resolved.masterDnsSettings()?.let { return dnsInChainFailure("MasterDNS") }
@@ -210,12 +203,7 @@ class DesktopPlanner(
         profile.sstpSettings()?.let { return Plan.Sstp(displayName, it) }
         profile.sshSettings()?.let { return Plan.Ssh(displayName, it, socksPort) }
         profile.psiphonSettings()?.let { return Plan.Psiphon(displayName, it, socksPort, httpPort) }
-        // Like Psiphon, Lantern binds the user's local proxy port directly
-        // (no bridge in front), so the plan carries socksPort as the
-        // preferred port; LocalPorts.LANTERN_SOCKS is the fixed Android port.
-        // When Lantern is a cross-chain carrier this is socksPort + 10, as
-        // planEffective was called for the outer member.
-        profile.lanternSettings()?.let { return Plan.Lantern(displayName, it, socksPort) }
+        if (profile.isLantern) return Plan.Failure("Lantern is Android-only for now")
         if (profile.isTor) return Plan.Tor(displayName, settings, socksPort)
 
         profile.masterDnsSettings()?.let { master ->
@@ -428,17 +416,6 @@ class DesktopPlanner(
         }
         return Plan.Xray(displayName, configJson, socksPort, httpPort, VpnManager.KIND_XRAY)
     }
-
-    private fun lanternInChainFailure(): Plan.Failure = Plan.Failure(
-        trRuntime(
-            "Lantern cannot be the inner engine of a cross-chain yet: it has no upstream-proxy option, so its traffic would bypass the carrier. Use Lantern as the carrier (outer) instead.",
-            "Lantern هنوز نمی‌تواند موتور داخلی زنجیرهٔ متقاطع باشد: گزینهٔ پروکسی بالادستی ندارد و ترافیکش از حامل رد نمی‌شود. به‌جایش Lantern را حامل (لایهٔ بیرونی) بگذارید.",
-            "لا يمكن أن يكون Lantern المحرك الداخلي في سلسلة متقاطعة بعد: ليس لديه خيار بروكسي علوي، لذا ستتجاوز حركته الحامل. استخدم Lantern حاملاً (خارجياً) بدلاً من ذلك.",
-            "Lantern aún no puede ser el motor interno de una cadena cruzada: no tiene opción de proxy ascendente, así que su tráfico evitaría el portador. Usa Lantern como portador (externo).",
-            "Lantern пока не может быть внутренним движком кросс-цепочки: у него нет опции upstream-прокси, и его трафик пойдёт мимо носителя. Используйте Lantern как носитель (внешний).",
-            "Lantern 尚不能作为交叉链的内层引擎：它没有上游代理选项，流量会绕过载体。请改用 Lantern 作为载体（外层）。",
-        ),
-    )
 
     private fun dnsInChainFailure(engine: String): Plan.Failure = Plan.Failure(
         trRuntime(
