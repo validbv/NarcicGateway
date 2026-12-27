@@ -44,7 +44,12 @@ echo ">>> ndk=$ANDROID_NDK_HOME"
 echo ">>> jdk=$JAVA_HOME"
 echo ">>> android.jar=$ANDROID_JAR"
 
-export CGO_LDFLAGS="-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
+# -static-libstdc++: Lantern's stack brings go-libutp, the only C++ in
+# libgojni.so. Without it clang++ links the NDK's shared STL, leaving a
+# DT_NEEDED on libc++_shared.so that nothing packages (Android does not
+# ship it), so libgojni.so fails to load and every gomobile engine dies
+# with it. This mirrors upstream Lantern's own Android build flags.
+export CGO_LDFLAGS="-static-libstdc++ -Wl,--exclude-libs,libc++_static.a:libc++abi.a -Wl,-z,max-page-size=16384,-z,common-page-size=16384"
 LDFLAGS="-checklinkname=0 -s -w -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
 
 SINGBOX_TAGS="$(paste -sd, "$ROOT/tools/singbox-tags.txt")"
@@ -226,6 +231,20 @@ echo ">>> inject ca.psiphon.PsiphonTunnel"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 unzip -o "$RAW" -d "$WORK/psi" >/dev/null
+
+# Fail here, not on a user's phone, if libgojni.so ever regains a
+# DT_NEEDED on libc++_shared.so (see CGO_LDFLAGS above).
+LLVM_READELF="$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-readelf 2>/dev/null | head -1)"
+if [ -n "$LLVM_READELF" ]; then
+  for so in "$WORK"/psi/jni/*/*.so; do
+    [ -f "$so" ] || continue
+    if "$LLVM_READELF" -d "$so" | grep -q 'libc++_shared\.so'; then
+      echo "::error::$so depends on libc++_shared.so, which is not packaged" >&2
+      exit 1
+    fi
+  done
+  echo ">>> no libc++_shared.so dependency in libgojni.so"
+fi
 
 "$JAVA_HOME/bin/javac" -d "$WORK" -bootclasspath "$ANDROID_JAR" -source 1.8 -target 1.8 \
   -classpath "$WORK/psi/classes.jar" "$PSI_DIR/PsiphonTunnel/PsiphonTunnel.java"
