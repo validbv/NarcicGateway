@@ -4,7 +4,11 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.system.Os
 import dev.valid7996.narcicgeteway.core.AppLog as Log
 import java.io.IOException
 import kotlin.concurrent.Volatile
@@ -337,7 +341,27 @@ internal object LanternCoreBridge {
     }
 
     @Volatile private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var reportedNetwork: Network? = null
 
+    /**
+     * Reports the *physical* default interface to the core, never a VPN's.
+     *
+     * Since Android P, `registerDefaultNetworkCallback` reports the VPN's own
+     * tun as the default network to the VPN app itself. NrgVpnService
+     * establishes its TUN before starting Lantern, so the old monitor fed
+     * sing-box that tun as its default interface while [networkInterfaces]
+     * excludes VPN transports — leaving the core with "no available network
+     * interface" for every outbound dial (run #41 log: direct DNS and
+     * samizdat dials failing that way while the tunnel reported connected,
+     * and no site opening through it). Upstream Lantern's
+     * DefaultNetworkListener documents exactly this trap.
+     *
+     * The request keeps the builder's default NOT_VPN + TRUSTED capabilities,
+     * so both registration paths exclude VPNs: best-matching on API 31+,
+     * requestNetwork on 28–30 (held while the monitor runs, like upstream).
+     * Below 28 there is no such path, so the default callback is used and
+     * VPN networks are filtered in [report] instead.
+     */
     private fun startInterfaceMonitor(listener: InterfaceUpdateListener) {
         val context = appContext ?: return
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
@@ -353,26 +377,77 @@ internal object LanternCoreBridge {
             ) = report(cm, network, listener)
 
             override fun onLost(network: Network) {
-                listener.updateDefaultInterface("", -1, false, false)
+                if (reportedNetwork == network) {
+                    reportedNetwork = null
+                    listener.updateDefaultInterface("", -1, false, false)
+                }
             }
         }
-        cm.registerDefaultNetworkCallback(callback)
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+            .build()
+        val handler = Handler(Looper.getMainLooper())
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                cm.registerBestMatchingNetworkCallback(request, callback, handler)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ->
+                cm.requestNetwork(request, callback, handler)
+            else -> cm.registerDefaultNetworkCallback(callback)
+        }
         networkCallback = callback
-        cm.activeNetwork?.let { report(cm, it, listener) }
+        // Seed immediately with the current physical network so the box can
+        // dial before the first callback lands.
+        physicalDefaultNetwork(cm)?.let { report(cm, it, listener) }
+    }
+
+    private fun physicalDefaultNetwork(cm: ConnectivityManager): Network? {
+        fun isPhysical(network: Network): Boolean {
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }
+        cm.activeNetwork?.takeIf(::isPhysical)?.let { return it }
+        @Suppress("DEPRECATION")
+        return cm.allNetworks.firstOrNull(::isPhysical)
     }
 
     private fun report(cm: ConnectivityManager, network: Network, listener: InterfaceUpdateListener) {
+        val caps = cm.getNetworkCapabilities(network) ?: return
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
         val lp = cm.getLinkProperties(network) ?: return
         val name = lp.interfaceName ?: return
-        val index = runCatching { java.net.NetworkInterface.getByName(name)?.index }.getOrNull() ?: return
-        val caps = cm.getNetworkCapabilities(network)
-        val expensive = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
+        val index = interfaceIndex(name)
+        if (index <= 0) return
+        val expensive = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        if (reportedNetwork != network) {
+            Log.i(TAG, "default interface $name (index $index)")
+            LogBus.append("I/LANTERN default interface $name")
+        }
+        reportedNetwork = network
         listener.updateDefaultInterface(name, index, expensive, false)
+    }
+
+    /**
+     * `NetworkInterface.getByName` relies on the interface-enumeration
+     * syscall, restricted on some Android versions/ROMs; `Os.if_nametoindex`
+     * recovers the index there (upstream DefaultNetworkMonitor does the same,
+     * otherwise every outbound fails to bind).
+     */
+    private fun interfaceIndex(name: String): Int {
+        runCatching { java.net.NetworkInterface.getByName(name)?.index }
+            .getOrNull()?.let { return it }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { Os.if_nametoindex(name) }.getOrDefault(0)
+        } else {
+            0
+        }
     }
 
     private fun stopInterfaceMonitor() {
         val callback = networkCallback ?: return
         networkCallback = null
+        reportedNetwork = null
         runCatching {
             appContext?.getSystemService(ConnectivityManager::class.java)
                 ?.unregisterNetworkCallback(callback)
@@ -388,13 +463,21 @@ internal object LanternCoreBridge {
             val caps = cm.getNetworkCapabilities(network) ?: return@forEach
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@forEach
             val name = lp.interfaceName ?: return@forEach
-            val ni = runCatching { java.net.NetworkInterface.getByName(name) }.getOrNull() ?: return@forEach
+            // getByName can return null where interface enumeration is
+            // restricted; dropping the entry then leaves sing-box with "no
+            // available network interface" (upstream FD #176099). Build the
+            // entry from ConnectivityManager + if_nametoindex instead.
+            val ni = runCatching { java.net.NetworkInterface.getByName(name) }.getOrNull()
+            val index = ni?.index ?: interfaceIndex(name)
+            if (index <= 0) return@forEach
             result += libbox.NetworkInterface().apply {
-                index = ni.index
-                mtu = lp.mtu.takeIf { it > 0 } ?: runCatching { ni.mtu }.getOrDefault(1500)
+                this.index = index
+                mtu = lp.mtu.takeIf { it > 0 }
+                    ?: ni?.let { runCatching { it.mtu }.getOrNull() } ?: 1500
                 this.name = name
                 addresses = strings(lp.linkAddresses.map { "${it.address.hostAddress?.substringBefore('%')}/${it.prefixLength}" })
-                flags = linkFlags(ni)
+                flags = if (ni != null) linkFlags(ni)
+                else IFF_UP or IFF_RUNNING or IFF_MULTICAST
                 type = when {
                     caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> Libbox.InterfaceTypeWIFI
                     caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> Libbox.InterfaceTypeCellular
