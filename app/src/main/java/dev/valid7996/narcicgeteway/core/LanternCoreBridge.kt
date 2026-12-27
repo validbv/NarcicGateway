@@ -10,22 +10,18 @@ import dev.valid7996.narcicgeteway.core.AppLog as Log
 import java.io.IOException
 import kotlin.concurrent.Volatile
 // ---------------------------------------------------------------------------
-// TODO(gomobile): every import below this line is a *guessed* gomobile-generated
-// name, written against getlantern/lantern `lantern-core/mobile/mobile.go` and
-// `lantern-core/utils` (Opts, PlatformInterface, FlutterEventEmitter) as read in
-// PLAN.md §2. Confirm against the first `gomobile bind` that includes
-// github.com/getlantern/lantern/lantern-core/mobile (and its utils dependency)
-// in tools/build-nrgcore.sh, then fix names/signatures here only — nothing else
-// in the app references them. The `libbox.*` imports further down are NOT
-// guesses: they are the sing-box bindings already in nrgcore.aar, copied from
-// SingBoxEngine's PlatformInterface implementation.
+// Names verified against the pinned getlantern/lantern sources and upstream
+// Android app (run #35): gomobile generates these only because
+// tools/build-nrgcore.sh binds BOTH lantern-core/mobile and lantern-core/utils
+// (utils alone was unresolved in run #35). libbox here is
+// getlantern/sing-box-minimal, whose PlatformInterface has useProcFS and no
+// AutoRedirect, unlike the newer sing-box this project pinned before.
 // ---------------------------------------------------------------------------
 import mobile.Mobile
+import utils.FlutterEvent
 import utils.FlutterEventEmitter
 import utils.Opts
 import utils.PlatformInterface
-import libbox.AutoRedirectHandler
-import libbox.AutoRedirectSession
 import libbox.BridgeOptions
 import libbox.BridgeSession
 import libbox.ConnectionOwner
@@ -186,8 +182,9 @@ internal object LanternCoreBridge {
     // emitEvent(String) callback; the payload is forwarded untouched and
     // LanternController decides what is safe to log (event name only).
     private val eventEmitter = object : FlutterEventEmitter {
-        override fun emitEvent(event: String?) {
-            if (!event.isNullOrBlank()) runCatching { onEvent?.invoke(event) }
+        override fun sendEvent(event: FlutterEvent?) {
+            val type = event?.type
+            if (!type.isNullOrBlank()) runCatching { onEvent?.invoke(type) }
         }
     }
 
@@ -279,9 +276,11 @@ internal object LanternCoreBridge {
         override fun createBridge(options: BridgeOptions?): BridgeSession =
             throw UnsupportedOperationException("bridges need root")
 
-        override fun usePlatformAutoRedirect(): Boolean = false
-        override fun createAutoRedirect(options: ByteArray?, handler: AutoRedirectHandler?): AutoRedirectSession =
-            throw UnsupportedOperationException("auto-redirect needs root")
+        // sing-box-minimal's PlatformInterface has no AutoRedirect (that was
+        // the newer project sing-box) and instead requires useProcFS:
+        // /proc/net is readable only before Android 10, same as upstream
+        // Lantern/sing-box-android.
+        override fun useProcFS(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
     }
 
     @Volatile private var networkCallback: ConnectivityManager.NetworkCallback? = null

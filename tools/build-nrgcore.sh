@@ -218,6 +218,7 @@ gomobile bind -v -x -trimpath -androidapi "$ANDROID_API" -target="$TARGETS" -tag
   github.com/sagernet/sing-box/experimental/libbox \
   github.com/Psiphon-Labs/psiphon-tunnel-core/MobileLibrary/psi \
   github.com/getlantern/lantern/lantern-core/mobile \
+  github.com/getlantern/lantern/lantern-core/utils \
   zeddns \
   masterdnsvpn-go/mobile
 
