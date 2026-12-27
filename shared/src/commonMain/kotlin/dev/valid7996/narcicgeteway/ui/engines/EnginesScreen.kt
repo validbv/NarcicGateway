@@ -1090,6 +1090,20 @@ private fun EngineDetailSubPage(
     val fxActions = LocalNarcissusActions.current
     val urnActions = LocalUrnetworkActions.current
 
+    // Lantern locations live in the core, not in a subscription: once the
+    // core has reported them (after a connect), materialize them as real
+    // entries in this list so they are selectable here, not only in the
+    // edit sheet. Sync is idempotent and preserves the selection.
+    if (choice == EngineChoiceKind.Lantern) {
+        val lanternLocations by dev.valid7996.narcicgeteway.domain.config.LanternLocationStore.locations
+            .collectAsStateWithLifecycle()
+        LaunchedEffect(lanternLocations) {
+            if (lanternLocations.isNotEmpty()) {
+                repository.syncBuiltInLanternServers(lanternLocations)
+            }
+        }
+    }
+
     val engineServers = remember(profiles, choice) { profilesForChoice(choice, profiles) }
     var searchQuery by rememberSaveable(choice.id) { mutableStateOf("") }
     val filteredServers = remember(engineServers, searchQuery) {
@@ -1868,6 +1882,21 @@ private fun EngineDetailSubPage(
                             EngineChoiceKind.Geph -> filteredServers.filter { it.gephSettings()?.isAuto != true }.take(8)
                                 .ifEmpty { filteredServers.take(8) }
                             EngineChoiceKind.Warp -> filteredServers.take(4)
+                            // Lantern ping is measured through the live tunnel,
+                            // so only the active entry can be measured; the
+                            // rest honestly show "connect first" instead of
+                            // inheriting the current location's ping.
+                            EngineChoiceKind.Lantern -> {
+                                filteredServers.filter { it.id != activeId }.forEach {
+                                    repository.setPing(
+                                        it.id,
+                                        PingService.NEEDS_CONNECTION_PING,
+                                        it.countryCode,
+                                        persist = false,
+                                    )
+                                }
+                                filteredServers.filter { it.id == activeId }
+                            }
                             else -> filteredServers
                         }
                         pingingAll = true
@@ -1904,12 +1933,35 @@ private fun EngineDetailSubPage(
                     )
                     if (blockMsg != null) {
                         onToast(blockMsg); platform.toast(blockMsg)
+                    } else if (profile.isLantern && profile.id != activeId) {
+                        // Measured through the live tunnel only: a location
+                        // that is not connected has no honest ping yet.
+                        repository.setPing(
+                            profile.id,
+                            PingService.NEEDS_CONNECTION_PING,
+                            profile.countryCode,
+                            persist = true,
+                        )
+                        val msg = tr(
+                            "Connect to this Lantern location first to measure its ping",
+                            "برای پینگ این لوکیشن لنترنت اول بهش وصل شو",
+                            "اتصل بموقع Lantern هذا أولاً لقياس البينغ",
+                            "Conéctate primero a esta ubicación de Lantern para medir su ping",
+                            "Сначала подключитесь к этой локации Lantern, чтобы измерить пинг",
+                            "先连接此 Lantern 位置再测延迟",
+                        )
+                        onToast(msg); platform.toast(msg)
                     } else if (pingingSingleId == null) {
                         pingingSingleId = profile.id
                         scope.launch(Dispatchers.Default) {
                             try {
                                 val ms = PingService.realDelay(profile, chainConfig = repository::chainProbeConfig)
-                                val msInt = if (ms > 0L) ms.toInt() else PingService.FAILED_PING
+                                val msInt = when {
+                                    ms > 0L -> ms.toInt()
+                                    ms == PingService.NEEDS_CONNECTION_PING.toLong() ->
+                                        PingService.NEEDS_CONNECTION_PING
+                                    else -> PingService.FAILED_PING
+                                }
                                 repository.setPing(profile.id, msInt, profile.countryCode, persist = true)
                             } finally {
                                 pingingSingleId = null

@@ -3213,6 +3213,93 @@ class ConfigRepository(private val store: KeyValueStore) {
         return seeded.size
     }
 
+    /**
+     * Materializes the locations the Lantern core reported
+     * ([dev.valid7996.narcicgeteway.domain.config.LanternLocationStore])
+     * as selectable entries in the Lantern servers list, next to the auto
+     * entry — the same built-in-server pattern as Geph/WARP. Each location
+     * is a real Lantern profile whose serverTag is the core's current tag
+     * for that place, so selecting it and connecting goes through the
+     * existing connectToServer(tag) path.
+     *
+     * Idempotent across fetches: profile ids are keyed by
+     * city+country+protocol (tags rotate per config), existing entries are
+     * updated in place keeping selection, ping and traffic counters, stale
+     * locations are dropped unless one is the active profile, and manual
+     * Lantern profiles (blank subscription) are never touched. A stored
+     * -1 ping on a Lantern entry is the old fake "timeout" (there was no
+     * probe) and is cleared. Returns the number of Lantern list entries.
+     */
+    fun syncBuiltInLanternServers(
+        locations: List<dev.valid7996.narcicgeteway.domain.config.LanternLocation>,
+    ): Int {
+        if (locations.isEmpty()) return 0
+        ensureBuiltInLanternServers()
+        val desired = locations.associateBy { it.profileId }
+        val auto = _profiles.value.firstOrNull { it.id == BUILTIN_LANTERN_ID }
+            ?: _profiles.value.firstOrNull {
+                it.subscriptionId == DEFAULT_SUB_LANTERN && it.lanternSettings()?.serverTag.isNullOrBlank()
+            }
+        val base = auto?.lanternSettings()
+            ?: dev.valid7996.narcicgeteway.domain.config.LanternProfile()
+
+        fun locationProfile(
+            location: dev.valid7996.narcicgeteway.domain.config.LanternLocation,
+            existing: VpnProfile?,
+        ): VpnProfile = VpnProfile.fromLantern(
+            settings = base.copy(serverTag = location.tag, country = location.countryCode),
+            id = location.profileId,
+            addedAt = existing?.addedAt ?: currentTimeMillis(),
+            name = location.label,
+            subscriptionId = DEFAULT_SUB_LANTERN,
+        ).copy(
+            lastPingMs = existing?.lastPingMs?.takeIf { it != -1 },
+            bytesDown = existing?.bytesDown ?: 0,
+            bytesUp = existing?.bytesUp ?: 0,
+        )
+
+        val kept = _profiles.value.filterNot {
+            it.subscriptionId == DEFAULT_SUB_LANTERN &&
+                it.id != BUILTIN_LANTERN_ID &&
+                it.id !in desired &&
+                it.id != _activeId.value
+        }
+        val updated = kept.map { profile ->
+            val location = desired[profile.id]
+            when {
+                location != null -> locationProfile(location, profile)
+                profile.isLantern && profile.lastPingMs == -1 -> profile.copy(lastPingMs = null)
+                else -> profile
+            }
+        }
+        val present = updated.mapTo(mutableSetOf()) { it.id }
+        val added = desired.values.filter { it.profileId !in present }
+            .map { locationProfile(it, null) }
+        val merged = if (added.isEmpty()) {
+            updated
+        } else {
+            val autoIndex = updated.indexOfFirst { it.id == BUILTIN_LANTERN_ID }
+            if (autoIndex < 0) {
+                added + updated
+            } else {
+                updated.toMutableList().apply { addAll(autoIndex + 1, added) }
+            }
+        }
+        if (merged != _profiles.value) {
+            _profiles.value = merged
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_LANTERN }
+        val existingSubs = loadSubscriptions()
+        if (existingSubs.any { it.id == DEFAULT_SUB_LANTERN && it.serverCount != count }) {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_LANTERN) it.copy(serverCount = count) else it
+            }
+            persistSubscriptions()
+        }
+        return count
+    }
+
     /** Seeds the four Daffodil region entries (idempotent). */
     fun ensureBuiltInGoleNargesServers(): Int {
         val existingSubs = loadSubscriptions().toMutableList()

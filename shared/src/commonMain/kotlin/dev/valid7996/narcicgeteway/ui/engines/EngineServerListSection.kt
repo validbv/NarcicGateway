@@ -435,6 +435,9 @@ private fun EngineServerItemRow(
                 val ms = profile.lastPingMs
                 if (ms != null) {
                     val pingColor = when {
+                        // -2: measurable only through its own live tunnel
+                        // (Lantern) and not connected — not a failure.
+                        ms == -2 -> palette.textSecondary
                         ms <= 0 -> Color(0xFFEF4444)
                         ms < 250 -> Color(0xFF10B981)
                         ms < 600 -> Color(0xFFD97706)
@@ -442,7 +445,11 @@ private fun EngineServerItemRow(
                     }
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(
-                            text = if (ms > 0) "$ms ms" else tr("Timeout", "تایم‌اوت", "انتهت المهلة", "Agotado", "Тайм-аут", "超时"),
+                            text = when {
+                                ms > 0 -> "$ms ms"
+                                ms == -2 -> tr("Connect first", "نیاز به اتصال", "اتصل أولاً", "Conéctate primero", "Сначала подключитесь", "先连接")
+                                else -> tr("Timeout", "تایم‌اوت", "انتهت المهلة", "Agotado", "Тайм-аут", "超时")
+                            },
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = pingColor,

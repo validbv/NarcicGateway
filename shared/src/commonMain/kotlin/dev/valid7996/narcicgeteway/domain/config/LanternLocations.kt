@@ -49,6 +49,20 @@ data class LanternLocation(
             }
             return if (protocol.isBlank()) place else "$place · $protocol"
         }
+
+    /**
+     * Stable profile id for this location in the servers list. Keyed by
+     * city+country+protocol, not by [tag]: tags carry a per-config uuid and
+     * rotate between fetches, while the place a user picked must keep its
+     * identity (selection, ping) across syncs.
+     */
+    val profileId: String
+        get() = "lantern-loc-" + listOf(city, countryCode.ifBlank { country }, type)
+            .joinToString("-") { part ->
+                part.lowercase().map { if (it.isLetterOrDigit()) it else '-' }
+                    .joinToString("").trim('-')
+            }
+            .replace(Regex("-+"), "-")
 }
 
 /**

@@ -212,4 +212,24 @@ class LanternShareAndEditTest {
         assertEquals(emptyList<Any>(), parseLanternLocations("not json"))
         assertEquals(emptyList<Any>(), parseLanternLocations("{}"))
     }
+
+    @Test
+    fun `location profile ids are stable across tag rotation`() {
+        // Tags carry a per-config uuid; the servers-list entry for a place
+        // must keep its id (selection, ping) when the tag rotates, and
+        // same-city entries on different protocols stay distinct.
+        val first = parseLanternLocations(
+            "[{\"tag\":\"hysteria2x-out-fra-ir-free-111\",\"type\":\"hysteria2x\",\"isLantern\":true," +
+                "\"location\":{\"country\":\"Germany\",\"city\":\"Frankfurt\",\"country_code\":\"DE\"}}," +
+                "{\"tag\":\"samizdat-out-fra-ir-free-222\",\"type\":\"samizdat\",\"isLantern\":true," +
+                "\"location\":{\"country\":\"Germany\",\"city\":\"Frankfurt\",\"country_code\":\"DE\"}}]",
+        )
+        val rotated = parseLanternLocations(
+            "[{\"tag\":\"hysteria2x-out-fra-ir-free-999\",\"type\":\"hysteria2x\",\"isLantern\":true," +
+                "\"location\":{\"country\":\"Germany\",\"city\":\"Frankfurt\",\"country_code\":\"DE\"}}]",
+        )
+        assertEquals("lantern-loc-frankfurt-de-hysteria2x", first[0].profileId)
+        assertEquals("lantern-loc-frankfurt-de-samizdat", first[1].profileId)
+        assertEquals(first[0].profileId, rotated[0].profileId)
+    }
 }
