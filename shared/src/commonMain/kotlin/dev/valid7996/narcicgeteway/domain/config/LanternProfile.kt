@@ -39,6 +39,18 @@ object LanternDefaults {
     /** Radiance environment: only production reaches real proxies. */
     const val ENV = "prod"
 
+    /**
+     * Version of the embedded Lantern core (pinned getlantern/lantern
+     * d7a2419b, pubspec 9.0.29), reported to Radiance as Opts.AppVersion.
+     * Radiance sends it as the X-Lantern-App-Version header and the config
+     * endpoint rejects requests whose version it does not accept with
+     * HTTP 400 (upstream: "an empty version caused config 400s"); sending
+     * Narcic's own 4.4.0 got exactly that 400 on device (run #40 log),
+     * while user creation and user-message fetch succeeded. This must
+     * track the pinned core, not the app version.
+     */
+    const val CORE_VERSION = "9.0.29"
+
     /** Data directory name under filesDir (Android) / workDir (desktop). */
     const val DATA_DIR_NAME = "lantern"
 }

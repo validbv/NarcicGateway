@@ -8,7 +8,6 @@ import dev.valid7996.narcicgeteway.domain.config.LanternDefaults
 import dev.valid7996.narcicgeteway.domain.config.LanternProfile
 import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
-import dev.valid7996.narcicgeteway.platform.AppInfo
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.net.InetSocketAddress
@@ -100,9 +99,12 @@ class LanternController(
                     dataDir = dataDir.absolutePath,
                     logDir = logDir.absolutePath,
                     deviceId = stableDeviceId(dataDir),
-                    appVersion = AppInfo.versionName,
+                    // Core version, not Narcic's: see LanternDefaults.CORE_VERSION.
+                    appVersion = LanternDefaults.CORE_VERSION,
                     logLevel = LOG_LEVEL,
-                    locale = Locale.getDefault().toLanguageTag(),
+                    // Upstream Android sends language_country (fa_IR), not a
+                    // BCP-47 tag (fa-IR); match DeviceUtil.getLanguageCode.
+                    locale = Locale.getDefault().let { "${it.language}_${it.country}" },
                     timeZone = TimeZone.getDefault().id,
                     env = LanternDefaults.ENV,
                     socksAddress = "127.0.0.1:${LocalPorts.LANTERN_SOCKS}",
