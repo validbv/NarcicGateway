@@ -104,7 +104,7 @@ class LanternController(
                     logLevel = LOG_LEVEL,
                     // Upstream Android sends language_country (fa_IR), not a
                     // BCP-47 tag (fa-IR); match DeviceUtil.getLanguageCode.
-                    locale = Locale.getDefault().let { "${it.language}_${it.country}" },
+                    locale = localeTag(),
                     timeZone = TimeZone.getDefault().id,
                     env = LanternDefaults.ENV,
                     socksAddress = "127.0.0.1:${LocalPorts.LANTERN_SOCKS}",
@@ -183,9 +183,19 @@ class LanternController(
      */
     private fun awaitConnected(): Boolean {
         val deadline = SystemClock.elapsedRealtime() + CONNECT_TIMEOUT_MS
+        var warnedConnectedNoSocks = false
         while (!stopped.get() && SystemClock.elapsedRealtime() < deadline) {
             val connected = runCatching { LanternCoreBridge.isVPNConnected() }.getOrDefault(false)
             if (connected && socksListening()) return true
+            if (connected && !warnedConnectedNoSocks) {
+                // Run #41: tunnel connected but inbound was on the core's
+                // default 1080, not LANTERN_SOCKS, so this loop timed out
+                // and killed a working VPN. Keep waiting (the inbound may
+                // still be coming up) but make the mismatch visible.
+                warnedConnectedNoSocks = true
+                Log.w(TAG, "core connected but socks not listening on ${LocalPorts.LANTERN_SOCKS} yet")
+                LogBus.append("W/LANTERN connected, socks ${LocalPorts.LANTERN_SOCKS} not listening yet")
+            }
             try {
                 Thread.sleep(POLL_MS)
             } catch (_: InterruptedException) {
@@ -201,6 +211,20 @@ class LanternController(
         Socket().use { it.connect(InetSocketAddress("127.0.0.1", LocalPorts.LANTERN_SOCKS), SOCKS_PROBE_TIMEOUT_MS) }
         true
     }.getOrDefault(false)
+
+    /**
+     * `language_country` (fa_IR) like upstream DeviceUtil, which reads the
+     * resources configuration locale. `Locale.getDefault()` on the test
+     * device had an empty country and produced a malformed `fa_` (run #41
+     * log); fall back to language only rather than a trailing underscore.
+     */
+    private fun localeTag(): String {
+        val locale = runCatching {
+            context.resources.configuration.locales[0]
+        }.getOrNull() ?: Locale.getDefault()
+        return if (locale.country.isBlank()) locale.language
+        else "${locale.language}_${locale.country}"
+    }
 
     /**
      * Core events. The payload shape is unconfirmed and may embed account data,

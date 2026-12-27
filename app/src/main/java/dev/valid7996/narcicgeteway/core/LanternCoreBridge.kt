@@ -5,7 +5,6 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
-import android.system.Os
 import dev.valid7996.narcicgeteway.core.AppLog as Log
 import java.io.IOException
 import kotlin.concurrent.Volatile
@@ -83,6 +82,9 @@ internal object LanternCoreBridge {
     private val setupLock = Any()
     @Volatile private var setupKey: String? = null
 
+    /** Last requested mixed-inbound address, re-applied before every start. */
+    @Volatile private var socksAddress: String? = null
+
     // Serializes start/stop so a stop issued during teardown cannot interleave
     // with the next session's start. isVPNConnected() stays lock-free for polling.
     private val coreLock = Any()
@@ -100,13 +102,7 @@ internal object LanternCoreBridge {
             onEvent = options.onEvent
             appContext = options.context.applicationContext
 
-            // The novpn inbound address is read from the process environment by
-            // the core, and must be set before setup. TODO(spike): verify the Go
-            // runtime actually observes Os.setenv() after process start; if not,
-            // this needs a tiny Go wrapper in nrgcore that calls os.Setenv (the
-            // core's own SetQAEnvOverrides only covers outbound socks + TZ).
-            runCatching { Os.setenv("RADIANCE_SOCKS_ADDRESS", options.socksAddress, true) }
-                .onFailure { Log.w(TAG, "could not set RADIANCE_SOCKS_ADDRESS", it) }
+            socksAddress = options.socksAddress
 
             // TODO(spike): confirm setupRadiance may be called again for a second
             // session in the same :vpn process. Until then, set up once per
@@ -118,6 +114,7 @@ internal object LanternCoreBridge {
                 .joinToString("|")
             if (setupKey == key) {
                 Log.i(TAG, "radiance already set up in this process; reusing")
+                applySocksAddress(options.socksAddress)
                 return
             }
 
@@ -147,7 +144,31 @@ internal object LanternCoreBridge {
             Mobile.startAndroidIPCServer(androidPlatform, opts)
             Mobile.setupRadiance(opts, eventEmitter)
             setupKey = key
+            applySocksAddress(options.socksAddress)
         }
+    }
+
+    /**
+     * Point the `novpn` mixed SOCKS/HTTP inbound at [address].
+     *
+     * Radiance reads `RADIANCE_SOCKS_ADDRESS` via its env package
+     * (vpn/boxoptions_novpn.go; default 127.0.0.1:1080) and `utils.Opts` has
+     * no field for it. Setting it with `Os.setenv` from Kotlin does NOT work:
+     * the Go runtime snapshots the process environment at startup, so the
+     * core never saw it and listened on 1080 while the controller probed
+     * 10970 — the tunnel connected, readiness timed out after 90s, and the
+     * session was torn down (device log, run #41 APK).
+     *
+     * `Mobile.patchEnvVars` goes through the IPC `/env` endpoint into the
+     * core's in-memory env map, which `env.Get` consults when the OS env has
+     * no value; on mobile the IPC server runs without auth, so no admin peer
+     * is needed. The inbound options are built at connect time, so applying
+     * this after setup and again before every startVPN is in time.
+     */
+    private fun applySocksAddress(address: String) {
+        // Address is ours ("127.0.0.1:<port>"), no JSON escaping needed.
+        Mobile.patchEnvVars("""{"RADIANCE_SOCKS_ADDRESS":"$address"}""")
+        Log.i(TAG, "RADIANCE_SOCKS_ADDRESS=$address applied via patchEnvVars")
     }
 
     fun setSmartRoutingEnabled(enabled: Boolean) {
@@ -162,6 +183,9 @@ internal object LanternCoreBridge {
 
     fun startVPN() {
         synchronized(coreLock) {
+            // Re-apply before every connect: the box (and its inbound) is
+            // built inside StartVPN, and this also covers a reused setup.
+            socksAddress?.let { applySocksAddress(it) }
             // TODO(gomobile): Mobile.startVPN() — confirm it returns once the
             // tunnel is *starting* rather than blocking until connected; if it
             // blocks, stopVPN() below waits behind coreLock for its duration.
