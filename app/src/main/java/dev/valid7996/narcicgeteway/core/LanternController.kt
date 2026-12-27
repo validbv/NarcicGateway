@@ -198,22 +198,33 @@ class LanternController(
      */
     private fun publishLocations() {
         Thread({
-            repeat(5) { attempt ->
-                if (stopped.get()) return@Thread
+            var published = false
+            // Keep refreshing while connected: the core's probe cycle keeps
+            // updating each server's selection_history RTT, and the UI list
+            // shows those as the real per-location ping.
+            while (!stopped.get()) {
                 val locations = runCatching {
                     parseLanternLocations(LanternCoreBridge.getAvailableServers())
                 }.getOrDefault(emptyList())
                 if (locations.isNotEmpty()) {
                     LanternLocationStore.update(locations)
-                    LogBus.append(
-                        "I/LANTERN locations=${locations.size} " +
-                            locations.joinToString(", ") { it.label },
-                    )
-                    return@Thread
+                    if (!published) {
+                        published = true
+                        LogBus.append(
+                            "I/LANTERN locations=${locations.size} " +
+                                locations.joinToString(", ") {
+                                    it.label + (it.pingMs?.let { ms -> " ${ms}ms" } ?: "")
+                                },
+                        )
+                    }
+                    runCatching { Thread.sleep(15_000) }
+                } else if (!published) {
+                    runCatching { Thread.sleep(2_000) }
+                } else {
+                    runCatching { Thread.sleep(15_000) }
                 }
-                if (attempt < 4) runCatching { Thread.sleep(2_000) }
             }
-            LogBus.append("W/LANTERN locations unavailable from core")
+            if (!published) LogBus.append("W/LANTERN locations unavailable from core")
         }, "lantern-locations").apply { isDaemon = true }.start()
     }
 

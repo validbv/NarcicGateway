@@ -1882,12 +1882,17 @@ private fun EngineDetailSubPage(
                             EngineChoiceKind.Geph -> filteredServers.filter { it.gephSettings()?.isAuto != true }.take(8)
                                 .ifEmpty { filteredServers.take(8) }
                             EngineChoiceKind.Warp -> filteredServers.take(4)
-                            // Lantern ping is measured through the live tunnel,
-                            // so only the active entry can be measured; the
-                            // rest honestly show "connect first" instead of
-                            // inheriting the current location's ping.
+                            // Lantern locations carry the core's own probe
+                            // RTT (synced from selection_history), so they
+                            // already show a real ping; ping-all additionally
+                            // measures the active entry through the tunnel.
+                            // Never overwrite a probe ping with the
+                            // "needs connection" placeholder.
                             EngineChoiceKind.Lantern -> {
-                                filteredServers.filter { it.id != activeId }.forEach {
+                                filteredServers.filter {
+                                    it.id != activeId &&
+                                        (it.lastPingMs == null || it.lastPingMs <= 0)
+                                }.forEach {
                                     repository.setPing(
                                         it.id,
                                         PingService.NEEDS_CONNECTION_PING,
@@ -1934,22 +1939,37 @@ private fun EngineDetailSubPage(
                     if (blockMsg != null) {
                         onToast(blockMsg); platform.toast(blockMsg)
                     } else if (profile.isLantern && profile.id != activeId) {
-                        // Measured through the live tunnel only: a location
-                        // that is not connected has no honest ping yet.
-                        repository.setPing(
-                            profile.id,
-                            PingService.NEEDS_CONNECTION_PING,
-                            profile.countryCode,
-                            persist = true,
-                        )
-                        val msg = trRuntime(
-                            "Connect to this Lantern location first to measure its ping",
-                            "برای پینگ این لوکیشن لنترنت اول بهش وصل شو",
-                            "اتصل بموقع Lantern هذا أولاً لقياس البينغ",
-                            "Conéctate primero a esta ubicación de Lantern para medir su ping",
-                            "Сначала подключитесь к этой локации Lantern, чтобы измерить пинг",
-                            "先连接此 Lantern 位置再测延迟",
-                        )
+                        // A non-active location's ping is the core's own
+                        // probe RTT, refreshed while Lantern is connected;
+                        // measuring through the tunnel here would store the
+                        // active location's ping on this row.
+                        if (profile.lastPingMs == null || profile.lastPingMs <= 0) {
+                            repository.setPing(
+                                profile.id,
+                                PingService.NEEDS_CONNECTION_PING,
+                                profile.countryCode,
+                                persist = true,
+                            )
+                        }
+                        val msg = if ((profile.lastPingMs ?: 0) > 0) {
+                            trRuntime(
+                                "Ping measured by the Lantern core probe",
+                                "پینگ اندازه‌گرفته‌شده توسط پروب هسته لنترنت",
+                                "بينغ مقاس بواسطة فحص نواة Lantern",
+                                "Ping medido por la sonda del núcleo Lantern",
+                                "Пинг измерен пробой ядра Lantern",
+                                "由 Lantern 核心探测测量的延迟",
+                            )
+                        } else {
+                            trRuntime(
+                                "Connect to Lantern first; location pings come from the core probe",
+                                "اول به لنترنت وصل شو؛ پینگ لوکیشن‌ها از پروب هسته میاد",
+                                "اتصل بـ Lantern أولاً؛ بينغ المواقع يأتي من فحص النواة",
+                                "Conéctate primero a Lantern; los pings vienen de la sonda del núcleo",
+                                "Сначала подключитесь к Lantern; пинги даёт проба ядра",
+                                "先连接 Lantern；位置延迟来自核心探测",
+                            )
+                        }
                         onToast(msg); platform.toast(msg)
                     } else if (pingingSingleId == null) {
                         pingingSingleId = profile.id

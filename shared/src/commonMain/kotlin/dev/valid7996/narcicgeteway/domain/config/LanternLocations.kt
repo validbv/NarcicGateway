@@ -28,6 +28,14 @@ data class LanternLocation(
     val city: String,
     val country: String,
     val countryCode: String,
+    /**
+     * Real probe RTT in ms from the core's own URL tests
+     * (`selection_history.last_success_delay_ms`, lantern-box TagHistory),
+     * or null when the core has not probed this server successfully yet.
+     * This is measured by Radiance against each outbound, so every
+     * location has an honest ping without connecting to it first.
+     */
+    val pingMs: Int? = null,
 ) {
     /** "Amsterdam, NL · Hysteria2" style label for the picker. */
     val label: String
@@ -90,9 +98,26 @@ fun parseLanternLocations(json: String): List<LanternLocation> {
         val country = location?.get("country")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         var city = location?.get("city")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         if (city.isBlank()) city = cityFromTag(tag)
+        val pingMs = runCatching {
+            obj["selection_history"]?.jsonObject?.get("last_success_delay_ms")
+                ?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+        }.getOrNull()?.takeIf { it > 0 }
+        val candidate = LanternLocation(tag, type, city, country, countryCode, pingMs)
         val key = "${city.lowercase()}|${countryCode.lowercase()}|${type.lowercase()}"
-        if (!seen.add(key)) continue
-        out += LanternLocation(tag, type, city, country, countryCode)
+        if (!seen.add(key)) {
+            // Same place+protocol: keep the fastest probed server, so the
+            // entry's tag and ping describe the same machine.
+            val idx = out.indexOfFirst {
+                "${it.city.lowercase()}|${it.countryCode.lowercase()}|${it.type.lowercase()}" == key
+            }
+            if (idx >= 0 && pingMs != null &&
+                (out[idx].pingMs == null || pingMs < out[idx].pingMs!!)
+            ) {
+                out[idx] = candidate
+            }
+            continue
+        }
+        out += candidate
     }
     return out.sortedWith(compareBy({ it.city.lowercase() }, { it.type.lowercase() }, { it.tag }))
 }

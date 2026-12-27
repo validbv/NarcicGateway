@@ -3253,7 +3253,10 @@ class ConfigRepository(private val store: KeyValueStore) {
             name = location.label,
             subscriptionId = DEFAULT_SUB_LANTERN,
         ).copy(
-            lastPingMs = existing?.lastPingMs?.takeIf { it != -1 },
+            // The core's own probe RTT is the real ping for this location;
+            // it replaces any stored "needs connection" placeholder.
+            lastPingMs = location.pingMs
+                ?: existing?.lastPingMs?.takeIf { it > 0 },
             bytesDown = existing?.bytesDown ?: 0,
             bytesUp = existing?.bytesUp ?: 0,
         )
@@ -3268,6 +3271,19 @@ class ConfigRepository(private val store: KeyValueStore) {
             val location = desired[profile.id]
             when {
                 location != null -> locationProfile(location, profile)
+                // Auto entry: its ping is the fastest location the core
+                // probed (auto-select picks from exactly these), unless a
+                // through-tunnel measurement already stored a real number.
+                profile.id == BUILTIN_LANTERN_ID -> {
+                    val fastest = locations.mapNotNull { it.pingMs }.minOrNull()
+                    when {
+                        fastest != null && (profile.lastPingMs == null || profile.lastPingMs <= 0) ->
+                            profile.copy(lastPingMs = fastest)
+                        profile.lastPingMs == -1 || profile.lastPingMs == -2 ->
+                            profile.copy(lastPingMs = fastest)
+                        else -> profile
+                    }
+                }
                 profile.isLantern && profile.lastPingMs == -1 -> profile.copy(lastPingMs = null)
                 else -> profile
             }

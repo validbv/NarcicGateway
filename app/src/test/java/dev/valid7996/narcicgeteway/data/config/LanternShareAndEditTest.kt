@@ -232,4 +232,31 @@ class LanternShareAndEditTest {
         assertEquals("lantern-loc-frankfurt-de-samizdat", first[1].profileId)
         assertEquals(first[0].profileId, rotated[0].profileId)
     }
+
+    @Test
+    fun `core probe ping parses from selection history`() {
+        // selection_history is lantern-box TagHistory, written by the
+        // core's own URL-test probe cycle; last_success_delay_ms is the
+        // real per-location ping shown in the servers list.
+        val json = """
+        [
+          {"tag":"hysteria2x-out-ams-slow","type":"hysteria2x","isLantern":true,
+           "location":{"country":"Netherlands","city":"Amsterdam","country_code":"NL"},
+           "selection_history":{"last_success_delay_ms":410,"updated_at":"2026-12-27T19:00:00Z"}},
+          {"tag":"hysteria2x-out-ams-fast","type":"hysteria2x","isLantern":true,
+           "location":{"country":"Netherlands","city":"Amsterdam","country_code":"NL"},
+           "selection_history":{"last_success_delay_ms":237,"updated_at":"2026-12-27T19:00:00Z"}},
+          {"tag":"samizdat-out-fra","type":"samizdat","isLantern":true,
+           "location":{"country":"Germany","city":"Frankfurt","country_code":"DE"},
+           "selection_history":{"consecutive_failures":2,"updated_at":"2026-12-27T19:00:00Z"}}
+        ]
+        """.trimIndent()
+        val locations = parseLanternLocations(json)
+        assertEquals(2, locations.size)
+        // Duplicate place+protocol keeps the fastest probed server+ping.
+        assertEquals("hysteria2x-out-ams-fast", locations[0].tag)
+        assertEquals(237, locations[0].pingMs)
+        // No successful probe yet: no ping, not a fake number.
+        assertNull(locations[1].pingMs)
+    }
 }
