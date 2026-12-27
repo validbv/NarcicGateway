@@ -135,6 +135,17 @@ go mod edit \
   -replace=golang.getoutline.org/sdk=github.com/getlantern/outline-sdk@v0.1.1-lantern.2 \
   -replace=github.com/refraction-networking/water=github.com/getlantern/water@v0.7.1-alpha.0.20260309190745-bd547c14b4aa
 
+# AndroidLibXrayLite's go.mod/go.sum know nothing of the Lantern/Radiance
+# dependency tree, so in the default readonly mode gomobile bind dies at
+# module loading ("updates to go.mod needed"). Let go complete go.mod/go.sum
+# itself. The exclude resolves an ambiguous import that then surfaces:
+# oauth2/google imports cloud.google.com/go/compute/metadata, which exists
+# both in the ancient cloud.google.com/go v0.26.0 (pulled into the module
+# graph by old grpc requirements) and in its own submodule v0.9.0 (required
+# by lantern). Excluding v0.26.0 leaves only the submodule.
+go mod edit -exclude=cloud.google.com/go@v0.26.0
+export GOFLAGS=-mod=mod
+
 gomobile bind -v -x -trimpath -androidapi "$ANDROID_API" -target="$TARGETS" -tags="$SINGBOX_TAGS,novpn" -ldflags="$LDFLAGS" -o "$RAW" \
   github.com/2dust/AndroidLibXrayLite \
   github.com/sagernet/sing-box/experimental/libbox \
