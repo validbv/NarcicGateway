@@ -17,6 +17,7 @@ import kotlin.concurrent.Volatile
 // getlantern/sing-box-minimal, whose PlatformInterface has useProcFS and no
 // AutoRedirect, unlike the newer sing-box this project pinned before.
 // ---------------------------------------------------------------------------
+import mobile.AndroidPlatformInterface
 import mobile.Mobile
 import utils.FlutterEvent
 import utils.FlutterEventEmitter
@@ -133,8 +134,17 @@ internal object LanternCoreBridge {
                 this.env = options.env
                 this.platform = platform
             }
-            // TODO(gomobile): Mobile.setupRadiance(opts, eventEmitter), presumably
-            // throwing on error like other gomobile `error` returns.
+            // On Android, SetupRadiance only creates a *remote* IPC client
+            // (lantern-core/init_mobile.go: ipc.NewRemoteClient); the backend
+            // and its lantern.sock IPC server are started separately by
+            // StartAndroidIPCServer, exactly as upstream LanternVpnService
+            // does (startAndroidIPCServer first, then setupRadiance).
+            // Without this every setter/StartVPN/IsVPNConnected failed with
+            // "IPC not running: dial unix .../lantern.sock: no such file"
+            // (device log, run #38 APK). Repeated calls are no-ops once the
+            // server is running, and stopVPN deliberately leaves it up so
+            // settings/status keep working between sessions.
+            Mobile.startAndroidIPCServer(androidPlatform, opts)
             Mobile.setupRadiance(opts, eventEmitter)
             setupKey = key
         }
@@ -281,6 +291,25 @@ internal object LanternCoreBridge {
         // /proc/net is readable only before Android 10, same as upstream
         // Lantern/sing-box-android.
         override fun useProcFS(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+    }
+
+    /**
+     * `mobile.AndroidPlatformInterface` for [Mobile.startAndroidIPCServer]:
+     * same libbox half as [platform], but `restartService` returns Boolean
+     * (false is reserved for "Stop took over" upstream; our hook is
+     * log-only, so always report true).
+     */
+    private val androidPlatform = object :
+        AndroidPlatformInterface,
+        libbox.PlatformInterface by platform {
+        override fun restartService(): Boolean {
+            runCatching { hooks?.restartService() }
+            return true
+        }
+
+        override fun postServiceClose() {
+            runCatching { hooks?.postServiceClose() }
+        }
     }
 
     @Volatile private var networkCallback: ConnectivityManager.NetworkCallback? = null
