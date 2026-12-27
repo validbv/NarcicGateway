@@ -61,14 +61,19 @@ cd "$ROOT/vendor/AndroidLibXrayLite"
 # The newest AndroidLibXrayLite go.mod no longer lists golang.org/x/mobile, and gomobile bind
 # refuses to run without it ("missing golang.org/x/mobile dependency"). Add it only when missing.
 # Deliberately not "go mod tidy": the go.mod keeps modules that only gomobile imports.
-if ! go list -m golang.org/x/mobile >/dev/null 2>&1; then
-  go get -tool golang.org/x/mobile/cmd/gobind@v0.0.0-20261011034528-197770444867
-  go get golang.org/x/mobile/bind@v0.0.0-20261011034528-197770444867
-fi
+# Always record the tool directive: with the Lantern replaces below,
+# x/mobile can be present in the module graph (so `go list -m` succeeds)
+# while gomobile bind still rejects it as not a direct dependency.
+go get -tool golang.org/x/mobile/cmd/gobind@v0.0.0-20261011034528-197770444867
+go get golang.org/x/mobile/bind@v0.0.0-20261011034528-197770444867
 
 # In Go >= 1.27, psiphon-tls panics in init() because crypto/tls.ConnectionState has changed layout.
 # Download psiphon-tls, patch unsafe.go to bypass the panic, and replace it so nrgcore loads safely.
 PSI_PATCH_DIR="$ROOT/vendor/psiphon-tls-patched"
+# Drop a replace left by a previous run of this script (CI retries in the
+# same checkout): otherwise `go list -m` resolves psiphon-tls to the patch
+# dir itself and the cp below copies the empty dir onto itself.
+go mod edit -dropreplace github.com/Psiphon-Labs/psiphon-tls 2>/dev/null || true
 rm -rf "$PSI_PATCH_DIR"
 mkdir -p "$PSI_PATCH_DIR"
 go mod download github.com/Psiphon-Labs/psiphon-tls || true
