@@ -44,12 +44,18 @@ echo ">>> ndk=$ANDROID_NDK_HOME"
 echo ">>> jdk=$JAVA_HOME"
 echo ">>> android.jar=$ANDROID_JAR"
 
-# -static-libstdc++: Lantern's stack brings go-libutp, the only C++ in
-# libgojni.so. Without it clang++ links the NDK's shared STL, leaving a
-# DT_NEEDED on libc++_shared.so that nothing packages (Android does not
-# ship it), so libgojni.so fails to load and every gomobile engine dies
-# with it. This mirrors upstream Lantern's own Android build flags.
-export CGO_LDFLAGS="-static-libstdc++ -Wl,--exclude-libs,libc++_static.a:libc++abi.a -Wl,-z,max-page-size=16384,-z,common-page-size=16384"
+# Lantern's stack brings go-libutp, the only C++ in libgojni.so, so clang++
+# links the NDK's shared STL and libgojni.so gains a DT_NEEDED on
+# libc++_shared.so, which Android does not ship. Upstream Lantern links
+# libc++ statically (-static-libstdc++), but that cannot work here: this
+# bind also links cronet-go's libcronet.a (with_naive_outbound), which
+# bundles Chromium's noexception libc++abi (cxa_noexception.o), and the
+# NDK's static libc++abi.a then collides with it at link time (duplicate
+# __cxa_* / __cxxabiv1 symbols, run #37). Lantern never hits this because
+# its tag set has no naive outbound, so cronet is not linked there.
+# Instead keep the shared STL and package the NDK's libc++_shared.so next
+# to libgojni.so in the AAR (below), the standard NDK arrangement.
+export CGO_LDFLAGS="-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
 LDFLAGS="-checklinkname=0 -s -w -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
 
 SINGBOX_TAGS="$(paste -sd, "$ROOT/tools/singbox-tags.txt")"
@@ -232,18 +238,38 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 unzip -o "$RAW" -d "$WORK/psi" >/dev/null
 
-# Fail here, not on a user's phone, if libgojni.so ever regains a
-# DT_NEEDED on libc++_shared.so (see CGO_LDFLAGS above).
+# Package the NDK's libc++_shared.so beside libgojni.so for every ABI in
+# the AAR (see CGO_LDFLAGS above): libgojni.so DT_NEEDEDs it via go-libutp,
+# Android does not ship it, and without it libgojni.so fails to load and
+# every gomobile engine dies with it.
+NDK_SYSROOT_LIB="$(ls -d "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/sysroot/usr/lib 2>/dev/null | head -1)"
+[ -n "$NDK_SYSROOT_LIB" ] || { echo "no NDK sysroot lib dir under $ANDROID_NDK_HOME" >&2; exit 1; }
+for abi_dir in "$WORK"/psi/jni/*/; do
+  [ -d "$abi_dir" ] || continue
+  case "$(basename "$abi_dir")" in
+    arm64-v8a)   triple=aarch64-linux-android ;;
+    armeabi-v7a) triple=arm-linux-androideabi ;;
+    x86_64)      triple=x86_64-linux-android ;;
+    x86)         triple=i686-linux-android ;;
+    *) echo "::error::unknown ABI dir $abi_dir" >&2; exit 1 ;;
+  esac
+  cp "$NDK_SYSROOT_LIB/$triple/libc++_shared.so" "$abi_dir/"
+  echo ">>> packaged libc++_shared.so for $(basename "$abi_dir")"
+done
+
+# Fail here, not on a user's phone, if any packaged .so DT_NEEDEDs a
+# libc++_shared.so that is not sitting next to it in the AAR.
 LLVM_READELF="$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-readelf 2>/dev/null | head -1)"
 if [ -n "$LLVM_READELF" ]; then
   for so in "$WORK"/psi/jni/*/*.so; do
     [ -f "$so" ] || continue
-    if "$LLVM_READELF" -d "$so" | grep -q 'libc++_shared\.so'; then
-      echo "::error::$so depends on libc++_shared.so, which is not packaged" >&2
+    if "$LLVM_READELF" -d "$so" | grep -q 'libc++_shared\.so' \
+        && [ ! -f "$(dirname "$so")/libc++_shared.so" ]; then
+      echo "::error::$so depends on libc++_shared.so, which is not packaged beside it" >&2
       exit 1
     fi
   done
-  echo ">>> no libc++_shared.so dependency in libgojni.so"
+  echo ">>> libc++_shared.so dependency satisfied in AAR"
 fi
 
 "$JAVA_HOME/bin/javac" -d "$WORK" -bootclasspath "$ANDROID_JAR" -source 1.8 -target 1.8 \
