@@ -3,6 +3,8 @@
 package dev.valid7996.narcicgeteway.ui.servers
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -24,8 +26,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.*
+import dev.valid7996.narcicgeteway.domain.config.LanternLocationStore
 import dev.valid7996.narcicgeteway.domain.config.LanternProfile
 
 @Composable
@@ -49,6 +54,8 @@ fun LanternSheet(
     var serverTag by remember { mutableStateOf(initial?.serverTag ?: "") }
     var smartRouting by remember { mutableStateOf(initial?.smartRouting ?: false) }
     var blockAds by remember { mutableStateOf(initial?.blockAds ?: false) }
+    var country by remember { mutableStateOf(initial?.country ?: "") }
+    val locations by LanternLocationStore.locations.collectAsState()
 
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     ModalBottomSheet(
@@ -90,8 +97,43 @@ fun LanternSheet(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
-            // Empty tag = the core picks a server itself (auto location); a tag pins one
-            // specific Lantern server and can stop working when the server list changes.
+            // Location picker: Auto (empty tag, the core chooses) first, then
+            // every location the core reported after its last connect. The
+            // choice is saved in the profile and applied on the next connect;
+            // if the picked server disappears from Lantern's config the core
+            // session falls back to auto instead of failing.
+            Text(
+                stringResource(Res.string.lantern_location_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (isDark) Color.White else Color(0xFF0F172A),
+            )
+            LocationRow(
+                label = stringResource(Res.string.lantern_location_auto),
+                selected = serverTag.isBlank(),
+                isDark = isDark,
+            ) {
+                serverTag = ""
+                country = ""
+            }
+            locations.forEach { location ->
+                LocationRow(
+                    label = location.label,
+                    selected = serverTag == location.tag,
+                    isDark = isDark,
+                ) {
+                    serverTag = location.tag
+                    country = location.countryCode.ifBlank { location.country }
+                }
+            }
+            if (locations.isEmpty()) {
+                Text(
+                    stringResource(Res.string.lantern_location_empty_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isDark) Color.White.copy(alpha = 0.6f) else Color(0xFF475569),
+                )
+            }
+            // Manual tag stays as an escape hatch (and shows the picked tag).
             OutlinedTextField(
                 value = serverTag,
                 onValueChange = { serverTag = it },
@@ -120,7 +162,7 @@ fun LanternSheet(
                         name.trim(),
                         LanternProfile(
                             serverTag = serverTag.trim(),
-                            country = initial?.country ?: "",
+                            country = country,
                             smartRouting = smartRouting,
                             blockAds = blockAds,
                         ),
@@ -136,5 +178,33 @@ fun LanternSheet(
                 Text(stringResource(Res.string.action_save), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             }
         }
+    }
+}
+
+@Composable
+private fun LocationRow(
+    label: String,
+    selected: Boolean,
+    isDark: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (selected) Color(0xFF007AFF).copy(alpha = if (isDark) 0.22f else 0.12f)
+                else Color.Transparent,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (isDark) Color.White else Color(0xFF0F172A),
+        )
     }
 }

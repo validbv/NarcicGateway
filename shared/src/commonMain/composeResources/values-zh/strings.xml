@@ -570,6 +570,9 @@
     <string name="lantern_smart_routing_summary">让 Lantern 将无需隧道的流量直接发送，以提升速度。</string>
     <string name="lantern_block_ads_title">拦截广告</string>
     <string name="lantern_block_ads_summary">在 Lantern 隧道内拦截广告与跟踪器。</string>
+    <string name="lantern_location_title">位置</string>
+    <string name="lantern_location_auto">自动（最快）</string>
+    <string name="lantern_location_empty_hint">先连接一次 Lantern，可用位置会显示在这里。</string>
     <string name="psiphon_country">出口国家/地区</string>
     <string name="psiphon_country_auto">自动 (最快)</string>
     <string name="psiphon_country_pick">选择出口国家/地区</string>

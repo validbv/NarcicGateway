@@ -1,6 +1,7 @@
 package dev.valid7996.narcicgeteway.data.config
 
 import dev.valid7996.narcicgeteway.domain.config.LanternProfile
+import dev.valid7996.narcicgeteway.domain.config.parseLanternLocations
 import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.config.NrgLink
 import dev.valid7996.narcicgeteway.domain.config.ProfileSource
@@ -178,5 +179,37 @@ class LanternShareAndEditTest {
                 LocalPorts.LANTERN_SOCKS !in from..to,
             )
         }
+    }
+
+    @Test
+    fun `core server list parses into deduped locations`() {
+        // Shape of Radiance IPC GET /servers (servers.Server JSON), trimmed
+        // to the fields the picker reads; outbound options are present in
+        // the real payload and must be ignored.
+        val json = """
+        [
+          {"tag":"hysteria2x-out-linode-ams-1-ir-free-a","type":"hysteria2x","isLantern":true,
+           "outbound":{"type":"hysteria2x","tag":"x","password":"secret"},
+           "location":{"country":"Netherlands","city":"Amsterdam","country_code":"NL"}},
+          {"tag":"hysteria2x-out-linode-ams-2-ir-free-b","type":"hysteria2x","isLantern":true,
+           "location":{"country":"Netherlands","city":"Amsterdam","country_code":"NL"}},
+          {"tag":"samizdat-out-lightsail-fra-ir-free-c","type":"samizdat","isLantern":true,
+           "location":{"country":"Germany","city":"Frankfurt","country_code":"DE"}},
+          {"tag":"shadowsocks-out-lightsail-lon-ir-free-d","type":"shadowsocks","isLantern":true,
+           "location":{}},
+          {"tag":"personal-1","type":"shadowsocks","isLantern":false,
+           "location":{"city":"Home","country_code":"IR"}},
+          {"tag":"auto","type":"urltest","isLantern":true,"location":{}}
+        ]
+        """.trimIndent()
+        val locations = parseLanternLocations(json)
+        assertEquals(3, locations.size)
+        assertEquals("Amsterdam, Netherlands · Hysteria2", locations[0].label)
+        assertEquals("Frankfurt, Germany · Samizdat", locations[1].label)
+        // No location object fields: city falls back to the tag's city code.
+        assertEquals("London · Shadowsocks", locations[2].label)
+        assertTrue(locations.none { it.label.contains("secret") })
+        assertEquals(emptyList<Any>(), parseLanternLocations("not json"))
+        assertEquals(emptyList<Any>(), parseLanternLocations("{}"))
     }
 }

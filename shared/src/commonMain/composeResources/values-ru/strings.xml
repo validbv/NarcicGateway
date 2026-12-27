@@ -570,6 +570,9 @@
     <string name="lantern_smart_routing_summary">Позволяет Lantern направлять трафик, которому не нужен туннель, напрямую для скорости.</string>
     <string name="lantern_block_ads_title">Блокировать рекламу</string>
     <string name="lantern_block_ads_summary">Блокирует рекламу и трекеры внутри туннеля Lantern.</string>
+    <string name="lantern_location_title">Локация</string>
+    <string name="lantern_location_auto">Авто (самый быстрый)</string>
+    <string name="lantern_location_empty_hint">Подключитесь к Lantern один раз, и доступные локации появятся здесь.</string>
     <string name="psiphon_country">Страна выхода</string>
     <string name="psiphon_country_auto">Авто (самая быстрая)</string>
     <string name="psiphon_country_pick">Выбрать страну выхода</string>

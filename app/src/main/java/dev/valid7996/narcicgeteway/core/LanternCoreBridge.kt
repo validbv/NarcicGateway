@@ -211,10 +211,27 @@ internal object LanternCoreBridge {
         return Mobile.isVPNConnected()
     }
 
+    /**
+     * Connects to one specific server tag, or switches to it live when the
+     * tunnel is already up (upstream `vpn_tunnel.ConnectToServer`: connected
+     * → SelectServer, otherwise ConnectVPN with the tag). The SOCKS address
+     * is re-applied first for the not-yet-connected case, exactly like
+     * [startVPN], because this path can be the one that builds the box.
+     */
     fun connectToServer(tag: String) {
-        // TODO(gomobile): Mobile.connectToServer(tag)
-        Mobile.connectToServer(tag)
+        synchronized(coreLock) {
+            socksAddress?.let { applySocksAddress(it) }
+            Mobile.connectToServer(tag)
+        }
     }
+
+    /**
+     * Raw JSON array of the core's servers (`Mobile.getAvailableServers()`,
+     * Radiance IPC `GET /servers`). Contains outbound options with server
+     * credentials: callers must parse out only tag/type/location and never
+     * log or persist the raw payload.
+     */
+    fun getAvailableServers(): String = Mobile.getAvailableServers().orEmpty()
 
     // TODO(gomobile): utils.FlutterEventEmitter shape. Guessed as a single
     // emitEvent(String) callback; the payload is forwarded untouched and

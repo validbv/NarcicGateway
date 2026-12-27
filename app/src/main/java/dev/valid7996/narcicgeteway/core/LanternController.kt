@@ -5,7 +5,9 @@ import android.net.VpnService
 import android.os.SystemClock
 import dev.valid7996.narcicgeteway.core.AppLog as Log
 import dev.valid7996.narcicgeteway.domain.config.LanternDefaults
+import dev.valid7996.narcicgeteway.domain.config.LanternLocationStore
 import dev.valid7996.narcicgeteway.domain.config.LanternProfile
+import dev.valid7996.narcicgeteway.domain.config.parseLanternLocations
 import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import kotlinx.serialization.json.Json
@@ -125,16 +127,27 @@ class LanternController(
                 .onFailure { Log.w(TAG, "setBlockAdsEnabled failed", it) }
 
             LogBus.append("I/LANTERN starting (env=${LanternDefaults.ENV})")
-            LanternCoreBridge.startVPN()
-            if (stopped.get()) return
-
-            if (profile.serverTag.isNotBlank()) {
-                // TODO(spike): confirm ordering — whether connectToServer must wait
-                // for the first config fetch / connected state, and whether it
-                // reconnects by itself. A blank tag (auto) is the v1 default.
-                LanternCoreBridge.connectToServer(profile.serverTag)
-                if (stopped.get()) return
+            if (profile.serverTag.isBlank()) {
+                LanternCoreBridge.startVPN()
+            } else {
+                // A picked location goes through connectToServer from the
+                // start: upstream starts the tunnel with that tag (or
+                // switches live if already connected), so the selection is
+                // what actually connects, not an after-the-fact switch. A
+                // tag that vanished from the config must not brick the
+                // session — fall back to auto and say so in the log.
+                val picked = runCatching {
+                    LanternCoreBridge.connectToServer(profile.serverTag)
+                }
+                if (picked.isFailure) {
+                    Log.w(TAG, "connectToServer(${profile.serverTag}) failed, falling back to auto", picked.exceptionOrNull())
+                    LogBus.append("W/LANTERN picked location unavailable, using auto")
+                    LanternCoreBridge.startVPN()
+                } else {
+                    LogBus.append("I/LANTERN location tag=${profile.serverTag}")
+                }
             }
+            if (stopped.get()) return
 
             if (!awaitConnected()) {
                 if (!stopped.get()) {
@@ -156,6 +169,7 @@ class LanternController(
             established = true
             Log.i(TAG, "tunnel established, socks on ${LocalPorts.LANTERN_SOCKS}")
             LogBus.append("I/LANTERN connected port=${LocalPorts.LANTERN_SOCKS}")
+            publishLocations()
             onEstablished(LocalPorts.LANTERN_SOCKS)
         } catch (t: Throwable) {
             if (!stopped.get()) {
@@ -172,6 +186,35 @@ class LanternController(
                 )
             }
         }
+    }
+
+    /**
+     * Fetches the core's server list for the location picker and publishes
+     * it to [LanternLocationStore] for the UI. Best-effort with a few
+     * retries (the config may still be refreshing right after connect);
+     * failure only means the picker keeps its previous list. The raw JSON
+     * carries outbound credentials, so only parsed city/protocol labels are
+     * ever logged.
+     */
+    private fun publishLocations() {
+        Thread({
+            repeat(5) { attempt ->
+                if (stopped.get()) return@Thread
+                val locations = runCatching {
+                    parseLanternLocations(LanternCoreBridge.getAvailableServers())
+                }.getOrDefault(emptyList())
+                if (locations.isNotEmpty()) {
+                    LanternLocationStore.update(locations)
+                    LogBus.append(
+                        "I/LANTERN locations=${locations.size} " +
+                            locations.joinToString(", ") { it.label },
+                    )
+                    return@Thread
+                }
+                if (attempt < 4) runCatching { Thread.sleep(2_000) }
+            }
+            LogBus.append("W/LANTERN locations unavailable from core")
+        }, "lantern-locations").apply { isDaemon = true }.start()
     }
 
     /**

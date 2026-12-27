@@ -541,6 +541,9 @@
     <string name="lantern_smart_routing_summary">يسمح لـ Lantern بتمرير حركة المرور التي لا تحتاج إلى النفق مباشرة لزيادة السرعة.</string>
     <string name="lantern_block_ads_title">حظر الإعلانات</string>
     <string name="lantern_block_ads_summary">يحظر الإعلانات وأدوات التتبع داخل نفق Lantern.</string>
+    <string name="lantern_location_title">الموقع</string>
+    <string name="lantern_location_auto">تلقائي (الأسرع)</string>
+    <string name="lantern_location_empty_hint">اتصل بـ Lantern مرة واحدة وستظهر المواقع المتاحة هنا.</string>
     <string name="psiphon_country">بلد الخروج</string>
     <string name="psiphon_country_auto">تلقائي (الأسرع)</string>
     <string name="psiphon_country_pick">اختر بلد الخروج</string>

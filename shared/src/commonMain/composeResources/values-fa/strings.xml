@@ -576,6 +576,9 @@
     <string name="lantern_smart_routing_summary">به Lantern اجازه می‌دهد ترافیکی را که به تونل نیاز ندارد مستقیم عبور دهد تا سرعت بیشتر شود.</string>
     <string name="lantern_block_ads_title">مسدودکردن تبلیغات</string>
     <string name="lantern_block_ads_summary">تبلیغات و ردیاب‌ها را داخل تونل Lantern مسدود می‌کند.</string>
+    <string name="lantern_location_title">لوکیشن</string>
+    <string name="lantern_location_auto">خودکار (سریع‌ترین)</string>
+    <string name="lantern_location_empty_hint">یک بار به Lantern وصل شوید تا لوکیشن‌های موجود اینجا نمایش داده شوند.</string>
     <string name="psiphon_country">کشور خروج</string>
     <string name="psiphon_country_auto">خودکار (سریع‌ترین)</string>
     <string name="psiphon_country_pick">انتخاب کشور خروج</string>

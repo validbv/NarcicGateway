@@ -558,6 +558,9 @@
     <string name="lantern_smart_routing_summary">Permite que Lantern envíe directamente el tráfico que no necesita el túnel, para más velocidad.</string>
     <string name="lantern_block_ads_title">Bloquear anuncios</string>
     <string name="lantern_block_ads_summary">Bloquea anuncios y rastreadores dentro del túnel de Lantern.</string>
+    <string name="lantern_location_title">Ubicación</string>
+    <string name="lantern_location_auto">Automático (más rápido)</string>
+    <string name="lantern_location_empty_hint">Conéctate a Lantern una vez y las ubicaciones disponibles aparecerán aquí.</string>
     <string name="psiphon_country">País de salida</string>
     <string name="psiphon_country_auto">Auto (el más rápido)</string>
     <string name="psiphon_country_pick">Elegir país de salida</string>
