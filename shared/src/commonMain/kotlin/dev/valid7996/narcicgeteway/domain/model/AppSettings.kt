@@ -4,6 +4,9 @@ import kotlinx.serialization.Serializable
 
 enum class ThemeMode { System, Light, Dark }
 
+/** Home screen layout: Classic is the original, NeonParticle is the black/lime particle-ring design. */
+enum class HomeTheme { Classic, NeonParticle }
+
 enum class ScreenTransition {
     Fade,
 
@@ -266,6 +269,7 @@ data class AppSettings(
         dev.valid7996.narcicgeteway.domain.tor.TorEngineSettings(),
 
     val themeMode: ThemeMode = ThemeMode.System,
+    val homeTheme: HomeTheme = HomeTheme.Classic,
     val dynamicColor: Boolean = false,
 
     val accentColor: Int = 0,
