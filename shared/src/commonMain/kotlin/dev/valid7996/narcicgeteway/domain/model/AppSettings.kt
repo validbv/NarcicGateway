@@ -269,7 +269,6 @@ data class AppSettings(
         dev.valid7996.narcicgeteway.domain.tor.TorEngineSettings(),
 
     val themeMode: ThemeMode = ThemeMode.System,
-    val homeTheme: HomeTheme = HomeTheme.Classic,
     val dynamicColor: Boolean = false,
 
     val accentColor: Int = 0,
@@ -520,6 +519,7 @@ data class AppSettings(
     val notifStyle: NotifStyle = NotifStyle.System,
     val uiFont: UiFont = UiFont.Auto,
     val uiScale: Float = UiScale.DEFAULT,
+    val homeTheme: HomeTheme = HomeTheme.Classic,
 
 ) {
     val localProxyForced: Boolean get() = runMode == RunMode.Vpn && useHevTun

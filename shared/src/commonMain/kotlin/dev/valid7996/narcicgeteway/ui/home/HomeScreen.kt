@@ -1524,8 +1524,8 @@ private fun NeonParticleHome(
                 val baseRadius = size.minDimension * 0.40f
                 val particles = 420
                 for (i in 0 until particles) {
-                    val seed = i.toUInt() * 2654435761u
-                    val jitter = ((seed shr 8) % 1000u).toFloat() / 1000f
+                    val seed = (i * 2654435761L) ushr 8
+                    val jitter = (seed % 1000L).toFloat() / 1000f
                     val angleDeg = (i * 360f / particles) + rotation * (0.35f + jitter * 0.65f)
                     val wave = sin((angleDeg * 3f + pulse * 360f) * PI.toFloat() / 180f)
                     val radius = baseRadius * (0.86f + jitter * 0.26f + wave * 0.035f)
