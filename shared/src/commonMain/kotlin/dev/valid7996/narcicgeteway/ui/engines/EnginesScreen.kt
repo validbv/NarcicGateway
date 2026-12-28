@@ -95,6 +95,8 @@ import dev.valid7996.narcicgeteway.ui.theme.MotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.NaturalPalette
 import dev.valid7996.narcicgeteway.ui.theme.Personalization
 import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
+import dev.valid7996.narcicgeteway.ui.components.NrgBadge
+import dev.valid7996.narcicgeteway.ui.components.NrgIcons
 import dev.valid7996.narcicgeteway.ui.tunnelbear.TUNNELBEAR_ACCENT
 import dev.valid7996.narcicgeteway.ui.tunnelbear.TunnelBearManagementContent
 import dev.valid7996.narcicgeteway.ui.urnetwork.URNETWORK_ACCENT
@@ -118,6 +120,7 @@ enum class BuiltInEngineKind(
 ) {
     Windscribe("Windscribe", "WireGuard · Iran Junk · .conf", WINDSCRIBE_ACCENT),
     Geph("Geph", "Free · No Email · Anti-Filter", GEPH_ACCENT),
+    Lantern("Lantern", "Free · Locations · Real ping", LANTERN_ACCENT),
     Warp("Cloudflare WARP", "MASQUE · HTTP/2 · H3 · WoW", WARP_ACCENT),
     Firefox("Firefox VPN", "HTTP/3 · Fastly MASQUE", NARCISSUS_ACCENT),
     Urnetwork("URnetwork", "30 GB Daily Free", URNETWORK_ACCENT),
@@ -132,6 +135,7 @@ fun engineKindForProfile(profile: VpnProfile?): BuiltInEngineKind? = when {
     profile == null -> null
     profile.isWindscribe || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_WINDSCRIBE -> BuiltInEngineKind.Windscribe
     profile.isGeph || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_GEPH -> BuiltInEngineKind.Geph
+    profile.isLantern || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_LANTERN -> BuiltInEngineKind.Lantern
     profile.isWarp || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_WARP -> BuiltInEngineKind.Warp
     profile.isNarcissus || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_FIREFOX_VPN -> BuiltInEngineKind.Firefox
     profile.isUrnetwork || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_URNW -> BuiltInEngineKind.Urnetwork
@@ -149,6 +153,7 @@ private fun EngineChoiceKind.icon(): ImageVector = when (this) {
     EngineChoiceKind.Firefox -> EngineIcons.Pets
     EngineChoiceKind.Psiphon -> EngineIcons.Cloud
     EngineChoiceKind.Geph -> EngineIcons.Hub
+    EngineChoiceKind.Lantern -> NrgIcons.Lantern
     EngineChoiceKind.Tor -> EngineIcons.Layers
     EngineChoiceKind.Windscribe -> EngineIcons.VpnKey
     EngineChoiceKind.Urnetwork -> EngineIcons.PublicGlobe
@@ -164,6 +169,7 @@ private fun EngineChoiceKind.accentFor(palette: NaturalPalette): Color = when (t
     EngineChoiceKind.Warp -> WARP_ACCENT
     EngineChoiceKind.Windscribe -> WINDSCRIBE_ACCENT
     EngineChoiceKind.Geph -> GEPH_ACCENT
+    EngineChoiceKind.Lantern -> LANTERN_ACCENT
     EngineChoiceKind.Firefox -> NARCISSUS_ACCENT
     EngineChoiceKind.Urnetwork -> URNETWORK_ACCENT
     EngineChoiceKind.TunnelBear -> TUNNELBEAR_ACCENT
@@ -252,6 +258,7 @@ fun EnginesScreen(
             outlineReady = outlineHasServers,
             protonReady = protonHasServers,
             argoReady = argoHasServers,
+            lanternReady = true,
         )
     }
 
@@ -483,10 +490,27 @@ fun EnginesScreen(
                     ) {
                         item(key = "head", contentType = "head") {
                             Column(Modifier.fillMaxWidth()) {
-                                EngineScreenTitle(
-                                    title = tr("Engines", "موتورها", "المحركات", "Motores", "Движки", "引擎"),
-                                    palette = palette,
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(Modifier.weight(1f)) {
+                                        EngineScreenTitle(
+                                            title = tr("Engines", "موتورها", "المحركات", "Motores", "Движки", "引擎"),
+                                            palette = palette,
+                                        )
+                                    }
+                                    val modeChip = if (autoState.enabled) {
+                                        "Auto"
+                                    } else {
+                                        activeChoice?.localizedTitle() ?: tr("Manual", "دستی", "يدوي", "Manual", "Вручную", "手动")
+                                    }
+                                    NrgBadge(
+                                        text = modeChip,
+                                        color = if (connected) palette.onAccentSoft else palette.textSecondary,
+                                        soft = if (connected) palette.accentSoft else palette.chipBg,
+                                    )
+                                }
                                 Text(
                                     text = tr(
                                         "An engine is how Narcic Getway bypasses filtering. Keep Auto if you're unsure.",
@@ -545,6 +569,8 @@ fun EnginesScreen(
                                         palette = palette,
                                         motion = motion,
                                         rtl = rtl,
+                                        accent = choice.accentFor(palette),
+                                        ready = readiness.isReady(choice, profiles),
                                         onSettings = { openSubPage("detail:${choice.id}") },
                                         onClick = { onPickManual(choice) },
                                     )
@@ -567,6 +593,7 @@ fun EnginesScreen(
                             ) {
                                 BlackdeyToolRow(
                                     icon = EngineIcons.CleaningServices,
+                                    tint = Color(0xFF2563EB),
                                     title = tr("Clean IP scanner", "اسکنر آی‌پی تمیز", "فاحص IP النظيف", "Escáner de IP limpias", "Сканер чистых IP", "优选 IP 扫描器"),
                                     subtitle = tr(
                                         "Healthy Cloudflare IPs on this network for CDN configs",
@@ -605,6 +632,7 @@ fun EnginesScreen(
                                     }
                                     BlackdeyToolRow(
                                         icon = EngineIcons.VpnKey,
+                                        tint = LANTERN_ACCENT,
                                         title = tr(
                                             "Redeem subscription code",
                                             "دریافت کد اشتراک",
@@ -640,6 +668,7 @@ fun EnginesScreen(
                                 }
                                 BlackdeyToolRow(
                                     icon = EngineIcons.Cloud,
+                                    tint = Color(0xFF8B5CF6),
                                     title = tr(
                                         "Build Telegram Proxy on Cloudflare",
                                         "ساخت پروکسی تلگرام روی کلادفلر",
@@ -1487,11 +1516,36 @@ private fun EngineDetailSubPage(
                 }
             }
         })
+        EngineChoiceKind.Lantern -> ({
+            if (!syncing) {
+                syncing = true
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        // LANTERN-BACKEND: refreshes the built-in per-location profiles; returns the count.
+                        val c = repository.ensureBuiltInLanternServers()
+                        platform.toast(
+                            trRuntime(
+                                "$c Lantern location(s) synced",
+                                "$c لوکیشن Lantern همگام‌سازی شد",
+                                "تمت مزامنة $c مواقع Lantern",
+                                "$c ubicación(es) de Lantern sincronizada(s)",
+                                "Синхронизировано локаций Lantern: $c",
+                                "已同步 $c 个 Lantern 地区",
+                            ),
+                        )
+                    } finally {
+                        syncing = false
+                    }
+                }
+            }
+        })
         else -> null
     }
 
     val engineLabel = choice.localizedTitle()
-    val detailServersTitle = tr(
+    val detailServersTitle = if (choice == EngineChoiceKind.Lantern) {
+        tr("Lantern locations", "لوکیشن‌های Lantern", "مواقع Lantern", "Ubicaciones de Lantern", "Локации Lantern", "Lantern 地区")
+    } else tr(
         "$engineLabel servers",
         "سرورهای $engineLabel",
         "خوادم $engineLabel",
@@ -1792,6 +1846,59 @@ private fun EngineDetailSubPage(
                                 accent = accent,
                             )
                         }
+                        EngineChoiceKind.Lantern -> {
+                            Surface(
+                                color = palette.cardSurface,
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                                border = if (palette.isDark) null else androidx.compose.foundation.BorderStroke(1.dp, palette.hairline),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    EngineIconBox(
+                                        icon = NrgIcons.Lantern,
+                                        size = 44.dp,
+                                        tint = LANTERN_ACCENT,
+                                        filled = false,
+                                        palette = palette,
+                                        motion = motion,
+                                    )
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(
+                                            text = tr(
+                                                "Free Lantern proxy · pick a country below",
+                                                "پروکسی رایگان Lantern · کشور را از پایین انتخاب کنید",
+                                                "وكيل Lantern المجاني · اختر دولة أدناه",
+                                                "Proxy Lantern gratuito · elige un país abajo",
+                                                "Бесплатный прокси Lantern · выберите страну ниже",
+                                                "免费 Lantern 代理 · 在下方选择国家",
+                                            ),
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.textPrimary,
+                                        )
+                                        Text(
+                                            text = tr(
+                                                "No account needed. Ping shows the real latency of each location on your network.",
+                                                "بدون نیاز به حساب. پینگ، تأخیر واقعی هر لوکیشن روی شبکهٔ شماست.",
+                                                "دون حساب. يعرض البينغ التأخير الحقيقي لكل موقع على شبكتك.",
+                                                "Sin cuenta. El ping muestra la latencia real de cada ubicación en tu red.",
+                                                "Без аккаунта. Пинг показывает реальную задержку каждой локации в вашей сети.",
+                                                "无需账户。延迟显示各地区在您网络下的真实延迟。",
+                                            ),
+                                            fontSize = 12.5.sp,
+                                            lineHeight = 17.sp,
+                                            color = palette.textSecondary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         EngineChoiceKind.SoftEther -> SoftEtherManagementPanel(
                             repository = repository,
                             filterState = softEtherFilter,
@@ -1818,6 +1925,65 @@ private fun EngineDetailSubPage(
                     },
                     onToast = onToast,
                 )
+            } else if (choice == EngineChoiceKind.Lantern) {
+                item(key = "lantern-locations") {
+                    LanternLocationList(
+                        locations = filteredServers,
+                        activeId = activeId,
+                        pingingAll = pingingAll,
+                        pingProgress = pingProgress,
+                        pingingId = pingingSingleId,
+                        syncing = syncing,
+                        palette = palette,
+                        onSync = onSync,
+                        onPingAll = {
+                            if (!pingingAll && filteredServers.isNotEmpty()) {
+                                pingingAll = true
+                                pingProgress = 0 to filteredServers.size
+                                scope.launch(Dispatchers.Default) {
+                                    try {
+                                        PingService.measureAll(
+                                            profiles = filteredServers,
+                                            useRealDelay = true,
+                                            concurrency = 8,
+                                            chainConfig = repository::chainProbeConfig,
+                                            detectCountry = false,
+                                            onProgress = { done, total -> pingProgress = done to total },
+                                        ) { id, ms, cc ->
+                                            repository.setPing(id, ms ?: PingService.FAILED_PING, cc, persist = false)
+                                        }
+                                        repository.flushProfiles()
+                                    } finally {
+                                        pingingAll = false
+                                        pingProgress = null
+                                    }
+                                }
+                            }
+                        },
+                        onPingSingle = { profile ->
+                            if (pingingSingleId == null) {
+                                pingingSingleId = profile.id
+                                scope.launch(Dispatchers.Default) {
+                                    try {
+                                        val ms = PingService.realDelay(profile, chainConfig = repository::chainProbeConfig)
+                                        repository.setPing(
+                                            profile.id,
+                                            if (ms > 0L) ms.toInt() else PingService.FAILED_PING,
+                                            profile.countryCode,
+                                            persist = true,
+                                        )
+                                    } finally {
+                                        pingingSingleId = null
+                                    }
+                                }
+                            }
+                        },
+                        onSelect = { profile ->
+                            repository.setActive(profile.id)
+                            onServerActivated()
+                        },
+                    )
+                }
             } else {
             engineServerListItems(
                 sectionTitle = detailServersTitle,

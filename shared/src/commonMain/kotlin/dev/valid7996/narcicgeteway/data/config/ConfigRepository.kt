@@ -103,6 +103,10 @@ class ConfigRepository(private val store: KeyValueStore) {
 
     fun putEngineUiPref(key: String, value: String?) = store.putString(key, value)
 
+    /** Lantern location profiles are seeded by the 4.4.0 core; this tree only counts existing ones. */
+    fun ensureBuiltInLanternServers(): Int =
+        _profiles.value.count { it.isLantern || it.subscriptionId == DEFAULT_SUB_LANTERN }
+
     fun profile(id: String): VpnProfile? =
         _profiles.value.firstOrNull { it.id == id } ?: autoSelectProfile(id)
 
@@ -3702,6 +3706,8 @@ class ConfigRepository(private val store: KeyValueStore) {
         const val DEFAULT_SUB_WINDSCRIBE = dev.valid7996.narcicgeteway.domain.windscribe.WindscribeBuiltInServers.SUBSCRIPTION_ID
 
         const val DEFAULT_SUB_GEPH = dev.valid7996.narcicgeteway.domain.geph.GephBuiltInServers.SUBSCRIPTION_ID
+
+        const val DEFAULT_SUB_LANTERN = "builtin-lantern"
 
         const val DEFAULT_SUB_WARP = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.SUBSCRIPTION_ID
 

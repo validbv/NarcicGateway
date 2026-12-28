@@ -213,6 +213,9 @@ data class VpnProfile(
 
     val isGeph: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Geph)
 
+    /** Lantern profiles arrive from the 4.4.0 core as built-in subscription profiles; in this source tree they are recognised by subscription id / protocol / name so the UI groups them without inventing a backend. */
+    val isLantern: Boolean get() = subscriptionId == "builtin-lantern" || protocol.contains("lantern", true) || transportLabel.contains("lantern", true) || name.contains("Lantern", true)
+
     val isWarp: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Warp)
 
     val isOutline: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Outline)

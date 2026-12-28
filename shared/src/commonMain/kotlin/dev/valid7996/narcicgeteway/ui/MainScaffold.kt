@@ -26,6 +26,7 @@ import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.ui.servers.ServersScreen
 import dev.valid7996.narcicgeteway.ui.theme.LocalMotionBudget
 import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
+import dev.valid7996.narcicgeteway.ui.theme.LocalDesignStyle
 import dev.valid7996.narcicgeteway.ui.theme.MotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.toDesktopPersonalization
 import dev.valid7996.narcicgeteway.ui.theme.toPersonalization
@@ -203,6 +204,7 @@ fun MainScaffold(
         androidx.compose.ui.platform.LocalLayoutDirection provides layoutDirection,
         LocalMotionPolicy provides motionPolicy,
         LocalMotionBudget provides motionPolicy.budget,
+        LocalDesignStyle provides settings.designStyle,
     ) {
         if (platform.isComputer) {
             dev.valid7996.narcicgeteway.ui.desktop.DesktopScaffoldBody(

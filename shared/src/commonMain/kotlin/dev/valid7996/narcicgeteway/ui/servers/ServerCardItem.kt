@@ -42,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +80,7 @@ import dev.valid7996.narcicgeteway.shared.resources.server_card_lock_and_share
 import dev.valid7996.narcicgeteway.shared.resources.server_locked_sub_label
 import dev.valid7996.narcicgeteway.shared.resources.servers_rename
 import dev.valid7996.narcicgeteway.ui.components.FlagBadge
+import dev.valid7996.narcicgeteway.ui.components.NrgIcons
 import dev.valid7996.narcicgeteway.ui.format.formatBytes
 import dev.valid7996.narcicgeteway.ui.format.formatProfileProtocol
 import dev.valid7996.narcicgeteway.ui.format.ltrIsolate
@@ -128,10 +128,12 @@ internal fun cleanProfileName(name: String): String {
 }
 
 /**
- * Clean, breathable native server row matching the approved Light & Dark mockups:
- * - Top row: country flag + bold server name + amber lock (when locked/sealed) + active badge + `⋮` menu
- * - Middle row: formatted protocol (`VLESS · Reality`, `Hysteria2`, `TunnelBear · OpenVPN`) & protected label or copyable endpoint
- * - Bottom row: signal bars + live ping ms (+ optional MTU) on right; download & upload traffic on left
+ * Server card (4.4.0). Same rows as before —
+ * - Top row: country flag + bold server name + lock/pin + ★ favorite + group chip + active badge + `⋮` menu
+ * - Middle row: formatted protocol & protected label or copyable endpoint
+ * - Bottom row: signal bars + live ping ms (+ optional MTU); download & upload traffic
+ * — plus the organizer: a tappable ★ and a manual-group chip. Both are purely additive; when the
+ * organizer callbacks are null the card renders exactly as it did before.
  */
 @Composable
 internal fun ServerCard(
@@ -155,6 +157,11 @@ internal fun ServerCard(
     personalization: Personalization = Personalization.Default,
     columns: Int = 1,
     modifier: Modifier = Modifier,
+    // ── 4.4.0 organizer (optional) ──
+    isFavorite: Boolean = false,
+    groupName: String? = null,
+    onToggleFavorite: (() -> Unit)? = null,
+    onAssignGroup: (() -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val palette = rememberNaturalPalette(amoled = personalization.amoledBlack)
@@ -173,7 +180,7 @@ internal fun ServerCard(
 
     val compact = columns > 1
     val isSelectedCard = selecting && isSelected
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(20.dp)
     val activeBg = if (palette.isDark) Color(0xFF112119) else Color(0xFFF3FBF6)
     val selectBorder = Color(0xFF0284C7)
 
@@ -213,6 +220,23 @@ internal fun ServerCard(
         }
     }
 
+    val favoriteLabel = tr(
+        en = if (isFavorite) "Remove from favorites" else "Add to favorites",
+        fa = if (isFavorite) "حذف از موردعلاقه‌ها" else "افزودن به موردعلاقه‌ها",
+        ar = if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+        es = if (isFavorite) "Quitar de favoritos" else "Añadir a favoritos",
+        ru = if (isFavorite) "Убрать из избранного" else "В избранное",
+        zh = if (isFavorite) "取消收藏" else "收藏",
+    )
+    val assignGroupLabel = tr(
+        en = if (groupName != null) "Change group…" else "Add to group…",
+        fa = if (groupName != null) "تغییر گروه…" else "افزودن به گروه…",
+        ar = if (groupName != null) "تغيير المجموعة…" else "إضافة إلى مجموعة…",
+        es = if (groupName != null) "Cambiar grupo…" else "Añadir a grupo…",
+        ru = if (groupName != null) "Изменить группу…" else "Добавить в группу…",
+        zh = if (groupName != null) "更改分组…" else "添加到分组…",
+    )
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -231,7 +255,7 @@ internal fun ServerCard(
                 .fillMaxWidth()
                 .padding(horizontal = if (compact) 11.dp else 14.dp, vertical = 11.dp),
         ) {
-            // Top Row: (Checkbox) + Flag + Bold Name + Amber Lock on right; Active Check / Expiry + 3-dot menu on left
+            // Top Row: (Checkbox) + Flag + Bold Name + Lock/Pin/★ + Group chip; Active Check / Expiry + 3-dot menu
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -303,6 +327,58 @@ internal fun ServerCard(
                             tint = palette.accent,
                             modifier = Modifier.size(13.dp),
                         )
+                    }
+                    // ★ favorite — tappable when the organizer is attached, otherwise a quiet marker
+                    if (isFavorite || onToggleFavorite != null) {
+                        Icon(
+                            imageVector = if (isFavorite) NrgIcons.Star else NrgIcons.StarOutline,
+                            contentDescription = favoriteLabel,
+                            tint = if (isFavorite) palette.favorite else palette.textTertiary,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .then(
+                                    if (onToggleFavorite != null) {
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .clickable(onClick = onToggleFavorite)
+                                            .padding(1.dp)
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        )
+                    }
+                    if (groupName != null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.groupSoft)
+                                .then(
+                                    if (onAssignGroup != null) {
+                                        Modifier.clickable(onClick = onAssignGroup)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                imageVector = NrgIcons.Folder,
+                                contentDescription = null,
+                                tint = palette.group,
+                                modifier = Modifier.size(11.dp),
+                            )
+                            Text(
+                                text = groupName,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.group,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
 
@@ -412,6 +488,38 @@ internal fun ServerCard(
                                     HorizontalDivider()
                                 }
                             }
+                            // ── 4.4.0 organizer menu entries ──
+                            onToggleFavorite?.let { toggle ->
+                                DropdownMenuItem(
+                                    text = { Text(favoriteLabel) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (isFavorite) NrgIcons.Star else NrgIcons.StarOutline,
+                                            contentDescription = null,
+                                            tint = if (isFavorite) palette.favorite else LocalContentColor.current,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = { menuOpen = false; toggle() },
+                                )
+                            }
+                            onAssignGroup?.let { assign ->
+                                DropdownMenuItem(
+                                    text = { Text(assignGroupLabel) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = NrgIcons.Folder,
+                                            contentDescription = null,
+                                            tint = if (groupName != null) palette.group else LocalContentColor.current,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = { menuOpen = false; assign() },
+                                )
+                            }
+                            if (onToggleFavorite != null || onAssignGroup != null) {
+                                HorizontalDivider()
+                            }
                             DropdownMenuItem(
                                 text = { Text(stringResource(Res.string.ping_real)) },
                                 leadingIcon = { Icon(painterResource(Res.drawable.ic_bolt), null, Modifier.size(18.dp)) },
@@ -455,7 +563,7 @@ internal fun ServerCard(
 
             Spacer(Modifier.height(5.dp))
 
-            // Middle Row: Clean protocol on right; protected label (locked) or clean monospace host:port (unlocked) on left
+            // Middle Row: Clean protocol on start; protected label (locked) or clean monospace host:port (unlocked) on end
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -503,10 +611,10 @@ internal fun ServerCard(
             }
 
             Spacer(Modifier.height(8.dp))
-            HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
+            HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
             Spacer(Modifier.height(7.dp))
 
-            // Bottom Row: Signal & Ping + MTU on right; Download/Upload or Expiry on left
+            // Bottom Row: Signal & Ping + MTU on start; Download/Upload or Expiry on end
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -515,7 +623,7 @@ internal fun ServerCard(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(7.dp))
-                        .background(palette.cardSecondary)
+                        .background(palette.chipBg)
                         .clickable(onClick = onPingReal)
                         .padding(horizontal = 7.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -625,8 +733,9 @@ fun ExpiryCountdownBadge(
     }
 
     val remainingMs = expiresAt - now
+    val palette = rememberNaturalPalette()
     val (expText, expColor) = if (remainingMs <= 0) {
-        stringResource(Res.string.lock_expired) to Color(0xFFFF3B30)
+        stringResource(Res.string.lock_expired) to palette.danger
     } else {
         val totalSeconds = (remainingMs / 1000L).coerceAtLeast(0)
         val days = totalSeconds / (24 * 3600L)
@@ -644,9 +753,9 @@ fun ExpiryCountdownBadge(
             else -> stringResource(Res.string.card_countdown_secs, seconds)
         }
         val color = when {
-            remainingMs < 10 * 60_000L -> Color(0xFFFF3B30)
-            remainingMs < 60 * 60_000L -> Color(0xFFFF9500)
-            else -> if (isDark) Color(0xFFAAAAAA) else Color(0xFF666666)
+            remainingMs < 10 * 60_000L -> palette.danger
+            remainingMs < 60 * 60_000L -> palette.warning
+            else -> palette.textSecondary
         }
         formatted to color
     }

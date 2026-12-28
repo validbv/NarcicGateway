@@ -46,6 +46,11 @@ internal enum class EngineChoiceKind(
         title = "Geph",
         builtIn = BuiltInEngineKind.Geph,
     ),
+    Lantern(
+        id = "lantern",
+        title = "Lantern",
+        builtIn = BuiltInEngineKind.Lantern,
+    ),
     Tor(
         id = "tor",
         title = "Tor + WebTunnel",
@@ -116,6 +121,14 @@ internal enum class EngineChoiceKind(
             es = "SoftEther · VPN Gate",
             ru = "SoftEther · VPN Gate",
             zh = "SoftEther · VPN Gate",
+        )
+        Lantern -> dev.valid7996.narcicgeteway.domain.i18n.tr(
+            en = "Lantern",
+            fa = "لانترن",
+            ar = "Lantern",
+            es = "Lantern",
+            ru = "Lantern",
+            zh = "Lantern",
         )
         else -> title
     }
@@ -225,6 +238,14 @@ internal enum class EngineChoiceKind(
             ru = "Бесплатный прокси Opera · выходы в Европе, Америке и Азии, без аккаунта",
             zh = "Opera 免费代理 · 欧洲、美洲与亚洲出口，无需账户",
         )
+        Lantern -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "Free · Pick a country · Real ping per location",
+            fa = "رایگان · انتخاب کشور · پینگ واقعی هر لوکیشن",
+            ar = "مجاني · اختر دولة · بينغ حقيقي لكل موقع",
+            es = "Gratis · Elige país · Ping real por ubicación",
+            ru = "Бесплатно · Выбор страны · Реальный пинг по локациям",
+            zh = "免费 · 选择国家 · 各地区真实延迟",
+        )
         SoftEther -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
             en = "SSL-VPN relays · real 4-step tester · updatable archive",
             fa = "تونل SSL-VPN · تستر واقعی ۴مرحله‌ای · لیست و آرشیو قابل بروزرسانی",
@@ -247,6 +268,7 @@ internal data class PersistedAutoEngines(
         val DEFAULT_ORDER_IDS: List<String> = listOf(
             EngineChoiceKind.Xray.id,
             EngineChoiceKind.Geph.id,
+            EngineChoiceKind.Lantern.id,
             EngineChoiceKind.Firefox.id,
             EngineChoiceKind.Windscribe.id,
             EngineChoiceKind.Psiphon.id,
@@ -313,6 +335,8 @@ internal fun choiceKindForProfile(profile: VpnProfile?): EngineChoiceKind? = whe
     profile.isWarp || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_WARP -> EngineChoiceKind.Warp
     profile.isWindscribe || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_WINDSCRIBE -> EngineChoiceKind.Windscribe
     profile.isGeph || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_GEPH -> EngineChoiceKind.Geph
+    // LANTERN-BACKEND: `isLantern` + `DEFAULT_SUB_LANTERN` are the two symbols the 4.4.0 core exposes.
+    profile.isLantern || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_LANTERN -> EngineChoiceKind.Lantern
     profile.isNarcissus || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_FIREFOX_VPN -> EngineChoiceKind.Firefox
     profile.isUrnetwork || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_URNW -> EngineChoiceKind.Urnetwork
     profile.isTunnelBear || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_TUNNELBEAR -> EngineChoiceKind.TunnelBear
@@ -332,6 +356,9 @@ internal fun profilesForChoice(kind: EngineChoiceKind, profiles: List<VpnProfile
     EngineChoiceKind.Firefox -> profiles.filter { it.isNarcissus || it.subscriptionId == ConfigRepository.DEFAULT_SUB_FIREFOX_VPN }
     EngineChoiceKind.Psiphon -> profiles.filter { it.isPsiphon }
     EngineChoiceKind.Geph -> profiles.filter { it.isGeph || it.subscriptionId == ConfigRepository.DEFAULT_SUB_GEPH }
+    // LANTERN-BACKEND: one profile per Lantern location, same shape as the Geph exit list.
+    EngineChoiceKind.Lantern ->
+        profiles.filter { it.isLantern || it.subscriptionId == ConfigRepository.DEFAULT_SUB_LANTERN }
     EngineChoiceKind.Tor -> profiles.filter { it.isTor }
     EngineChoiceKind.Windscribe -> profiles.filter { it.isWindscribe || it.subscriptionId == ConfigRepository.DEFAULT_SUB_WINDSCRIBE }
     EngineChoiceKind.Urnetwork -> profiles.filter { it.isUrnetwork || it.subscriptionId == ConfigRepository.DEFAULT_SUB_URNW }
@@ -356,6 +383,7 @@ internal data class EngineReadiness(
     val outlineReady: Boolean,
     val protonReady: Boolean,
     val argoReady: Boolean = true,
+    val lanternReady: Boolean = true,
 ) {
     fun isReady(kind: EngineChoiceKind, profiles: List<VpnProfile>): Boolean = when (kind) {
         EngineChoiceKind.Xray -> xrayReady
@@ -371,6 +399,7 @@ internal data class EngineReadiness(
         EngineChoiceKind.Outline -> outlineReady
         EngineChoiceKind.Proton -> protonReady
         EngineChoiceKind.Argo -> argoReady
+        EngineChoiceKind.Lantern -> lanternReady
         EngineChoiceKind.GoleNarges ->
             dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRuntime.isCoreAvailable()
         EngineChoiceKind.SoftEther -> true
@@ -460,6 +489,8 @@ internal fun activateChoiceProfile(
         EngineChoiceKind.Warp -> repository.ensureBuiltInWarpServers()
         EngineChoiceKind.Firefox -> repository.ensureBuiltInNarcissusServers()
         EngineChoiceKind.Geph -> repository.ensureBuiltInGephServers()
+        // LANTERN-BACKEND: creates/refreshes the built-in per-location profiles; returns the count.
+        EngineChoiceKind.Lantern -> repository.ensureBuiltInLanternServers()
         EngineChoiceKind.Windscribe -> repository.ensureBuiltInWindscribeServers()
         EngineChoiceKind.Urnetwork -> repository.ensureBuiltInUrnetworkServers()
         EngineChoiceKind.TunnelBear -> repository.ensureBuiltInTunnelBearServers()

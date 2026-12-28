@@ -1,13 +1,8 @@
 package dev.valid7996.narcicgeteway.ui.settings
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,19 +13,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,9 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,13 +40,20 @@ import dev.valid7996.narcicgeteway.domain.model.RunMode
 import dev.valid7996.narcicgeteway.platform.AppInfo
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.*
+import dev.valid7996.narcicgeteway.ui.components.NrgBadge
+import dev.valid7996.narcicgeteway.ui.components.NrgCard
+import dev.valid7996.narcicgeteway.ui.components.NrgChevronEnd
+import dev.valid7996.narcicgeteway.ui.components.NrgChip
+import dev.valid7996.narcicgeteway.ui.components.NrgIconTileRes
+import dev.valid7996.narcicgeteway.ui.components.NrgInsetDivider
+import dev.valid7996.narcicgeteway.ui.components.NrgSearchField
+import dev.valid7996.narcicgeteway.ui.components.NrgSectionHeader
+import dev.valid7996.narcicgeteway.ui.components.nrgPressScale
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
-import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.NaturalPalette
 import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import dev.valid7996.narcicgeteway.ui.update.ManualUpdateCheckHost
 import org.jetbrains.compose.resources.DrawableResource
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 private enum class SettingsCategory { All, Network, AntiCensorship, Appearance, System }
@@ -81,8 +71,8 @@ private data class SettingsEntry(
 )
 
 /**
- * Natural Light/Dark iOS-inset Settings root with Deep Search, Clipped Category Filter Pills,
- * live status badges, and direct access to every real configuration module.
+ * Settings root (4.4.0): deep search, clipped category pills, and grouped inset cards with live
+ * value badges. Every configuration module stays reachable — no shortcut strip, no masonry.
  */
 @Composable
 fun NaturalSettingsRoot(
@@ -470,88 +460,49 @@ fun NaturalSettingsRoot(
             ) {
                 Spacer(Modifier.height(10.dp))
 
-                // Clean Native Header (no top shortcut card strip)
+                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = stringResource(Res.string.nav_settings),
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = palette.accentSoft,
-                    ) {
+                    Column {
                         Text(
-                            text = "${allEntries.size}",
-                            fontSize = 12.sp,
+                            text = stringResource(Res.string.nav_settings),
+                            fontSize = 28.sp,
                             fontWeight = FontWeight.Bold,
-                            color = palette.onAccentSoft,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                // Deep Search Field
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    singleLine = true,
-                    placeholder = {
-                        Text(
-                            text = "${stringResource(Res.string.action_search)} ${stringResource(Res.string.nav_settings)}…",
-                            color = palette.textTertiary,
+                            color = palette.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_search),
-                            contentDescription = null,
-                            tint = palette.textSecondary,
-                            modifier = Modifier.size(18.dp),
+                        Text(
+                            text = "v${AppInfo.versionName}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.textTertiary,
+                            maxLines = 1,
                         )
-                    },
-                    trailingIcon = if (searchQuery.isNotEmpty()) {
-                        {
-                            IconButton(
-                                onClick = { searchQuery = "" },
-                                modifier = Modifier.size(28.dp),
-                            ) {
-                                Icon(
-                                    painter = painterResource(Res.drawable.ic_close),
-                                    contentDescription = null,
-                                    tint = palette.textSecondary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    } else null,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = palette.cardSurface,
-                        unfocusedContainerColor = palette.cardSurface,
-                        focusedBorderColor = palette.accent,
-                        unfocusedBorderColor = palette.hairline,
-                        focusedTextColor = palette.textPrimary,
-                        unfocusedTextColor = palette.textPrimary,
-                        cursorColor = palette.accent,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
+                    }
+                    NrgBadge(
+                        text = "${allEntries.size}",
+                        color = palette.onAccentSoft,
+                        soft = palette.accentSoft,
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                // Deep search
+                NrgSearchField(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = "${stringResource(Res.string.action_search)} ${stringResource(Res.string.nav_settings)}…",
+                    palette = palette,
                 )
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
 
-                // Category Filter Pills
+                // Category pills
                 if (q.isEmpty()) {
                     Row(
                         modifier = Modifier
@@ -567,17 +518,18 @@ fun NaturalSettingsRoot(
                             SettingsCategory.System to stringResource(Res.string.settings_cat_system),
                         )
                         tabs.forEach { (cat, label) ->
-                            CategoryFilterChip(
-                                label = label,
+                            val count = if (cat == SettingsCategory.All) allEntries.size else allEntries.count { it.category == cat }
+                            NrgChip(
+                                label = "$label · $count",
                                 selected = selectedCategory == cat,
-                                palette = palette,
                                 onClick = { selectedCategory = cat },
+                                palette = palette,
                             )
                         }
                     }
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(10.dp))
                 } else {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(2.dp))
                 }
 
                 if (groupedCategories.isEmpty()) {
@@ -594,7 +546,7 @@ fun NaturalSettingsRoot(
                         )
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         groupedCategories.forEach { (cat, rows) ->
                             val headerLabel = when (cat) {
                                 SettingsCategory.Appearance -> stringResource(Res.string.settings_cat_appearance)
@@ -603,38 +555,16 @@ fun NaturalSettingsRoot(
                                 SettingsCategory.System -> stringResource(Res.string.settings_cat_system)
                                 SettingsCategory.All -> null
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (headerLabel != null) {
-                                    Text(
-                                        text = headerLabel,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = palette.textSecondary,
-                                        modifier = Modifier.padding(horizontal = 6.dp),
-                                    )
-                                }
-                                val groupShape = RoundedCornerShape(18.dp)
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .border(1.dp, palette.hairline, groupShape),
-                                    shape = groupShape,
-                                    color = palette.cardSurface,
-                                ) {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
-                                        rows.forEachIndexed { idx, item ->
-                                            SettingsInsetRow(entry = item, palette = palette)
-                                            if (idx < rows.lastIndex) {
-                                                HorizontalDivider(
-                                                    thickness = 0.5.dp,
-                                                    color = palette.hairline,
-                                                    modifier = Modifier.padding(start = 58.dp),
-                                                )
-                                            }
-                                        }
-                                    }
+                            if (headerLabel != null) {
+                                NrgSectionHeader(title = headerLabel, palette = palette)
+                            }
+                            NrgCard(palette = palette) {
+                                rows.forEachIndexed { idx, item ->
+                                    SettingsInsetRow(entry = item, palette = palette)
+                                    if (idx < rows.lastIndex) NrgInsetDivider(insetStart = 66.dp, insetEnd = 16.dp, palette = palette)
                                 }
                             }
+                            Spacer(Modifier.height(6.dp))
                         }
                     }
                 }
@@ -659,78 +589,23 @@ fun NaturalSettingsRoot(
 }
 
 @Composable
-private fun CategoryFilterChip(
-    label: String,
-    selected: Boolean,
-    palette: NaturalPalette,
-    onClick: () -> Unit,
-) {
-    val motion = LocalMotionPolicy.current
-    val bg by animateColorAsState(
-        targetValue = if (selected) palette.accent else palette.cardSurface,
-        animationSpec = motion.easeSpec(160, 120),
-        label = "cat-bg",
-    )
-    Surface(
-        shape = CircleShape,
-        color = bg,
-        modifier = Modifier
-            .clip(CircleShape)
-            .border(1.dp, if (selected) palette.accent else palette.hairline, CircleShape)
-            .clickable(onClick = onClick),
-    ) {
-        Text(
-            text = label,
-            fontSize = 12.5.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) Color.White else palette.textSecondary,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-        )
-    }
-}
-
-@Composable
 private fun SettingsInsetRow(
     entry: SettingsEntry,
     palette: NaturalPalette,
 ) {
-    val motion = LocalMotionPolicy.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && !motion.isOff) 0.985f else 1f,
-        animationSpec = motion.easeSpec(motion.pressDurationMs, 95),
-        label = "row-press",
-    )
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .nrgPressScale(interaction, pressedScale = 0.985f)
             .clickable(interactionSource = interaction, indication = null, onClick = entry.onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(entry.accent.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = painterResource(entry.icon),
-                contentDescription = null,
-                tint = entry.accent,
-                modifier = Modifier.size(18.dp),
-            )
-        }
+        NrgIconTileRes(icon = entry.icon, tint = entry.accent, size = 36.dp, palette = palette)
 
         Column(
             modifier = Modifier.weight(1f),
@@ -756,28 +631,13 @@ private fun SettingsInsetRow(
         }
 
         if (!entry.badge.isNullOrBlank()) {
-            Surface(
-                shape = CircleShape,
-                color = palette.cardSecondary,
-            ) {
-                Text(
-                    text = entry.badge,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = palette.textSecondary,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                )
-            }
+            NrgBadge(
+                text = entry.badge,
+                color = palette.textSecondary,
+                soft = palette.chipBg,
+            )
         }
 
-        Icon(
-            painter = painterResource(Res.drawable.ic_chevron_right),
-            contentDescription = null,
-            tint = palette.textTertiary,
-            modifier = Modifier
-                .size(16.dp)
-                .graphicsLayer { scaleX = if (isRtl) -1f else 1f },
-        )
+        NrgChevronEnd(tint = palette.textTertiary)
     }
 }

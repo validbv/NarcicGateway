@@ -52,8 +52,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -73,18 +71,30 @@ import dev.valid7996.narcicgeteway.shared.resources.ic_settings
 import dev.valid7996.narcicgeteway.shared.resources.ic_tune
 import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.MotionPolicy
+import dev.valid7996.narcicgeteway.ui.theme.NrgCardShape
+import dev.valid7996.narcicgeteway.ui.theme.NrgTileShape
 import dev.valid7996.narcicgeteway.ui.theme.NaturalPalette
 import org.jetbrains.compose.resources.painterResource
 
-private val BLACKDEY_CARD_RADIUS = 14.dp
-
+/**
+ * Engines building blocks (4.4.0). Every public signature from the previous version is kept so the
+ * per-engine panels (Argo, SoftEther, Proton, Outline, TelegramProxy, TgProxyBuilder) keep compiling;
+ * only the rendering moved onto the shared shape/color scale (20dp cards, 12dp tiles, hairlines).
+ */
 internal fun NaturalPalette.onAccentColor(): Color =
     if (accent.luminance() > 0.45f) Color(0xFF0E2A20) else Color.White
+
+/** Ink that stays readable on [tint] regardless of theme. */
+internal fun onTint(tint: Color): Color = if (tint.luminance() > 0.45f) Color(0xFF0E2A20) else Color.White
+
+/** Soft container for [tint]: slightly stronger in dark mode so it reads on dark cards. */
+internal fun softTint(tint: Color, palette: NaturalPalette, strength: Float = 0.14f): Color =
+    tint.copy(alpha = if (palette.isDark) (strength + 0.04f) else strength)
 
 @Composable
 internal fun Modifier.blackdeyCard(
     palette: NaturalPalette,
-    shape: Shape = RoundedCornerShape(BLACKDEY_CARD_RADIUS),
+    shape: Shape = NrgCardShape,
     highlight: Boolean = false,
 ): Modifier {
     val motion = LocalMotionPolicy.current
@@ -99,7 +109,7 @@ internal fun Modifier.blackdeyCard(
         .then(
             when {
                 highlight -> Modifier.border(1.dp, palette.accent.copy(alpha = 0.45f), shape)
-                !palette.isDark -> Modifier.border(1.dp, palette.hairline.copy(alpha = 0.7f), shape)
+                !palette.isDark -> Modifier.border(1.dp, palette.hairline, shape)
                 else -> Modifier
             },
         )
@@ -170,8 +180,8 @@ internal fun EngineScreenTitle(
 ) {
     Text(
         text = title,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
         fontWeight = FontWeight.Bold,
         color = palette.textPrimary,
         modifier = Modifier
@@ -187,13 +197,13 @@ internal fun EngineSectionTitle(
 ) {
     Text(
         text = title,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-        fontWeight = FontWeight.Bold,
-        color = palette.textPrimary,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = palette.textSecondary,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 18.dp, bottom = 10.dp, start = 4.dp, end = 4.dp)
+            .padding(top = 18.dp, bottom = 8.dp, start = 6.dp, end = 6.dp)
             .semantics { heading() },
     )
 }
@@ -203,8 +213,8 @@ internal fun EngineDividerLine(palette: NaturalPalette) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(1.dp)
-            .background(palette.hairline),
+            .height(0.5.dp)
+            .background(palette.divider),
     )
 }
 
@@ -213,12 +223,13 @@ internal fun EngineRowDivider(
     palette: NaturalPalette,
     inset: Dp = 56.dp,
 ) {
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(start = inset)
-            .height(1.dp)
-            .background(palette.hairline),
+            .then(if (isRtl) Modifier.padding(end = inset) else Modifier.padding(start = inset))
+            .height(0.5.dp)
+            .background(palette.divider),
     )
 }
 
@@ -229,13 +240,13 @@ internal fun EngineTag(
 ) {
     Box(
         Modifier
-            .clip(RoundedCornerShape(7.dp))
+            .clip(CircleShape)
             .background(color.copy(alpha = 0.14f))
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+            .padding(horizontal = 8.dp, vertical = 3.dp),
     ) {
         Text(
             text = text,
-            fontSize = 11.sp,
+            fontSize = 10.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = color,
             maxLines = 1,
@@ -290,19 +301,19 @@ internal fun EngineIconBox(
     motion: MotionPolicy,
 ) {
     val bg by animateColorAsState(
-        targetValue = if (filled) tint else tint.copy(alpha = 0.14f),
+        targetValue = if (filled) tint else softTint(tint, palette),
         animationSpec = motion.easeSpec(),
         label = "iconBoxBg",
     )
     val fg by animateColorAsState(
-        targetValue = if (filled) palette.onAccentColor() else tint,
+        targetValue = if (filled) onTint(tint) else tint,
         animationSpec = motion.easeSpec(),
         label = "iconBoxFg",
     )
     Box(
         Modifier
             .size(size)
-            .clip(RoundedCornerShape(BLACKDEY_CARD_RADIUS))
+            .clip(NrgTileShape)
             .background(bg),
         contentAlignment = Alignment.Center,
     ) {
@@ -326,14 +337,14 @@ internal fun BlackdeyAutoCard(
     onPick: () -> Unit,
     onSettings: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(BLACKDEY_CARD_RADIUS)
+    val shape = NrgCardShape
     val bg by animateColorAsState(
-        targetValue = if (selected) lerp(palette.cardSurface, palette.accent, 0.08f) else palette.cardSurface,
+        targetValue = if (selected) lerp(palette.cardSurface, palette.accent, if (palette.isDark) 0.16f else 0.08f) else palette.cardSurface,
         animationSpec = motion.easeSpec(),
         label = "autoCardBg",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (selected) palette.accent.copy(alpha = 0.45f) else Color.Transparent,
+        targetValue = if (selected) palette.accent.copy(alpha = 0.45f) else if (palette.isDark) Color.Transparent else palette.hairline,
         animationSpec = motion.easeSpec(),
         label = "autoCardBorder",
     )
@@ -343,27 +354,21 @@ internal fun BlackdeyAutoCard(
             .fillMaxWidth()
             .clip(shape)
             .background(bg)
-            .then(
-                when {
-                    selected -> Modifier.border(1.dp, borderColor, shape)
-                    !palette.isDark -> Modifier.border(1.dp, palette.hairline.copy(alpha = 0.7f), shape)
-                    else -> Modifier
-                },
-            ),
+            .border(1.dp, borderColor, shape),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .tactilePressClick(motion = motion, role = Role.RadioButton, onClick = onPick)
                 .semantics { this.selected = selected }
-                .padding(start = 14.dp, end = 6.dp, top = 14.dp, bottom = 10.dp),
+                .padding(start = 16.dp, end = 6.dp, top = 16.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             EngineRadio(selected = selected, palette = palette, motion = motion)
             Spacer(Modifier.width(12.dp))
             EngineIconBox(
                 icon = EngineIcons.AutoAwesome,
-                size = 40.dp,
+                size = 42.dp,
                 tint = palette.accent,
                 filled = selected,
                 palette = palette,
@@ -459,26 +464,49 @@ internal fun BlackdeyAutoCard(
                     color = palette.accent,
                     maxLines = 1,
                 )
-                Text(
-                    text = chain.ifEmpty {
-                        dev.valid7996.narcicgeteway.domain.i18n.tr(
+                // Chain preview rendered as small "name ›" steps instead of one long LTR string.
+                val steps = chain.split("→").map { it.trim() }.filter { it.isNotEmpty() }
+                if (steps.isEmpty()) {
+                    Text(
+                        text = dev.valid7996.narcicgeteway.domain.i18n.tr(
                             en = "No engines enabled in Auto",
                             fa = "هیچ موتوری در Auto نیست",
                             ar = "لا يوجد محرك مفعل في التلقائي",
                             es = "No hay motores activos en Auto",
                             ru = "В Авто нет активных движков",
                             zh = "自动模式下未启用引擎",
-                        )
-                    },
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    color = palette.textSecondary,
-                    style = TextStyle(textDirection = TextDirection.Ltr),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    // Clear engine names inside the Auto chain from click-semantics lookup so row searches match manual engine rows cleanly.
-                    modifier = Modifier.clearAndSetSemantics { },
-                )
+                        ),
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = palette.textSecondary,
+                        maxLines = 2,
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        steps.forEachIndexed { index, step ->
+                            if (index > 0) {
+                                Text(
+                                    text = "›",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textTertiary,
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                )
+                            }
+                            Text(
+                                text = step,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.textSecondary,
+                                style = TextStyle(textDirection = TextDirection.Ltr),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
             ChevronEndIcon(tint = palette.textTertiary)
         }
@@ -496,16 +524,14 @@ internal fun BlackdeyChoiceRow(
     rtl: Boolean,
     onSettings: () -> Unit,
     onClick: () -> Unit,
+    accent: Color? = null,
+    ready: Boolean? = null,
 ) {
+    val tint = accent ?: palette.accent
     val rowBg by animateColorAsState(
-        targetValue = if (selected) lerp(palette.cardSurface, palette.accent, 0.06f) else Color.Transparent,
+        targetValue = if (selected) lerp(palette.cardSurface, palette.accent, if (palette.isDark) 0.12f else 0.06f) else Color.Transparent,
         animationSpec = motion.easeSpec(),
         label = "choiceRowBg",
-    )
-    val iconTint by animateColorAsState(
-        targetValue = if (selected) palette.accent else palette.textSecondary,
-        animationSpec = motion.easeSpec(),
-        label = "choiceIconTint",
     )
     Row(
         modifier = Modifier
@@ -513,29 +539,32 @@ internal fun BlackdeyChoiceRow(
             .background(rowBg)
             .tactilePressClick(motion = motion, role = Role.RadioButton, onClick = onClick)
             .semantics { this.selected = selected }
-            .padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         EngineRadio(selected = selected, palette = palette, motion = motion)
         Spacer(Modifier.width(12.dp))
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size(22.dp),
+        EngineIconBox(
+            icon = icon,
+            size = 40.dp,
+            tint = tint,
+            filled = selected,
+            palette = palette,
+            motion = motion,
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = choice.localizedTitle(),
-                    fontSize = 15.5.sp,
+                    fontSize = 15.sp,
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = palette.textPrimary,
                     style = TextStyle(textDirection = TextDirection.Ltr),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 if (running) {
                     Spacer(Modifier.width(8.dp))
@@ -549,6 +578,19 @@ internal fun BlackdeyChoiceRow(
                             zh = "已连接",
                         ),
                         color = palette.connectBeamGreen,
+                    )
+                } else if (ready == false) {
+                    Spacer(Modifier.width(8.dp))
+                    EngineTag(
+                        text = dev.valid7996.narcicgeteway.domain.i18n.tr(
+                            en = "Setup needed",
+                            fa = "نیاز به راه‌اندازی",
+                            ar = "يحتاج إعدادًا",
+                            es = "Requiere ajuste",
+                            ru = "Нужна настройка",
+                            zh = "需设置",
+                        ),
+                        color = palette.warning,
                     )
                 }
             }
@@ -599,19 +641,20 @@ internal fun BlackdeyToolRow(
     motion: MotionPolicy,
     busy: Boolean = false,
     onClick: () -> Unit,
+    tint: Color? = null,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .tactilePressClick(motion = motion, role = Role.Button, enabled = !busy, onClick = onClick)
             .defaultMinSize(minHeight = 60.dp)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         EngineIconBox(
             icon = icon,
             size = 38.dp,
-            tint = palette.accent,
+            tint = tint ?: palette.accent,
             filled = false,
             palette = palette,
             motion = motion,
@@ -620,7 +663,7 @@ internal fun BlackdeyToolRow(
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 15.sp,
+                fontSize = 14.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = palette.textPrimary,
                 maxLines = 2,
@@ -628,7 +671,8 @@ internal fun BlackdeyToolRow(
             )
             Text(
                 text = subtitle,
-                fontSize = 12.5.sp,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
                 color = palette.textSecondary,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
@@ -658,8 +702,8 @@ internal fun BlackdeyGroupCard(
         if (title != null) {
             Text(
                 text = title,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = palette.textSecondary,
                 modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 8.dp, top = 6.dp),
             )
@@ -674,9 +718,10 @@ internal fun BlackdeyGroupCard(
             Text(
                 text = footer,
                 fontSize = 12.sp,
+                lineHeight = 16.sp,
                 color = palette.textTertiary,
                 maxLines = 4,
-                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp),
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp),
             )
         }
     }
@@ -691,17 +736,19 @@ internal fun BlackdeySubPageHeader(
     rtl: Boolean,
     ltrTitle: Boolean = false,
     onBack: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 6.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(42.dp)
                 .clip(CircleShape)
+                .background(palette.chipBg)
                 .tactilePressClick(motion = motion, pressedScale = 0.90f, role = Role.Button, onClick = onBack),
             contentAlignment = Alignment.Center,
         ) {
@@ -714,7 +761,7 @@ internal fun BlackdeySubPageHeader(
                     .graphicsLayer { scaleX = if (rtl) -1f else 1f },
             )
         }
-        Spacer(Modifier.width(2.dp))
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -736,6 +783,10 @@ internal fun BlackdeySubPageHeader(
                 )
             }
         }
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            trailing()
+        }
     }
 }
 
@@ -751,11 +802,11 @@ internal fun BlackdeySwitch(
         onCheckedChange = onCheckedChange,
         enabled = enabled,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = Color.White,
+            checkedThumbColor = onTint(palette.accent),
             checkedTrackColor = palette.accent,
             checkedBorderColor = palette.accent,
             uncheckedThumbColor = palette.textSecondary,
-            uncheckedTrackColor = palette.cardSecondary,
+            uncheckedTrackColor = palette.chipBg,
             uncheckedBorderColor = palette.hairline,
         ),
     )
@@ -807,14 +858,14 @@ internal fun BlackdeyToastBanner(
     ) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(BLACKDEY_CARD_RADIUS))
-                .background(palette.textPrimary)
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (palette.isDark) Color(0xFFE2E8F0) else Color(0xFF111827))
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
             Text(
                 text = message.orEmpty(),
                 fontSize = 13.sp,
-                color = palette.bgCanvas,
+                color = if (palette.isDark) Color(0xFF0B0C0E) else Color(0xFFF8FAFC),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )

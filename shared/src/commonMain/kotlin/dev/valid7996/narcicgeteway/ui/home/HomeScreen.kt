@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -109,8 +108,12 @@ import dev.valid7996.narcicgeteway.shared.resources.ic_chevron_right
 import dev.valid7996.narcicgeteway.shared.resources.ic_description
 import dev.valid7996.narcicgeteway.shared.resources.ic_lock
 import dev.valid7996.narcicgeteway.shared.resources.ic_power
+import dev.valid7996.narcicgeteway.shared.resources.ic_sync
 import dev.valid7996.narcicgeteway.shared.resources.nav_logs
 import dev.valid7996.narcicgeteway.ui.components.FlagBadge
+import dev.valid7996.narcicgeteway.ui.components.NrgBadge
+import dev.valid7996.narcicgeteway.ui.components.NrgInsetDivider
+import dev.valid7996.narcicgeteway.ui.components.nrgPressScale
 import dev.valid7996.narcicgeteway.ui.connection.ConnectionUiState
 import dev.valid7996.narcicgeteway.ui.connection.ConnectionViewModel
 import dev.valid7996.narcicgeteway.ui.format.formatBytes
@@ -124,6 +127,7 @@ import dev.valid7996.narcicgeteway.ui.settings.LogSheet
 import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.MotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.NaturalPalette
+import dev.valid7996.narcicgeteway.ui.theme.pingSoftTint
 import dev.valid7996.narcicgeteway.ui.theme.pingTint
 import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import kotlinx.coroutines.launch
@@ -137,13 +141,13 @@ import kotlin.math.sin
 import kotlin.math.tanh
 
 /**
- * Primary Narcic Gateway connection workspace matching the approved Light & Dark mockups:
- * - Clean tinted top header with `"نارسیس"`, minimal settings gear icon, and 1dp divider below
- * - Full-bleed edge-to-edge twin anime window artwork (or custom gallery photo with scrim)
- * - Unclipped full-width glowing `+` lines rendered behind the lowered circular connect orb
- *   (continuous top-to-orb vertical line + edge-to-edge horizontal line on hero bottom edge)
- * - Clean borderless status dot + inline label + monospace `00:00:00` session timer
- * - Active server selector card (`تغییر ‹`), unified 2-row Ping & Download/Upload card, and bottom IP card (`کپی`)
+ * Primary Narcic Gateway connection workspace (4.4.0).
+ *
+ * Keeps every behaviour of the previous version — tinted header with logs, full-bleed twin anime
+ * window artwork (or a custom gallery photo with scrim), the circular Connect orb straddling the
+ * hero seam with the glowing `+` beams behind it, status + session timer, the active-server card,
+ * the Ping / Download / Upload card, the exit-IP card, and the logs sheet — and restyles them on
+ * the shared 20dp cards, 12dp icon tiles, monospace `ltrIsolate` metrics and hairline dividers.
  */
 @Composable
 fun HomeScreen(
@@ -205,9 +209,9 @@ fun HomeScreen(
     ) {
         val density = androidx.compose.ui.platform.LocalDensity.current
         val compactScreen = maxWidth < 360.dp || maxHeight < 660.dp
-        val heroArtHeight = if (compactScreen) 186.dp else 212.dp
-        val orbOuterSize = if (compactScreen) 104.dp else 114.dp
-        val orbInnerSize = if (compactScreen) 84.dp else 92.dp
+        val heroArtHeight = if (compactScreen) 186.dp else 214.dp
+        val orbOuterSize = if (compactScreen) 108.dp else 118.dp
+        val orbInnerSize = if (compactScreen) 86.dp else 96.dp
         val heroWidthPx = with(density) { maxWidth.roundToPx().coerceAtLeast(1) }
         val heroHeightPx = with(density) { heroArtHeight.roundToPx().coerceAtLeast(1) }
         val viewportContentMinHeight = (maxHeight - contentPadding.calculateBottomPadding()).coerceAtLeast(0.dp)
@@ -258,7 +262,7 @@ fun HomeScreen(
                         onOpenLogs = { showLogs = true },
                     )
 
-                    HorizontalDivider(thickness = 1.dp, color = palette.hairline)
+                    HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
 
                     HeroConnectionStage(
                         palette = palette,
@@ -272,9 +276,10 @@ fun HomeScreen(
                         orbOuterSize = orbOuterSize,
                         orbInnerSize = orbInnerSize,
                         onToggleConnection = onToggleConnection,
+                        countryCode = activeCountryCode,
                     )
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(12.dp))
 
                     ConnectionStatusBanner(
                         ui = ui,
@@ -287,7 +292,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 520.dp)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     ActiveServerCard(
@@ -347,6 +352,7 @@ fun HomeScreen(
     }
 }
 
+/** Tinted header: app name, live status chip, and the logs shortcut. */
 @Composable
 private fun HomeTopHeader(
     state: ConnectionState,
@@ -356,12 +362,6 @@ private fun HomeTopHeader(
 ) {
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && !motion.isOff) 0.92f else 1f,
-        animationSpec = motion.easeSpec(motion.pressDurationMs, 95),
-        label = "logs-btn-scale",
-    )
 
     val idleHeaderColor = if (palette.isDark) Color(0xFF131519) else Color(0xFFECECEF)
     val connectingHeaderColor = if (palette.isDark) Color(0xFF111A20) else Color(0xFFEAEFF0)
@@ -374,6 +374,18 @@ private fun HomeTopHeader(
         animationSpec = motion.easeSpec(220, 140),
         label = "home-header-tint",
     )
+    val chipText = when (state) {
+        ConnectionState.Connected -> stringResource(Res.string.home_status_connected)
+        ConnectionState.Connecting, ConnectionState.Reconnecting -> stringResource(Res.string.home_status_connecting)
+        ConnectionState.Disconnecting -> stringResource(Res.string.home_status_stopping)
+        ConnectionState.Error -> stringResource(Res.string.home_status_ready)
+        ConnectionState.Idle -> stringResource(Res.string.home_status_ready)
+    }
+    val chipColor = when (state) {
+        ConnectionState.Connected -> palette.onAccentSoft to palette.accentSoft
+        ConnectionState.Connecting, ConnectionState.Reconnecting -> palette.warning to palette.warningSoft
+        else -> palette.textSecondary to palette.chipBg
+    }
 
     Box(
         modifier = Modifier
@@ -392,7 +404,7 @@ private fun HomeTopHeader(
         ) {
             Text(
                 text = stringResource(Res.string.app_name),
-                fontSize = 19.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = palette.textPrimary,
                 maxLines = 1,
@@ -400,18 +412,19 @@ private fun HomeTopHeader(
                 modifier = Modifier.weight(1f, fill = false),
             )
 
+            Spacer(Modifier.width(10.dp))
+
+            NrgBadge(text = chipText, color = chipColor.first, soft = chipColor.second)
+
+            Spacer(Modifier.width(10.dp))
+
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
+                    .size(36.dp)
+                    .nrgPressScale(interaction, pressedScale = 0.92f)
                     .clip(CircleShape)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                    ) {
+                    .background(palette.cardSurface.copy(alpha = if (palette.isDark) 0.6f else 0.7f))
+                    .clickable(interactionSource = interaction, indication = null) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onOpenLogs()
                     },
@@ -421,7 +434,7 @@ private fun HomeTopHeader(
                     painter = painterResource(Res.drawable.ic_description),
                     contentDescription = stringResource(Res.string.nav_logs),
                     tint = palette.textSecondary,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(19.dp),
                 )
             }
         }
@@ -441,6 +454,7 @@ private fun HeroConnectionStage(
     orbOuterSize: Dp,
     orbInnerSize: Dp,
     onToggleConnection: () -> Unit,
+    countryCode: String? = null,
 ) {
     val stageHeight = heroArtHeight + (orbOuterSize / 2f)
 
@@ -480,7 +494,22 @@ private fun HeroConnectionStage(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            // Soft fade into the canvas so the artwork meets the orb seam without a hard edge.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(heroArtHeight * 0.35f)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to palette.bgCanvas.copy(alpha = 0f),
+                            1f to palette.bgCanvas.copy(alpha = 0.85f),
+                        ),
+                    ),
+            )
         }
+
+        DesignHeroElement(palette = palette, countryCode = countryCode, modifier = Modifier.fillMaxSize())
 
         // Unclipped full-width layer behind the button: vertical line (0dp top -> orb) & horizontal line (0dp..width on bottom edge)
         ConnectionPlusBeamsOverlay(
@@ -779,17 +808,6 @@ private fun ConnectButtonOrb(
 ) {
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed && !motion.isOff) 0.94f else 1f,
-        animationSpec = motion.uiSpec(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium,
-            mediumMs = 95,
-        ),
-        label = "connect-orb-press",
-    )
 
     val isConnected = state == ConnectionState.Connected
     val isBusy = state.isTransitioning
@@ -831,12 +849,9 @@ private fun ConnectButtonOrb(
     Box(
         modifier = modifier
             .size(outerSize)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
+            .nrgPressScale(interaction, pressedScale = 0.94f)
             .shadow(
-                elevation = if (palette.isDark) 14.dp else 10.dp,
+                elevation = if (isConnected) 16.dp else if (palette.isDark) 14.dp else 10.dp,
                 shape = CircleShape,
                 ambientColor = if (isConnected) palette.accent else Color.Black,
                 spotColor = if (isConnected) palette.accent else Color.Black,
@@ -845,19 +860,21 @@ private fun ConnectButtonOrb(
             .background(outerHostColor),
         contentAlignment = Alignment.Center,
     ) {
-        // Outer progress/status ring matching mockup's crisp emerald ring inside host disc
+        // Outer progress/status ring: track only while busy, otherwise a crisp status ring
         Canvas(modifier = Modifier.size(outerSize - 8.dp)) {
             val stroke = 3.5.dp.toPx()
             val inset = stroke / 2f
-            drawArc(
-                color = palette.cardSecondary,
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = Size(size.width - stroke, size.height - stroke),
-                style = Stroke(width = stroke),
-            )
+            if (isBusy) {
+                drawArc(
+                    color = palette.cardSecondary,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - stroke, size.height - stroke),
+                    style = Stroke(width = stroke),
+                )
+            }
             drawArc(
                 color = ringColor,
                 startAngle = spinAngle,
@@ -879,6 +896,7 @@ private fun ConnectButtonOrb(
                 .clickable(
                     interactionSource = interaction,
                     indication = null,
+                    role = androidx.compose.ui.semantics.Role.Button,
                 ) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onClick()
@@ -887,9 +905,9 @@ private fun ConnectButtonOrb(
         ) {
             Icon(
                 painter = painterResource(Res.drawable.ic_power),
-                contentDescription = null,
+                contentDescription = stringResource(Res.string.home_status_connected),
                 tint = when {
-                    isConnected -> Color.White
+                    isConnected -> palette.onAccent
                     state == ConnectionState.Error -> palette.danger
                     else -> palette.accent
                 },
@@ -927,7 +945,7 @@ private fun ConnectionStatusBanner(
     Column(
         modifier = Modifier.padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -935,16 +953,16 @@ private fun ConnectionStatusBanner(
         ) {
             Box(
                 modifier = Modifier
-                    .size(8.dp)
+                    .size(9.dp)
                     .clip(CircleShape)
                     .background(dotColor),
             )
             Text(
                 text = label,
-                fontSize = 16.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (ui.state == ConnectionState.Error) palette.danger else palette.textPrimary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -961,6 +979,34 @@ private fun ConnectionStatusBanner(
 }
 
 @Composable
+private fun HomeCardFrame(
+    palette: NaturalPalette,
+    motion: MotionPolicy,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .nrgPressScale(interaction, pressedScale = 0.985f, enabled = onClick != null)
+            .then(if (palette.isDark) Modifier else Modifier.border(1.dp, palette.hairline, RoundedCornerShape(20.dp)))
+            .clip(RoundedCornerShape(20.dp))
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
+        shape = RoundedCornerShape(20.dp),
+        color = palette.cardSurface,
+    ) {
+        content()
+    }
+}
+
+@Composable
 private fun ActiveServerCard(
     configName: String?,
     configDetail: String?,
@@ -972,28 +1018,8 @@ private fun ActiveServerCard(
     onClick: () -> Unit,
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed && !motion.isOff) 0.985f else 1f,
-        animationSpec = motion.easeSpec(motion.pressDurationMs, 95),
-        label = "server-card-scale",
-    )
 
-    val shape = RoundedCornerShape(18.dp)
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .border(1.dp, palette.hairline, shape)
-            .clip(shape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-        shape = shape,
-        color = palette.cardSurface,
-    ) {
+    HomeCardFrame(palette = palette, motion = motion, onClick = onClick) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1002,25 +1028,20 @@ private fun ActiveServerCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!countryCode.isNullOrBlank()) {
-                FlagBadge(
-                    countryCode = countryCode,
-                    size = 26.dp,
-                    modifier = Modifier.border(1.dp, palette.hairline, RoundedCornerShape(6.dp)),
-                )
+                FlagBadge(countryCode = countryCode, size = 26.dp, bordered = true)
             } else {
                 Box(
                     modifier = Modifier
-                        .size(width = 36.dp, height = 26.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(palette.accentSoft)
-                        .border(1.dp, palette.hairline, RoundedCornerShape(6.dp)),
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.accentSoft),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         painter = painterResource(Res.drawable.ic_bolt),
                         contentDescription = null,
                         tint = palette.accent,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -1031,7 +1052,7 @@ private fun ActiveServerCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         text = configName?.takeIf { it.isNotBlank() }?.let(::cleanProfileName)
@@ -1048,29 +1069,31 @@ private fun ActiveServerCard(
                             painter = painterResource(Res.drawable.ic_lock),
                             contentDescription = null,
                             tint = palette.warning,
-                            modifier = Modifier.size(13.dp),
+                            modifier = Modifier.size(14.dp),
                         )
                     }
                 }
                 val subtitle = lockedNote?.takeIf { it.isNotBlank() } ?: configDetail?.takeIf { it.isNotBlank() }
-                if (subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        fontSize = 12.sp,
-                        color = palette.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    text = subtitle ?: stringResource(Res.string.home_change_server),
+                    fontSize = 12.sp,
+                    color = if (subtitle != null) palette.textSecondary else palette.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
             Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.accentSoft)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = stringResource(Res.string.home_change_server),
-                    fontSize = 12.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.onAccentSoft,
                     maxLines = 1,
@@ -1098,25 +1121,12 @@ private fun TelemetryMetricsCard(
     motion: MotionPolicy,
     onRefreshPing: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(18.dp)
     val dlRate = formatRate(ui.downloadBps)
     val ulRate = formatRate(ui.uploadBps)
 
     val testInteraction = remember { MutableInteractionSource() }
-    val testPressed by testInteraction.collectIsPressedAsState()
-    val testScale by animateFloatAsState(
-        targetValue = if (testPressed && !motion.isOff) 0.94f else 1f,
-        animationSpec = motion.easeSpec(motion.pressDurationMs, 95),
-        label = "ping-test-scale",
-    )
 
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, palette.hairline, shape),
-        shape = shape,
-        color = palette.cardSurface,
-    ) {
+    HomeCardFrame(palette = palette, motion = motion) {
         Column(modifier = Modifier.fillMaxWidth()) {
             if (showPing) {
                 Row(
@@ -1139,43 +1149,56 @@ private fun TelemetryMetricsCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = when {
-                                pingLoading -> "…"
-                                pingMs != null && pingMs > 0 -> ltrIsolate("$pingMs ms")
-                                else -> "—"
-                            },
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            color = if (pingMs != null && pingMs > 0) palette.pingTint(pingMs) else palette.textSecondary,
-                            maxLines = 1,
-                        )
+                        // Latency pill tinted by real ping
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(palette.pingSoftTint(if (pingLoading || pingMs == null || pingMs <= 0) null else pingMs))
+                                .border(1.dp, palette.hairline, CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = when {
+                                    pingLoading -> "…"
+                                    pingMs != null && pingMs > 0 -> ltrIsolate("$pingMs ms")
+                                    else -> "—"
+                                },
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                color = if (pingMs != null && pingMs > 0 && !pingLoading) palette.pingTint(pingMs) else palette.textSecondary,
+                                maxLines = 1,
+                            )
+                        }
 
                         Box(
                             modifier = Modifier
-                                .graphicsLayer {
-                                    scaleX = testScale
-                                    scaleY = testScale
-                                }
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(palette.cardSecondary)
-                                .clickable(interactionSource = testInteraction, indication = null, onClick = onRefreshPing)
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                .size(32.dp)
+                                .nrgPressScale(testInteraction, pressedScale = 0.9f)
+                                .clip(CircleShape)
+                                .background(palette.chipBg)
+                                .clickable(interactionSource = testInteraction, indication = null, onClick = onRefreshPing),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = stringResource(Res.string.home_ping_test_btn),
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.textSecondary,
-                                maxLines = 1,
-                            )
+                            if (pingLoading) {
+                                androidx.compose.material3.CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = palette.accent,
+                                )
+                            } else {
+                                Icon(
+                                    painter = painterResource(Res.drawable.ic_bolt),
+                                    contentDescription = stringResource(Res.string.home_ping_test_btn),
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
                 }
 
-                HorizontalDivider(thickness = 1.dp, color = palette.hairline)
+                NrgInsetDivider(insetStart = 14.dp, insetEnd = 14.dp, palette = palette)
             }
 
             Row(
@@ -1184,7 +1207,8 @@ private fun TelemetryMetricsCard(
                     .height(IntrinsicSize.Min),
             ) {
                 TrafficHalfCell(
-                    label = "↓ ${stringResource(Res.string.home_download_label)}",
+                    label = stringResource(Res.string.home_download_label),
+                    arrow = "↓",
                     rate = ltrIsolate("${dlRate.first} ${dlRate.second}"),
                     total = ltrIsolate(formatBytes(ui.totalDownload)),
                     palette = palette,
@@ -1193,13 +1217,14 @@ private fun TelemetryMetricsCard(
 
                 Box(
                     modifier = Modifier
-                        .width(1.dp)
+                        .width(0.5.dp)
                         .fillMaxHeight()
-                        .background(palette.hairline),
+                        .background(palette.divider),
                 )
 
                 TrafficHalfCell(
-                    label = "↑ ${stringResource(Res.string.home_upload_label)}",
+                    label = stringResource(Res.string.home_upload_label),
+                    arrow = "↑",
                     rate = ltrIsolate("${ulRate.first} ${ulRate.second}"),
                     total = ltrIsolate(formatBytes(ui.totalUpload)),
                     palette = palette,
@@ -1213,6 +1238,7 @@ private fun TelemetryMetricsCard(
 @Composable
 private fun TrafficHalfCell(
     label: String,
+    arrow: String,
     rate: String,
     total: String,
     palette: NaturalPalette,
@@ -1222,17 +1248,25 @@ private fun TrafficHalfCell(
         modifier = modifier.padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(
-            text = label,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = palette.textSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = arrow,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = palette.accent,
+            )
+            Text(
+                text = label,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Text(
             text = rate,
-            fontSize = 14.5.sp,
+            fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
             color = palette.textPrimary,
@@ -1262,15 +1296,9 @@ private fun ExitIpLocationCard(
     onCopyIp: (String) -> Unit,
     onRefreshIp: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(18.dp)
     val ipText = netInfo.ipv4?.takeIf { it.isNotBlank() }
     val copyInteraction = remember { MutableInteractionSource() }
-    val copyPressed by copyInteraction.collectIsPressedAsState()
-    val copyScale by animateFloatAsState(
-        targetValue = if (copyPressed && !motion.isOff) 0.94f else 1f,
-        animationSpec = motion.easeSpec(motion.pressDurationMs, 95),
-        label = "copy-ip-scale",
-    )
+    val refreshInteraction = remember { MutableInteractionSource() }
 
     val locationLine = listOfNotNull(
         netInfo.isp?.takeIf { it.isNotBlank() },
@@ -1288,15 +1316,7 @@ private fun ExitIpLocationCard(
         else -> stringResource(Res.string.home_ip_disconnected)
     }
 
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, palette.hairline, shape)
-            .clip(shape)
-            .clickable(onClick = onRefreshIp),
-        shape = shape,
-        color = palette.cardSurface,
-    ) {
+    HomeCardFrame(palette = palette, motion = motion) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1306,23 +1326,18 @@ private fun ExitIpLocationCard(
         ) {
             val badgeCode = netInfo.countryCode ?: fallbackCountryCode
             if (!badgeCode.isNullOrBlank()) {
-                FlagBadge(
-                    countryCode = badgeCode,
-                    size = 26.dp,
-                    modifier = Modifier.border(1.dp, palette.hairline, RoundedCornerShape(6.dp)),
-                )
+                FlagBadge(countryCode = badgeCode, size = 26.dp, bordered = true)
             } else {
                 Box(
                     modifier = Modifier
-                        .size(width = 36.dp, height = 26.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(palette.cardSecondary)
-                        .border(1.dp, palette.hairline, RoundedCornerShape(6.dp)),
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.chipBg),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = "IP",
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = palette.textSecondary,
                     )
@@ -1338,7 +1353,7 @@ private fun ExitIpLocationCard(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = if (ipText != null) FontFamily.Monospace else FontFamily.Default,
-                    color = palette.textPrimary,
+                    color = if (ipText != null) palette.textPrimary else palette.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1352,36 +1367,52 @@ private fun ExitIpLocationCard(
             }
 
             val valueToCopy = ipText ?: fallbackServerName.orEmpty()
-            Surface(
+            Box(
                 modifier = Modifier
-                    .graphicsLayer {
-                        scaleX = copyScale
-                        scaleY = copyScale
-                    }
-                    .border(1.dp, palette.hairline, RoundedCornerShape(10.dp))
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(36.dp)
+                    .nrgPressScale(copyInteraction, pressedScale = 0.9f, enabled = valueToCopy.isNotBlank())
+                    .clip(CircleShape)
+                    .background(if (ipText != null) palette.accentSoft else palette.chipBg)
                     .clickable(
                         interactionSource = copyInteraction,
                         indication = null,
                         enabled = valueToCopy.isNotBlank(),
                     ) {
-                        if (ipText != null) {
-                            onCopyIp(ipText)
-                        } else if (valueToCopy.isNotBlank()) {
-                            onCopyIp(valueToCopy)
-                        }
+                        if (ipText != null) onCopyIp(ipText) else if (valueToCopy.isNotBlank()) onCopyIp(valueToCopy)
                     },
-                shape = RoundedCornerShape(10.dp),
-                color = palette.cardSecondary,
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = stringResource(Res.string.action_copy),
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (ipText != null) palette.textPrimary else palette.textSecondary,
+                    color = if (ipText != null) palette.onAccentSoft else palette.textSecondary,
                     maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
+            }
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .nrgPressScale(refreshInteraction, pressedScale = 0.9f)
+                    .clip(CircleShape)
+                    .background(palette.chipBg)
+                    .clickable(interactionSource = refreshInteraction, indication = null, onClick = onRefreshIp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (netInfo.loading) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = palette.accent,
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_sync),
+                        contentDescription = stringResource(Res.string.home_ip_loading),
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
         }
     }

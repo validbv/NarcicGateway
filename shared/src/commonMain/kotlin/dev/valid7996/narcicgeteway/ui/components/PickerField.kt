@@ -7,7 +7,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -15,13 +17,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
+import dev.valid7996.narcicgeteway.ui.theme.NrgTileShape
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 
 @Composable
 fun <T> PickerField(
@@ -31,7 +29,7 @@ fun <T> PickerField(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val palette = rememberNaturalPalette()
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = options.firstOrNull { it.first == selected }?.second ?: ""
 
@@ -45,8 +43,20 @@ fun <T> PickerField(
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
-            shape = RoundedCornerShape(12.dp),
+            shape = NrgTileShape,
+            singleLine = true,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = palette.cardSurface,
+                unfocusedContainerColor = palette.cardSurface,
+                focusedBorderColor = palette.accent,
+                unfocusedBorderColor = palette.hairline,
+                focusedTextColor = palette.textPrimary,
+                unfocusedTextColor = palette.textPrimary,
+                focusedLabelColor = palette.accent,
+                unfocusedLabelColor = palette.textSecondary,
+                cursorColor = palette.accent,
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
@@ -54,13 +64,19 @@ fun <T> PickerField(
         ExposedDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            shape = RoundedCornerShape(14.dp),
-            containerColor = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF),
-            border = BorderStroke(0.5.dp, if (isDark) Color(0xFF38383A) else Color(0xFFE5E5EA)),
+            shape = NrgTileShape,
+            containerColor = palette.cardElevated,
         ) {
             options.forEach { (value, text) ->
+                val isSelected = value == selected
                 DropdownMenuItem(
-                    text = { Text(text) },
+                    text = {
+                        Text(
+                            text = text,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isSelected) palette.accent else palette.textPrimary,
+                        )
+                    },
                     onClick = {
                         onSelect(value)
                         expanded = false

@@ -556,6 +556,44 @@ private fun UiPage(
     ) {
         SettingsGroup {
             SettingsListRow(
+                title = "سبک طراحی",
+                options = listOf(
+                    dev.valid7996.narcicgeteway.domain.model.DesignStyle.Classic to "کلاسیک اصلی",
+                    dev.valid7996.narcicgeteway.domain.model.DesignStyle.Redesign to "بازطراحی اول",
+                    dev.valid7996.narcicgeteway.domain.model.DesignStyle.Kashi to "کاشی",
+                    dev.valid7996.narcicgeteway.domain.model.DesignStyle.Mohr to "مُهر",
+                    dev.valid7996.narcicgeteway.domain.model.DesignStyle.Shafagh to "شفق",
+                    dev.valid7996.narcicgeteway.domain.model.DesignStyle.Lotus to "نیلوفر",
+                    dev.valid7996.narcicgeteway.domain.model.DesignStyle.Wave to "موج",
+                    dev.valid7996.narcicgeteway.domain.model.DesignStyle.Galaxy to "کهکشان",
+                    dev.valid7996.narcicgeteway.domain.model.DesignStyle.Phoenix to "ققنوس",
+                ),
+                selected = s.designStyle,
+                onSelected = { v -> onUpdate { it.copy(designStyle = v) } },
+            )
+            SettingsDivider(hasIcon = false)
+            SettingsListRow(
+                title = "مدل ناوبری",
+                options = listOf(
+                    dev.valid7996.narcicgeteway.domain.model.NavBarStyle.IosInteractive to "کلاسیک",
+                    dev.valid7996.narcicgeteway.domain.model.NavBarStyle.Island to "جزیره برجسته",
+                    dev.valid7996.narcicgeteway.domain.model.NavBarStyle.Rail to "ریل عمودی",
+                    dev.valid7996.narcicgeteway.domain.model.NavBarStyle.Capsule to "کپسول کشویی",
+                    dev.valid7996.narcicgeteway.domain.model.NavBarStyle.Cradle to "گهواره منحنی",
+                    dev.valid7996.narcicgeteway.domain.model.NavBarStyle.Tabs to "زبانه پرونده",
+                    dev.valid7996.narcicgeteway.domain.model.NavBarStyle.Arc to "قوس شناور",
+                    dev.valid7996.narcicgeteway.domain.model.NavBarStyle.FloatingPill to "قرص شناور",
+                    dev.valid7996.narcicgeteway.domain.model.NavBarStyle.FullBar to "نوار کامل",
+                    dev.valid7996.narcicgeteway.domain.model.NavBarStyle.Underline to "زیرخط",
+                    dev.valid7996.narcicgeteway.domain.model.NavBarStyle.Minimal to "مینیمال",
+                ),
+                selected = s.navBarStyle,
+                onSelected = { v -> onUpdate { it.copy(navBarStyle = v) } },
+            )
+        }
+
+        SettingsGroup {
+            SettingsListRow(
                 title = stringResource(Res.string.title_pref_ui_mode_night),
                 options = listOf(
                     ThemeMode.System to stringResource(Res.string.settings_theme_system),

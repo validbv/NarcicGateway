@@ -73,6 +73,7 @@ class SettingsRepository(context: Context) {
             customConfigCardTextColor = prefs.argb("custom_color_config_card_text"),
             connectButtonStyle = prefs.enum("connect_button_style", d.connectButtonStyle),
             navBarStyle = prefs.enum("nav_bar_style", d.navBarStyle),
+            designStyle = prefs.enum("design_style", d.designStyle),
             themeProfileId = prefs.getString("theme_profile_id", null) ?: "noir",
             cardCornerStyle = prefs.enum("card_corner_style", d.cardCornerStyle),
             listDensity = prefs.enum("list_density", d.listDensity),
@@ -286,6 +287,7 @@ class SettingsRepository(context: Context) {
             putArgb("custom_color_config_card_text", s.customConfigCardTextColor)
             putString("connect_button_style", s.connectButtonStyle.name)
             putString("nav_bar_style", s.navBarStyle.name)
+            putString("design_style", s.designStyle.name)
             putString("theme_profile_id", s.themeProfileId)
             putString("card_corner_style", s.cardCornerStyle.name)
             putString("list_density", s.listDensity.name)

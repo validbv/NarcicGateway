@@ -85,6 +85,8 @@ enum class CardCornerStyle(val serverCardDp: Int, val tileScale: Float) {
     Pill(34, 1.45f),
 }
 
+enum class DesignStyle { Classic, Redesign, Kashi, Mohr, Shafagh, Lotus, Wave, Galaxy, Phoenix }
+
 enum class NavBarStyle {
     IosInteractive,
 
@@ -100,6 +102,12 @@ enum class NavBarStyle {
     Underline,
 
     Minimal,
+    Island,
+    Rail,
+    Capsule,
+    Cradle,
+    Tabs,
+    Arc,
 }
 
 enum class NotifChip {
@@ -312,6 +320,7 @@ data class AppSettings(
     val connectButtonStyle: ConnectButtonStyle = ConnectButtonStyle.Slide,
 
     val navBarStyle: NavBarStyle = NavBarStyle.IosInteractive,
+    val designStyle: DesignStyle = DesignStyle.Classic,
     val settingsTileLayout: SettingsTileLayout = SettingsTileLayout.SingleColumn,
     val alwaysShowDashboard: Boolean = false,
 

@@ -619,6 +619,15 @@ fun ServersScreen(
     }
 
     var serverSearchQuery by rememberSaveable { mutableStateOf("") }
+
+    // ── 4.4.0 organizer: favorites + manual groups (persisted via ConfigOrganizerStore) ──
+    val organizer = rememberConfigOrganizer(repository)
+    var organizerFilterKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val organizerFilter = remember(organizerFilterKey, organizer.state.groups) {
+        OrganizerFilter.fromKey(organizerFilterKey, organizer.state.groups)
+    }
+    var organizerAssignTarget by remember { mutableStateOf<VpnProfile?>(null) }
+    var showOrganizerManage by remember { mutableStateOf(false) }
     val groupFiltered = remember(servers, subscriptions, groupIndex, showAllGroup) {
         when {
             subscriptions.isEmpty() || (showAllGroup && groupIndex == 0) -> servers
@@ -628,16 +637,20 @@ fun ServersScreen(
             } ?: servers
         }
     }
+
+    val organizerFiltered = remember(groupFiltered, organizerFilter, organizer.state) {
+        groupFiltered.applyOrganizerFilter(organizerFilter, organizer)
+    }
     val trimmedQuery = serverSearchQuery.trim()
-    val filtered = remember(groupFiltered, trimmedQuery, platform.isComputer) {
+    val filtered = remember(organizerFiltered, trimmedQuery, platform.isComputer) {
         if (!platform.isComputer && trimmedQuery.isNotEmpty()) {
-            groupFiltered.filter { p ->
+            organizerFiltered.filter { p ->
                 p.name.contains(trimmedQuery, ignoreCase = true) ||
                     p.address.contains(trimmedQuery, ignoreCase = true) ||
                     p.protocol.contains(trimmedQuery, ignoreCase = true)
             }
         } else {
-            groupFiltered
+            organizerFiltered
         }
     }
     // Stable partition keeps the requested order inside each half while lifting pins.
@@ -768,6 +781,10 @@ fun ServersScreen(
             onDelete = {
                 if (confirmRemove) deleteTarget = profile else repository.remove(profile.id)
             },
+            isFavorite = organizer.isFavorite(profile.id),
+            groupName = organizer.groupName(profile.id),
+            onToggleFavorite = { organizer.toggleFavorite(profile.id) },
+            onAssignGroup = { organizerAssignTarget = profile },
         )
     }
 
@@ -1475,6 +1492,17 @@ fun ServersScreen(
                     }
                 }
 
+                // ── 4.4.0 organizer chips: ★ Favorites / manual groups / manage ──
+                OrganizerFilterBar(
+                    organizer = organizer,
+                    filter = organizerFilter,
+                    totalCount = servers.size,
+                    onFilterChange = { organizerFilterKey = it.key() },
+                    onManageGroups = { showOrganizerManage = true },
+                    palette = palette,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+
                 pingProgress?.let { p ->
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
                         Text(
@@ -1703,6 +1731,10 @@ fun ServersScreen(
                         onDelete = {
                             if (confirmRemove) deleteTarget = profile else repository.remove(profile.id)
                         },
+                        isFavorite = organizer.isFavorite(profile.id),
+                        groupName = organizer.groupName(profile.id),
+                        onToggleFavorite = { organizer.toggleFavorite(profile.id) },
+                        onAssignGroup = { organizerAssignTarget = profile },
                     )
                 }
 
@@ -2816,6 +2848,24 @@ fun ServersScreen(
         onDismissRename = { renameTarget = null },
         onDismissMove = { moveTarget = null },
     )
+
+    // ── 4.4.0 organizer sheets ──
+    organizerAssignTarget?.let { target ->
+        GroupAssignSheet(
+            profileId = target.id,
+            profileName = target.name,
+            organizer = organizer,
+            onDismiss = { organizerAssignTarget = null },
+            palette = palette,
+        )
+    }
+    if (showOrganizerManage) {
+        OrganizerManageSheet(
+            organizer = organizer,
+            onDismiss = { showOrganizerManage = false },
+            palette = palette,
+        )
+    }
 }
 
 @Composable
