@@ -1512,8 +1512,8 @@ private fun NeonParticleHome(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            NeonRate("↑ " + stringResource(Res.string.home_upload_label), formatRate(ui.uploadBps))
-            NeonRate("↓ " + stringResource(Res.string.home_download_label), formatRate(ui.downloadBps))
+            NeonRate("↑ " + stringResource(Res.string.home_upload_label), formatRate(ui.uploadBps).let { "${it.first} ${it.second}" })
+            NeonRate("↓ " + stringResource(Res.string.home_download_label), formatRate(ui.downloadBps).let { "${it.first} ${it.second}" })
         }
 
         Spacer(Modifier.weight(1f))
@@ -1785,12 +1785,12 @@ private fun BlueLightHome(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("↑ " + stringResource(Res.string.home_upload_label), color = Color(0xFF78909C), fontSize = 13.sp)
                     Spacer(Modifier.height(4.dp))
-                    Text(ltrIsolate(formatRate(ui.uploadBps)), color = Color(0xFF0D47A1), fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text(ltrIsolate(formatRate(ui.uploadBps).let { "${it.first} ${it.second}" }), color = Color(0xFF0D47A1), fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("↓ " + stringResource(Res.string.home_download_label), color = Color(0xFF78909C), fontSize = 13.sp)
                     Spacer(Modifier.height(4.dp))
-                    Text(ltrIsolate(formatRate(ui.downloadBps)), color = Color(0xFF0D47A1), fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text(ltrIsolate(formatRate(ui.downloadBps).let { "${it.first} ${it.second}" }), color = Color(0xFF0D47A1), fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 }
             }
         }
