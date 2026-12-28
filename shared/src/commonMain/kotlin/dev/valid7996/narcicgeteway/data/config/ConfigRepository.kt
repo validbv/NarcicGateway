@@ -1765,6 +1765,14 @@ class ConfigRepository(private val store: KeyValueStore) {
             if (it.id in ids) it.copy(subscriptionId = groupId) else it
         }
         persistProfiles()
+        refreshSubscriptionCounts()
+    }
+
+    private fun refreshSubscriptionCounts() {
+        _subscriptions.value = _subscriptions.value.map { sub ->
+            sub.copy(serverCount = _profiles.value.count { it.subscriptionId == sub.id })
+        }
+        persistSubscriptions()
     }
 
     fun removeAll(ids: Collection<String>) {
@@ -1868,10 +1876,20 @@ class ConfigRepository(private val store: KeyValueStore) {
     }
 
     fun removeSubscription(id: String, alsoRemoveServers: Boolean = true) {
+        val target = _subscriptions.value.firstOrNull { it.id == id }
         _subscriptions.value = _subscriptions.value.filterNot { it.id == id }
         persistSubscriptions()
         if (isVaultSubscription(id)) store.remove(vaultFingerprintKey(id))
-        if (alsoRemoveServers) removeAll { it.subscriptionId == id }
+        if (target != null && target.url.isBlank() && !isDefaultSubscription(id)) {
+            // Manual group/favorites list: deleting the list must not delete the
+            // user's configs; they return to Manual.
+            _profiles.value = _profiles.value.map {
+                if (it.subscriptionId == id) it.copy(subscriptionId = "") else it
+            }
+            persistProfiles()
+        } else if (alsoRemoveServers) {
+            removeAll { it.subscriptionId == id }
+        }
     }
 
     /**

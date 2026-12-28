@@ -612,7 +612,7 @@ fun SubscriptionEditDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                OutlinedTextField(
+                if (target.url.isNotBlank()) OutlinedTextField(
                     value = newUrl,
                     onValueChange = { newUrl = it },
                     label = { Text(stringResource(Res.string.subs_url)) },
@@ -620,8 +620,8 @@ fun SubscriptionEditDialog(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                UserAgentPicker(newUa) { newUa = it }
-                TextButton(onClick = { presetOpen = !presetOpen }) {
+                if (target.url.isNotBlank()) UserAgentPicker(newUa) { newUa = it }
+                if (target.url.isNotBlank()) TextButton(onClick = { presetOpen = !presetOpen }) {
                     Text(stringResource(Res.string.subs_preset_title))
                 }
                 if (presetOpen) {
