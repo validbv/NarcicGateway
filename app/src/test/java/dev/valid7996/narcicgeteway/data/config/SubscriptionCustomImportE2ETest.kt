@@ -3,6 +3,8 @@ package dev.valid7996.narcicgeteway.data.config
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import dev.valid7996.narcicgeteway.domain.config.NrgLink
+import dev.valid7996.narcicgeteway.domain.config.ProfileSource
 
 class SubscriptionCustomImportE2ETest {
     private val body: String =
@@ -42,5 +44,20 @@ class SubscriptionCustomImportE2ETest {
             .filter { it.contains("\"listen\"") || it.contains("\"port\"") || it.contains("\"protocol\": \"socks\"") }
             .take(4)
             .forEach { println("   ${it.trim()}") }
+    }
+
+    @Test
+    fun `narcic link inside subscription keeps members in subscription not manual`() {
+        val repo = ConfigRepository(InMemoryKeyValueStore())
+        val members = listOf(
+            "vless://11111111-2222-3333-4444-555555555555@a.example.com:443?type=ws#A",
+            "vless://11111111-2222-3333-4444-555555555555@b.example.com:443?type=ws#B",
+        )
+        val link = NrgLink.build("Hide.me", ProfileSource.ProxyChain(listOf("id-a", "id-b")), members)!!
+        val count = repo.importText(link, subscriptionId = "sub-1").getOrThrow()
+        val profiles = repo.profiles.value
+        assertEquals(3, count)
+        assertEquals(3, profiles.size)
+        profiles.forEach { assertEquals("sub-1", it.subscriptionId) }
     }
 }

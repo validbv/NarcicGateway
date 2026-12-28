@@ -975,7 +975,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         return profile
     }
 
-    fun addProxyChain(memberIds: List<String>, name: String, id: String? = null): VpnProfile {
+    fun addProxyChain(memberIds: List<String>, name: String, id: String? = null, subscriptionId: String = ""): VpnProfile {
         val existing = id?.let { profile(it) }
         val profile = VpnProfile.fromProxyChain(
             memberIds = memberIds,
@@ -984,12 +984,12 @@ class ConfigRepository(private val store: KeyValueStore) {
             name = name,
         ).let { built ->
 
-            if (existing == null) built else built.copy(
+            if (existing == null) built.copy(subscriptionId = subscriptionId) else built.copy(
                 lastPingMs = existing.lastPingMs,
                 countryCode = existing.countryCode,
                 bytesDown = existing.bytesDown,
                 bytesUp = existing.bytesUp,
-                subscriptionId = existing.subscriptionId,
+                subscriptionId = subscriptionId.ifBlank { existing.subscriptionId },
             )
         }
         _profiles.value = if (existing != null) {
@@ -998,7 +998,7 @@ class ConfigRepository(private val store: KeyValueStore) {
             listOf(profile) + _profiles.value
         }
         persistProfiles()
-        if (_activeId.value == null) setActive(profile.id)
+        if (_activeId.value == null && subscriptionId.isBlank()) setActive(profile.id)
         return profile
     }
 
@@ -1007,6 +1007,7 @@ class ConfigRepository(private val store: KeyValueStore) {
         outerId: String,
         name: String,
         id: String? = null,
+        subscriptionId: String = "",
     ): VpnProfile {
         val existing = id?.let { profile(it) }
         val profile = VpnProfile.fromCrossChain(
@@ -1018,12 +1019,12 @@ class ConfigRepository(private val store: KeyValueStore) {
             innerName = profile(innerId)?.name.orEmpty(),
             outerName = profile(outerId)?.name.orEmpty(),
         ).let { built ->
-            if (existing == null) built else built.copy(
+            if (existing == null) built.copy(subscriptionId = subscriptionId) else built.copy(
                 lastPingMs = existing.lastPingMs,
                 countryCode = existing.countryCode,
                 bytesDown = existing.bytesDown,
                 bytesUp = existing.bytesUp,
-                subscriptionId = existing.subscriptionId,
+                subscriptionId = subscriptionId.ifBlank { existing.subscriptionId },
             )
         }
         _profiles.value = if (existing != null) {
@@ -1234,13 +1235,13 @@ class ConfigRepository(private val store: KeyValueStore) {
             is ProfileSource.ProxyChain, is ProfileSource.CrossChain -> {
                 val ids = payload.members.map { link ->
                     val before = _profiles.value.map { it.id }.toSet()
-                    importText(link).getOrThrow()
+                    importText(link, subscriptionId = subscriptionId).getOrThrow()
                     _profiles.value.firstOrNull { it.id !in before }?.id
                         ?: throw IllegalArgumentException("chain member did not import")
                 }
-                if (src is ProfileSource.ProxyChain) addProxyChain(ids, name)
-                else addCrossChain(ids[0], ids[1], name)
-                1
+                if (src is ProfileSource.ProxyChain) addProxyChain(ids, name, subscriptionId = subscriptionId)
+                else addCrossChain(ids[0], ids[1], name, subscriptionId = subscriptionId)
+                ids.size + 1
             }
             else -> throw IllegalArgumentException("unsupported share link payload")
         }
