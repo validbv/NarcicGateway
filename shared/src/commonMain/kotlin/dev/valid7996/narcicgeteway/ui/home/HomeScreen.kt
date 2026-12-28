@@ -1774,9 +1774,15 @@ private fun NeonRate(arrow: String, label: String, rate: Pair<String, String>) {
     }
 }
 /**
- * Third home theme ("Blue"): light blue gradient header, big timer, blue power
- * button overlapping a white rounded sheet, server card and live rates.
- * Presentation only; same data/actions as classic. No paid-subscription UI.
+ * Third home theme ("Blue"): sky-blue gradient, large white session timer,
+ * glossy blue power button with thick white ring overlapping a white sheet,
+ * and a large blue gradient server card (side cards peeking) with live
+ * download/upload inside the card. Presentation only; same data/actions as
+ * classic. No paid-subscription UI.
+ *
+ * Timer/rates avoid FontFamily.Monospace and ltrIsolate(): on device that
+ * rendered the timer as tofu diamonds with a stray Persian digit. Default
+ * face inside an LTR layout provider renders Latin digits correctly.
  */
 @Composable
 private fun BlueLightHome(
@@ -1788,7 +1794,7 @@ private fun BlueLightHome(
     onToggleConnection: () -> Unit,
     onBrowseConfigs: () -> Unit,
 ) {
-    val blue = Color(0xFF2196F3)
+    val blue = Color(0xFF2E9BF0)
     val connected = ui.state == ConnectionState.Connected
     val connecting = ui.state == ConnectionState.Connecting || ui.state == ConnectionState.Reconnecting
     val accent by animateColorAsState(
@@ -1796,7 +1802,7 @@ private fun BlueLightHome(
             connected -> blue
             connecting -> Color(0xFF64B5F6)
             ui.state == ConnectionState.Error -> Color(0xFFE53935)
-            else -> Color(0xFF90CAF9)
+            else -> Color(0xFF7FC4F5)
         },
         animationSpec = tween(450),
         label = "blue-accent",
@@ -1805,24 +1811,26 @@ private fun BlueLightHome(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(Color(0xFF4FC3F7), Color(0xFF2196F3), Color(0xFFE3F2FD))
-                )
+                Brush.verticalGradient(
+                    listOf(Color(0xFF7EC8F7), Color(0xFF4FA8EC), Color(0xFF3D8FE0)),
+                ),
             )
             .statusBarsPadding()
             .padding(bottom = contentPadding.calculateBottomPadding()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(28.dp))
-        Text(
-            text = ltrIsolate(formatSessionHms(ui.elapsedSeconds)),
-            color = Color.White,
-            fontSize = 48.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            maxLines = 1,
-        )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(34.dp))
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                text = formatSessionHms(ui.elapsedSeconds),
+                color = Color.White,
+                fontSize = 58.sp,
+                fontWeight = FontWeight.Medium,
+                fontFamily = FontFamily.Default,
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
         Text(
             text = when {
                 connected -> stringResource(Res.string.home_status_connected)
@@ -1832,101 +1840,225 @@ private fun BlueLightHome(
                     ?: stringResource(Res.string.home_status_ready)
                 else -> stringResource(Res.string.home_status_ready)
             },
-            color = Color.White.copy(alpha = 0.9f),
+            color = Color.White.copy(alpha = 0.85f),
             fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(28.dp))
+
+        Spacer(Modifier.height(26.dp))
+
+        // Sheet fills the lower half; the power button overlaps its top edge.
         Box(
             modifier = Modifier
-                .size(112.dp)
-                .shadow(24.dp, CircleShape, ambientColor = accent, spotColor = accent)
-                .clip(CircleShape)
-                .background(Color.White)
-                .clickable { onToggleConnection() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier.size(88.dp).clip(CircleShape).background(accent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(Res.drawable.ic_power),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(42.dp),
-                )
-            }
-        }
-        Spacer(Modifier.height(24.dp))
-        Column(
-            modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .clip(RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp))
-                .background(Color.White)
-                .padding(horizontal = 24.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .weight(1f),
         ) {
-            Row(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFFE3F2FD))
-                    .clickable { onBrowseConfigs() }
-                    .padding(horizontal = 18.dp, vertical = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (!countryCode.isNullOrBlank()) {
-                    FlagBadge(countryCode = countryCode, size = 36.dp)
-                    Spacer(Modifier.width(14.dp))
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = configName?.let(::cleanProfileName)
-                            ?: stringResource(Res.string.home_server_placeholder),
-                        color = Color(0xFF0D47A1),
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    .fillMaxSize()
+                    .padding(top = 78.dp)
+                    .clip(RoundedCornerShape(topStart = 40.dp, topEnd = 40.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFFF4F9FE), Color(0xFFE8F3FD), Color(0xFFB9D9F8)),
+                        ),
                     )
-                    if (pingMs != null && pingMs > 0) {
-                        Text(
-                            text = ltrIsolate("$pingMs ms"),
-                            color = blue,
-                            fontSize = 14.sp,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
+                    .padding(top = 96.dp, bottom = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                // Server cards row: side cards peeking, big gradient card center.
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(34.dp)
+                                .height(238.dp)
+                                .clip(RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0xFFBFE6FB), Color(0xFF8FCBF5)),
+                                    ),
+                                ),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(262.dp)
+                                .shadow(18.dp, RoundedCornerShape(24.dp), ambientColor = blue, spotColor = blue)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0xFF8ED8F8), Color(0xFF3FA9E8), Color(0xFF2B7FE0)),
+                                    ),
+                                )
+                                .clickable { onBrowseConfigs() }
+                                .padding(horizontal = 20.dp, vertical = 18.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (!countryCode.isNullOrBlank()) {
+                                    Box(
+                                        modifier = Modifier.size(38.dp).clip(CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        FlagBadge(countryCode = countryCode, size = 38.dp)
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                }
+                                Text(
+                                    text = configName?.let(::cleanProfileName)
+                                        ?: stringResource(Res.string.home_server_placeholder),
+                                    color = Color.White,
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(11.dp)
+                                            .clip(CircleShape)
+                                            .background(if (connected) Color(0xFF2ECC40) else Color(0xFFB0BEC5)),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = buildString {
+                                    if (!countryCode.isNullOrBlank()) append(countryCode.uppercase())
+                                    if (pingMs != null && pingMs > 0) {
+                                        if (isNotEmpty()) append("  |  ")
+                                        append("$pingMs ms")
+                                    }
+                                }.ifBlank { statusLabelForBlue(ui) },
+                                color = Color.White.copy(alpha = 0.75f),
+                                fontSize = 13.sp,
+                                fontFamily = FontFamily.Default,
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                BlueCardRate("↓", stringResource(Res.string.home_download_label), formatRate(ui.downloadBps))
+                                BlueCardRate("↑", stringResource(Res.string.home_upload_label), formatRate(ui.uploadBps))
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(34.dp)
+                                .height(238.dp)
+                                .clip(RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0xFFBFE6FB), Color(0xFF8FCBF5)),
+                                    ),
+                                ),
                         )
                     }
                 }
-                Icon(
-                    painter = painterResource(Res.drawable.ic_chevron_right),
-                    contentDescription = null,
-                    tint = blue,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            Spacer(Modifier.height(28.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("↑ " + stringResource(Res.string.home_upload_label), color = Color(0xFF78909C), fontSize = 13.sp)
-                    Spacer(Modifier.height(4.dp))
-                    Text(ltrIsolate(formatRate(ui.uploadBps).let { "${it.first} ${it.second}" }), color = Color(0xFF0D47A1), fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                Spacer(Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.55f))
+                        .clickable { onBrowseConfigs() }
+                        .padding(horizontal = 22.dp, vertical = 9.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.home_change_server),
+                        color = Color(0xFF5B7C99),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("↓ " + stringResource(Res.string.home_download_label), color = Color(0xFF78909C), fontSize = 13.sp)
-                    Spacer(Modifier.height(4.dp))
-                    Text(ltrIsolate(formatRate(ui.downloadBps).let { "${it.first} ${it.second}" }), color = Color(0xFF0D47A1), fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            }
+
+            // Glossy blue power button, thick white ring, overlapping the sheet.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .size(156.dp)
+                    .shadow(28.dp, CircleShape, ambientColor = blue, spotColor = blue)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .clickable { onToggleConnection() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(118.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFF9ADCFB),
+                                    accent,
+                                    Color(0xFF1E6FE0),
+                                ),
+                            ),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_power),
+                        contentDescription = null,
+                        tint = Color(0xFF8FF5F0),
+                        modifier = Modifier.size(52.dp),
+                    )
                 }
             }
         }
     }
 }
 
+private fun statusLabelForBlue(ui: ConnectionUiState): String =
+    if (ui.state == ConnectionState.Connected) "Connected" else "Ready"
+
+@Composable
+private fun BlueCardRate(arrow: String, label: String, rate: Pair<String, String>) {
+    Column {
+        Text(
+            text = "$arrow $label",
+            color = Color.White.copy(alpha = 0.8f),
+            fontSize = 13.sp,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(3.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = rate.first,
+                color = Color.White,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Default,
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = rate.second,
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Default,
+                maxLines = 1,
+            )
+        }
+    }
+}
