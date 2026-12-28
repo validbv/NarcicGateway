@@ -68,7 +68,6 @@ import dev.valid7996.narcicgeteway.domain.model.AnimationMode
 import dev.valid7996.narcicgeteway.domain.model.AppLanguage
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.domain.model.FragmentPackets
-import dev.valid7996.narcicgeteway.domain.model.HomeTheme
 import dev.valid7996.narcicgeteway.domain.model.HevLogLevel
 import dev.valid7996.narcicgeteway.domain.model.ImportTargetMode
 import dev.valid7996.narcicgeteway.domain.model.LogLevel
@@ -565,17 +564,6 @@ private fun UiPage(
                 ),
                 selected = s.themeMode,
                 onSelected = { v -> onUpdate { it.copy(themeMode = v) } },
-            )
-            SettingsDivider(hasIcon = false)
-            SettingsListRow(
-                title = "قالب صفحه اصلی",
-                options = listOf(
-                    HomeTheme.Classic to "کلاسیک",
-                    HomeTheme.NeonParticle to "نئون ذره‌ای",
-                    HomeTheme.Blue to "آبی روشن",
-                ),
-                selected = s.homeTheme,
-                onSelected = { v -> onUpdate { it.copy(homeTheme = v) } },
             )
             SettingsDivider(hasIcon = false)
             SettingsSwitchRow(

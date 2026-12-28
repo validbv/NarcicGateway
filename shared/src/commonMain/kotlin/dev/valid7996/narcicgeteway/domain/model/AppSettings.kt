@@ -4,9 +4,6 @@ import kotlinx.serialization.Serializable
 
 enum class ThemeMode { System, Light, Dark }
 
-/** Home screen layout: Classic is the original, NeonParticle is the black/lime particle-ring design. */
-enum class HomeTheme { Classic, NeonParticle, Blue }
-
 enum class ScreenTransition {
     Fade,
 
@@ -519,7 +516,6 @@ data class AppSettings(
     val notifStyle: NotifStyle = NotifStyle.System,
     val uiFont: UiFont = UiFont.Auto,
     val uiScale: Float = UiScale.DEFAULT,
-    val homeTheme: HomeTheme = HomeTheme.Classic,
 
 ) {
     val localProxyForced: Boolean get() = runMode == RunMode.Vpn && useHevTun
