@@ -47,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -87,7 +88,9 @@ import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.domain.model.HomeTheme
 import dev.valid7996.narcicgeteway.shared.resources.Res
+import dev.valid7996.narcicgeteway.shared.resources.action_connect
 import dev.valid7996.narcicgeteway.shared.resources.action_copy
+import dev.valid7996.narcicgeteway.shared.resources.action_disconnect
 import dev.valid7996.narcicgeteway.shared.resources.anime_window_day
 import dev.valid7996.narcicgeteway.shared.resources.anime_window_night
 import dev.valid7996.narcicgeteway.shared.resources.app_name
@@ -1415,10 +1418,15 @@ private fun ExitIpLocationCard(
 }
 
 /**
- * Second home theme ("Neon Particle"): black canvas, lime power button wrapped in an
- * animated particle ring (Compose Canvas, no external assets), session timer, live
- * upload/download rates and a server pill with flag + real ping. Same data and actions
- * as the classic home; only the presentation changes.
+ * Second home theme ("Neon Particle"): black canvas matching the approved design —
+ * NarcicGateway wordmark top-start, status + large session timer, upload/download
+ * rates under the timer, a glowing lime power button wrapped in a dense white
+ * particle torus (Compose Canvas, no external assets) and a server pill with flag,
+ * signal bars and real ping. Same data and actions as the classic home.
+ *
+ * Timer/rates deliberately avoid FontFamily.Monospace and ltrIsolate(): on the
+ * device the monospace face rendered "00:00:00" as tofu diamonds. Default face
+ * inside an LTR layout provider renders the digits correctly in RTL locales.
  */
 @Composable
 private fun NeonParticleHome(
@@ -1430,15 +1438,15 @@ private fun NeonParticleHome(
     onToggleConnection: () -> Unit,
     onBrowseConfigs: () -> Unit,
 ) {
-    val lime = Color(0xFFD4F542)
+    val lime = Color(0xFFD8F34E)
     val connected = ui.state == ConnectionState.Connected
     val connecting = ui.state == ConnectionState.Connecting || ui.state == ConnectionState.Reconnecting
     val accent by animateColorAsState(
         targetValue = when {
             connected -> lime
-            connecting -> Color(0xFFFFC857)
+            connecting -> Color(0xFFE8D44D)
             ui.state == ConnectionState.Error -> Color(0xFFFF5A5A)
-            else -> Color(0xFF3A3A3A)
+            else -> Color(0xFFA8C93A)
         },
         animationSpec = tween(450),
         label = "neon-accent",
@@ -1448,7 +1456,7 @@ private fun NeonParticleHome(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(if (connecting) 2600 else 14000, easing = LinearEasing),
+            animation = tween(if (connecting) 2600 else 16000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "neon-rotation",
@@ -1462,6 +1470,14 @@ private fun NeonParticleHome(
         ),
         label = "neon-pulse",
     )
+    val statusText = when {
+        connected -> stringResource(Res.string.home_status_connected)
+        connecting -> stringResource(Res.string.home_status_connecting)
+        ui.state == ConnectionState.Disconnecting -> stringResource(Res.string.home_status_stopping)
+        ui.state == ConnectionState.Error -> ui.error?.takeIf { it.isNotBlank() }
+            ?: stringResource(Res.string.home_status_ready)
+        else -> stringResource(Res.string.home_status_ready)
+    }
 
     Column(
         modifier = Modifier
@@ -1469,90 +1485,163 @@ private fun NeonParticleHome(
             .background(Color.Black)
             .statusBarsPadding()
             .padding(bottom = contentPadding.calculateBottomPadding())
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Spacer(Modifier.height(14.dp))
+        // Wordmark row (design top bar, no PRO crown — Narcic has no paid tier).
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "N",
+                    color = lime,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "NarcicGateway",
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
         Spacer(Modifier.height(18.dp))
+        // Status + big timer, design-style: status at the start, timer large beside it.
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier.size(9.dp).clip(CircleShape).background(accent),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = when {
-                    connected -> stringResource(Res.string.home_status_connected)
-                    connecting -> stringResource(Res.string.home_status_connecting)
-                    ui.state == ConnectionState.Disconnecting -> stringResource(Res.string.home_status_stopping)
-                    ui.state == ConnectionState.Error -> ui.error?.takeIf { it.isNotBlank() }
-                        ?: stringResource(Res.string.home_status_ready)
-                    else -> stringResource(Res.string.home_status_ready)
-                },
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(if (connected) Color(0xFF2ECC40) else Color(0xFF3A3A3A)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (connected) "✓" else "•",
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = statusText,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    text = formatSessionHms(ui.elapsedSeconds),
+                    color = Color.White,
+                    fontSize = 46.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Default,
+                    maxLines = 1,
+                )
+            }
         }
 
-        Spacer(Modifier.height(26.dp))
-        Text(
-            text = ltrIsolate(formatSessionHms(ui.elapsedSeconds)),
-            color = Color.White,
-            fontSize = 44.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            maxLines = 1,
-        )
-        Spacer(Modifier.height(14.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            NeonRate("↑ " + stringResource(Res.string.home_upload_label), formatRate(ui.uploadBps).let { "${it.first} ${it.second}" })
-            NeonRate("↓ " + stringResource(Res.string.home_download_label), formatRate(ui.downloadBps).let { "${it.first} ${it.second}" })
+        Spacer(Modifier.height(12.dp))
+        // Upload / download under the timer, arrows + big value + unit.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NeonRate("↑", stringResource(Res.string.home_upload_label), formatRate(ui.uploadBps))
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(44.dp)
+                        .background(Color(0xFF2C2C2E)),
+                )
+                NeonRate("↓", stringResource(Res.string.home_download_label), formatRate(ui.downloadBps))
+            }
         }
 
         Spacer(Modifier.weight(1f))
 
         Box(contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.size(320.dp)) {
+            // Dense white/gray particle torus, wavy like the design.
+            Canvas(modifier = Modifier.size(348.dp)) {
                 val center = Offset(size.width / 2f, size.height / 2f)
-                val baseRadius = size.minDimension * 0.40f
-                val particles = 420
+                val baseRadius = size.minDimension * 0.375f
+                val particles = 3200
                 for (i in 0 until particles) {
-                    val seed = (i * 2654435761L) ushr 8
-                    val jitter = (seed % 1000L).toFloat() / 1000f
-                    val angleDeg = (i * 360f / particles) + rotation * (0.35f + jitter * 0.65f)
+                    var seed = (i + 1) * 2654435761L
+                    seed = seed xor (seed ushr 13)
+                    seed *= 1274126177L
+                    seed = seed xor (seed ushr 16)
+                    val jitter = ((seed ushr 8) % 10000L).toFloat() / 10000f
+                    val jitter2 = ((seed ushr 24) % 10000L).toFloat() / 10000f
+                    val angleDeg = (i * 360f / particles) + rotation * (0.25f + jitter * 0.75f)
                     val wave = sin((angleDeg * 3f + pulse * 360f) * PI.toFloat() / 180f)
-                    val radius = baseRadius * (0.86f + jitter * 0.26f + wave * 0.035f)
+                    val wave2 = sin((angleDeg * 7f - pulse * 360f) * PI.toFloat() / 180f)
+                    // Concentrate particles in a band (torus), sparse falloff outside.
+                    val band = (jitter2 - 0.5f) * 0.42f + wave * 0.045f + wave2 * 0.02f
+                    val radius = baseRadius * (1f + band)
                     val rad = angleDeg * PI.toFloat() / 180f
                     val pos = Offset(
                         center.x + cos(rad) * radius,
                         center.y + sin(rad) * radius,
                     )
-                    val alpha = if (connected || connecting) 0.25f + jitter * 0.75f else 0.12f + jitter * 0.45f
+                    val core = 1f - kotlin.math.abs(band) * 2.2f
+                    val alpha = (0.10f + jitter * 0.85f) * core.coerceIn(0.15f, 1f) *
+                        if (connected || connecting) 1f else 0.8f
                     drawCircle(
-                        color = (if (connected) lime else Color.White).copy(alpha = alpha),
-                        radius = 1.1f + jitter * 2.2f,
+                        color = Color.White.copy(alpha = alpha.coerceIn(0f, 1f)),
+                        radius = 0.9f + jitter * 2.0f,
                         center = pos,
                     )
                 }
+                // Lime glow behind the button.
                 drawCircle(
-                    color = accent.copy(alpha = 0.18f + pulse * 0.12f),
-                    radius = baseRadius * 0.72f,
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accent.copy(alpha = 0.55f + pulse * 0.20f),
+                            accent.copy(alpha = 0.18f),
+                            Color.Transparent,
+                        ),
+                        center = center,
+                        radius = baseRadius * 0.95f,
+                    ),
+                    radius = baseRadius * 0.95f,
                     center = center,
                 )
             }
             Box(
                 modifier = Modifier
-                    .size(168.dp)
-                    .shadow(28.dp, CircleShape, ambientColor = accent, spotColor = accent)
+                    .size(184.dp)
+                    .shadow(36.dp, CircleShape, ambientColor = accent, spotColor = accent)
                     .clip(CircleShape)
-                    .background(accent)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFFF2FF9A),
+                                accent,
+                                accent.copy(alpha = 0.85f),
+                            ),
+                        ),
+                    )
                     .clickable { onToggleConnection() },
                 contentAlignment = Alignment.Center,
             ) {
@@ -1560,19 +1649,19 @@ private fun NeonParticleHome(
                     Icon(
                         painter = painterResource(Res.drawable.ic_power),
                         contentDescription = null,
-                        tint = if (connected || connecting) Color.Black else Color.White,
-                        modifier = Modifier.size(54.dp),
+                        tint = Color.Black,
+                        modifier = Modifier.size(58.dp),
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = when {
-                            connected -> stringResource(Res.string.home_status_connected)
+                            connected -> stringResource(Res.string.action_disconnect)
                             connecting -> stringResource(Res.string.home_status_connecting)
-                            else -> stringResource(Res.string.home_status_ready)
+                            else -> stringResource(Res.string.action_connect)
                         },
-                        color = if (connected || connecting) Color.Black else Color(0xFFBDBDBD),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        color = Color.Black,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                     )
                 }
@@ -1581,38 +1670,68 @@ private fun NeonParticleHome(
 
         Spacer(Modifier.weight(1f))
 
+        // Server pill: round flag, name, signal bars + ping, chevron.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(50))
                 .background(Color(0xFF1C1C1E))
                 .clickable { onBrowseConfigs() }
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!countryCode.isNullOrBlank()) {
-                FlagBadge(countryCode = countryCode, size = 28.dp)
+                Box(
+                    modifier = Modifier.size(42.dp).clip(CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    FlagBadge(countryCode = countryCode, size = 42.dp)
+                }
                 Spacer(Modifier.width(12.dp))
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = configName?.let(::cleanProfileName)
-                        ?: stringResource(Res.string.home_server_placeholder),
-                    color = Color.White,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (pingMs != null && pingMs > 0) {
+            Text(
+                text = configName?.let(::cleanProfileName)
+                    ?: stringResource(Res.string.home_server_placeholder),
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (pingMs != null && pingMs > 0) {
+                val bars = when {
+                    pingMs < 120 -> 4
+                    pingMs < 250 -> 3
+                    pingMs < 450 -> 2
+                    else -> 1
+                }
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    for (b in 1..4) {
+                        Box(
+                            modifier = Modifier
+                                .width(4.dp)
+                                .height((5 + b * 3).dp)
+                                .clip(RoundedCornerShape(1.dp))
+                                .background(if (b <= bars) Color(0xFF2ECC40) else Color(0xFF3A3A3A)),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
-                        text = ltrIsolate("$pingMs ms"),
-                        color = lime,
-                        fontSize = 13.sp,
-                        fontFamily = FontFamily.Monospace,
+                        text = "$pingMs ms",
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Default,
                         maxLines = 1,
                     )
                 }
+                Spacer(Modifier.width(6.dp))
             }
             Icon(
                 painter = painterResource(Res.drawable.ic_chevron_right),
@@ -1626,18 +1745,32 @@ private fun NeonParticleHome(
 }
 
 @Composable
-private fun NeonRate(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = label, color = Color(0xFF8E8E93), fontSize = 13.sp, maxLines = 1)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = ltrIsolate(value),
-            color = Color.White,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            maxLines = 1,
-        )
+private fun NeonRate(arrow: String, label: String, rate: Pair<String, String>) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(text = arrow, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(text = label, color = Color(0xFFB0B0B5), fontSize = 13.sp, maxLines = 1)
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = rate.first,
+                    color = Color.White,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Default,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = rate.second,
+                    color = Color(0xFFB0B0B5),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Default,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 /**
