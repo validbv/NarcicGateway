@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1438,6 +1439,7 @@ private fun NeonParticleHome(
     onToggleConnection: () -> Unit,
     onBrowseConfigs: () -> Unit,
 ) {
+    val motion = LocalMotionPolicy.current
     val lime = Color(0xFFD8F34E)
     val connected = ui.state == ConnectionState.Connected
     val connecting = ui.state == ConnectionState.Connecting || ui.state == ConnectionState.Reconnecting
@@ -1448,11 +1450,11 @@ private fun NeonParticleHome(
             ui.state == ConnectionState.Error -> Color(0xFFFF5A5A)
             else -> Color(0xFFA8C93A)
         },
-        animationSpec = tween(450),
+        animationSpec = motion.easeSpec(220, 140),
         label = "neon-accent",
     )
     val transition = rememberInfiniteTransition(label = "neon-ring")
-    val rotation by transition.animateFloat(
+    val rotationRaw by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -1461,7 +1463,7 @@ private fun NeonParticleHome(
         ),
         label = "neon-rotation",
     )
-    val pulse by transition.animateFloat(
+    val pulseRaw by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -1469,6 +1471,17 @@ private fun NeonParticleHome(
             repeatMode = RepeatMode.Reverse,
         ),
         label = "neon-pulse",
+    )
+    // Reduced-motion / battery-saver: ring rests static, glow steady (gentler, not gone).
+    val rotation = if (motion.allowLoops) rotationRaw else 0f
+    val pulse = if (motion.allowLoops) pulseRaw else 0.5f
+    // Press feedback: scale 0.97, ease-out, interruptible (retargets mid-press).
+    val powerInteraction = remember { MutableInteractionSource() }
+    val powerPressed by powerInteraction.collectIsPressedAsState()
+    val powerScale by animateFloatAsState(
+        targetValue = if (powerPressed && !motion.isOff) 0.97f else 1f,
+        animationSpec = motion.easeSpec(motion.pressDurationMs, 95),
+        label = "neon-power-press",
     )
     val statusText = when {
         connected -> stringResource(Res.string.home_status_connected)
@@ -1581,37 +1594,44 @@ private fun NeonParticleHome(
         Spacer(Modifier.weight(1f))
 
         Box(contentAlignment = Alignment.Center) {
-            // Dense white/gray particle torus, wavy like the design.
-            Canvas(modifier = Modifier.size(348.dp)) {
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val baseRadius = size.minDimension * 0.375f
-                val particles = 3200
-                for (i in 0 until particles) {
+            // Dense white/gray particle torus, wavy like the design. Particle
+            // geometry is precomputed once; per frame only a canvas rotation
+            // (transform) + glow alpha change — no seed/trig work per particle.
+            val particles = remember {
+                List(3200) { i ->
                     var seed = (i + 1) * 2654435761L
                     seed = seed xor (seed ushr 13)
                     seed *= 1274126177L
                     seed = seed xor (seed ushr 16)
                     val jitter = ((seed ushr 8) % 10000L).toFloat() / 10000f
                     val jitter2 = ((seed ushr 24) % 10000L).toFloat() / 10000f
-                    val angleDeg = (i * 360f / particles) + rotation * (0.25f + jitter * 0.75f)
-                    val wave = sin((angleDeg * 3f + pulse * 360f) * PI.toFloat() / 180f)
-                    val wave2 = sin((angleDeg * 7f - pulse * 360f) * PI.toFloat() / 180f)
-                    // Concentrate particles in a band (torus), sparse falloff outside.
+                    val angleDeg = i * 360f / 3200
+                    val wave = sin(angleDeg * 3f * PI.toFloat() / 180f)
+                    val wave2 = sin(angleDeg * 7f * PI.toFloat() / 180f)
                     val band = (jitter2 - 0.5f) * 0.42f + wave * 0.045f + wave2 * 0.02f
-                    val radius = baseRadius * (1f + band)
-                    val rad = angleDeg * PI.toFloat() / 180f
-                    val pos = Offset(
-                        center.x + cos(rad) * radius,
-                        center.y + sin(rad) * radius,
-                    )
                     val core = 1f - kotlin.math.abs(band) * 2.2f
-                    val alpha = (0.10f + jitter * 0.85f) * core.coerceIn(0.15f, 1f) *
-                        if (connected || connecting) 1f else 0.8f
-                    drawCircle(
-                        color = Color.White.copy(alpha = alpha.coerceIn(0f, 1f)),
-                        radius = 0.9f + jitter * 2.0f,
-                        center = pos,
-                    )
+                    val alpha = ((0.10f + jitter * 0.85f) * core.coerceIn(0.15f, 1f))
+                        .coerceIn(0f, 1f)
+                    floatArrayOf(angleDeg, 1f + band, alpha, 0.9f + jitter * 2.0f)
+                }
+            }
+            Canvas(modifier = Modifier.size(348.dp)) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val baseRadius = size.minDimension * 0.375f
+                val ringAlpha = if (connected || connecting) 1f else 0.8f
+                withTransform({ rotate(rotation * 0.35f, center) }) {
+                    for (pt in particles) {
+                        val rad = pt[0] * PI.toFloat() / 180f
+                        val radius = baseRadius * pt[1]
+                        drawCircle(
+                            color = Color.White.copy(alpha = pt[2] * ringAlpha),
+                            radius = pt[3],
+                            center = Offset(
+                                center.x + cos(rad) * radius,
+                                center.y + sin(rad) * radius,
+                            ),
+                        )
+                    }
                 }
                 // Lime glow behind the button.
                 drawCircle(
@@ -1631,6 +1651,7 @@ private fun NeonParticleHome(
             Box(
                 modifier = Modifier
                     .size(184.dp)
+                    .graphicsLayer { scaleX = powerScale; scaleY = powerScale }
                     .shadow(36.dp, CircleShape, ambientColor = accent, spotColor = accent)
                     .clip(CircleShape)
                     .background(
@@ -1642,7 +1663,10 @@ private fun NeonParticleHome(
                             ),
                         ),
                     )
-                    .clickable { onToggleConnection() },
+                    .clickable(
+                        interactionSource = powerInteraction,
+                        indication = null,
+                    ) { onToggleConnection() },
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1794,6 +1818,7 @@ private fun BlueLightHome(
     onToggleConnection: () -> Unit,
     onBrowseConfigs: () -> Unit,
 ) {
+    val motion = LocalMotionPolicy.current
     val blue = Color(0xFF2E9BF0)
     val connected = ui.state == ConnectionState.Connected
     val connecting = ui.state == ConnectionState.Connecting || ui.state == ConnectionState.Reconnecting
@@ -1804,8 +1829,16 @@ private fun BlueLightHome(
             ui.state == ConnectionState.Error -> Color(0xFFE53935)
             else -> Color(0xFF7FC4F5)
         },
-        animationSpec = tween(450),
+        animationSpec = motion.easeSpec(220, 140),
         label = "blue-accent",
+    )
+    // Press feedback: scale 0.97, ease-out, interruptible.
+    val powerInteraction = remember { MutableInteractionSource() }
+    val powerPressed by powerInteraction.collectIsPressedAsState()
+    val powerScale by animateFloatAsState(
+        targetValue = if (powerPressed && !motion.isOff) 0.97f else 1f,
+        animationSpec = motion.easeSpec(motion.pressDurationMs, 95),
+        label = "blue-power-press",
     )
     Column(
         modifier = Modifier
@@ -1995,10 +2028,14 @@ private fun BlueLightHome(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .size(156.dp)
+                    .graphicsLayer { scaleX = powerScale; scaleY = powerScale }
                     .shadow(28.dp, CircleShape, ambientColor = blue, spotColor = blue)
                     .clip(CircleShape)
                     .background(Color.White)
-                    .clickable { onToggleConnection() },
+                    .clickable(
+                        interactionSource = powerInteraction,
+                        indication = null,
+                    ) { onToggleConnection() },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
