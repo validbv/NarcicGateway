@@ -1483,6 +1483,15 @@ private fun NeonParticleHome(
         animationSpec = motion.easeSpec(motion.pressDurationMs, 95),
         label = "neon-power-press",
     )
+    // React Bits "click spark / magic rings" concept, adapted: one expanding
+    // ring + short rays on press. Single Animatable, alpha/transform only.
+    val spark = remember { Animatable(1f) }
+    LaunchedEffect(powerPressed) {
+        if (powerPressed && !motion.isOff) {
+            spark.snapTo(0f)
+            spark.animateTo(1f, tween(480, easing = LinearEasing))
+        }
+    }
     val statusText = when {
         connected -> stringResource(Res.string.home_status_connected)
         connecting -> stringResource(Res.string.home_status_connecting)
@@ -1612,7 +1621,7 @@ private fun NeonParticleHome(
                     val core = 1f - kotlin.math.abs(band) * 2.2f
                     val alpha = ((0.10f + jitter * 0.85f) * core.coerceIn(0.15f, 1f))
                         .coerceIn(0f, 1f)
-                    floatArrayOf(angleDeg, 1f + band, alpha, 0.9f + jitter * 2.0f)
+                    floatArrayOf(angleDeg, 1f + band, alpha, 0.9f + jitter * 2.0f, jitter * 6.283f, if (jitter2 > 0.93f) 1f else 0f)
                 }
             }
             Canvas(modifier = Modifier.size(348.dp)) {
@@ -1622,10 +1631,15 @@ private fun NeonParticleHome(
                 withTransform({ rotate(rotation * 0.35f, center) }) {
                     for (pt in particles) {
                         val rad = pt[0] * PI.toFloat() / 180f
-                        val radius = baseRadius * pt[1]
+                        // Organic breathing wave + twinkle (React Bits Particles/
+                        // Galaxy concept): radius and alpha vary per particle.
+                        val breathe = 1f + 0.022f * sin(rad * 3f + pulse * 6.283f)
+                        val radius = baseRadius * pt[1] * breathe
+                        val twinkle = 0.72f + 0.28f * sin(pt[4] + pulse * 12.566f)
                         drawCircle(
-                            color = Color.White.copy(alpha = pt[2] * ringAlpha),
-                            radius = pt[3],
+                            color = (if (pt[5] > 0.5f) accent else Color.White)
+                                .copy(alpha = (pt[2] * ringAlpha * twinkle).coerceIn(0f, 1f)),
+                            radius = pt[3] * (0.85f + 0.3f * twinkle),
                             center = Offset(
                                 center.x + cos(rad) * radius,
                                 center.y + sin(rad) * radius,
@@ -1647,6 +1661,28 @@ private fun NeonParticleHome(
                     radius = baseRadius * 0.95f,
                     center = center,
                 )
+                if (spark.value < 1f) {
+                    val t = spark.value
+                    val fade = (1f - t) * (1f - t)
+                    drawCircle(
+                        color = accent.copy(alpha = 0.55f * fade),
+                        radius = baseRadius * (0.72f + t * 0.55f),
+                        center = center,
+                        style = Stroke(width = 3f),
+                    )
+                    for (k in 0 until 12) {
+                        val a = k * PI.toFloat() / 6f
+                        val r0 = baseRadius * (0.78f + t * 0.35f)
+                        val r1 = r0 + baseRadius * 0.16f * fade
+                        drawLine(
+                            color = accent.copy(alpha = 0.8f * fade),
+                            start = Offset(center.x + cos(a) * r0, center.y + sin(a) * r0),
+                            end = Offset(center.x + cos(a) * r1, center.y + sin(a) * r1),
+                            strokeWidth = 3f,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                }
             }
             Box(
                 modifier = Modifier
@@ -1840,6 +1876,26 @@ private fun BlueLightHome(
         animationSpec = motion.easeSpec(motion.pressDurationMs, 95),
         label = "blue-power-press",
     )
+    // React Bits "Aurora / Soft Aurora" concept, adapted: slow drifting
+    // radial glows behind the power button (alpha/offset only, no shader).
+    val auroraTransition = rememberInfiniteTransition(label = "blue-aurora")
+    val auroraRaw by auroraTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 6.283f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(9000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "blue-aurora-phase",
+    )
+    val auroraPhase = if (motion.allowLoops) auroraRaw else 0f
+    val spark = remember { Animatable(1f) }
+    LaunchedEffect(powerPressed) {
+        if (powerPressed && !motion.isOff) {
+            spark.snapTo(0f)
+            spark.animateTo(1f, tween(480, easing = LinearEasing))
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -2019,6 +2075,42 @@ private fun BlueLightHome(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
+                    )
+                }
+            }
+
+            Canvas(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .size(300.dp),
+            ) {
+                val c = Offset(size.width / 2f, size.height / 2f)
+                val drift = size.minDimension * 0.10f
+                val blobs = listOf(
+                    Triple(Color(0xFF7FF5E8), cos(auroraPhase), sin(auroraPhase)),
+                    Triple(Color(0xFFB388FF), cos(auroraPhase + 2.1f), sin(auroraPhase + 2.1f)),
+                    Triple(Color(0xFF64B5F6), cos(auroraPhase + 4.2f), sin(auroraPhase + 4.2f)),
+                )
+                for ((col, dx, dy) in blobs) {
+                    val bc = Offset(c.x + dx * drift, c.y + dy * drift * 0.6f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(col.copy(alpha = 0.38f), Color.Transparent),
+                            center = bc,
+                            radius = size.minDimension * 0.42f,
+                        ),
+                        radius = size.minDimension * 0.42f,
+                        center = bc,
+                    )
+                }
+                if (spark.value < 1f) {
+                    val t = spark.value
+                    val fade = (1f - t) * (1f - t)
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.7f * fade),
+                        radius = size.minDimension * (0.27f + t * 0.20f),
+                        center = c,
+                        style = Stroke(width = 3f),
                     )
                 }
             }
