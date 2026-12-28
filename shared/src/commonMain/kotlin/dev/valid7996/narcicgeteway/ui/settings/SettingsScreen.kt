@@ -572,6 +572,7 @@ private fun UiPage(
                 options = listOf(
                     HomeTheme.Classic to "کلاسیک",
                     HomeTheme.NeonParticle to "نئون ذره‌ای",
+                    HomeTheme.Blue to "آبی روشن",
                 ),
                 selected = s.homeTheme,
                 onSelected = { v -> onUpdate { it.copy(homeTheme = v) } },

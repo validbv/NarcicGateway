@@ -199,6 +199,18 @@ fun HomeScreen(
     val hasCustomBackground = !settings.heroCustomBackgroundPath.isNullOrBlank()
     val displayPingMs = netInfo.pingMs?.takeIf { it > 0 } ?: activePingMs?.takeIf { it > 0 }
 
+    if (settings.homeTheme == HomeTheme.Blue) {
+        BlueLightHome(
+            ui = ui,
+            configName = activeConfigName,
+            countryCode = activeCountryCode,
+            pingMs = displayPingMs,
+            contentPadding = contentPadding,
+            onToggleConnection = onToggleConnection,
+            onBrowseConfigs = onBrowseConfigs,
+        )
+        return
+    }
     if (settings.homeTheme == HomeTheme.NeonParticle) {
         NeonParticleHome(
             ui = ui,
@@ -1628,3 +1640,160 @@ private fun NeonRate(label: String, value: String) {
         )
     }
 }
+/**
+ * Third home theme ("Blue"): light blue gradient header, big timer, blue power
+ * button overlapping a white rounded sheet, server card and live rates.
+ * Presentation only; same data/actions as classic. No paid-subscription UI.
+ */
+@Composable
+private fun BlueLightHome(
+    ui: ConnectionUiState,
+    configName: String?,
+    countryCode: String?,
+    pingMs: Int?,
+    contentPadding: PaddingValues,
+    onToggleConnection: () -> Unit,
+    onBrowseConfigs: () -> Unit,
+) {
+    val blue = Color(0xFF2196F3)
+    val connected = ui.state == ConnectionState.Connected
+    val connecting = ui.state == ConnectionState.Connecting || ui.state == ConnectionState.Reconnecting
+    val accent by animateColorAsState(
+        targetValue = when {
+            connected -> blue
+            connecting -> Color(0xFF64B5F6)
+            ui.state == ConnectionState.Error -> Color(0xFFE53935)
+            else -> Color(0xFF90CAF9)
+        },
+        animationSpec = tween(450),
+        label = "blue-accent",
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(Color(0xFF4FC3F7), Color(0xFF2196F3), Color(0xFFE3F2FD))
+                )
+            )
+            .statusBarsPadding()
+            .padding(bottom = contentPadding.calculateBottomPadding()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(28.dp))
+        Text(
+            text = ltrIsolate(formatSessionHms(ui.elapsedSeconds)),
+            color = Color.White,
+            fontSize = 48.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = when {
+                connected -> stringResource(Res.string.home_status_connected)
+                connecting -> stringResource(Res.string.home_status_connecting)
+                ui.state == ConnectionState.Disconnecting -> stringResource(Res.string.home_status_stopping)
+                ui.state == ConnectionState.Error -> ui.error?.takeIf { it.isNotBlank() }
+                    ?: stringResource(Res.string.home_status_ready)
+                else -> stringResource(Res.string.home_status_ready)
+            },
+            color = Color.White.copy(alpha = 0.9f),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(28.dp))
+        Box(
+            modifier = Modifier
+                .size(112.dp)
+                .shadow(24.dp, CircleShape, ambientColor = accent, spotColor = accent)
+                .clip(CircleShape)
+                .background(Color.White)
+                .clickable { onToggleConnection() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier.size(88.dp).clip(CircleShape).background(accent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_power),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(42.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp))
+                .background(Color.White)
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0xFFE3F2FD))
+                    .clickable { onBrowseConfigs() }
+                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!countryCode.isNullOrBlank()) {
+                    FlagBadge(countryCode = countryCode, size = 36.dp)
+                    Spacer(Modifier.width(14.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = configName?.let(::cleanProfileName)
+                            ?: stringResource(Res.string.home_server_placeholder),
+                        color = Color(0xFF0D47A1),
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (pingMs != null && pingMs > 0) {
+                        Text(
+                            text = ltrIsolate("$pingMs ms"),
+                            color = blue,
+                            fontSize = 14.sp,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Icon(
+                    painter = painterResource(Res.drawable.ic_chevron_right),
+                    contentDescription = null,
+                    tint = blue,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.height(28.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("↑ " + stringResource(Res.string.home_upload_label), color = Color(0xFF78909C), fontSize = 13.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(ltrIsolate(formatRate(ui.uploadBps)), color = Color(0xFF0D47A1), fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("↓ " + stringResource(Res.string.home_download_label), color = Color(0xFF78909C), fontSize = 13.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(ltrIsolate(formatRate(ui.downloadBps)), color = Color(0xFF0D47A1), fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+    }
+}
+
