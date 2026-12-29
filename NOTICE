@@ -252,3 +252,17 @@ repository's LICENSE file.
 Provide is off in every build: the wrapper sets ProvideModeNone and disables
 the provide extender, and `tools/build-urnetwork-core.sh` refuses to build if
 that ever changes. This device never relays traffic for other URnetwork users.
+
+Narcic TG (Telegram gateway)
+----------------------------
+Approach based on Mirrly TG Proxy / mirrlyengine by MirrlyDev
+Source: https://github.com/MirrlyDev/Mirrly-TG-Proxy
+        https://github.com/MirrlyDev/mirrlyengine
+License: GPL-3.0
+
+The Narcic TG engine (MTProto FakeTLS ee/dd gateway, local SOCKS5,
+warm WsPool to kws{dc}.web.telegram.org, DC affinity and the optional
+Cloudflare Worker uplink) is a Kotlin reimplementation following the
+Mirrly architecture; no Mirrly code is copied. It replaces the earlier
+Flowseal/tg-ws-proxy (MIT) based core. NarcicGateway is GPL-3.0, so the
+combined work remains under GPL-3.0.

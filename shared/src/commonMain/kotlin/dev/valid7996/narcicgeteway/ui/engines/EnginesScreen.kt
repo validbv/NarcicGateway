@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,7 +67,8 @@ import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
 import dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime
 import dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime
-import dev.valid7996.narcicgeteway.domain.tgproxy.TgWsProxy
+import dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg
+import dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgUplink
 import dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime
 import dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime
 import dev.valid7996.narcicgeteway.domain.warp.LocalWarpActions
@@ -568,50 +570,78 @@ fun EnginesScreen(
                         }
 
 
-                        item(key = "tgws", contentType = "tgws") {
-                            var tgState by remember { mutableStateOf(TgWsProxy.state()) }
+                        item(key = "narcic-tg", contentType = "narcic-tg") {
+                            var tgState by remember { mutableStateOf(NarcicTg.state()) }
+                            var workerText by remember { mutableStateOf(tgState.workerHost) }
                             LaunchedEffect(tgState.running) {
-                                while (tgState.running) { kotlinx.coroutines.delay(2000); tgState = TgWsProxy.state() }
+                                while (tgState.running) { kotlinx.coroutines.delay(2000); tgState = NarcicTg.state() }
                             }
                             Column(
                                 modifier = Modifier.fillMaxWidth().blackdeyCard(palette).padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = "Telegram · TG WS Proxy",
+                                    text = "Narcic TG",
                                     fontSize = 16.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary,
                                 )
                                 Text(
                                     text = tr(
-                                        "Local MTProto proxy for Telegram only, via WebSocket to Telegram DCs. No account.",
-                                        "پروکسی محلی MTProto فقط برای تلگرام، با WebSocket به دیتاسنترهای تلگرام. بدون حساب.",
-                                        "وكيل MTProto محلي لتيليجرام فقط عبر WebSocket.", "Proxy MTProto local solo para Telegram vía WebSocket.",
-                                        "Локальный MTProto-прокси только для Telegram через WebSocket.", "仅 Telegram 的本地 MTProto 代理（WebSocket）。",
+                                        "Local Telegram gateway: MTProto FakeTLS (ee/dd) + SOCKS5, warm WsPool to Telegram DCs, optional Cloudflare Worker. No account.",
+                                        "دروازه محلی تلگرام: MTProto FakeTLS (ee/dd) + SOCKS5، WsPool گرم به دیتاسنترهای تلگرام، Worker اختیاری. بدون حساب.",
+                                        "بوابة تيليجرام محلية: MTProto FakeTLS + SOCKS5 و WsPool.",
+                                        "Puerta local de Telegram: MTProto FakeTLS + SOCKS5 y WsPool.",
+                                        "Локальный шлюз Telegram: MTProto FakeTLS + SOCKS5, WsPool.",
+                                        "本地 Telegram 网关：MTProto FakeTLS + SOCKS5，WsPool。",
                                     ),
                                     fontSize = 13.sp, color = palette.textSecondary,
                                 )
                                 Text(
                                     text = if (tgState.running)
-                                        "127.0.0.1:${tgState.port} · DC${tgState.lastDc ?: "-"} · ${tgState.lastRoute}" +
+                                        "MTProto 127.0.0.1:${tgState.mtprotoPort} · SOCKS5 127.0.0.1:${tgState.socksPort}" +
+                                            " · DC${tgState.lastDc ?: "-"} · ${tgState.lastRoute}" +
+                                            " · pool ${tgState.poolWarm}" +
                                             (tgState.pingMs?.let { " · $it ms" } ?: "")
                                     else tr("Stopped", "خاموش", "متوقف", "Detenido", "Остановлен", "已停止"),
                                     fontSize = 13.sp, color = if (tgState.running) palette.accent else palette.textTertiary,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    NarcicTgUplink.entries.forEach { mode ->
+                                        OutlinedButton(onClick = { tgState = NarcicTg.setUplink(mode) }) {
+                                            Text(
+                                                text = (if (tgState.uplink == mode) "● " else "") + mode.name,
+                                                fontSize = 12.sp,
+                                            )
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = workerText,
+                                    onValueChange = { workerText = it },
+                                    label = { Text("Cloudflare Worker host") },
+                                    placeholder = { Text("my-proxy.workers.dev") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = {
-                                        tgState = if (tgState.running) TgWsProxy.stop() else TgWsProxy.start()
+                                        tgState = NarcicTg.setWorkerHost(workerText)
+                                        tgState = if (tgState.running) NarcicTg.stop() else NarcicTg.start()
                                     }) {
                                         Text(if (tgState.running) tr("Stop", "توقف", "إيقاف", "Detener", "Стоп", "停止")
                                              else tr("Start", "شروع", "بدء", "Iniciar", "Запуск", "启动"))
                                     }
                                     OutlinedButton(
                                         enabled = tgState.running,
-                                        onClick = { platform.copyToClipboard(tgState.link); platform.toast("tg://proxy") },
-                                    ) { Text(tr("Copy link", "کپی لینک", "نسخ الرابط", "Copiar enlace", "Копировать ссылку", "复制链接")) }
+                                        onClick = { platform.openUri(tgState.fakeTlsLink) },
+                                    ) { Text("FakeTLS ee") }
                                     OutlinedButton(
                                         enabled = tgState.running,
-                                        onClick = { platform.openUri(tgState.link) },
-                                    ) { Text(tr("Open in Telegram", "باز کردن در تلگرام", "فتح في تيليجرام", "Abrir en Telegram", "Открыть в Telegram", "在 Telegram 打开")) }
+                                        onClick = { platform.copyToClipboard(tgState.link); platform.toast("tg://proxy dd") },
+                                    ) { Text("dd") }
+                                    OutlinedButton(
+                                        enabled = tgState.running,
+                                        onClick = { platform.copyToClipboard(tgState.socksLink); platform.toast("tg://socks") },
+                                    ) { Text("SOCKS5") }
                                 }
                                 tgState.log.takeLast(3).forEach { line ->
                                     Text(text = line, fontSize = 11.sp, color = palette.textTertiary)

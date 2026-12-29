@@ -1,0 +1,714 @@
+package dev.valid7996.narcicgeteway.domain.tgproxy
+
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import javax.crypto.Cipher
+import javax.crypto.Mac
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+
+/**
+ * Narcic TG core (JVM/Android). Kotlin reimplementation of the Mirrly
+ * approach (MirrlyDev/Mirrly-TG-Proxy, mirrlyengine, GPL-3.0 — see NOTICE),
+ * replacing the earlier Flowseal-style core:
+ *
+ *  - MTProto gateway 127.0.0.1:1443: FakeTLS (ee secret, TLS ClientHello
+ *    with HMAC-SHA256 random, ServerHello + ChangeCipherSpec, then
+ *    application-data records) and padded obfuscated (dd secret).
+ *  - SOCKS5 gateway 127.0.0.1:10808: RFC 1928/1929 user/pass, CONNECT for
+ *    IPv4/IPv6/domain; Telegram DC destinations get DC affinity.
+ *  - Uplinks: warm WsPool of pre-handshaked WebSockets to
+ *    kws{dc}[-1].web.telegram.org/apiws, optional Cloudflare Worker WSS,
+ *    or direct TCP to the DC. MTProto stays end-to-end encrypted; this
+ *    only re-wraps the obfuscated transport. Secrets are never logged.
+ */
+actual object NarcicTg {
+    private const val MTPROTO_PORT = 1443
+    private const val SOCKS_PORT = 10808
+    private const val FAKE_TLS_DOMAIN = "www.google.com"
+
+    private val dcIps = mapOf(
+        1 to "149.154.175.50", 2 to "149.154.167.51", 3 to "149.154.175.100",
+        4 to "149.154.167.91", 5 to "149.154.171.5", 203 to "91.105.192.100",
+    )
+    private val ipToDc: Map<String, Int> = dcIps.entries.associate { (dc, ip) -> ip to dc }
+
+    private val running = AtomicBoolean(false)
+    private val connections = AtomicInteger(0)
+    private val pool = Executors.newCachedThreadPool { r ->
+        Thread(r, "narcic-tg").apply { isDaemon = true }
+    }
+    @Volatile private var mtprotoServer: ServerSocket? = null
+    @Volatile private var socksServer: ServerSocket? = null
+    @Volatile private var secret: ByteArray = ByteArray(16).also { SecureRandom().nextBytes(it) }
+    @Volatile private var socksUser: String = "narcic"
+    @Volatile private var socksPass: String = randomToken()
+    @Volatile private var uplink: NarcicTgUplink = NarcicTgUplink.WsPool
+    @Volatile private var workerHost: String = ""
+    @Volatile private var lastDc: Int? = null
+    @Volatile private var lastRoute: String = ""
+    @Volatile private var pingMs: Long? = null
+    private val logs = ArrayDeque<String>()
+
+    // Warm WsPool: pre-handshaked WebSockets per DC key ("4", "4-media").
+    private val wsPool = mutableMapOf<String, ConcurrentLinkedQueue<WsClient>>()
+
+    private fun randomToken(): String =
+        ByteArray(9).also { SecureRandom().nextBytes(it) }
+            .joinToString("") { "%02x".format(it) }
+
+    private fun log(msg: String) {
+        synchronized(logs) { logs.addLast(msg); while (logs.size > 40) logs.removeFirst() }
+    }
+
+    actual fun state(): NarcicTgState = NarcicTgState(
+        running = running.get(),
+        mtprotoPort = MTPROTO_PORT,
+        socksPort = SOCKS_PORT,
+        secretHex = secret.joinToString("") { "%02x".format(it) },
+        fakeTlsDomain = FAKE_TLS_DOMAIN,
+        socksUser = socksUser,
+        socksPass = socksPass,
+        uplink = uplink,
+        workerHost = workerHost,
+        connections = connections.get(),
+        lastDc = lastDc,
+        lastRoute = lastRoute,
+        pingMs = pingMs,
+        poolWarm = synchronized(wsPool) { wsPool.values.sumOf { it.size } },
+        log = synchronized(logs) { logs.toList() },
+    )
+
+    actual fun setUplink(uplink: NarcicTgUplink): NarcicTgState {
+        this.uplink = uplink
+        log("uplink=$uplink")
+        if (running.get() && uplink == NarcicTgUplink.WsPool) warmPool()
+        return state()
+    }
+
+    actual fun setWorkerHost(host: String): NarcicTgState {
+        workerHost = host.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
+        log("worker host set")
+        return state()
+    }
+
+    actual fun start(): NarcicTgState {
+        if (running.get()) return state()
+        return try {
+            val mt = ServerSocket().apply {
+                reuseAddress = true; bind(InetSocketAddress("127.0.0.1", MTPROTO_PORT))
+            }
+            val sk = ServerSocket().apply {
+                reuseAddress = true; bind(InetSocketAddress("127.0.0.1", SOCKS_PORT))
+            }
+            mtprotoServer = mt; socksServer = sk; running.set(true)
+            log("MTProto 127.0.0.1:$MTPROTO_PORT (ee/dd), SOCKS5 127.0.0.1:$SOCKS_PORT")
+            acceptLoop(mt) { handleMtproto(it) }
+            acceptLoop(sk) { handleSocks(it) }
+            if (uplink == NarcicTgUplink.WsPool) warmPool()
+            pool.execute { pingMs = pingDc() }
+            state()
+        } catch (e: Exception) {
+            log("start failed: ${e.message}")
+            running.set(false)
+            try { mtprotoServer?.close() } catch (_: Exception) {}
+            try { socksServer?.close() } catch (_: Exception) {}
+            state()
+        }
+    }
+
+    actual fun stop(): NarcicTgState {
+        running.set(false)
+        try { mtprotoServer?.close() } catch (_: Exception) {}
+        try { socksServer?.close() } catch (_: Exception) {}
+        mtprotoServer = null; socksServer = null
+        synchronized(wsPool) {
+            wsPool.values.forEach { q -> while (true) (q.poll() ?: break).close() }
+            wsPool.clear()
+        }
+        log("stopped")
+        return state()
+    }
+
+    actual fun pingDc(): Long? {
+        val t0 = System.currentTimeMillis()
+        return try {
+            Socket().use { it.connect(InetSocketAddress(dcIps[4], 443), 4000) }
+            (System.currentTimeMillis() - t0).also { pingMs = it }
+        } catch (e: Exception) { log("ping failed: ${e.message}"); null }
+    }
+
+    private fun acceptLoop(server: ServerSocket, handler: (Socket) -> Unit) {
+        pool.execute {
+            while (running.get()) {
+                try {
+                    val client = server.accept()
+                    pool.execute { handler(client) }
+                } catch (e: Exception) {
+                    if (running.get()) log("accept failed: ${e.message}")
+                }
+            }
+        }
+    }
+
+    // --- WsPool -----------------------------------------------------------
+
+    private fun poolKey(dc: Int, media: Boolean) = if (media) "$dc-media" else "$dc"
+
+    private fun warmPool() {
+        for (dc in 1..5) {
+            for (media in listOf(false, true)) {
+                pool.execute {
+                    val key = poolKey(dc, media)
+                    val queue = synchronized(wsPool) { wsPool.getOrPut(key) { ConcurrentLinkedQueue() } }
+                    if (queue.isEmpty()) {
+                        try {
+                            queue.add(WsClient(wsHost(dc, media), "/apiws").also { it.handshake() })
+                        } catch (_: Exception) { /* pool is best-effort */ }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun wsHost(dc: Int, media: Boolean) =
+        if (media) "kws$dc-1.web.telegram.org" else "kws$dc.web.telegram.org"
+
+    private fun borrowWs(dc: Int, media: Boolean): WsClient? {
+        val key = poolKey(dc, media)
+        val queue = synchronized(wsPool) { wsPool.getOrPut(key) { ConcurrentLinkedQueue() } }
+        val pooled = queue.poll()
+        if (pooled != null) {
+            // Replenish in the background so the next connection is warm too.
+            pool.execute {
+                try { queue.add(WsClient(wsHost(dc, media), "/apiws").also { it.handshake() }) }
+                catch (_: Exception) {}
+            }
+            return pooled
+        }
+        return try { WsClient(wsHost(dc, media), "/apiws").also { it.handshake() } }
+        catch (e: Exception) { log("WS ${wsHost(dc, media)} failed: ${e.message}"); null }
+    }
+
+    private fun workerWs(dstHost: String, dstPort: Int): WsClient? {
+        if (workerHost.isEmpty()) return null
+        val path = "/apiws?dst=$dstHost:$dstPort"
+        return try { WsClient(workerHost, path).also { it.handshake() } }
+        catch (e: Exception) { log("Worker WS failed: ${e.message}"); null }
+    }
+
+    // --- MTProto gateway --------------------------------------------------
+
+    private class AesCtr(key: ByteArray, iv: ByteArray) {
+        private val cipher = Cipher.getInstance("AES/CTR/NoPadding").apply {
+            init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+        }
+        fun apply(data: ByteArray): ByteArray = cipher.update(data) ?: ByteArray(0)
+        fun skip(n: Int) { apply(ByteArray(n)) }
+    }
+
+    private fun sha256(data: ByteArray): ByteArray =
+        MessageDigest.getInstance("SHA-256").digest(data)
+
+    private fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray =
+        Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }
+            .doFinal(data)
+
+    /**
+     * Client stream abstraction: plain socket (dd) or FakeTLS records (ee).
+     * read() returns decrypted-transport bytes; write() frames as needed.
+     */
+    private class ClientStream(
+        private val input: InputStream,
+        private val output: OutputStream,
+        private val fakeTls: Boolean,
+    ) {
+        private var pending = ByteArray(0)
+
+        fun read(buf: ByteArray): Int {
+            if (!fakeTls) return input.read(buf)
+            if (pending.isEmpty()) {
+                pending = readRecord() ?: return -1
+                if (pending.isEmpty()) return read(buf)
+            }
+            val n = minOf(buf.size, pending.size)
+            System.arraycopy(pending, 0, buf, 0, n)
+            pending = pending.copyOfRange(n, pending.size)
+            return n
+        }
+
+        fun readExactly(n: Int): ByteArray {
+            val out = ByteArray(n)
+            var off = 0
+            while (off < n) {
+                val chunk = ByteArray(n - off)
+                val read = read(chunk)
+                if (read < 0) error("eof")
+                System.arraycopy(chunk, 0, out, off, read)
+                off += read
+            }
+            return out
+        }
+
+        @Synchronized
+        fun write(data: ByteArray) {
+            if (!fakeTls) {
+                output.write(data); output.flush(); return
+            }
+            var off = 0
+            while (off < data.size) {
+                val len = minOf(16384, data.size - off)
+                output.write(byteArrayOf(0x17, 0x03, 0x03, (len shr 8).toByte(), len.toByte()))
+                output.write(data, off, len)
+                off += len
+            }
+            output.flush()
+        }
+
+        private fun readRecord(): ByteArray? {
+            val head = ByteArray(5)
+            var off = 0
+            while (off < 5) {
+                val n = input.read(head, off, 5 - off)
+                if (n < 0) return null
+                off += n
+            }
+            val len = ((head[3].toInt() and 0xff) shl 8) or (head[4].toInt() and 0xff)
+            if (len > 65536) error("tls record too large")
+            val payload = ByteArray(len)
+            off = 0
+            while (off < len) {
+                val n = input.read(payload, off, len - off)
+                if (n < 0) return null
+                off += n
+            }
+            // Skip ChangeCipherSpec / alerts, surface application data only.
+            return if (head[0] == 0x17.toByte()) payload else ByteArray(0)
+        }
+    }
+
+    private fun handleMtproto(client: Socket) {
+        connections.incrementAndGet()
+        try {
+            client.soTimeout = 15000
+            val cin = client.getInputStream(); val cout = client.getOutputStream()
+            val first = cin.read()
+            if (first < 0) return
+            val stream: ClientStream
+            val init: ByteArray
+            if (first == 0x16) {
+                // FakeTLS (ee): TLS ClientHello record.
+                val hello = readTlsRecord(cin, first)
+                if (!verifyClientHello(hello)) log("FakeTLS hello HMAC mismatch (local, accepted)")
+                cout.write(serverHello(hello)); cout.flush()
+                stream = ClientStream(cin, cout, fakeTls = true)
+                init = stream.readExactly(64)
+                log("FakeTLS session")
+            } else {
+                stream = ClientStream(cin, cout, fakeTls = false)
+                val rest = ByteArray(63)
+                var off = 0
+                while (off < 63) {
+                    val n = cin.read(rest, off, 63 - off)
+                    if (n < 0) error("eof")
+                    off += n
+                }
+                init = byteArrayOf(first.toByte()) + rest
+            }
+            relayMtproto(stream, init)
+        } catch (e: Exception) {
+            log("MTProto connection failed: ${e.message}")
+        } finally {
+            connections.decrementAndGet()
+            try { client.close() } catch (_: Exception) {}
+        }
+    }
+
+    private fun readTlsRecord(input: InputStream, firstByte: Int): ByteArray {
+        val head = ByteArray(5)
+        head[0] = firstByte.toByte()
+        var off = 1
+        while (off < 5) {
+            val n = input.read(head, off, 5 - off)
+            if (n < 0) error("eof")
+            off += n
+        }
+        val len = ((head[3].toInt() and 0xff) shl 8) or (head[4].toInt() and 0xff)
+        if (len > 65536) error("hello too large")
+        val payload = ByteArray(len)
+        off = 0
+        while (off < len) {
+            val n = input.read(payload, off, len - off)
+            if (n < 0) error("eof")
+            off += n
+        }
+        return head + payload
+    }
+
+    /** ClientHello random carries HMAC-SHA256(secret, hello with random zeroed). */
+    private fun verifyClientHello(hello: ByteArray): Boolean {
+        // record(5) + handshake(4) + version(2) => random at offset 11, 32 bytes.
+        if (hello.size < 43) return false
+        val random = hello.copyOfRange(11, 43)
+        val zeroed = hello.copyOf()
+        for (i in 11 until 43) zeroed[i] = 0
+        val digest = hmacSha256(secret, zeroed)
+        return MessageDigest.isEqual(random.copyOfRange(0, 28), digest.copyOfRange(0, 28))
+    }
+
+    private fun serverHello(clientHello: ByteArray): ByteArray {
+        // Echo session id if present: after random(43) comes sid len byte.
+        val sidLen = if (clientHello.size > 43) clientHello[43].toInt() and 0xff else 0
+        val sid = if (sidLen in 1..32 && clientHello.size >= 44 + sidLen)
+            clientHello.copyOfRange(44, 44 + sidLen) else ByteArray(32)
+        val body = ByteArrayOutputStream()
+        body.write(byteArrayOf(0x03, 0x03)) // legacy version
+        val randomPos = 5 + 4 + 2
+        body.write(ByteArray(32)) // random, filled below
+        body.write(sid.size); body.write(sid)
+        body.write(byteArrayOf(0x13, 0x01)) // TLS_AES_128_GCM_SHA256
+        body.write(0x00) // compression
+        // extensions: supported_versions (TLS 1.3) + key_share placeholder
+        val ext = ByteArrayOutputStream()
+        ext.write(byteArrayOf(0x00, 0x2b, 0x00, 0x02, 0x03, 0x04))
+        val keyShare = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        ext.write(byteArrayOf(0x00, 0x33, 0x00, 0x24, 0x00, 0x1d, 0x00, 0x20))
+        ext.write(keyShare)
+        val extBytes = ext.toByteArray()
+        body.write(byteArrayOf((extBytes.size shr 8).toByte(), extBytes.size.toByte()))
+        body.write(extBytes)
+        val bodyBytes = body.toByteArray()
+        val handshake = byteArrayOf(
+            0x02,
+            (bodyBytes.size shr 16).toByte(), (bodyBytes.size shr 8).toByte(), bodyBytes.size.toByte(),
+        ) + bodyBytes
+        val record = byteArrayOf(
+            0x16, 0x03, 0x03,
+            (handshake.size shr 8).toByte(), handshake.size.toByte(),
+        ) + handshake
+        // Server random = HMAC(secret, clientHello + serverHello-with-zero-random),
+        // first 28 bytes; last 4 stay random (timestamp slot in client hello).
+        val digest = hmacSha256(secret, clientHello + record)
+        System.arraycopy(digest, 0, record, randomPos, 28)
+        val changeCipher = byteArrayOf(0x14, 0x03, 0x03, 0x00, 0x01, 0x01)
+        return record + changeCipher
+    }
+
+    private fun relayMtproto(stream: ClientStream, init: ByteArray) {
+        val decKey = sha256(init.copyOfRange(8, 40) + secret)
+        val clientDec = AesCtr(decKey, init.copyOfRange(40, 56))
+        val plain = clientDec.apply(init)
+        val tag = plain.copyOfRange(56, 60)
+        val validTag = tag.all { it == 0xef.toByte() } ||
+            tag.all { it == 0xee.toByte() } || tag.all { it == 0xdd.toByte() }
+        if (!validTag) { log("bad init/tag, dropped"); return }
+        val dcId = (plain[60].toInt() and 0xff) or (plain[61].toInt() shl 8)
+        val dc = kotlin.math.abs(dcId).takeIf { it in dcIps } ?: 4
+        val media = dcId < 0
+        lastDc = dc
+
+        val rev = init.reversedArray()
+        val clientEnc = AesCtr(sha256(rev.copyOfRange(8, 40) + secret), rev.copyOfRange(40, 56))
+        clientEnc.skip(64)
+
+        val dcInit = ByteArray(64).also { SecureRandom().nextBytes(it) }
+        System.arraycopy(tag, 0, dcInit, 56, 4)
+        dcInit[60] = (dcId and 0xff).toByte(); dcInit[61] = (dcId shr 8).toByte()
+        val dcEnc = AesCtr(dcInit.copyOfRange(8, 40), dcInit.copyOfRange(40, 56))
+        val encInit = dcEnc.apply(dcInit)
+        System.arraycopy(dcInit, 0, encInit, 0, 56)
+        val dcRev = dcInit.reversedArray()
+        val dcDec = AesCtr(dcRev.copyOfRange(8, 40), dcRev.copyOfRange(40, 56))
+        dcDec.skip(64)
+
+        val ws = when (uplink) {
+            NarcicTgUplink.Worker -> workerWs(dcIps[dc] ?: dcIps[4]!!, 443) ?: borrowWs(dc, media)
+            NarcicTgUplink.WsPool -> borrowWs(dc, media)
+            NarcicTgUplink.Direct -> null
+        }
+        if (ws != null) {
+            lastRoute = if (uplink == NarcicTgUplink.Worker && workerHost.isNotEmpty())
+                "Worker WSS -> DC$dc" else "WsPool ${wsHost(dc, media)}"
+            log("DC$dc${if (media) " media" else ""} via $lastRoute")
+            ws.sendBinary(encInit)
+            bridgeWs(stream, clientDec, clientEnc, ws, dcEnc, dcDec)
+        } else {
+            lastRoute = "direct TCP DC$dc"
+            log("DC$dc via direct TCP")
+            Socket().use { upstream ->
+                upstream.connect(InetSocketAddress(dcIps[dc], 443), 8000)
+                val uin = upstream.getInputStream(); val uout = upstream.getOutputStream()
+                uout.write(encInit); uout.flush()
+                val t = Thread {
+                    try {
+                        val buf = ByteArray(16384)
+                        while (true) {
+                            val n = uin.read(buf); if (n < 0) break
+                            stream.write(clientEnc.apply(dcDec.apply(buf.copyOf(n))))
+                        }
+                    } catch (_: Exception) {}
+                }.apply { isDaemon = true; start() }
+                try {
+                    val buf = ByteArray(16384)
+                    while (true) {
+                        val n = stream.read(buf); if (n < 0) break
+                        uout.write(dcEnc.apply(clientDec.apply(buf.copyOf(n)))); uout.flush()
+                    }
+                } catch (_: Exception) {}
+                t.interrupt()
+            }
+        }
+    }
+
+    private fun bridgeWs(
+        stream: ClientStream,
+        clientDec: AesCtr, clientEnc: AesCtr,
+        ws: WsClient, dcEnc: AesCtr, dcDec: AesCtr,
+    ) {
+        val t = Thread {
+            try {
+                while (true) {
+                    val frame = ws.readBinary() ?: break
+                    stream.write(clientEnc.apply(dcDec.apply(frame)))
+                }
+            } catch (_: Exception) {}
+        }.apply { isDaemon = true; start() }
+        try {
+            val buf = ByteArray(16384)
+            while (true) {
+                val n = stream.read(buf); if (n < 0) break
+                ws.sendBinary(dcEnc.apply(clientDec.apply(buf.copyOf(n))))
+            }
+        } catch (_: Exception) {}
+        ws.close(); t.interrupt()
+    }
+
+    // --- SOCKS5 gateway ---------------------------------------------------
+
+    private fun handleSocks(client: Socket) {
+        connections.incrementAndGet()
+        try {
+            client.soTimeout = 15000
+            val cin = client.getInputStream(); val cout = client.getOutputStream()
+            val head = ByteArray(2); readFullyRaw(cin, head)
+            if (head[0] != 0x05.toByte()) return
+            val methods = ByteArray(head[1].toInt() and 0xff); readFullyRaw(cin, methods)
+            if (methods.none { it == 0x02.toByte() }) {
+                cout.write(byteArrayOf(0x05, 0xff.toByte())); cout.flush(); return
+            }
+            cout.write(byteArrayOf(0x05, 0x02)); cout.flush()
+            // RFC 1929 user/pass
+            val authHead = ByteArray(2); readFullyRaw(cin, authHead)
+            val user = ByteArray(authHead[1].toInt() and 0xff); readFullyRaw(cin, user)
+            val passLen = cin.read(); if (passLen < 0) return
+            val pass = ByteArray(passLen); readFullyRaw(cin, pass)
+            val ok = MessageDigest.isEqual(user, socksUser.toByteArray()) &&
+                MessageDigest.isEqual(pass, socksPass.toByteArray())
+            cout.write(byteArrayOf(0x01, if (ok) 0x00 else 0x01)); cout.flush()
+            if (!ok) { log("SOCKS5 auth rejected"); return }
+
+            val req = ByteArray(4); readFullyRaw(cin, req)
+            if (req[1] != 0x01.toByte()) { // CONNECT only; UDP associate unsupported
+                cout.write(socksReply(0x07)); cout.flush()
+                log("SOCKS5 command ${req[1]} unsupported")
+                return
+            }
+            val host: String = when (req[3].toInt()) {
+                0x01 -> { val b = ByteArray(4); readFullyRaw(cin, b); InetAddress.getByAddress(b).hostAddress }
+                0x03 -> {
+                    val len = cin.read(); val b = ByteArray(len); readFullyRaw(cin, b)
+                    String(b, Charsets.US_ASCII)
+                }
+                0x04 -> { val b = ByteArray(16); readFullyRaw(cin, b); InetAddress.getByAddress(b).hostAddress }
+                else -> { cout.write(socksReply(0x08)); cout.flush(); return }
+            }
+            val portBytes = ByteArray(2); readFullyRaw(cin, portBytes)
+            val port = ((portBytes[0].toInt() and 0xff) shl 8) or (portBytes[1].toInt() and 0xff)
+            client.soTimeout = 0
+
+            // DC affinity: Telegram DC destinations ride the WsPool/Worker.
+            val dc = ipToDc[host]
+            val ws = when {
+                uplink == NarcicTgUplink.Worker -> workerWs(host, port)
+                uplink == NarcicTgUplink.WsPool && dc != null -> borrowWs(dc, media = false)
+                else -> null
+            }
+            if (ws != null) {
+                if (dc != null) lastDc = dc
+                lastRoute = if (uplink == NarcicTgUplink.Worker) "SOCKS5 Worker WSS"
+                    else "SOCKS5 WsPool DC$dc"
+                log("SOCKS5 $host:$port via $lastRoute")
+                cout.write(socksReply(0x00)); cout.flush()
+                bridgeRawWs(cin, cout, ws)
+            } else {
+                lastRoute = "SOCKS5 direct"
+                Socket().use { upstream ->
+                    try {
+                        upstream.connect(InetSocketAddress(host, port), 8000)
+                    } catch (e: Exception) {
+                        cout.write(socksReply(0x05)); cout.flush(); return
+                    }
+                    cout.write(socksReply(0x00)); cout.flush()
+                    val uin = upstream.getInputStream(); val uout = upstream.getOutputStream()
+                    val t = Thread {
+                        try { pumpRaw(uin, cout) } catch (_: Exception) {}
+                        try { client.close() } catch (_: Exception) {}
+                    }.apply { isDaemon = true; start() }
+                    try { pumpRaw(cin, uout) } catch (_: Exception) {}
+                    t.interrupt()
+                }
+            }
+        } catch (e: Exception) {
+            log("SOCKS5 connection failed: ${e.message}")
+        } finally {
+            connections.decrementAndGet()
+            try { client.close() } catch (_: Exception) {}
+        }
+    }
+
+    private fun socksReply(code: Int): ByteArray =
+        byteArrayOf(0x05, code.toByte(), 0x00, 0x01, 0, 0, 0, 0, 0, 0)
+
+    private fun bridgeRawWs(cin: InputStream, cout: OutputStream, ws: WsClient) {
+        val t = Thread {
+            try {
+                while (true) {
+                    val frame = ws.readBinary() ?: break
+                    cout.write(frame); cout.flush()
+                }
+            } catch (_: Exception) {}
+        }.apply { isDaemon = true; start() }
+        try {
+            val buf = ByteArray(16384)
+            while (true) {
+                val n = cin.read(buf); if (n < 0) break
+                ws.sendBinary(buf.copyOf(n))
+            }
+        } catch (_: Exception) {}
+        ws.close(); t.interrupt()
+    }
+
+    private fun pumpRaw(input: InputStream, output: OutputStream) {
+        val buf = ByteArray(16384)
+        while (true) {
+            val n = input.read(buf); if (n < 0) break
+            output.write(buf, 0, n); output.flush()
+        }
+    }
+
+    private fun readFullyRaw(input: InputStream, buf: ByteArray) {
+        var off = 0
+        while (off < buf.size) {
+            val n = input.read(buf, off, buf.size - off)
+            if (n < 0) error("eof")
+            off += n
+        }
+    }
+
+    /** Minimal RFC6455 client: TLS, masked binary frames. */
+    private class WsClient(private val host: String, private val path: String) {
+        private val socket: SSLSocket = (SSLSocketFactory.getDefault().createSocket() as SSLSocket).apply {
+            connect(InetSocketAddress(host, 443), 8000); soTimeout = 10000; startHandshake()
+        }
+        private val input = socket.getInputStream()
+        private val output = socket.getOutputStream()
+        private val random = SecureRandom()
+
+        fun handshake() {
+            val key = Base64.getEncoder().encodeToString(ByteArray(16).also { random.nextBytes(it) })
+            val req = "GET $path HTTP/1.1\r\nHost: $host\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+                "Sec-WebSocket-Key: $key\r\nSec-WebSocket-Version: 13\r\n" +
+                "Sec-WebSocket-Protocol: binary\r\nOrigin: https://web.telegram.org\r\n\r\n"
+            output.write(req.toByteArray(Charsets.US_ASCII)); output.flush()
+            val head = StringBuilder()
+            val buf = ByteArray(1)
+            while (!head.endsWith("\r\n\r\n")) {
+                val n = input.read(buf); if (n < 0) error("ws eof")
+                head.append(buf[0].toInt().toChar())
+                if (head.length > 8192) error("ws head too large")
+            }
+            if (!head.contains("101")) error("ws upgrade rejected: ${head.lineSequence().firstOrNull()}")
+            socket.soTimeout = 0
+        }
+
+        @Synchronized
+        fun sendBinary(data: ByteArray) {
+            val mask = ByteArray(4).also { random.nextBytes(it) }
+            val head = ArrayList<Byte>()
+            head.add(0x82.toByte())
+            when {
+                data.size < 126 -> head.add((0x80 or data.size).toByte())
+                data.size <= 0xffff -> {
+                    head.add((0x80 or 126).toByte())
+                    head.add((data.size shr 8).toByte()); head.add(data.size.toByte())
+                }
+                else -> {
+                    head.add((0x80 or 127).toByte())
+                    for (i in 7 downTo 0) head.add((data.size.toLong() shr (8 * i)).toByte())
+                }
+            }
+            head.addAll(mask.toList())
+            output.write(head.toByteArray())
+            output.write(ByteArray(data.size) { i -> (data[i].toInt() xor mask[i % 4].toInt()).toByte() })
+            output.flush()
+        }
+
+        fun readBinary(): ByteArray? {
+            val out = ByteArrayOutputStream()
+            while (true) {
+                val b0 = input.read(); if (b0 < 0) return null
+                val b1 = input.read(); if (b1 < 0) return null
+                val fin = b0 and 0x80 != 0
+                val opcode = b0 and 0x0f
+                var len = (b1 and 0x7f).toLong()
+                if (len == 126L) len = ((input.read() shl 8) or input.read()).toLong()
+                if (len == 127L) { len = 0; repeat(8) { len = (len shl 8) or input.read().toLong() } }
+                val mask = if (b1 and 0x80 != 0) ByteArray(4).also { readFullyWs(it) } else null
+                val payload = ByteArray(len.toInt()).also { readFullyWs(it) }
+                if (mask != null) for (i in payload.indices) {
+                    payload[i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
+                }
+                when (opcode) {
+                    8 -> return null
+                    9 -> sendPong(payload)
+                    0, 1, 2 -> { out.write(payload); if (fin) return out.toByteArray() }
+                }
+            }
+        }
+
+        private fun readFullyWs(buf: ByteArray) {
+            var off = 0
+            while (off < buf.size) {
+                val n = input.read(buf, off, buf.size - off)
+                if (n < 0) error("ws eof")
+                off += n
+            }
+        }
+
+        @Synchronized
+        private fun sendPong(payload: ByteArray) {
+            val mask = ByteArray(4).also { random.nextBytes(it) }
+            output.write(
+                byteArrayOf(0x8a.toByte(), (0x80 or payload.size).toByte()) + mask +
+                    ByteArray(payload.size) { i -> (payload[i].toInt() xor mask[i % 4].toInt()).toByte() },
+            )
+            output.flush()
+        }
+
+        fun close() { try { socket.close() } catch (_: Exception) {} }
+    }
+}
