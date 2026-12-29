@@ -7,14 +7,6 @@ import androidx.compose.ui.unit.Dp
 /** Desktop actuals: Canvas fallbacks (AGSL is Android-only). */
 
 @Composable
-actual fun NeonGlyphBackgroundLayer(
-    isDark: Boolean,
-    animate: Boolean,
-    touch: OrbTouchState,
-    modifier: Modifier,
-) = NeonGlyphBackgroundFallback(isDark, animate, touch, modifier)
-
-@Composable
 actual fun OrbRingLayer(
     busy: Boolean,
     connected: Boolean,
