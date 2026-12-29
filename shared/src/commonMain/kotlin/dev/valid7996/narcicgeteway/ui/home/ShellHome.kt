@@ -26,13 +26,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,8 +46,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -58,7 +66,6 @@ import dev.valid7996.narcicgeteway.shared.resources.home_download_label
 import dev.valid7996.narcicgeteway.shared.resources.home_ip_disconnected
 import dev.valid7996.narcicgeteway.shared.resources.home_ip_loading
 import dev.valid7996.narcicgeteway.shared.resources.home_server_placeholder
-import dev.valid7996.narcicgeteway.shared.resources.home_status_connected
 import dev.valid7996.narcicgeteway.shared.resources.home_status_connecting
 import dev.valid7996.narcicgeteway.shared.resources.home_status_ready
 import dev.valid7996.narcicgeteway.shared.resources.home_status_stopping
@@ -69,23 +76,28 @@ import dev.valid7996.narcicgeteway.ui.connection.ConnectionUiState
 import dev.valid7996.narcicgeteway.ui.format.formatRate
 import dev.valid7996.narcicgeteway.ui.servers.cleanProfileName
 import dev.valid7996.narcicgeteway.ui.theme.MotionPolicy
+import dev.valid7996.narcicgeteway.ui.theme.NaturalPalette
 import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Shell (صدف) home theme, third beside Classic and Lotus, built to the blue
- * nautilus reference: header, rounded timer card with a live dotted world map
- * behind it (flag glides to the selected location's lat/lon), dotted arc,
- * big blue spiral shell whose centre is the power button, then
- * Tap-to-connect row with flag + server + swap.
+ * Shell (صدف) home theme, third beside Classic and Lotus, built exactly to
+ * the blue nautilus reference: menu circle top-left + logo, thick-framed
+ * timer card with a live world map on its right (real outlines of all 178
+ * countries from files/world_countries.txt, selected country filled with
+ * its flag from files/flags/<code>.svg, animated route + pulse), glowing
+ * dotted arc under the card, big glossy spiral shell whose hub centre is
+ * the power button, then Tap-to-connect and the server row bottom-left.
  *
- * All numbers are real state (elapsed, rates, ping, percent from engine
- * stages) and always ASCII digits.
+ * Layout is forced LTR like the reference even in Persian; Persian strings
+ * stay Persian. All numbers are real state and always ASCII digits.
  */
 @Composable
 fun ShellHome(
@@ -117,6 +129,17 @@ fun ShellHome(
     val dl = formatRate(ui.downloadBps)
     val ul = formatRate(ui.uploadBps)
 
+    // Real outlines of every country, shipped in the app resources.
+    var countries by remember { mutableStateOf<List<ShellCountry>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        countries = runCatching {
+            parseShellCountries(Res.readBytes("files/world_countries.txt").decodeToString())
+        }.getOrDefault(emptyList())
+    }
+    val selected = countries.firstOrNull { it.code == badgeCode }
+        ?: countries.firstOrNull { badgeCode == "UK" && it.code == "GB" }
+    val origin = countries.firstOrNull { it.code == "IR" }
+
     val pulse = if (motion.allowLoops && (connected || busy)) {
         val t = rememberInfiniteTransition(label = "shell-pulse")
         val v by t.animateFloat(
@@ -126,166 +149,238 @@ fun ShellHome(
         )
         v
     } else 0.5f
+    // Map centre glides to the selected country on location change.
+    val mapCx by animateFloatAsState(selected?.centroid?.x ?: 540f, tween(1000), label = "map-cx")
+    val mapCy by animateFloatAsState(selected?.centroid?.y ?: 120f, tween(1000), label = "map-cy")
 
-    Column(
-        modifier = Modifier.fillMaxSize().background(palette.bgCanvas)
-            .statusBarsPadding().padding(horizontal = 18.dp)
-            .padding(bottom = contentPadding.calculateBottomPadding() + 8.dp),
-    ) {
-        // Header like reference: round menu button + logo name.
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 10.dp)) {
-            Box(
-                Modifier.size(46.dp).clip(CircleShape).background(palette.cardSecondary)
-                    .border(1.dp, palette.hairline, CircleShape).clickable(onClick = onOpenLogs),
-                contentAlignment = Alignment.Center,
-            ) { Text("☰", color = palette.textPrimary, fontSize = 18.sp) }
-            Spacer(Modifier.size(14.dp))
-            Text("🐚", fontSize = 22.sp)
-            Spacer(Modifier.size(8.dp))
-            Text("Narcic", color = palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        }
-
-        // Timer card with live map behind.
-        BoxWithConstraints(
-            Modifier.fillMaxWidth().height(238.dp).clip(RoundedCornerShape(30.dp))
-                .background(Brush.verticalGradient(listOf(palette.cardSecondary, palette.cardSurface)))
-                .border(1.5.dp, palette.hairline, RoundedCornerShape(30.dp)),
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Column(
+            modifier = Modifier.fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(palette.bgCanvas, palette.headerTint, palette.bgCanvas),
+                    ),
+                )
+                .statusBarsPadding().padding(horizontal = 16.dp)
+                .padding(bottom = contentPadding.calculateBottomPadding() + 8.dp),
         ) {
-            val cardW = maxWidth
-            val cardH = maxHeight
-            Canvas(Modifier.fillMaxSize()) { drawShellMap(palette.textTertiary, blue, pulse) }
-            // Animated flag at the location's real lat/lon on the map.
-            val centroid = shellCentroid(badgeCode)
-            val flagLon by animateFloatAsState(centroid.first, tween(900), label = "flag-lon")
-            val flagLat by animateFloatAsState(centroid.second, tween(900), label = "flag-lat")
-            if (!badgeCode.isNullOrBlank()) {
-                val fx = cardW * ((flagLon + 180f) / 360f)
-                val fy = cardH * ((90f - flagLat) / 180f)
-                Box(
-                    Modifier.offset(x = fx - 17.dp, y = fy - 17.dp)
-                        .graphicsLayer { val s = 1f + pulse * 0.12f; scaleX = s; scaleY = s },
-                ) { FlagBadge(countryCode = badgeCode, size = 34.dp) }
-            }
-            Column(Modifier.padding(horizontal = 24.dp, vertical = 20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(if (connected) blue else palette.textTertiary))
-                    Spacer(Modifier.size(10.dp))
-                    Text(
-                        when (ui.state) {
-                            ConnectionState.Connected -> stringResource(Res.string.home_status_connected).uppercase()
-                            ConnectionState.Connecting, ConnectionState.Reconnecting ->
-                                stringResource(Res.string.home_status_connecting).uppercase()
-                            ConnectionState.Disconnecting -> stringResource(Res.string.home_status_stopping).uppercase()
-                            else -> stringResource(Res.string.home_status_ready).uppercase()
-                        },
-                        color = blue, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Text(
-                        shellTimerText(ui.elapsedSeconds), color = palette.textPrimary,
-                        fontSize = 62.sp, fontWeight = FontWeight.Light,
-                        fontFamily = FontFamily.Default, maxLines = 1, softWrap = false,
-                    )
-                }
-                Text(serverName, color = palette.textSecondary, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.weight(1f))
-                // Real metrics, ASCII always.
-                Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    ShellMetric(stringResource(Res.string.home_download_label), "${dl.first} ${dl.second}", palette.textSecondary, palette.textPrimary)
-                    ShellMetric(stringResource(Res.string.home_upload_label), "${ul.first} ${ul.second}", palette.textSecondary, palette.textPrimary)
-                    Box(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onRefreshPing)) {
-                        ShellMetric("Ping", when {
-                            pingLoading -> "…"
-                            pingMs != null && pingMs > 0 -> "$pingMs ms"
-                            else -> "—"
-                        }, palette.textSecondary, blue)
-                    }
-                }
-            }
-            // Dotted arc along card bottom, like reference.
-            Canvas(Modifier.fillMaxSize()) {
-                val r = size.width * 0.72f
-                for (i in 0..42) {
-                    val a = PI * (0.08 + 0.84 * i / 42.0)
-                    drawCircle(
-                        blue.copy(alpha = 0.35f + 0.5f * pulse),
-                        radius = 3.2f,
-                        center = Offset(size.width * 0.52f + (r * cos(a)).toFloat(), size.height * 1.62f - (r * sin(a)).toFloat()),
-                    )
-                }
-            }
-        }
-
-        // Big blue nautilus shell; centre is the power button.
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            val shellSize = min(maxWidth.value, maxHeight.value * 1.05f)
-            Canvas(Modifier.size(shellSize.dp)) { drawNautilus(connected || busy, pulse) }
-            val btn = (shellSize * 0.17f).dp
-            Box(
-                Modifier.offset(x = shellSize.dp * 0.10f, y = shellSize.dp * 0.16f)
-                    .size(btn).clip(CircleShape)
-                    .background(Brush.radialGradient(listOf(Color(0xFF7CC0FF), Color(0xFF1479E6))))
-                    .border(2.dp, Color(0xFF0B3D75), CircleShape)
-                    .clickable(onClick = onToggleConnection),
-                contentAlignment = Alignment.Center,
+            // Header like reference: round menu circle LEFT, logo + name next.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
             ) {
-                if (percent != null) {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Text("$percent%", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, fontFamily = FontFamily.Default)
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape)
+                        .background(Brush.radialGradient(listOf(palette.cardPressed, palette.cardSecondary)))
+                        .border(1.dp, palette.hairline, CircleShape).clickable(onClick = onOpenLogs),
+                    contentAlignment = Alignment.Center,
+                ) { Text("☰", color = palette.textPrimary, fontSize = 18.sp) }
+                Spacer(Modifier.size(16.dp))
+                Canvas(Modifier.size(34.dp)) { drawMiniShell() }
+                Spacer(Modifier.size(10.dp))
+                Text("Narcic", color = palette.textPrimary, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            }
+
+            // Thick-framed timer card, live map on the right inside it.
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().height(252.dp).clip(RoundedCornerShape(34.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                if (palette.isDark) Color(0xFF33414F) else Color(0xFFB9D2F0),
+                                if (palette.isDark) Color(0xFF141C26) else Color(0xFF8FB6E4),
+                                if (palette.isDark) Color(0xFF232F3D) else Color(0xFFD3E7FD),
+                            ),
+                        ),
+                    ),
+            ) {
+                val cardW = maxWidth
+                val timerSp = (cardW.value * 0.185f).coerceIn(54f, 78f).sp
+                Box(
+                    Modifier.fillMaxSize().padding(7.dp).clip(RoundedCornerShape(28.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    if (palette.isDark) Color(0xFF0A0F16) else Color(0xFFF4F9FF),
+                                    if (palette.isDark) Color(0xFF0D1622) else Color(0xFFE1EDFB),
+                                ),
+                            ),
+                        ),
+                ) {
+                    // World map: right side, all country outlines, selected
+                    // country filled with its flag, animated route + pulse.
+                    ShellMap(
+                        countries = countries,
+                        selected = selected,
+                        origin = origin,
+                        badgeCode = badgeCode,
+                        centerX = mapCx,
+                        centerY = mapCy,
+                        pulse = pulse,
+                        animate = motion.allowLoops && (connected || busy),
+                        palette = palette,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    // Glass sheen diagonal like reference.
+                    Canvas(Modifier.fillMaxSize()) {
+                        val sheen = Path().apply {
+                            moveTo(size.width * 0.38f, 0f)
+                            lineTo(size.width * 0.58f, 0f)
+                            lineTo(size.width * 0.40f, size.height)
+                            lineTo(size.width * 0.22f, size.height)
+                            close()
+                        }
+                        drawPath(sheen, Color.White.copy(alpha = if (palette.isDark) 0.045f else 0.20f))
                     }
-                } else {
-                    Icon(painterResource(Res.drawable.ic_power), null, tint = Color.White, modifier = Modifier.size(btn * 0.5f))
+                    Column(Modifier.padding(horizontal = 22.dp, vertical = 20.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(11.dp).clip(CircleShape)
+                                    .background(if (connected || busy) blue else palette.textTertiary),
+                            )
+                            Spacer(Modifier.size(10.dp))
+                            Text(
+                                when (ui.state) {
+                                    ConnectionState.Connected -> "CONNECTED"
+                                    ConnectionState.Connecting, ConnectionState.Reconnecting -> "CONNECTING"
+                                    ConnectionState.Disconnecting ->
+                                        stringResource(Res.string.home_status_stopping).uppercase()
+                                    else -> stringResource(Res.string.home_status_ready).uppercase()
+                                },
+                                color = blue, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            shellTimerText(ui.elapsedSeconds), color = palette.textPrimary,
+                            fontSize = timerSp, fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Default, maxLines = 1, softWrap = false,
+                        )
+                        Text(
+                            serverName, color = palette.textSecondary, fontSize = 16.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(0.62f),
+                        )
+                        Spacer(Modifier.weight(1f))
+                        // Real metrics, ASCII always.
+                        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                            Box(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onRefreshPing)) {
+                                ShellMetric("Ping", when {
+                                    pingLoading -> "…"
+                                    pingMs != null && pingMs > 0 -> "$pingMs ms"
+                                    else -> "—"
+                                }, palette.textSecondary, blue)
+                            }
+                            ShellMetric(stringResource(Res.string.home_download_label), "${dl.first} ${dl.second}", palette.textSecondary, palette.textPrimary)
+                            ShellMetric(stringResource(Res.string.home_upload_label), "${ul.first} ${ul.second}", palette.textSecondary, palette.textPrimary)
+                        }
+                    }
                 }
             }
-        }
 
-        // Stage / elapsed line (real engine stage, never fake).
-        Text(
-            when {
-                busy -> ui.stageLabel?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.home_status_connecting)
-                ui.state == ConnectionState.Error -> ui.error?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.home_status_ready)
-                connected -> ipText ?: stringResource(Res.string.home_status_connected)
-                else -> stringResource(Res.string.home_status_ready)
-            },
-            color = palette.textSecondary, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-        )
-        if (busy) {
+            // Big glossy nautilus shell; hub centre is the power button.
+            // Glowing dotted arc curves over the wing under the card.
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val shellW = maxWidth
+                val shellH = maxHeight
+                val hubX = shellW * 0.52f
+                val hubY = shellH * 0.62f
+                Canvas(Modifier.fillMaxSize()) {
+                    drawDottedArc(blue, pulse, palette.isDark)
+                    drawNautilus(connected || busy, pulse)
+                }
+                val btn = (min(shellW.value, shellH.value) * 0.17f).dp
+                Box(
+                    Modifier.align(Alignment.TopStart)
+                        .offset(x = hubX - btn / 2, y = hubY - btn / 2)
+                        .size(btn).clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(Color(0xFF9FD2FF), Color(0xFF2B8BF5), Color(0xFF0B5CBC)),
+                            ),
+                        )
+                        .border(2.dp, Color(0xFF083A6E), CircleShape)
+                        .clickable(onClick = onToggleConnection),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (percent != null) {
+                        Text(
+                            "$percent%", color = Color.White, fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp, fontFamily = FontFamily.Default,
+                        )
+                    } else {
+                        Icon(
+                            painterResource(Res.drawable.ic_power), null, tint = Color.White,
+                            modifier = Modifier.size(btn * 0.52f),
+                        )
+                    }
+                }
+            }
+
+            // Real engine stage line (never fake), left like reference.
             Text(
-                stringResource(Res.string.home_connect_elapsed, ui.engineLabel?.takeIf { it.isNotBlank() } ?: "VPN", connectElapsedSeconds),
-                color = palette.textTertiary, fontSize = 13.sp,
+                when {
+                    busy -> ui.stageLabel?.takeIf { it.isNotBlank() }
+                        ?: stringResource(Res.string.home_status_connecting)
+                    ui.state == ConnectionState.Error -> ui.error?.takeIf { it.isNotBlank() }
+                        ?: stringResource(Res.string.home_status_ready)
+                    else -> ""
+                },
+                color = palette.textSecondary, fontSize = 14.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.height(20.dp),
             )
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            if (connected || busy) "Tap To Disconnect" else "Tap To Connect",
-            color = palette.textSecondary, fontSize = 17.sp,
-            modifier = Modifier.clickable(onClick = onToggleConnection),
-        )
-        Spacer(Modifier.height(12.dp))
-        HorizontalDivider(color = palette.hairline)
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (!badgeCode.isNullOrBlank()) FlagBadge(countryCode = badgeCode, size = 38.dp)
-            Spacer(Modifier.size(12.dp))
-            Column(Modifier.weight(1f).clickable { if (ipText != null) onCopyIp(ipText) else onRefreshIp() }) {
-                Text(serverName, color = palette.textPrimary, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            if (busy) {
+                Text(
+                    stringResource(
+                        Res.string.home_connect_elapsed,
+                        ui.engineLabel?.takeIf { it.isNotBlank() } ?: "VPN",
+                        connectElapsedSeconds,
+                    ),
+                    color = palette.textTertiary, fontSize = 13.sp,
+                )
+            }
+            Text(
+                if (connected || busy) "Tap To Disconnect" else "Tap To Connect",
+                color = palette.textSecondary, fontSize = 17.sp,
+                modifier = Modifier.padding(vertical = 6.dp).clickable(onClick = onToggleConnection),
+            )
+            HorizontalDivider(color = palette.hairline)
+            // Server row bottom-left: round flag + name/IP + switch circle.
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape)
+                        .border(1.dp, palette.hairline, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!badgeCode.isNullOrBlank()) FlagBadge(countryCode = badgeCode, size = 40.dp)
+                }
+                Spacer(Modifier.size(14.dp))
+                Column(
+                    Modifier.weight(1f, fill = false)
+                        .clickable { if (ipText != null) onCopyIp(ipText) else onRefreshIp() },
+                ) {
+                    Text(
+                        serverName, color = palette.textPrimary, fontSize = 17.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         ipText ?: if (connected && netInfo.loading) stringResource(Res.string.home_ip_loading)
                         else stringResource(Res.string.home_ip_disconnected),
-                        color = palette.textTertiary, fontSize = 13.sp, fontFamily = FontFamily.Default, maxLines = 1,
+                        color = palette.textTertiary, fontSize = 13.sp,
+                        fontFamily = FontFamily.Default, maxLines = 1,
                     )
                 }
+                Spacer(Modifier.size(16.dp))
+                Box(
+                    Modifier.size(52.dp).clip(CircleShape)
+                        .background(Brush.radialGradient(listOf(palette.cardPressed, palette.cardSecondary)))
+                        .border(1.dp, palette.hairline, CircleShape).clickable(onClick = onBrowseConfigs),
+                    contentAlignment = Alignment.Center,
+                ) { Text("⇄", color = palette.textPrimary, fontSize = 20.sp) }
             }
-            Box(
-                Modifier.size(52.dp).clip(CircleShape).background(palette.cardSecondary)
-                    .border(1.dp, palette.hairline, CircleShape).clickable(onClick = onBrowseConfigs),
-                contentAlignment = Alignment.Center,
-            ) { Text("⇄", color = palette.textPrimary, fontSize = 20.sp) }
         }
     }
 }
@@ -294,9 +389,10 @@ fun ShellHome(
 private fun ShellMetric(label: String, value: String, labelColor: Color, valueColor: Color) {
     Column {
         Text(label, color = labelColor, fontSize = 11.sp, maxLines = 1)
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Text(value, color = valueColor, fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Default, maxLines = 1)
-        }
+        Text(
+            value, color = valueColor, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Default, maxLines = 1,
+        )
     }
 }
 
@@ -306,111 +402,380 @@ private fun shellTimerText(totalSeconds: Int): String {
     return "${two(safe / 3600)}:${two((safe % 3600) / 60)}:${two(safe % 60)}"
 }
 
-/** Country centroid (lon, lat) for flag placement on the map. */
-private fun shellCentroid(code: String?): Pair<Float, Float> = when (code) {
-    "FI" -> 25f to 64f; "DE" -> 10f to 51f; "NL" -> 5f to 52f; "FR" -> 2f to 47f
-    "IT" -> 12f to 42f; "SE" -> 15f to 62f; "GB" -> -2f to 54f; "US" -> -98f to 39f
-    "CA" -> -106f to 56f; "MX" -> -102f to 23f; "SG" -> 104f to 1f; "JP" -> 138f to 37f
-    "PL" -> 19f to 52f; "RO" -> 25f to 46f; "NO" -> 8f to 62f; "CH" -> 8f to 47f
-    "IR" -> 53f to 32f; "TR" -> 35f to 39f; "AE" -> 54f to 24f; "ES" -> -4f to 40f
-    "AT" -> 14f to 47f; "CZ" -> 15f to 50f; "DK" -> 10f to 56f; "IE" -> -8f to 53f
-    "AU" -> 134f to -25f; "BR" -> -52f to -10f; "IN" -> 78f to 21f; "KR" -> 128f to 37f
-    "HK" -> 114f to 22f; "TW" -> 121f to 24f; "UA" -> 32f to 49f; "RU" -> 90f to 60f
-    else -> 20f to 50f
-}
+// ---------------------------------------------------------------------------
+// World map: real outlines of all countries (files/world_countries.txt,
+// 1000x420 world space), selected country filled with its flag asset,
+// animated route from Iran + pulse rings at the selected country.
+// ---------------------------------------------------------------------------
 
-/** Coarse continent polygons (lon/lat) for the dotted world map. */
-private val shellLand: List<List<Pair<Float, Float>>> = listOf(
-    listOf(-168f to 66f, -140f to 70f, -125f to 71f, -110f to 68f, -95f to 69f, -85f to 66f, -80f to 62f, -78f to 58f, -65f to 50f, -60f to 46f, -70f to 42f, -74f to 39f, -76f to 35f, -81f to 31f, -81f to 26f, -84f to 30f, -89f to 30f, -94f to 29f, -97f to 26f, -97f to 22f, -94f to 18f, -87f to 21f, -90f to 14f, -83f to 9f, -79f to 9f, -83f to 15f, -92f to 15f, -105f to 20f, -110f to 24f, -114f to 30f, -117f to 33f, -122f to 37f, -124f to 46f, -130f to 54f, -145f to 60f, -158f to 58f, -165f to 60f),
-    listOf(-79f to 9f, -72f to 12f, -64f to 10f, -52f to 5f, -50f to 0f, -44f to -3f, -35f to -8f, -39f to -15f, -40f to -22f, -48f to -28f, -52f to -33f, -58f to -39f, -65f to -45f, -68f to -52f, -71f to -54f, -74f to -50f, -73f to -40f, -71f to -30f, -70f to -18f, -75f to -15f, -80f to -5f, -80f to 1f, -77f to 4f),
-    listOf(-17f to 15f, -10f to 31f, -6f to 35f, 10f to 37f, 11f to 34f, 20f to 32f, 30f to 31f, 35f to 28f, 43f to 12f, 48f to 11f, 51f to 12f, 48f to 5f, 42f to -2f, 40f to -10f, 36f to -20f, 33f to -26f, 27f to -34f, 19f to -35f, 17f to -29f, 14f to -22f, 13f to -12f, 9f to -1f, 9f to 4f, -8f to 5f, -13f to 8f),
-    listOf(-9f to 43f, -2f to 49f, 0f to 51f, 5f to 53f, 8f to 55f, 8f to 57f, 18f to 56f, 21f to 60f, 25f to 60f, 30f to 60f, 28f to 66f, 32f to 70f, 45f to 68f, 60f to 69f, 75f to 72f, 90f to 75f, 105f to 77f, 120f to 73f, 140f to 72f, 160f to 70f, 178f to 66f, 170f to 60f, 158f to 52f, 142f to 50f, 140f to 40f, 135f to 35f, 129f to 33f, 122f to 31f, 120f to 25f, 108f to 15f, 105f to 9f, 103f to 2f, 100f to 7f, 98f to 16f, 92f to 16f, 89f to 22f, 80f to 13f, 77f to 8f, 72f to 20f, 66f to 25f, 61f to 25f, 57f to 27f, 52f to 26f, 50f to 29f, 48f to 30f, 43f to 12f, 39f to 21f, 35f to 29f, 36f to 36f, 30f to 36f, 27f to 37f, 23f to 36f, 19f to 40f, 15f to 38f, 12f to 44f, 7f to 44f, 3f to 43f, -2f to 37f, -9f to 37f, -9f to 43f),
-    listOf(113f to -22f, 114f to -34f, 118f to -35f, 124f to -33f, 130f to -32f, 136f to -35f, 140f to -38f, 145f to -38f, 150f to -37f, 153f to -27f, 153f to -22f, 146f to -19f, 142f to -11f, 142f to -15f, 136f to -15f, 132f to -11f, 126f to -14f, 122f to -17f, 117f to -20f),
+private data class ShellCountry(
+    val code: String,
+    val centroid: Offset,
+    val polygons: List<List<Offset>>,
 )
 
-private fun shellInPolygon(lon: Float, lat: Float, poly: List<Pair<Float, Float>>): Boolean {
-    var inside = false
-    var j = poly.size - 1
-    for (i in poly.indices) {
-        val (xi, yi) = poly[i]; val (xj, yj) = poly[j]
-        if ((yi > lat) != (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside
-        j = i
-    }
-    return inside
-}
+private fun parseShellCountries(text: String): List<ShellCountry> =
+    text.lineSequence().mapNotNull { line ->
+        val parts = line.split('|')
+        if (parts.size < 3) return@mapNotNull null
+        val c = parts[1].split(',')
+        val cx = c.getOrNull(0)?.toFloatOrNull() ?: return@mapNotNull null
+        val cy = c.getOrNull(1)?.toFloatOrNull() ?: return@mapNotNull null
+        val polys = parts.drop(2).mapNotNull { poly ->
+            val nums = poly.split(',').mapNotNull { it.toFloatOrNull() }
+            if (nums.size < 6) null
+            else nums.chunked(2).filter { it.size == 2 }.map { Offset(it[0], it[1]) }
+        }
+        if (polys.isEmpty()) null else ShellCountry(parts[0], Offset(cx, cy), polys)
+    }.toList()
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawShellMap(dot: Color, blue: Color, pulse: Float) {
-    val cols = 56; val rows = 28
-    for (c in 0 until cols) for (r in 0 until rows) {
-        val lon = -180f + 360f * c / cols
-        val lat = 90f - 180f * r / rows
-        if (shellLand.any { shellInPolygon(lon, lat, it) }) {
-            drawCircle(
-                dot.copy(alpha = 0.28f + 0.18f * pulse), radius = 2.4f,
-                center = Offset(size.width * c / cols, size.height * r / rows),
-            )
+@Composable
+private fun ShellMap(
+    countries: List<ShellCountry>,
+    selected: ShellCountry?,
+    origin: ShellCountry?,
+    badgeCode: String?,
+    centerX: Float,
+    centerY: Float,
+    pulse: Float,
+    animate: Boolean,
+    palette: NaturalPalette,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier) {
+        val w = maxWidth
+        val h = maxHeight
+        // Map window: right ~58% of the card, ~120 world units wide, so the
+        // selected country shape is large and clear like the reference
+        // (Finland fills the right side); neighbours stay visible around it.
+        val mapLeft = w * 0.42f
+        val scale = (w * 0.58f).value / 120f // dp per world unit
+        fun project(p: Offset): Offset = Offset(
+            mapLeft.value + (w * 0.29f).value + (p.x - centerX) * scale,
+            h.value * 0.46f + (p.y - centerY) * scale,
+        )
+
+        Canvas(Modifier.fillMaxSize()) {
+            val s = scale * density
+            fun px(p: Offset): Offset {
+                val d = project(p)
+                return Offset(d.x * density, d.y * density)
+            }
+            // Dotted texture over the map area.
+            var gx = size.width * 0.44f
+            while (gx < size.width) {
+                var gy = 6f
+                while (gy < size.height) {
+                    drawCircle(palette.textTertiary.copy(alpha = 0.16f), 1.6f, Offset(gx, gy))
+                    gy += 14f
+                }
+                gx += 14f
+            }
+            // Every country outline, faint; land fill slightly lighter.
+            for (country in countries) {
+                val isSel = country.code == selected?.code
+                for (poly in country.polygons) {
+                    if (poly.size < 3) continue
+                    val path = Path().apply {
+                        val first = px(poly.first())
+                        moveTo(first.x, first.y)
+                        for (pt in poly.drop(1)) {
+                            val o = px(pt)
+                            lineTo(o.x, o.y)
+                        }
+                        close()
+                    }
+                    if (!isSel) {
+                        drawPath(path, palette.textTertiary.copy(alpha = if (palette.isDark) 0.10f else 0.14f))
+                        drawPath(
+                            path, palette.textSecondary.copy(alpha = 0.38f),
+                            style = Stroke(width = 1.1f),
+                        )
+                    }
+                }
+            }
+            // Selected country: blue under-fill + bright outline (flag asset
+            // is clipped over the largest polygon below).
+            if (selected != null) {
+                for (poly in selected.polygons) {
+                    if (poly.size < 3) continue
+                    val path = Path().apply {
+                        val first = px(poly.first())
+                        moveTo(first.x, first.y)
+                        for (pt in poly.drop(1)) {
+                            val o = px(pt)
+                            lineTo(o.x, o.y)
+                        }
+                        close()
+                    }
+                    drawPath(path, Color(0xFF2B8BF5).copy(alpha = 0.55f + 0.25f * pulse))
+                    drawPath(path, Color(0xFFB9DEFF), style = Stroke(width = 2.2f))
+                }
+                // Pulse rings at the selected country.
+                val c = px(selected.centroid)
+                val base = 14f + 26f * pulse
+                drawCircle(Color(0xFF3B9BFF).copy(alpha = 0.35f * (1f - pulse)), base, c, style = Stroke(2.5f))
+                drawCircle(Color(0xFF3B9BFF).copy(alpha = 0.22f * (1f - pulse)), base * 1.7f, c, style = Stroke(2f))
+                drawCircle(Color.White, 4.5f, c)
+                drawCircle(Color(0xFF2B8BF5), 3.2f, c)
+            }
+            // Animated dashed route Iran -> selected country, moving dot.
+            if (origin != null && selected != null && origin.code != selected.code) {
+                val a = px(origin.centroid)
+                val b = px(selected.centroid)
+                val ctrl = Offset((a.x + b.x) / 2f, min(a.y, b.y) - size.height * 0.22f)
+                val route = Path().apply {
+                    moveTo(a.x, a.y)
+                    quadraticTo(ctrl.x, ctrl.y, b.x, b.y)
+                }
+                drawPath(
+                    route, Color(0xFF7CC0FF).copy(alpha = 0.75f),
+                    style = Stroke(
+                        width = 2.4f, cap = StrokeCap.Round,
+                        pathEffect = PathEffect.dashPathEffect(
+                            floatArrayOf(10f, 9f), if (animate) -pulse * 38f else 0f,
+                        ),
+                    ),
+                )
+                if (animate) {
+                    val t = pulse
+                    val mt = 1f - t
+                    val dot = Offset(
+                        mt * mt * a.x + 2f * mt * t * ctrl.x + t * t * b.x,
+                        mt * mt * a.y + 2f * mt * t * ctrl.y + t * t * b.y,
+                    )
+                    drawCircle(Color(0xFFB9DEFF).copy(alpha = 0.35f), 9f, dot)
+                    drawCircle(Color.White, 4f, dot)
+                }
+                drawCircle(Color(0xFF7CC0FF), 3.5f, a)
+            }
+            // Scale hint so `s` is not unused on tiny maps.
+            if (s <= 0f) drawCircle(Color.Transparent, 0f, Offset.Zero)
+        }
+
+        // Flag fill: real flag asset clipped to the selected country's
+        // largest polygon shape, exactly like Finland in the reference.
+        val largest = selected?.polygons?.maxByOrNull { it.size }
+        if (selected != null && largest != null && !badgeCode.isNullOrBlank()) {
+            val pts = largest.map { project(it) }
+            val minX = pts.minOf { it.x }
+            val maxX = pts.maxOf { it.x }
+            val minY = pts.minOf { it.y }
+            val maxY = pts.maxOf { it.y }
+            val bw = max(maxX - minX, 8f)
+            val bh = max(maxY - minY, 8f)
+            val shape = GenericShape { size, _ ->
+                pts.forEachIndexed { i, p ->
+                    val x = (p.x - minX) / bw * size.width
+                    val y = (p.y - minY) / bh * size.height
+                    if (i == 0) moveTo(x, y) else lineTo(x, y)
+                }
+                close()
+            }
+            Box(
+                Modifier.offset(x = minX.dp, y = minY.dp)
+                    .size(width = bw.dp, height = bh.dp)
+                    .clip(shape),
+                contentAlignment = Alignment.Center,
+            ) {
+                FlagBadge(
+                    countryCode = badgeCode,
+                    size = max(bw / 1.4f, bh).dp,
+                )
+            }
         }
     }
-    // Soft blue glow top-right like reference country highlight.
-    drawCircle(blue.copy(alpha = 0.10f + 0.06f * pulse), radius = size.width * 0.30f, center = Offset(size.width * 0.82f, size.height * 0.30f))
 }
 
-/** Blue nautilus: big wing sweeping top-left + spiral chambers to centre. */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawNautilus(active: Boolean, pulse: Float) {
-    val cx = size.width * 0.60f
-    val cy = size.height * 0.66f
-    val r = min(size.width, size.height) * 0.40f
-    val blues = listOf(
-        Color(0xFF9FD2FF), Color(0xFF6FB7FF), Color(0xFF45A2FF), Color(0xFF2B8BF5),
-        Color(0xFF5FB0FF), Color(0xFF8CC8FF), Color(0xFF3D9BFF), Color(0xFF1F7FE8),
+// ---------------------------------------------------------------------------
+// Glossy nautilus shell: one logarithmic spiral band of curved chambers,
+// each filled with a radial gradient + inset highlight, dark septa, tick
+// marks on the outer rim, wing sweeping up-left under the card.
+// Hub centre = (0.52w, 0.62h), matching the power button position.
+// ---------------------------------------------------------------------------
+
+private fun DrawScope.drawDottedArc(blue: Color, pulse: Float, isDark: Boolean) {
+    // Dark band + glowing dots + ticks curving under the card, over the wing.
+    val cx = size.width * 0.54f
+    val cy = -size.height * 0.52f
+    val r = size.height * 0.66f
+    val band = Path()
+    val steps = 48
+    for (i in 0..steps) {
+        val a = PI * (0.18 + 0.64 * i / steps)
+        val x = cx + (r * cos(a)).toFloat()
+        val y = cy + (r * sin(a)).toFloat()
+        if (i == 0) band.moveTo(x, y) else band.lineTo(x, y)
+    }
+    drawPath(
+        band, if (isDark) Color(0xFF1A242F) else Color(0xFFB9D2F0),
+        style = Stroke(width = size.height * 0.075f, cap = StrokeCap.Round),
     )
-    // Outer wing (the sweeping top-left blade in the reference).
-    val wing = Path().apply {
-        moveTo(cx - r * 1.55f, cy - r * 1.05f)
-        cubicTo(cx - r * 0.7f, cy - r * 1.55f, cx + r * 0.75f, cy - r * 1.45f, cx + r * 1.02f, cy - r * 0.55f)
-        cubicTo(cx + r * 0.55f, cy - r * 0.75f, cx - r * 0.35f, cy - r * 0.55f, cx - r * 0.72f, cy - r * 0.18f)
-        cubicTo(cx - r * 1.05f, cy - r * 0.55f, cx - r * 1.35f, cy - r * 0.85f, cx - r * 1.55f, cy - r * 1.05f)
-        close()
+    for (i in 0..36) {
+        val a = PI * (0.20 + 0.60 * i / 36.0)
+        val x = cx + (r * cos(a)).toFloat()
+        val y = cy + (r * sin(a)).toFloat()
+        val glow = 0.45f + 0.55f * (0.5f + 0.5f * sin(pulse * PI * 2 + i * 0.55))
+        drawCircle(blue.copy(alpha = 0.30f * glow.toFloat()), size.width * 0.016f, Offset(x, y))
+        drawCircle(Color(0xFF9FD2FF).copy(alpha = glow.toFloat()), size.width * 0.0075f, Offset(x, y))
+        // Tick marks just inside the band.
+        val r2 = r - size.height * 0.045f
+        drawLine(
+            Color(0xFF7CC0FF).copy(alpha = 0.55f),
+            Offset(cx + (r2 * cos(a)).toFloat(), cy + (r2 * sin(a)).toFloat()),
+            Offset(cx + ((r2 - size.height * 0.018f) * cos(a)).toFloat(), cy + ((r2 - size.height * 0.018f) * sin(a)).toFloat()),
+            strokeWidth = 1.6f,
+        )
     }
-    drawPath(wing, Brush.linearGradient(listOf(Color(0xFFB9DEFF), Color(0xFF3D9BFF), Color(0xFF1479E6))))
-    drawPath(wing, Color(0xFF0B3D75).copy(alpha = 0.55f), style = Stroke(width = 2.5f))
+}
 
-    // Spiral chambers: wedge rings rotating inward.
-    val glow = if (active) 0.10f + 0.10f * pulse else 0f
-    drawCircle(Color(0xFF3B9BFF).copy(alpha = glow), radius = r * 1.12f, center = Offset(cx, cy))
-    var radius = r
-    var start = -95f
-    var layer = 0
-    while (radius > r * 0.16f) {
-        val inner = radius * 0.72f
-        val chambers = 9
-        for (i in 0 until chambers) {
-            val sweep = 360f / chambers
-            val a0 = start + i * sweep
-            drawArc(
-                color = blues[(i + layer * 3) % blues.size],
-                startAngle = a0, sweepAngle = sweep - 2.5f, useCenter = true,
-                topLeft = Offset(cx - radius, cy - radius), size = Size(radius * 2, radius * 2),
-            )
-            drawArc(
-                color = Color(0xFF0B3D75).copy(alpha = 0.45f),
-                startAngle = a0, sweepAngle = sweep - 2.5f, useCenter = true,
-                topLeft = Offset(cx - radius, cy - radius), size = Size(radius * 2, radius * 2),
-                style = Stroke(width = 1.6f),
+private fun DrawScope.drawNautilus(active: Boolean, pulse: Float) {
+    val hub = Offset(size.width * 0.52f, size.height * 0.62f)
+    val r0 = min(size.width * 0.47f, size.height * 0.60f)
+    val thetaStart = PI * 198.0 / 180.0 // wing tip, left-up
+    val k = 0.085 // spiral decay; one turn shrinks to ~58%
+    fun radiusAt(theta: Double): Float = (r0 * exp(-k * (theta - thetaStart))).toFloat()
+    fun pointAt(theta: Double, r: Float): Offset =
+        Offset(hub.x + (r * cos(theta)).toFloat(), hub.y + (r * sin(theta)).toFloat())
+
+    // Soft shadow under the shell.
+    drawCircle(Color.Black.copy(alpha = 0.35f), r0 * 0.92f, Offset(hub.x + r0 * 0.06f, hub.y + r0 * 0.14f))
+    if (active) {
+        drawCircle(
+            Color(0xFF3B9BFF).copy(alpha = 0.10f + 0.08f * pulse),
+            r0 * 1.08f, hub,
+        )
+    }
+
+    val bases = listOf(
+        Color(0xFF6FB7FF), Color(0xFF45A2FF), Color(0xFF2B8BF5), Color(0xFF5FB0FF),
+        Color(0xFF8CC8FF), Color(0xFF3D9BFF), Color(0xFF1F7FE8),
+    )
+    val total = PI * 2 * 3.15
+    var theta = thetaStart
+    var index = 0
+    while (theta < thetaStart + total) {
+        // Wing chambers are wider; inner chambers tighten.
+        val step = when {
+            index == 0 -> PI * 58.0 / 180.0
+            index == 1 -> PI * 44.0 / 180.0
+            else -> PI * 30.0 / 180.0
+        }
+        val theta2 = min(theta + step, thetaStart + total)
+        // Chamber polygon: outer spiral edge, curved septum, inner spiral
+        // edge (one turn later), curved septum back.
+        val outerPts = (0..12).map { j ->
+            val t = theta + (theta2 - theta) * j / 12.0
+            pointAt(t, radiusAt(t))
+        }
+        val innerPts = (12 downTo 0).map { j ->
+            val t = theta + (theta2 - theta) * j / 12.0
+            pointAt(t, radiusAt(t + PI * 2))
+        }
+        fun septum(from: Offset, to: Offset, angle: Double): List<Offset> =
+            (1..5).map { j ->
+                val f = j / 6.0
+                // Bow the septum toward the hub, concave like the reference.
+                val bow = sin(f * PI) * r0 * 0.045f
+                Offset(
+                    (from.x + (to.x - from.x) * f - cos(angle) * bow).toFloat(),
+                    (from.y + (to.y - from.y) * f - sin(angle) * bow).toFloat(),
+                )
+            }
+        val pts = outerPts + septum(outerPts.last(), innerPts.first(), theta2) +
+            innerPts + septum(innerPts.last(), outerPts.first(), theta)
+        val path = Path().apply {
+            moveTo(pts.first().x, pts.first().y)
+            for (p in pts.drop(1)) lineTo(p.x, p.y)
+            close()
+        }
+        val centroid = Offset(pts.map { it.x }.average().toFloat(), pts.map { it.y }.average().toFloat())
+        val chamberR = max(
+            pts.maxOf { kotlin.math.hypot(it.x - centroid.x, it.y - centroid.y) },
+            6f,
+        )
+        val base = bases[index % bases.size]
+        // Glossy volume: bright core offset toward top-left, deep edges.
+        drawPath(
+            path,
+            Brush.radialGradient(
+                colors = listOf(Color(0xFFD6EEFF), base, Color(0xFF0B5CBC)),
+                center = Offset(centroid.x - chamberR * 0.25f, centroid.y - chamberR * 0.30f),
+                radius = chamberR * 1.25f,
+            ),
+        )
+        // Inset highlight, scaled toward centroid.
+        val hl = Path().apply {
+            val scaled = pts.map {
+                Offset(
+                    centroid.x + (it.x - centroid.x) * 0.68f,
+                    centroid.y + (it.y - centroid.y) * 0.68f - chamberR * 0.08f,
+                )
+            }
+            moveTo(scaled.first().x, scaled.first().y)
+            for (p in scaled.drop(1)) lineTo(p.x, p.y)
+            close()
+        }
+        clipPath(path) {
+            drawPath(
+                hl,
+                Brush.radialGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0f)),
+                    center = Offset(centroid.x, centroid.y - chamberR * 0.2f),
+                    radius = chamberR * 0.85f,
+                ),
             )
         }
-        // Cover centre with next layer colour base so rings read as chambers.
-        drawCircle(blues[(layer * 3 + 2) % blues.size], radius = inner, center = Offset(cx, cy))
-        radius = inner
-        start += 22f
-        layer++
+        // Dark septum outline.
+        drawPath(path, Color(0xFF083A6E).copy(alpha = 0.65f), style = Stroke(width = 2f))
+        theta = theta2
+        index++
     }
-    drawCircle(Color(0xFF1479E6), radius = r * 0.17f, center = Offset(cx, cy))
-    // Tick marks around outer rim like reference.
-    for (i in 0 until 72) {
-        val a = i * PI / 36.0
-        val p1 = Offset(cx + (r * 1.01f * cos(a)).toFloat(), cy + (r * 1.01f * sin(a)).toFloat())
-        val p2 = Offset(cx + (r * 1.06f * cos(a)).toFloat(), cy + (r * 1.06f * sin(a)).toFloat())
-        drawLine(Color(0xFF7CC0FF).copy(alpha = 0.6f), p1, p2, strokeWidth = 1.6f)
+
+    // Outer rim light + tick marks along the spiral's outer edge.
+    var rimTheta = thetaStart
+    while (rimTheta < thetaStart + PI * 2 * 1.15) {
+        val r = radiusAt(rimTheta)
+        val p1 = pointAt(rimTheta, r * 0.985f)
+        val p2 = pointAt(rimTheta, r * 0.945f)
+        drawLine(Color(0xFFD6EEFF).copy(alpha = 0.7f), p1, p2, strokeWidth = 1.8f)
+        rimTheta += PI / 60.0
+    }
+    // Hub ring under the power button.
+    drawCircle(
+        Brush.radialGradient(listOf(Color(0xFF7CC0FF), Color(0xFF1479E6), Color(0xFF083A6E))),
+        r0 * 0.155f, hub,
+    )
+    drawCircle(Color(0xFF083A6E).copy(alpha = 0.8f), r0 * 0.155f, hub, style = Stroke(width = 2.5f))
+}
+
+/** Small blue shell logo mark for the header. */
+private fun DrawScope.drawMiniShell() {
+    val hub = Offset(size.width * 0.55f, size.height * 0.62f)
+    val r0 = size.width * 0.46f
+    val thetaStart = PI * 198.0 / 180.0
+    fun radiusAt(theta: Double): Float = (r0 * exp(-0.085 * (theta - thetaStart))).toFloat()
+    var theta = thetaStart
+    var index = 0
+    val bases = listOf(Color(0xFF6FB7FF), Color(0xFF2B8BF5), Color(0xFF8CC8FF), Color(0xFF1F7FE8))
+    while (theta < thetaStart + PI * 2 * 2.2) {
+        val theta2 = theta + PI * 36.0 / 180.0
+        val path = Path()
+        for (j in 0..8) {
+            val t = theta + (theta2 - theta) * j / 8.0
+            val r = radiusAt(t)
+            val x = hub.x + (r * cos(t)).toFloat()
+            val y = hub.y + (r * sin(t)).toFloat()
+            if (j == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        for (j in 8 downTo 0) {
+            val t = theta + (theta2 - theta) * j / 8.0
+            val r = radiusAt(t + PI * 2)
+            path.lineTo(hub.x + (r * cos(t)).toFloat(), hub.y + (r * sin(t)).toFloat())
+        }
+        path.close()
+        drawPath(path, bases[index % bases.size])
+        theta = theta2
+        index++
     }
 }
