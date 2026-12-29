@@ -73,11 +73,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -1421,17 +1423,41 @@ private fun ExitIpLocationCard(
 }
 
 /**
- * Lotus home theme: exact layout of the approved green-lotus reference.
+ * Lotus home theme: layout of the approved green-lotus reference.
  * Dark green-black canvas, mint/teal accent, top timer card, a large lotus
  * flower whose centre is the connect button, dotted arc above the petals,
  * and a bottom exit-IP pill. All values are the real connection state:
  * timer, upload/download rate, measured ping and exit IP.
+ *
+ * Responsive: the flower lives in a weighted slot between the top card and
+ * the IP pill and is capped by both the available width and the height left
+ * over, so card + flower + pill + bottom nav fit at normal and large
+ * display sizes (not only at the smallest display size). Timer size scales
+ * with width and its fontScale is capped so large system fonts cannot blow
+ * up the card.
  *
  * Motion (Emil Kowalski principles, React Bits concepts only):
  * press feedback scale 0.97 ease-out, state colour ease-out 220ms,
  * gentle petal breathing + dotted-arc twinkle only when motion allows loops,
  * one expanding spark ring on press. Nothing animates when motion is off.
  */
+
+/**
+ * Plain ASCII `HH:MM:SS` for the Lotus timer.
+ *
+ * Do NOT use formatSessionHms here: it is `"%02d:%02d:%02d".format(...)`,
+ * and String.format follows the default locale, so under fa_IR it emits
+ * Persian digits (U+06F0..). At the big Lotus size the Persian zero renders
+ * as a solid diamond in the device font, so the whole timer read as
+ * diamonds. Classic only hides this because its timer is 13sp monospace.
+ * Building the digits by hand always yields ASCII 0-9 and ':'.
+ */
+private fun lotusTimerText(totalSeconds: Int): String {
+    val safe = totalSeconds.coerceAtLeast(0)
+    fun two(value: Int): String = value.toString().padStart(2, '0')
+    return "${two(safe / 3600)}:${two((safe % 3600) / 60)}:${two(safe % 60)}"
+}
+
 @Composable
 private fun LotusHome(
     ui: ConnectionUiState,
@@ -1463,13 +1489,13 @@ private fun LotusHome(
         targetValue = when {
             connected -> accent
             busy -> Color(0xFF14B8A6)
-            else -> Color(0xFF155E52)
+            else -> Color(0xFF2A9D8F)
         },
         animationSpec = motion.easeSpec(220, 140),
         label = "lotus-accent",
     )
     val petalAlpha by animateFloatAsState(
-        targetValue = if (connected || busy) 1f else 0.55f,
+        targetValue = if (connected || busy) 1f else 0.88f,
         animationSpec = motion.easeSpec(220, 140),
         label = "lotus-petal-alpha",
     )
@@ -1491,198 +1517,238 @@ private fun LotusHome(
         netInfo.country?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.home_exit_ip_label)
     }
 
-    Column(
+    // Cap fontScale for the big timer only, so a large system font setting
+    // cannot push the card/flower/IP pill into each other.
+    val density = LocalDensity.current
+    val timerDensity = remember(density) {
+        Density(density.density, density.fontScale.coerceAtMost(1.15f))
+    }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(bg)
             .statusBarsPadding()
             .padding(horizontal = 16.dp)
-            .padding(bottom = contentPadding.calculateBottomPadding() + 12.dp, top = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween,
+            .padding(bottom = contentPadding.calculateBottomPadding() + 8.dp, top = 8.dp),
     ) {
-        // ---- Top timer card (reference: rounded card, big timer, status, server pill, metrics) ----
+        val compact = maxHeight < 720.dp || maxWidth < 370.dp
+        val timerSize = minOf(maxWidth.value * 0.13f, if (compact) 42f else 52f)
+            .coerceAtLeast(32f).sp
+        val cardPaddingH = if (compact) 14.dp else 18.dp
+        val cardPaddingV = if (compact) 12.dp else 16.dp
+        val metricValueSize = if (compact) 14.sp else 15.sp
+
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xFF0D2A20), cardBg)))
-                .border(1.dp, cardBorder, RoundedCornerShape(24.dp))
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onOpenLogs),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(Res.drawable.ic_description),
-                        contentDescription = null,
-                        tint = textSecondary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    Text(statusLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = mint, maxLines = 1)
-                    Box(Modifier.size(9.dp).clip(CircleShape).background(accentState))
-                }
-            }
-
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Text(
-                    text = formatSessionHms(ui.elapsedSeconds),
-                    fontSize = 54.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Default,
-                    color = textPrimary,
-                    maxLines = 1,
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // Server pill (tap = change server), flag + name like the reference.
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Color(0xFF071A14))
-                        .border(1.dp, cardBorder, RoundedCornerShape(50))
-                        .clickable(onClick = onBrowseConfigs)
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (!countryCode.isNullOrBlank()) {
-                        FlagBadge(countryCode = countryCode, size = 22.dp)
-                    }
-                    Text(
-                        text = configName?.takeIf { it.isNotBlank() }?.let(::cleanProfileName)
-                            ?: stringResource(Res.string.home_server_placeholder),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    text = if (connected) "اتصال برقرار است · ترافیک از تونل می‌گذرد" else "برای اتصال، گل نیلوفر را لمس کنید",
-                    fontSize = 12.sp,
-                    color = textSecondary,
-                    maxLines = 2,
-                    modifier = Modifier.weight(1f, fill = false).padding(start = 12.dp),
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-            HorizontalDivider(thickness = 1.dp, color = cardBorder)
-            Spacer(Modifier.height(10.dp))
-
-            Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                LotusMetric(
-                    label = stringResource(Res.string.home_upload_label),
-                    value = "${ulRate.first} ${ulRate.second}",
-                    labelColor = textSecondary, valueColor = textPrimary,
-                    modifier = Modifier.weight(1f),
-                )
-                Box(Modifier.width(1.dp).fillMaxHeight().background(cardBorder))
-                LotusMetric(
-                    label = stringResource(Res.string.home_download_label),
-                    value = "${dlRate.first} ${dlRate.second}",
-                    labelColor = textSecondary, valueColor = textPrimary,
-                    modifier = Modifier.weight(1f),
-                )
-                Box(Modifier.width(1.dp).fillMaxHeight().background(cardBorder))
-                Column(
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(onClick = onRefreshPing)
-                        .padding(horizontal = 10.dp, vertical = 2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text("پینگ", fontSize = 11.sp, color = textSecondary, maxLines = 1)
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Text(
-                            text = when {
-                                pingLoading -> "…"
-                                pingMs != null && pingMs > 0 -> "$pingMs ms"
-                                else -> "—"
-                            },
-                            fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Default, color = mint, maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
-
-        // ---- Lotus flower with centre connect button ----
-        LotusFlower(
-            connected = connected,
-            busy = busy,
-            accent = accentState,
-            petalAlpha = petalAlpha,
-            motion = motion,
-            onToggleConnection = onToggleConnection,
-        )
-
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = if (connected) "برای قطع، لمس کنید" else "برای اتصال، لمس کنید",
-                fontSize = 12.sp, color = textSecondary, maxLines = 1,
-            )
-            Spacer(Modifier.height(10.dp))
-            // ---- Bottom exit-IP pill ----
-            Row(
+            // ---- Top timer card (reference: rounded card, big timer, status, server pill, metrics) ----
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 520.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(cardBg)
-                    .border(1.dp, cardBorder, RoundedCornerShape(50))
-                    .clickable { if (ipText != null) onCopyIp(ipText) else onRefreshIp() }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Brush.verticalGradient(listOf(Color(0xFF0D2A20), cardBg)))
+                    .border(1.dp, cardBorder, RoundedCornerShape(24.dp))
+                    .padding(horizontal = cardPaddingH, vertical = cardPaddingV),
             ) {
-                val badgeCode = netInfo.countryCode ?: countryCode
-                if (!badgeCode.isNullOrBlank()) {
-                    FlagBadge(countryCode = badgeCode, size = 26.dp)
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Text(
-                            text = ipText ?: if (connected && netInfo.loading)
-                                stringResource(Res.string.home_ip_loading)
-                            else stringResource(Res.string.home_ip_disconnected),
-                            fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Default, color = textPrimary,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenLogs),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_description),
+                            contentDescription = null,
+                            tint = textSecondary,
+                            modifier = Modifier.size(16.dp),
                         )
                     }
-                    Text(locationLine, fontSize = 12.sp, color = textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Text(statusLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = mint, maxLines = 1)
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(accentState))
+                    }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .border(1.dp, cardBorder, CircleShape)
-                        .clickable(onClick = onRefreshIp),
-                    contentAlignment = Alignment.Center,
+
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Ltr,
+                    LocalDensity provides timerDensity,
                 ) {
-                    Text("↻", fontSize = 17.sp, color = mint)
+                    Text(
+                        text = lotusTimerText(ui.elapsedSeconds),
+                        fontSize = timerSize,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Default,
+                        letterSpacing = 1.sp,
+                        color = textPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Server pill (tap = change server), flag + name like the reference.
+                    // Capped to a fraction of the card so a long config name
+                    // ellipsises instead of squeezing the hint text.
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = maxWidth * 0.58f)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF071A14))
+                            .border(1.dp, cardBorder, RoundedCornerShape(50))
+                            .clickable(onClick = onBrowseConfigs)
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!countryCode.isNullOrBlank()) {
+                            FlagBadge(countryCode = countryCode, size = 22.dp)
+                        }
+                        Text(
+                            text = configName?.takeIf { it.isNotBlank() }?.let(::cleanProfileName)
+                                ?: stringResource(Res.string.home_server_placeholder),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = if (connected) "اتصال برقرار است · ترافیک از تونل می‌گذرد" else "برای اتصال، گل نیلوفر را لمس کنید",
+                        fontSize = if (compact) 11.sp else 12.sp,
+                        color = textSecondary,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
+                HorizontalDivider(thickness = 1.dp, color = cardBorder)
+                Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
+
+                Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    LotusMetric(
+                        label = stringResource(Res.string.home_upload_label),
+                        value = "${ulRate.first} ${ulRate.second}",
+                        labelColor = textSecondary, valueColor = textPrimary,
+                        valueSize = metricValueSize,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(cardBorder))
+                    LotusMetric(
+                        label = stringResource(Res.string.home_download_label),
+                        value = "${dlRate.first} ${dlRate.second}",
+                        labelColor = textSecondary, valueColor = textPrimary,
+                        valueSize = metricValueSize,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(cardBorder))
+                    Column(
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(onClick = onRefreshPing)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("پینگ", fontSize = 11.sp, color = textSecondary, maxLines = 1)
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = when {
+                                    pingLoading -> "…"
+                                    pingMs != null && pingMs > 0 -> "$pingMs ms"
+                                    else -> "—"
+                                },
+                                fontSize = metricValueSize, fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Default, color = mint, maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ---- Lotus flower: weighted slot, sized by what is actually left ----
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                BoxWithConstraints(contentAlignment = Alignment.Center) {
+                    val flowerSize = minOf(maxWidth * 0.96f, maxHeight * 0.98f, 344.dp)
+                    if (flowerSize > 0.dp) {
+                        LotusFlower(
+                            size = flowerSize,
+                            connected = connected,
+                            busy = busy,
+                            accent = accentState,
+                            petalAlpha = petalAlpha,
+                            motion = motion,
+                            onToggleConnection = onToggleConnection,
+                        )
+                    }
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = if (connected) "برای قطع، لمس کنید" else "برای اتصال، لمس کنید",
+                    fontSize = 12.sp, color = textSecondary, maxLines = 1,
+                )
+                Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
+                // ---- Bottom exit-IP pill ----
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 520.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(cardBg)
+                        .border(1.dp, cardBorder, RoundedCornerShape(50))
+                        .clickable { if (ipText != null) onCopyIp(ipText) else onRefreshIp() }
+                        .padding(horizontal = 16.dp, vertical = if (compact) 9.dp else 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val badgeCode = netInfo.countryCode ?: countryCode
+                    if (!badgeCode.isNullOrBlank()) {
+                        FlagBadge(countryCode = badgeCode, size = if (compact) 24.dp else 26.dp)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = ipText ?: if (connected && netInfo.loading)
+                                    stringResource(Res.string.home_ip_loading)
+                                else stringResource(Res.string.home_ip_disconnected),
+                                fontSize = if (compact) 14.sp else 15.sp, fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Default, color = textPrimary,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(locationLine, fontSize = 12.sp, color = textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, cardBorder, CircleShape)
+                            .clickable(onClick = onRefreshIp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("↻", fontSize = 17.sp, color = mint)
+                    }
                 }
             }
         }
@@ -1695,16 +1761,17 @@ private fun LotusMetric(
     value: String,
     labelColor: Color,
     valueColor: Color,
+    valueSize: androidx.compose.ui.unit.TextUnit = 15.sp,
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+        modifier = modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(label, fontSize = 11.sp, color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Text(
-                value, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                value, fontSize = valueSize, fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Default, color = valueColor,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
@@ -1714,6 +1781,7 @@ private fun LotusMetric(
 
 @Composable
 private fun LotusFlower(
+    size: Dp,
     connected: Boolean,
     busy: Boolean,
     accent: Color,
@@ -1751,8 +1819,10 @@ private fun LotusFlower(
         v
     } else 0.5f
 
+    val centreSize = (size * 0.30f).coerceIn(84.dp, 112.dp)
+
     Box(
-        modifier = Modifier.size(330.dp),
+        modifier = Modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(
@@ -1767,59 +1837,100 @@ private fun LotusFlower(
             val cy = size.height / 2f
             val r = size.minDimension / 2f
 
-            // Dotted arc above the flower (reference).
-            val arcR = r * 0.98f
-            var deg = 185.0
+            // Dotted arc above the flower only (reference): white dots along
+            // the top semicircle, outside the petal tips.
+            val arcR = r * 0.97f
+            var deg = 188.0
             var dotIndex = 0
-            while (deg <= 355.0) {
+            while (deg <= 352.0) {
                 val rad = deg * PI / 180.0
-                val a = (0.35f + 0.55f * ((dotIndex % 3) / 2f) * (0.5f + twinkle * 0.5f)) * petalAlpha
+                val a = (0.45f + 0.5f * ((dotIndex % 3) / 2f) * (0.5f + twinkle * 0.5f)) * petalAlpha
                 drawCircle(
-                    color = Color(0xFFCCFBF1).copy(alpha = a.coerceIn(0f, 1f)),
-                    radius = 2.4f,
+                    color = Color(0xFFF0FDF9).copy(alpha = a.coerceIn(0f, 1f)),
+                    radius = (r * 0.013f).coerceAtLeast(1.6f),
                     center = Offset(cx + (arcR * cos(rad)).toFloat(), cy + (arcR * sin(rad)).toFloat()),
                 )
-                deg += 8.5
+                deg += 7.5
                 dotIndex++
             }
 
-            fun petal(length: Float, width: Float, brush: Brush) {
-                val path = Path().apply {
-                    moveTo(cx, cy)
-                    quadraticBezierTo(cx - width, cy - length * 0.45f, cx, cy - length)
-                    quadraticBezierTo(cx + width, cy - length * 0.45f, cx, cy)
+            // Rounded lotus petal pointing up from the centre: wide cubic
+            // sides and a quadratic cap over the tip, so the tip is round
+            // like the reference instead of a pointed leaf/star point.
+            fun petalPath(length: Float, width: Float): Path {
+                val base = r * 0.06f
+                val tipHalf = width * 0.26f
+                return Path().apply {
+                    moveTo(cx, cy - base)
+                    cubicBezierTo(
+                        cx - width, cy - length * 0.28f,
+                        cx - width * 0.94f, cy - length * 0.74f,
+                        cx - tipHalf, cy - length * 0.96f,
+                    )
+                    quadraticBezierTo(cx, cy - length * 1.04f, cx + tipHalf, cy - length * 0.96f)
+                    cubicBezierTo(
+                        cx + width * 0.94f, cy - length * 0.74f,
+                        cx + width, cy - length * 0.28f,
+                        cx, cy - base,
+                    )
                     close()
                 }
-                drawPath(path, brush)
             }
 
-            // Outer ring: 10 mint-gradient petals.
-            val outerBrush = Brush.verticalGradient(
+            // Radial mint gradient: deep teal at the centre, bright mint at
+            // the petal tips, whichever way a petal is rotated.
+            val outerBrush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFF99F6E4).copy(alpha = petalAlpha),
-                    Color(0xFF5EEAD4).copy(alpha = petalAlpha),
                     Color(0xFF0F766E).copy(alpha = petalAlpha),
+                    Color(0xFF2FBFA5).copy(alpha = petalAlpha),
+                    Color(0xFF6EE7C8).copy(alpha = petalAlpha),
+                    Color(0xFFA7F3D0).copy(alpha = petalAlpha),
                 ),
-                startY = cy - r * 0.92f, endY = cy,
+                center = Offset(cx, cy),
+                radius = r * 0.92f,
             )
-            for (i in 0 until 10) {
-                withTransform({ rotate(degrees = i * 36f, pivot = Offset(cx, cy)) }) {
-                    petal(length = r * 0.92f, width = r * 0.30f, brush = outerBrush)
+            val innerBrush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFF14B8A6).copy(alpha = 0.95f * petalAlpha),
+                    Color(0xFF5EEAD4).copy(alpha = 0.95f * petalAlpha),
+                    Color(0xFFCCFBF1).copy(alpha = 0.95f * petalAlpha),
+                ),
+                center = Offset(cx, cy),
+                radius = r * 0.68f,
+            )
+            val petalStroke = Color(0xFF0B4F45).copy(alpha = 0.28f * petalAlpha)
+
+            // Outer ring: 8 broad rounded petals (reference count).
+            val outerPetal = petalPath(length = r * 0.90f, width = r * 0.32f)
+            for (i in 0 until 8) {
+                withTransform({ rotate(degrees = i * 45f, pivot = Offset(cx, cy)) }) {
+                    drawPath(outerPetal, outerBrush)
+                    drawPath(outerPetal, petalStroke, style = Stroke(width = 1.2f))
                 }
             }
-            // Inner ring: 10 shorter, paler petals offset by half a step.
-            val innerBrush = Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFFCCFBF1).copy(alpha = 0.95f * petalAlpha),
-                    Color(0xFF99F6E4).copy(alpha = 0.9f * petalAlpha),
-                    Color(0xFF14B8A6).copy(alpha = 0.9f * petalAlpha),
-                ),
-                startY = cy - r * 0.66f, endY = cy,
-            )
-            for (i in 0 until 10) {
-                withTransform({ rotate(degrees = i * 36f + 18f, pivot = Offset(cx, cy)) }) {
-                    petal(length = r * 0.66f, width = r * 0.24f, brush = innerBrush)
+            // Inner ring: 8 shorter, paler petals offset by half a step.
+            val innerPetal = petalPath(length = r * 0.66f, width = r * 0.25f)
+            for (i in 0 until 8) {
+                withTransform({ rotate(degrees = i * 45f + 22.5f, pivot = Offset(cx, cy)) }) {
+                    drawPath(innerPetal, innerBrush)
+                    drawPath(innerPetal, petalStroke, style = Stroke(width = 1f))
                 }
+            }
+
+            // Tiny gold speckles around the centre button (reference).
+            var speckleDeg = 0.0
+            while (speckleDeg < 360.0) {
+                val rad = speckleDeg * PI / 180.0
+                val speckleR = r * 0.345f
+                drawCircle(
+                    color = Color(0xFFD9B45B).copy(alpha = 0.75f * petalAlpha),
+                    radius = (r * 0.009f).coerceAtLeast(1.2f),
+                    center = Offset(
+                        cx + (speckleR * cos(rad)).toFloat(),
+                        cy + (speckleR * sin(rad)).toFloat(),
+                    ),
+                )
+                speckleDeg += 24.0
             }
 
             // Press spark ring (React Bits click-spark concept, single ring).
@@ -1833,10 +1944,11 @@ private fun LotusFlower(
             }
         }
 
-        // Centre connect button: teal disc, thin gold ring, plug icon + label.
+        // Centre connect button: bright teal disc (also when idle, like the
+        // reference), thin gold ring, power icon + label.
         Box(
             modifier = Modifier
-                .size(116.dp)
+                .size(centreSize)
                 .graphicsLayer {
                     scaleX = pressScale
                     scaleY = pressScale
@@ -1845,10 +1957,14 @@ private fun LotusFlower(
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        listOf(accent, Color(0xFF0B3B33)),
+                        if (connected || busy) {
+                            listOf(Color(0xFF5EEAD4), Color(0xFF14B8A6), Color(0xFF0F766E))
+                        } else {
+                            listOf(Color(0xFF2DD4BF), Color(0xFF14957F), Color(0xFF0B5A4E))
+                        },
                     ),
                 )
-                .border(2.dp, Color(0xFFD9B45B).copy(alpha = 0.85f), CircleShape)
+                .border(2.dp, Color(0xFFD9B45B).copy(alpha = 0.9f), CircleShape)
                 .clickable(interactionSource = interaction, indication = null) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     if (!motion.isOff) {
@@ -1866,7 +1982,7 @@ private fun LotusFlower(
                     painter = painterResource(Res.drawable.ic_power),
                     contentDescription = null,
                     tint = Color(0xFF04211B),
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(centreSize * 0.27f),
                 )
                 Text(
                     text = if (connected || busy) "قطع" else "اتصال",
