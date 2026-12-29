@@ -900,7 +900,7 @@ actual object NarcicTg {
     }
 
     /** Minimal RFC6455 client: TLS, masked binary frames. */
-    private inner class WsClient(
+    private class WsClient(
         private val host: String,
         private val path: String,
         private val onLog: (String) -> Unit = {},
