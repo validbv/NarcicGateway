@@ -116,6 +116,8 @@ private val GOLE_NARGES_ACCENT = Color(0xFFE4573D)
 
 private val LANTERN_ACCENT = Color(0xFFF59E0B)
 
+private val NARCIC_TG_ACCENT = Color(0xFF2AABEE)
+
 enum class BuiltInEngineKind(
     val title: String,
     val subtitle: String,
@@ -132,6 +134,7 @@ enum class BuiltInEngineKind(
     Proton("Proton VPN", "Stealth TLS 443 · WireGuard", PROTON_ACCENT),
     Argo("Argo VPN", "Bridges · Falcons · Clean IP", dev.valid7996.narcicgeteway.ui.argo.ARGO_ACCENT),
     SoftEther("SoftEther VPN Gate", "SSL-VPN · 4-Step Tester · Archive", SOFTETHER_ACCENT),
+    NarcicTg("Narcic TG", "Telegram · FakeTLS ee/dd · SOCKS5", NARCIC_TG_ACCENT),
 }
 
 fun engineKindForProfile(profile: VpnProfile?): BuiltInEngineKind? = when {
@@ -147,6 +150,7 @@ fun engineKindForProfile(profile: VpnProfile?): BuiltInEngineKind? = when {
     profile.isProton || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_PROTON -> BuiltInEngineKind.Proton
     profile.isArgo || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_ARGO -> BuiltInEngineKind.Argo
     profile.isSoftEther || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_SOFTETHER -> BuiltInEngineKind.SoftEther
+    profile.isNarcicTg || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_NARCIC_TG -> BuiltInEngineKind.NarcicTg
     else -> null
 }
 
@@ -166,6 +170,7 @@ private fun EngineChoiceKind.icon(): ImageVector = when (this) {
     EngineChoiceKind.Argo -> EngineIcons.Shield
     EngineChoiceKind.GoleNarges -> EngineIcons.PublicGlobe
     EngineChoiceKind.SoftEther -> EngineIcons.VpnKey
+    EngineChoiceKind.NarcicTg -> EngineIcons.Hub
 }
 
 private fun EngineChoiceKind.accentFor(palette: NaturalPalette): Color = when (this) {
@@ -181,6 +186,7 @@ private fun EngineChoiceKind.accentFor(palette: NaturalPalette): Color = when (t
     EngineChoiceKind.Argo -> dev.valid7996.narcicgeteway.ui.argo.ARGO_ACCENT
     EngineChoiceKind.GoleNarges -> GOLE_NARGES_ACCENT
     EngineChoiceKind.SoftEther -> SOFTETHER_ACCENT
+    EngineChoiceKind.NarcicTg -> NARCIC_TG_ACCENT
     else -> palette.accent
 }
 
@@ -569,85 +575,6 @@ fun EnginesScreen(
                             }
                         }
 
-
-                        item(key = "narcic-tg", contentType = "narcic-tg") {
-                            var tgState by remember { mutableStateOf(NarcicTg.state()) }
-                            var workerText by remember { mutableStateOf(tgState.workerHost) }
-                            LaunchedEffect(tgState.running) {
-                                while (tgState.running) { kotlinx.coroutines.delay(2000); tgState = NarcicTg.state() }
-                            }
-                            Column(
-                                modifier = Modifier.fillMaxWidth().blackdeyCard(palette).padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = "Narcic TG",
-                                    fontSize = 16.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary,
-                                )
-                                Text(
-                                    text = tr(
-                                        "Local Telegram gateway: MTProto FakeTLS (ee/dd) + SOCKS5, warm WsPool to Telegram DCs, optional Cloudflare Worker. No account.",
-                                        "دروازه محلی تلگرام: MTProto FakeTLS (ee/dd) + SOCKS5، WsPool گرم به دیتاسنترهای تلگرام، Worker اختیاری. بدون حساب.",
-                                        "بوابة تيليجرام محلية: MTProto FakeTLS + SOCKS5 و WsPool.",
-                                        "Puerta local de Telegram: MTProto FakeTLS + SOCKS5 y WsPool.",
-                                        "Локальный шлюз Telegram: MTProto FakeTLS + SOCKS5, WsPool.",
-                                        "本地 Telegram 网关：MTProto FakeTLS + SOCKS5，WsPool。",
-                                    ),
-                                    fontSize = 13.sp, color = palette.textSecondary,
-                                )
-                                Text(
-                                    text = if (tgState.running)
-                                        "MTProto 127.0.0.1:${tgState.mtprotoPort} · SOCKS5 127.0.0.1:${tgState.socksPort}" +
-                                            " · DC${tgState.lastDc ?: "-"} · ${tgState.lastRoute}" +
-                                            " · pool ${tgState.poolWarm}" +
-                                            (tgState.pingMs?.let { " · $it ms" } ?: "")
-                                    else tr("Stopped", "خاموش", "متوقف", "Detenido", "Остановлен", "已停止"),
-                                    fontSize = 13.sp, color = if (tgState.running) palette.accent else palette.textTertiary,
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    NarcicTgUplink.entries.forEach { mode ->
-                                        OutlinedButton(onClick = { tgState = NarcicTg.setUplink(mode) }) {
-                                            Text(
-                                                text = (if (tgState.uplink == mode) "● " else "") + mode.name,
-                                                fontSize = 12.sp,
-                                            )
-                                        }
-                                    }
-                                }
-                                OutlinedTextField(
-                                    value = workerText,
-                                    onValueChange = { workerText = it },
-                                    label = { Text("Cloudflare Worker host") },
-                                    placeholder = { Text("my-proxy.workers.dev") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = {
-                                        tgState = NarcicTg.setWorkerHost(workerText)
-                                        tgState = if (tgState.running) NarcicTg.stop() else NarcicTg.start()
-                                    }) {
-                                        Text(if (tgState.running) tr("Stop", "توقف", "إيقاف", "Detener", "Стоп", "停止")
-                                             else tr("Start", "شروع", "بدء", "Iniciar", "Запуск", "启动"))
-                                    }
-                                    OutlinedButton(
-                                        enabled = tgState.running,
-                                        onClick = { platform.openUri(tgState.fakeTlsLink) },
-                                    ) { Text("FakeTLS ee") }
-                                    OutlinedButton(
-                                        enabled = tgState.running,
-                                        onClick = { platform.copyToClipboard(tgState.link); platform.toast("tg://proxy dd") },
-                                    ) { Text("dd") }
-                                    OutlinedButton(
-                                        enabled = tgState.running,
-                                        onClick = { platform.copyToClipboard(tgState.socksLink); platform.toast("tg://socks") },
-                                    ) { Text("SOCKS5") }
-                                }
-                                tgState.log.takeLast(3).forEach { line ->
-                                    Text(text = line, fontSize = 11.sp, color = palette.textTertiary)
-                                }
-                            }
-                        }
 
                         item(key = "tools-h", contentType = "header") {
                             EngineSectionTitle(
@@ -1907,6 +1834,11 @@ private fun EngineDetailSubPage(
                                 }
                             }
                         }
+                        EngineChoiceKind.NarcicTg -> NarcicTgManagementPanel(
+                            repository = repository,
+                            palette = palette,
+                            cardColor = cardColor,
+                        )
                         EngineChoiceKind.Tor -> {
                             val torSettings by dev.valid7996.narcicgeteway.domain.tor.TorRuntime.settings
                                 .collectAsStateWithLifecycle()
@@ -2115,6 +2047,113 @@ private fun EngineDetailSubPage(
                 },
             )
             }
+        }
+    }
+}
+
+
+/**
+ * Narcic TG detail panel: uplink choice, Worker host, live gateway state
+ * and the tg:// links for Telegram (actual bound port + persistent
+ * secret). Connecting happens from the Home connect button like every
+ * other engine; this panel never starts/stops the gateway itself.
+ */
+@androidx.compose.runtime.Composable
+private fun NarcicTgManagementPanel(
+    repository: ConfigRepository,
+    palette: NaturalPalette,
+    cardColor: Color,
+) {
+    val platform = LocalPlatform.current
+    var tgState by androidx.compose.runtime.remember {
+        dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.configure(repository.keyValueStore)
+        androidx.compose.runtime.mutableStateOf(dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.state())
+    }
+    var workerText by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(tgState.workerHost) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(2000)
+            tgState = dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.state()
+        }
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().blackdeyCard(palette).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = tr(
+                "Telegram gateway: pick a server below, connect from Home, then open its link in Telegram. Telegram only, no account.",
+                "دروازه تلگرام: یک سرور از پایین انتخاب کن، از صفحه اصلی وصل شو، بعد لینکش رو در تلگرام باز کن. فقط تلگرام، بدون حساب.",
+                "بوابة تيليجرام: اختر خادمًا بالأسفل، اتصل من الرئيسية، ثم افتح رابطه في تيليجرام.",
+                "Puerta de Telegram: elige un servidor, conecta desde Inicio y abre su enlace en Telegram.",
+                "Шлюз Telegram: выберите сервер ниже, подключитесь с главного экрана и откройте ссылку в Telegram.",
+                "Telegram 网关：在下方选择服务器，从主页连接，然后在 Telegram 中打开链接。",
+            ),
+            fontSize = 13.sp, color = palette.textSecondary,
+        )
+        Text(
+            text = if (tgState.running)
+                "MTProto 127.0.0.1:${tgState.mtprotoPort} · SOCKS5 127.0.0.1:${tgState.socksPort}" +
+                    " · DC${tgState.lastDc ?: "-"} · ${tgState.lastRoute}" +
+                    " · pool ${tgState.poolWarm}" +
+                    (tgState.pingMs?.let { " · $it ms" } ?: "")
+            else tr("Stopped — connect from Home", "خاموش — از صفحه اصلی وصل شو", "متوقف — اتصل من الرئيسية", "Detenido — conecta desde Inicio", "Остановлен — подключитесь с главного экрана", "已停止 — 从主页连接"),
+            fontSize = 13.sp, color = if (tgState.running) palette.accent else palette.textTertiary,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgUplink.entries.forEach { mode ->
+                OutlinedButton(onClick = {
+                    tgState = dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.setUplink(mode)
+                    // Persist the choice on the seeded server entries.
+                    profilesForChoice(EngineChoiceKind.NarcicTg, repository.profiles.value).forEach { vp ->
+                        vp.narcicTgSettings()?.let { st ->
+                            repository.update(
+                                vp.copy(
+                                    source = dev.valid7996.narcicgeteway.domain.config.ProfileSource.NarcicTg(
+                                        st.copy(uplink = mode.name, workerHost = workerText.trim()),
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                }) {
+                    Text(text = (if (tgState.uplink == mode) "● " else "") + mode.name, fontSize = 12.sp)
+                }
+            }
+        }
+        OutlinedTextField(
+            value = workerText,
+            onValueChange = { workerText = it },
+            label = { Text("Cloudflare Worker host") },
+            placeholder = { Text("my-proxy.workers.dev") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                tgState = dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.setWorkerHost(workerText)
+                profilesForChoice(EngineChoiceKind.NarcicTg, repository.profiles.value).forEach { vp ->
+                    vp.narcicTgSettings()?.let { st ->
+                        repository.update(
+                            vp.copy(
+                                source = dev.valid7996.narcicgeteway.domain.config.ProfileSource.NarcicTg(
+                                    st.copy(workerHost = workerText.trim()),
+                                ),
+                            ),
+                        )
+                    }
+                }
+            }) { Text(tr("Save", "ذخیره", "حفظ", "Guardar", "Сохранить", "保存")) }
+            OutlinedButton(onClick = { platform.openUri(tgState.fakeTlsLink) }) { Text("FakeTLS ee") }
+            OutlinedButton(onClick = {
+                platform.copyToClipboard(tgState.link); platform.toast("tg://proxy dd")
+            }) { Text("dd") }
+            OutlinedButton(onClick = {
+                platform.copyToClipboard(tgState.socksLink); platform.toast("tg://socks")
+            }) { Text("SOCKS5") }
+        }
+        tgState.log.takeLast(5).forEach { line ->
+            Text(text = line, fontSize = 11.sp, color = palette.textTertiary)
         }
     }
 }

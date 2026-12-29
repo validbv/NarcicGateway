@@ -99,6 +99,9 @@ class ConfigRepository(private val store: KeyValueStore) {
 
     fun activeProfile(): VpnProfile? = _activeId.value?.let { profile(it) }
 
+    /** Shared persistent store (engine secrets/settings live here). */
+    val keyValueStore: KeyValueStore get() = store
+
     fun getEngineUiPref(key: String): String? = store.getString(key)
 
     fun putEngineUiPref(key: String, value: String?) = store.putString(key, value)
@@ -3188,6 +3191,74 @@ class ConfigRepository(private val store: KeyValueStore) {
     }
 
     /** Seeds the default Lantern auto entry so Lantern shows immediately inside the Engines tab. */
+    /**
+     * Narcic TG server entries: one per local gateway mode (FakeTLS ee,
+     * padded dd, SOCKS5), selectable in the servers list like every other
+     * engine. Connecting one from Home starts the gateway proxy-only in
+     * the foreground service; the tg:// link for Telegram is copied from
+     * the engine detail page (actual bound port + persistent secret).
+     */
+    fun ensureBuiltInNarcicTgServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_NARCIC_TG }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_NARCIC_TG }
+        if (existingServers.isNotEmpty() && hasSub) return 0
+        val seeded = if (existingServers.isEmpty()) {
+            listOf(
+                VpnProfile.fromNarcicTg(
+                    settings = dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile(
+                        mode = dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgMode.FakeTls.name,
+                    ),
+                    id = "narcic-tg-ee",
+                    addedAt = currentTimeMillis(),
+                    name = "Narcic TG · FakeTLS",
+                    subscriptionId = DEFAULT_SUB_NARCIC_TG,
+                ),
+                VpnProfile.fromNarcicTg(
+                    settings = dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile(
+                        mode = dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgMode.Padded.name,
+                    ),
+                    id = "narcic-tg-dd",
+                    addedAt = currentTimeMillis(),
+                    name = "Narcic TG · MTProto dd",
+                    subscriptionId = DEFAULT_SUB_NARCIC_TG,
+                ),
+                VpnProfile.fromNarcicTg(
+                    settings = dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile(
+                        mode = dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgMode.Socks5.name,
+                    ),
+                    id = "narcic-tg-socks5",
+                    addedAt = currentTimeMillis(),
+                    name = "Narcic TG · SOCKS5",
+                    subscriptionId = DEFAULT_SUB_NARCIC_TG,
+                ),
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            _profiles.value = _profiles.value + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_NARCIC_TG }
+        val sub = Subscription(
+            id = DEFAULT_SUB_NARCIC_TG,
+            name = "Narcic TG",
+            url = "",
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_NARCIC_TG) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
     fun ensureBuiltInLanternServers(): Int {
         val existingSubs = loadSubscriptions().toMutableList()
         val hasSub = existingSubs.any { it.id == DEFAULT_SUB_LANTERN }
@@ -3897,6 +3968,8 @@ class ConfigRepository(private val store: KeyValueStore) {
 
         const val DEFAULT_SUB_LANTERN = "engine-lantern"
 
+        const val DEFAULT_SUB_NARCIC_TG = "engine-narcic-tg"
+
         const val BUILTIN_LANTERN_ID = "lantern-auto"
 
         const val DEFAULT_SUB_WARP = dev.valid7996.narcicgeteway.domain.warp.WarpBuiltInServers.SUBSCRIPTION_ID
@@ -3930,10 +4003,11 @@ class ConfigRepository(private val store: KeyValueStore) {
             DEFAULT_SUB_ARGO,
             DEFAULT_SUB_GOLE_NARGES,
             DEFAULT_SUB_SOFTETHER,
+            DEFAULT_SUB_NARCIC_TG,
         )
 
         val DEFAULT_SUB_IDS: Set<String> by lazy {
-            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH + DEFAULT_SUB_LANTERN + DEFAULT_SUB_WARP + DEFAULT_SUB_OUTLINE + DEFAULT_SUB_PROTON + DEFAULT_SUB_ARGO + DEFAULT_SUB_GOLE_NARGES + DEFAULT_SUB_SOFTETHER
+            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH + DEFAULT_SUB_LANTERN + DEFAULT_SUB_WARP + DEFAULT_SUB_OUTLINE + DEFAULT_SUB_PROTON + DEFAULT_SUB_ARGO + DEFAULT_SUB_GOLE_NARGES + DEFAULT_SUB_SOFTETHER + DEFAULT_SUB_NARCIC_TG
         }
 
         fun isEngineSubscription(id: String?): Boolean {
@@ -3954,6 +4028,7 @@ class ConfigRepository(private val store: KeyValueStore) {
                 profile.isArgo ||
                 profile.isGoleNarges ||
                 profile.isSoftEther ||
+                profile.isNarcicTg ||
                 isEngineSubscription(profile.subscriptionId)
 
         const val VAULT_SUB_ID_PREFIX = "vault:"

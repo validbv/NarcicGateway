@@ -156,6 +156,8 @@ object VpnManager {
 
     const val KIND_SOFTETHER = "softether"
 
+    const val KIND_NARCIC_TG = "narcic_tg"
+
 
     /**
      * Starts (or, when already connecting, refines) a connect attempt.
@@ -310,6 +312,7 @@ object VpnManager {
         KIND_URNW -> "URnetwork"
         KIND_GEPH -> "Geph"
         KIND_LANTERN -> "Lantern"
+        KIND_NARCIC_TG -> "Narcic TG"
         KIND_WARP -> "Cloudflare WARP"
         KIND_GOLE_NARGES -> "Daffodil"
         KIND_SINGBOX -> "sing-box"
@@ -337,6 +340,14 @@ object VpnManager {
     private fun planFor(kind: String?, engineLabel: String?): List<ConnectStage> {
         val engine = engineLabel.orEmpty()
         return when (kind) {
+            // Telegram-only gateway: no VPN permission, no TUN. Real stages:
+            // prepare the profile, start the core, bind the local ports,
+            // handshake the uplink (WsPool/Worker/direct), measure real DC
+            // ping, then the gateway is up.
+            KIND_NARCIC_TG -> listOf(
+                ConnectStage.Prepare, ConnectStage.CoreStart, ConnectStage.Listener,
+                ConnectStage.Dial, ConnectStage.PingVerify, ConnectStage.Tunnel,
+            )
             KIND_PSIPHON -> listOf(
                 ConnectStage.Prepare, ConnectStage.Permission, ConnectStage.Interface,
                 ConnectStage.Dial, ConnectStage.Front, ConnectStage.Tunnel,
@@ -526,6 +537,46 @@ object VpnManager {
                 es = "Conectando a la ubicación elegida de Lantern…",
                 ru = "Подключение к выбранной локации Lantern…",
                 zh = "正在连接所选 Lantern 位置…",
+            )
+            kind == KIND_NARCIC_TG && stage == ConnectStage.CoreStart -> trRuntime(
+                en = "Starting the Narcic TG gateway…",
+                fa = "راه‌اندازی دروازه Narcic TG…",
+                ar = "جارٍ تشغيل بوابة Narcic TG…",
+                es = "Iniciando la puerta Narcic TG…",
+                ru = "Запуск шлюза Narcic TG…",
+                zh = "正在启动 Narcic TG 网关…",
+            )
+            kind == KIND_NARCIC_TG && stage == ConnectStage.Listener -> trRuntime(
+                en = "Opening the local MTProto and SOCKS5 ports…",
+                fa = "باز کردن پورت‌های محلی MTProto و SOCKS5…",
+                ar = "جارٍ فتح منافذ MTProto و SOCKS5 المحلية…",
+                es = "Abriendo los puertos locales MTProto y SOCKS5…",
+                ru = "Открытие локальных портов MTProto и SOCKS5…",
+                zh = "正在打开本地 MTProto 与 SOCKS5 端口…",
+            )
+            kind == KIND_NARCIC_TG && stage == ConnectStage.Dial -> trRuntime(
+                en = "Handshaking the WebSocket uplink to Telegram DCs…",
+                fa = "دست‌دهی آپلینک WebSocket با دیتاسنترهای تلگرام…",
+                ar = "جارٍ مصافحة وصلة WebSocket مع مراكز بيانات تيليجرام…",
+                es = "Handshake WebSocket con los centros de datos de Telegram…",
+                ru = "WebSocket-хендшейк с дата-центрами Telegram…",
+                zh = "正在与 Telegram 数据中心进行 WebSocket 握手…",
+            )
+            kind == KIND_NARCIC_TG && stage == ConnectStage.PingVerify -> trRuntime(
+                en = "Measuring the real ping of Telegram DCs…",
+                fa = "اندازه‌گیری پینگ واقعی دیتاسنترهای تلگرام…",
+                ar = "جارٍ قياس البينغ الحقيقي لمراكز بيانات تيليجرام…",
+                es = "Midiendo el ping real de los centros de datos de Telegram…",
+                ru = "Измерение реального пинга дата-центров Telegram…",
+                zh = "正在测量 Telegram 数据中心的真实延迟…",
+            )
+            kind == KIND_NARCIC_TG && stage == ConnectStage.Tunnel -> trRuntime(
+                en = "Narcic TG gateway is up for Telegram…",
+                fa = "دروازه Narcic TG برای تلگرام آماده شد…",
+                ar = "بوابة Narcic TG جاهزة لتيليجرام…",
+                es = "La puerta Narcic TG está lista para Telegram…",
+                ru = "Шлюз Narcic TG готов для Telegram…",
+                zh = "Narcic TG 网关已为 Telegram 就绪…",
             )
             kind == KIND_PSIPHON && stage == ConnectStage.Dial -> trRuntime(
                 en = "Finding and connecting to a Psiphon server…",

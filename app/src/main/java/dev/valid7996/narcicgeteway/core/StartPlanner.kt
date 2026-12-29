@@ -202,8 +202,12 @@ class StartPlanner(context: Context) {
         }
         val settings = settingsRepository.settings.value
 
-        val proxyOnly = allowProxyOnly && settings.runMode == RunMode.ProxyOnly &&
-            (kind == VpnManager.KIND_XRAY || kind in PROXY_ENGINES)
+        // Narcic TG is a Telegram-only local gateway: it never creates a
+        // TUN, so it always runs proxy-only inside the foreground service,
+        // whatever the run mode says.
+        val proxyOnly = kind == VpnManager.KIND_NARCIC_TG ||
+            (allowProxyOnly && settings.runMode == RunMode.ProxyOnly &&
+                (kind == VpnManager.KIND_XRAY || kind in PROXY_ENGINES))
         return Plan.Start(
             configJson = configJson,
             remark = if (profile.isAutoSelect) autoSelectRemark(profile) else profile.name,
@@ -272,6 +276,7 @@ class StartPlanner(context: Context) {
         profile.urNetworkSettings() != null -> VpnManager.KIND_URNW
         profile.gephSettings() != null -> VpnManager.KIND_GEPH
         profile.lanternSettings() != null -> VpnManager.KIND_LANTERN
+        profile.narcicTgSettings() != null -> VpnManager.KIND_NARCIC_TG
         profile.warpSettings() != null -> VpnManager.KIND_WARP
         profile.goleNargesSettings() != null -> VpnManager.KIND_GOLE_NARGES
         profile.protonSettings() != null -> VpnManager.KIND_PROTON
@@ -398,6 +403,11 @@ class StartPlanner(context: Context) {
         profile.gephSettings()?.let {
             return kotlinx.serialization.json.Json.encodeToString(
                 dev.valid7996.narcicgeteway.domain.config.GephProfile.serializer(), it,
+            )
+        }
+        profile.narcicTgSettings()?.let {
+            return kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile.serializer(), it,
             )
         }
         profile.lanternSettings()?.let {
@@ -716,6 +726,7 @@ class StartPlanner(context: Context) {
             VpnManager.KIND_LANTERN,
             VpnManager.KIND_WARP,
             VpnManager.KIND_GOLE_NARGES,
+            VpnManager.KIND_NARCIC_TG,
         )
     }
 }

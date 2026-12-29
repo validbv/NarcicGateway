@@ -1,5 +1,7 @@
 package dev.valid7996.narcicgeteway.domain.tgproxy
 
+import dev.valid7996.narcicgeteway.core.LogBus
+import dev.valid7996.narcicgeteway.platform.KeyValueStore
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
@@ -38,8 +40,15 @@ import javax.net.ssl.SSLSocketFactory
  */
 actual object NarcicTg {
     private const val MTPROTO_PORT = 1443
-    private const val SOCKS_PORT = 10808
+    // NOT 10808: that is the Xray/sing-box mixed inbound in this app, so
+    // binding it failed whenever an engine was up and took the whole
+    // gateway down with it. 10818 is free; bindWithFallback still walks
+    // upward if anything else holds it, and state/links carry the real port.
+    private const val SOCKS_PORT = 10818
     private const val FAKE_TLS_DOMAIN = "www.google.com"
+    private const val KEY_SECRET = "narcic_tg_secret"
+    private const val KEY_SOCKS_PASS = "narcic_tg_socks_pass"
+    private const val KEY_WORKER = "narcic_tg_worker_host"
 
     private val dcIps = mapOf(
         1 to "149.154.175.50", 2 to "149.154.167.51", 3 to "149.154.175.100",
@@ -54,6 +63,9 @@ actual object NarcicTg {
     }
     @Volatile private var mtprotoServer: ServerSocket? = null
     @Volatile private var socksServer: ServerSocket? = null
+    @Volatile private var boundMtprotoPort: Int = MTPROTO_PORT
+    @Volatile private var boundSocksPort: Int = SOCKS_PORT
+    @Volatile private var store: KeyValueStore? = null
     @Volatile private var secret: ByteArray = ByteArray(16).also { SecureRandom().nextBytes(it) }
     @Volatile private var socksUser: String = "narcic"
     @Volatile private var socksPass: String = randomToken()
@@ -72,13 +84,30 @@ actual object NarcicTg {
             .joinToString("") { "%02x".format(it) }
 
     private fun log(msg: String) {
-        synchronized(logs) { logs.addLast(msg); while (logs.size > 40) logs.removeFirst() }
+        synchronized(logs) { logs.addLast(msg); while (logs.size > 60) logs.removeFirst() }
+        LogBus.append("I/NARCIC-TG $msg")
+    }
+
+    actual fun configure(store: KeyValueStore?) {
+        if (store == null) return
+        this.store = store
+        val savedSecret = store.getString(KEY_SECRET)?.takeIf { it.length == 32 }
+            ?.let { hex -> runCatching { ByteArray(16) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() } }.getOrNull() }
+        if (savedSecret != null) {
+            secret = savedSecret
+        } else {
+            store.putString(KEY_SECRET, secret.joinToString("") { "%02x".format(it) })
+        }
+        val savedPass = store.getString(KEY_SOCKS_PASS)?.takeIf { it.isNotBlank() }
+        if (savedPass != null) socksPass = savedPass else store.putString(KEY_SOCKS_PASS, socksPass)
+        store.getString(KEY_WORKER)?.takeIf { it.isNotBlank() }?.let { workerHost = it }
+        log("configured (persistent secret/password loaded)")
     }
 
     actual fun state(): NarcicTgState = NarcicTgState(
         running = running.get(),
-        mtprotoPort = MTPROTO_PORT,
-        socksPort = SOCKS_PORT,
+        mtprotoPort = boundMtprotoPort,
+        socksPort = boundSocksPort,
         secretHex = secret.joinToString("") { "%02x".format(it) },
         fakeTlsDomain = FAKE_TLS_DOMAIN,
         socksUser = socksUser,
@@ -102,33 +131,92 @@ actual object NarcicTg {
 
     actual fun setWorkerHost(host: String): NarcicTgState {
         workerHost = host.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
+        store?.putString(KEY_WORKER, workerHost)
         log("worker host set")
         return state()
     }
 
+    actual fun validateUplink(): Long? {
+        val t0 = System.currentTimeMillis()
+        return try {
+            when (uplink) {
+                NarcicTgUplink.Direct -> Socket().use { it.connect(InetSocketAddress(dcIps[4], 443), 6000) }
+                NarcicTgUplink.Worker -> {
+                    val ws = workerWs(dcIps[4]!!, 443) ?: error("worker unreachable")
+                    ws.close()
+                }
+                NarcicTgUplink.WsPool -> {
+                    // Fresh handshake (not a pooled socket): proves DNS+TLS+
+                    // WS upgrade to a real DC right now, then seeds the pool.
+                    val ws = WsClient(wsHost(4, false), "/apiws").also { it.handshake() }
+                    val queue = synchronized(wsPool) {
+                        wsPool.getOrPut(poolKey(4, false)) { ConcurrentLinkedQueue() }
+                    }
+                    queue.add(ws)
+                }
+            }
+            (System.currentTimeMillis() - t0).also {
+                pingMs = it
+                log("uplink validated via $uplink in ${it}ms")
+            }
+        } catch (e: Exception) {
+            log("uplink validation failed via $uplink: ${e.message}")
+            null
+        }
+    }
+
+    private fun bindWithFallback(preferred: Int, label: String): ServerSocket? {
+        // A just-stopped listener can take a moment to release its port;
+        // retry the preferred port briefly before walking upward, so the
+        // port (and the tg:// link) stays stable across restarts.
+        repeat(10) {
+            try {
+                return ServerSocket().apply {
+                    reuseAddress = true; bind(InetSocketAddress("127.0.0.1", preferred))
+                }
+            } catch (_: Exception) {
+                Thread.sleep(150)
+            }
+        }
+        for (port in preferred + 1..preferred + 20) {
+            try {
+                val server = ServerSocket().apply {
+                    reuseAddress = true; bind(InetSocketAddress("127.0.0.1", port))
+                }
+                if (port != preferred) log("$label port $preferred taken, using $port")
+                return server
+            } catch (e: Exception) {
+                log("$label bind 127.0.0.1:$port failed: ${e.message}")
+            }
+        }
+        return null
+    }
+
     actual fun start(): NarcicTgState {
         if (running.get()) return state()
-        return try {
-            val mt = ServerSocket().apply {
-                reuseAddress = true; bind(InetSocketAddress("127.0.0.1", MTPROTO_PORT))
-            }
-            val sk = ServerSocket().apply {
-                reuseAddress = true; bind(InetSocketAddress("127.0.0.1", SOCKS_PORT))
-            }
-            mtprotoServer = mt; socksServer = sk; running.set(true)
-            log("MTProto 127.0.0.1:$MTPROTO_PORT (ee/dd), SOCKS5 127.0.0.1:$SOCKS_PORT")
-            acceptLoop(mt) { handleMtproto(it) }
-            acceptLoop(sk) { handleSocks(it) }
-            if (uplink == NarcicTgUplink.WsPool) warmPool()
-            pool.execute { pingMs = pingDc() }
-            state()
-        } catch (e: Exception) {
-            log("start failed: ${e.message}")
-            running.set(false)
-            try { mtprotoServer?.close() } catch (_: Exception) {}
-            try { socksServer?.close() } catch (_: Exception) {}
-            state()
+        // Each gateway binds independently: one taken port must never take
+        // the other gateway down (that was the ee/dd/SOCKS5 all-dead bug).
+        val mt = bindWithFallback(MTPROTO_PORT, "MTProto")
+        val sk = bindWithFallback(SOCKS_PORT, "SOCKS5")
+        if (mt == null && sk == null) {
+            log("start failed: no local port could be bound")
+            return state()
         }
+        mtprotoServer = mt; socksServer = sk
+        boundMtprotoPort = mt?.localPort ?: MTPROTO_PORT
+        boundSocksPort = sk?.localPort ?: SOCKS_PORT
+        running.set(true)
+        if (mt != null) {
+            log("MTProto listening 127.0.0.1:$boundMtprotoPort (ee FakeTLS + dd)")
+            acceptLoop(mt) { handleMtproto(it) }
+        }
+        if (sk != null) {
+            log("SOCKS5 listening 127.0.0.1:$boundSocksPort")
+            acceptLoop(sk) { handleSocks(it) }
+        }
+        if (uplink == NarcicTgUplink.WsPool) warmPool()
+        pool.execute { pingMs = pingDc() }
+        return state()
     }
 
     actual fun stop(): NarcicTgState {
@@ -154,12 +242,18 @@ actual object NarcicTg {
 
     private fun acceptLoop(server: ServerSocket, handler: (Socket) -> Unit) {
         pool.execute {
-            while (running.get()) {
+            // Exit when THIS socket is closed (stop/restart): checking only
+            // `running` spins forever after a restart flips it back to true
+            // while the old socket stays closed.
+            while (running.get() && !server.isClosed) {
                 try {
                     val client = server.accept()
                     pool.execute { handler(client) }
                 } catch (e: Exception) {
-                    if (running.get()) log("accept failed: ${e.message}")
+                    if (running.get() && !server.isClosed) {
+                        log("accept failed: ${e.message}")
+                        Thread.sleep(200)
+                    }
                 }
             }
         }
@@ -178,7 +272,10 @@ actual object NarcicTg {
                     if (queue.isEmpty()) {
                         try {
                             queue.add(WsClient(wsHost(dc, media), "/apiws").also { it.handshake() })
-                        } catch (_: Exception) { /* pool is best-effort */ }
+                            log("WsPool warm ${wsHost(dc, media)}")
+                        } catch (e: Exception) {
+                            log("WsPool warm ${wsHost(dc, media)} failed: ${e.message}")
+                        }
                     }
                 }
             }
@@ -313,11 +410,11 @@ actual object NarcicTg {
             if (first == 0x16) {
                 // FakeTLS (ee): TLS ClientHello record.
                 val hello = readTlsRecord(cin, first)
-                if (!verifyClientHello(hello)) log("FakeTLS hello HMAC mismatch (local, accepted)")
+                log("FakeTLS ClientHello ${hello.size}B hmacOk=${verifyClientHello(hello)}")
                 cout.write(serverHello(hello)); cout.flush()
                 stream = ClientStream(cin, cout, fakeTls = true)
                 init = stream.readExactly(64)
-                log("FakeTLS session")
+                log("FakeTLS session, init received")
             } else {
                 stream = ClientStream(cin, cout, fakeTls = false)
                 val rest = ByteArray(63)
@@ -415,8 +512,8 @@ actual object NarcicTg {
         val tag = plain.copyOfRange(56, 60)
         val validTag = tag.all { it == 0xef.toByte() } ||
             tag.all { it == 0xee.toByte() } || tag.all { it == 0xdd.toByte() }
-        if (!validTag) { log("bad init/tag, dropped"); return }
-        val dcId = (plain[60].toInt() and 0xff) or (plain[61].toInt() shl 8)
+        if (!validTag) { log("bad init/tag ${tag.joinToString("") { "%02x".format(it) }}, dropped (wrong secret?)"); return }
+        val dcId = ((plain[61].toInt() shl 8) or (plain[60].toInt() and 0xff)).toShort().toInt()
         val dc = kotlin.math.abs(dcId).takeIf { it in dcIps } ?: 4
         val media = dcId < 0
         lastDc = dc
@@ -519,7 +616,7 @@ actual object NarcicTg {
             val ok = MessageDigest.isEqual(user, socksUser.toByteArray()) &&
                 MessageDigest.isEqual(pass, socksPass.toByteArray())
             cout.write(byteArrayOf(0x01, if (ok) 0x00 else 0x01)); cout.flush()
-            if (!ok) { log("SOCKS5 auth rejected"); return }
+            if (!ok) { log("SOCKS5 auth rejected (stale link/password?)"); return }
 
             val req = ByteArray(4); readFullyRaw(cin, req)
             if (req[1] != 0x01.toByte()) { // CONNECT only; UDP associate unsupported
@@ -536,6 +633,7 @@ actual object NarcicTg {
                 0x04 -> { val b = ByteArray(16); readFullyRaw(cin, b); InetAddress.getByAddress(b).hostAddress }
                 else -> { cout.write(socksReply(0x08)); cout.flush(); return }
             }
+            log("SOCKS5 CONNECT $host (auth ok)")
             val portBytes = ByteArray(2); readFullyRaw(cin, portBytes)
             val port = ((portBytes[0].toInt() and 0xff) shl 8) or (portBytes[1].toInt() and 0xff)
             client.soTimeout = 0
@@ -641,7 +739,16 @@ actual object NarcicTg {
                 head.append(buf[0].toInt().toChar())
                 if (head.length > 8192) error("ws head too large")
             }
-            if (!head.contains("101")) error("ws upgrade rejected: ${head.lineSequence().firstOrNull()}")
+            val statusLine = head.lineSequence().firstOrNull().orEmpty()
+            if (!statusLine.contains("101")) error("ws upgrade rejected: $statusLine")
+            val accept = head.lineSequence()
+                .firstOrNull { it.startsWith("Sec-WebSocket-Accept:", ignoreCase = true) }
+                ?.substringAfter(':')?.trim()
+            val expected = Base64.getEncoder().encodeToString(
+                MessageDigest.getInstance("SHA-1")
+                    .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray(Charsets.US_ASCII)),
+            )
+            if (accept != expected) error("ws accept mismatch (not a real WS endpoint)")
             socket.soTimeout = 0
         }
 

@@ -23,6 +23,12 @@ internal enum class EngineChoiceKind(
     val title: String,
     val builtIn: BuiltInEngineKind? = null,
 ) {
+    // Narcic TG sits at the top of the engines list (owner's choice).
+    NarcicTg(
+        id = "narcic-tg",
+        title = "Narcic TG",
+        builtIn = BuiltInEngineKind.NarcicTg,
+    ),
     Xray(
         id = "xray",
         title = "Xray",
@@ -134,6 +140,14 @@ internal enum class EngineChoiceKind(
     }
 
     fun subtitle(@Suppress("UNUSED_PARAMETER") rtl: Boolean): String = when (this) {
+        NarcicTg -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "Telegram gateway · MTProto FakeTLS (ee/dd) + SOCKS5 · no account",
+            fa = "دروازه تلگرام · MTProto FakeTLS (ee/dd) + SOCKS5 · بدون حساب",
+            ar = "بوابة تيليجرام · MTProto FakeTLS (ee/dd) + SOCKS5 · بدون حساب",
+            es = "Puerta de Telegram · MTProto FakeTLS (ee/dd) + SOCKS5 · sin cuenta",
+            ru = "Шлюз Telegram · MTProto FakeTLS (ee/dd) + SOCKS5 · без аккаунта",
+            zh = "Telegram 网关 · MTProto FakeTLS (ee/dd) + SOCKS5 · 无需账户",
+        )
         Xray -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
             en = "VLESS, VMess, Trojan, Reality · your configs and subscriptions",
             fa = "VLESS، VMess، Trojan، Reality · کانفیگ و اشتراک خودتان",
@@ -286,9 +300,13 @@ internal data class PersistedAutoEngines(
 internal data class EngineAutoState(
     val enabled: Boolean = false,
     val order: List<EngineChoiceKind> = PersistedAutoEngines.DEFAULT_ORDER_IDS.mapNotNull(::byId),
-    // Lantern is manual-only in v1: not in DEFAULT_ORDER_IDS and not pre-included in Auto.
+    // Lantern and Narcic TG are manual-only: not in DEFAULT_ORDER_IDS and
+    // not pre-included in Auto (Narcic TG is Telegram-only, not a tunnel).
     val included: Set<EngineChoiceKind> = EngineChoiceKind.entries
-        .filterNot { it == EngineChoiceKind.Warp || it == EngineChoiceKind.Lantern }.toSet(),
+        .filterNot {
+            it == EngineChoiceKind.Warp || it == EngineChoiceKind.Lantern ||
+                it == EngineChoiceKind.NarcicTg
+        }.toSet(),
     val preferFastestPing: Boolean = true,
 ) {
     fun formattedChain(): String = order.filter { it in included }.joinToString("  →  ") { it.title }
@@ -345,6 +363,7 @@ internal fun choiceKindForProfile(profile: VpnProfile?): EngineChoiceKind? = whe
     profile.isGoleNarges || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_GOLE_NARGES -> EngineChoiceKind.GoleNarges
     profile.isSoftEther || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_SOFTETHER -> EngineChoiceKind.SoftEther
     profile.isLantern || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_LANTERN -> EngineChoiceKind.Lantern
+    profile.isNarcicTg || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_NARCIC_TG -> EngineChoiceKind.NarcicTg
     profile.isPsiphon -> EngineChoiceKind.Psiphon
     profile.isTor -> EngineChoiceKind.Tor
     else -> EngineChoiceKind.Xray
@@ -368,6 +387,8 @@ internal fun profilesForChoice(kind: EngineChoiceKind, profiles: List<VpnProfile
         profiles.filter { it.isGoleNarges || it.subscriptionId == ConfigRepository.DEFAULT_SUB_GOLE_NARGES }
     EngineChoiceKind.SoftEther ->
         profiles.filter { it.isSoftEther || it.subscriptionId == ConfigRepository.DEFAULT_SUB_SOFTETHER }
+    EngineChoiceKind.NarcicTg ->
+        profiles.filter { it.isNarcicTg || it.subscriptionId == ConfigRepository.DEFAULT_SUB_NARCIC_TG }
 }
 
 internal data class EngineReadiness(
@@ -400,6 +421,7 @@ internal data class EngineReadiness(
         EngineChoiceKind.GoleNarges ->
             dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRuntime.isCoreAvailable()
         EngineChoiceKind.SoftEther -> true
+        EngineChoiceKind.NarcicTg -> true
     }
 }
 
@@ -501,6 +523,7 @@ internal fun activateChoiceProfile(
                 repository.ensureBuiltInGoleNargesServers()
             }
         EngineChoiceKind.SoftEther -> repository.ensureBuiltInSoftEtherServers()
+        EngineChoiceKind.NarcicTg -> repository.ensureBuiltInNarcicTgServers()
         EngineChoiceKind.Proton -> Unit
         EngineChoiceKind.Xray -> Unit
     }

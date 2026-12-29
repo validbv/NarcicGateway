@@ -337,6 +337,8 @@ private var bentoCard: Boolean = false
         hevLogLevel = settings.hevTunLogLevel.value
         hevRwTimeout = settings.hevTunRwTimeout
 
+        if (kind == VpnManager.KIND_NARCIC_TG) { startNarcicTg(configJson); return }
+
         if (proxyOnly) {
             if (kind == VpnManager.KIND_XRAY || kind == VpnManager.KIND_ARGO) {
                 startProxyOnly(configJson, socksPort)
@@ -1086,6 +1088,84 @@ private var bentoCard: Boolean = false
     }
 
     
+    /**
+     * Narcic TG connect path: Telegram-only local gateway inside this
+     * foreground service (background survival + notification), no TUN and
+     * no VPN permission. Stages are the real steps: core start, local
+     * ports bound, uplink handshake, real DC ping, gateway up.
+     */
+    private fun startNarcicTg(configJson: String) {
+        killSwitchEnabled = false
+        proxyOnly = true
+        VpnManager.setActiveKind(kind)
+        scope.launch {
+            try {
+                val profile = runCatching {
+                    kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(
+                        dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile.serializer(),
+                        configJson,
+                    )
+                }.getOrDefault(dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile())
+                val tg = dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg
+                tg.configure(container.configRepository.keyValueStore)
+                if (profile.workerHost.isNotBlank()) tg.setWorkerHost(profile.workerHost)
+                tg.setUplink(profile.uplinkEnum)
+
+                VpnManager.onStage(ConnectStage.CoreStart)
+                advance(VpnNotifications.Stage.Engine)
+                val started = tg.start()
+                if (!started.running) {
+                    VpnManager.onError(
+                        trRuntime(
+                            en = "Narcic TG could not bind a local port",
+                            fa = "Narcic TG نتونست پورت محلی باز کنه",
+                            ar = "تعذر على Narcic TG فتح منفذ محلي",
+                            es = "Narcic TG no pudo abrir un puerto local",
+                            ru = "Narcic TG не смог открыть локальный порт",
+                            zh = "Narcic TG 无法打开本地端口",
+                        ),
+                    )
+                    stopEverything()
+                    return@launch
+                }
+                VpnManager.onStage(
+                    ConnectStage.Listener,
+                    label = trRuntime(
+                        en = "MTProto 127.0.0.1:${started.mtprotoPort} · SOCKS5 127.0.0.1:${started.socksPort}",
+                        fa = "MTProto روی 127.0.0.1:${started.mtprotoPort} · SOCKS5 روی 127.0.0.1:${started.socksPort}",
+                        ar = "MTProto على 127.0.0.1:${started.mtprotoPort} · SOCKS5 على 127.0.0.1:${started.socksPort}",
+                        es = "MTProto en 127.0.0.1:${started.mtprotoPort} · SOCKS5 en 127.0.0.1:${started.socksPort}",
+                        ru = "MTProto на 127.0.0.1:${started.mtprotoPort} · SOCKS5 на 127.0.0.1:${started.socksPort}",
+                        zh = "MTProto 127.0.0.1:${started.mtprotoPort} · SOCKS5 127.0.0.1:${started.socksPort}",
+                    ),
+                )
+                VpnManager.onStage(ConnectStage.Dial)
+                val uplinkMs = tg.validateUplink()
+                if (uplinkMs == null) {
+                    LogBus.append("W/NARCIC-TG uplink not validated yet; gateway stays up, Telegram will retry")
+                }
+                VpnManager.onStage(ConnectStage.PingVerify)
+                val ping = tg.pingDc()
+                if (ping != null) {
+                    container.configRepository.activeProfile()
+                        ?.takeIf { it.isNarcicTg }
+                        ?.let { container.configRepository.setPing(it.id, ping.toInt(), it.countryCode, persist = true) }
+                }
+                VpnManager.onStage(ConnectStage.Tunnel)
+                VpnManager.activeSocksPort = started.socksPort
+                LogBus.append(
+                    "I/NARCIC-TG connected mode=${profile.mode} uplink=${profile.uplink} " +
+                        "mtproto=${started.mtprotoPort} socks=${started.socksPort} ping=${ping ?: -1}ms",
+                )
+                finishConnected()
+            } catch (e: Exception) {
+                LogBus.append("E/NARCIC-TG start failed: ${e.message}")
+                VpnManager.onError(e.message ?: "Narcic TG failed")
+                stopEverything()
+            }
+        }
+    }
+
     private fun startEngineProxyOnly(configJson: String, settings: AppSettings) {
         killSwitchEnabled = false
         VpnManager.setActiveKind(kind)
@@ -1712,6 +1792,7 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_URNW -> "URnetwork"
         VpnManager.KIND_GEPH -> "Geph"
         VpnManager.KIND_LANTERN -> "Lantern"
+        VpnManager.KIND_NARCIC_TG -> "Narcic TG"
         VpnManager.KIND_WARP -> "Cloudflare WARP"
         VpnManager.KIND_GOLE_NARGES -> "Daffodil"
         VpnManager.KIND_SINGBOX -> "sing-box"
@@ -1737,6 +1818,7 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_URNW -> "URnetwork"
         VpnManager.KIND_GEPH -> "Geph"
         VpnManager.KIND_LANTERN -> "Lantern"
+        VpnManager.KIND_NARCIC_TG -> "Narcic TG"
         VpnManager.KIND_WARP -> "Cloudflare WARP"
         VpnManager.KIND_GOLE_NARGES -> "Daffodil"
         VpnManager.KIND_SOFTETHER -> "SoftEther"
@@ -2224,6 +2306,7 @@ private var bentoCard: Boolean = false
         urnetwork?.stop(); urnetwork = null
         geph?.stop(); geph = null
         lantern?.stop(); lantern = null
+        dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.stop()
         warp?.stop(); warp = null
         goleNarges?.stop(); goleNarges = null
         runCatching { tunnelBearRelay?.close() }; tunnelBearRelay = null
