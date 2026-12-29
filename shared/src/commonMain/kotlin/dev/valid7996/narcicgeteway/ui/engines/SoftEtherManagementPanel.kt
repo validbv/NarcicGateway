@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -985,7 +985,7 @@ internal fun LazyListScope.softEtherServerItems(
                 modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
             )
         }
-        items(customProfiles, key = { "custom-${it.id}" }) { profile ->
+        itemsIndexed(customProfiles, key = { index, profile -> "custom-$index-${profile.id}" }) { _, profile ->
             val scope = rememberCoroutineScope()
             val handshakes by SoftEtherRuntime.handshakes.collectAsStateWithLifecycle()
             val se = profile.softEtherSettings()

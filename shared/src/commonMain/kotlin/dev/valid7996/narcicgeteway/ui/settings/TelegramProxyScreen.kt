@@ -505,7 +505,7 @@ fun TelegramProxyScreen(
             }
 
             // Proxy Cards List
-            items(proxies.indices.toList(), key = { proxies[it].id }) { index ->
+            items(proxies.indices.toList(), key = { "${proxies[it].id}#$it" }) { index ->
                 val proxy = proxies[index]
                 Surface(
                     shape = RoundedCornerShape(14.dp),

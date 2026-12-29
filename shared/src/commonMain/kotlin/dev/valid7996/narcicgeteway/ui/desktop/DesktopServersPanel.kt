@@ -276,7 +276,7 @@ fun DesktopServersPanel(
                         )
                     }
                 }
-                itemsIndexed(subscriptions, key = { _, sub -> sub.id }) { idx, sub ->
+                itemsIndexed(subscriptions, key = { idx, sub -> "sub-$idx-${sub.id}" }) { idx, sub ->
                     val targetIdx = idx + 2
                     SubscriptionFolderRow(
                         name = sub.name,

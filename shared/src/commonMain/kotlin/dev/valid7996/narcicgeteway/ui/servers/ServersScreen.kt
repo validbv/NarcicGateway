@@ -1464,7 +1464,7 @@ fun ServersScreen(
                                 onClick = { groupIndex = 1 },
                             )
                         }
-                        itemsIndexed(subscriptions, key = { _, sub -> sub.id }) { index, sub ->
+                        itemsIndexed(subscriptions, key = { index, sub -> "sub-$index-${sub.id}" }) { index, sub ->
                             GroupTab(
                                 label = sub.name,
                                 count = counts[sub.id] ?: 0,

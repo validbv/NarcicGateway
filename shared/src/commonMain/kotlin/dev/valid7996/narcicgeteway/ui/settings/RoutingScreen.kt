@@ -367,8 +367,8 @@ fun RoutingScreen(
                 }
             }
         } else {
-            itemsIndexed(order, key = { _, rule -> rule.id }) { index, rule ->
-                ReorderableItem(reorderState, key = rule.id) {
+            itemsIndexed(order, key = { index, rule -> "rule-$index-${rule.id}" }) { index, rule ->
+                ReorderableItem(reorderState, key = "rule-$index-${rule.id}") {
                     Box(Modifier.padding(horizontal = 20.dp)) {
                         RuleRow(
                             rule = rule,

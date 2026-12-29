@@ -150,7 +150,7 @@ internal fun LazyListScope.chainCandidateItems(
                 )
             }
         }
-        items(list.size, key = { "${engine.name}-${list[it].id}" }) { i ->
+        items(list.size, key = { i -> "${engine.name}-$i-${list[i].id}" }) { i ->
             val p = list[i]
             ChainCandidateRow(
                 profile = p,

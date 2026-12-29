@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -162,7 +162,7 @@ private fun CountryPickerSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
             LazyColumn(Modifier.heightIn(max = 460.dp).padding(top = 8.dp)) {
-                items(filtered, key = { it }) { c ->
+                itemsIndexed(filtered, key = { index, c -> "country-$index-$c" }) { _, c ->
                     CountryRow(
                         code = c,
                         autoLabel = autoLabel,
