@@ -85,6 +85,9 @@ class NarcissusController(
     }
 
     private fun runSession(bin: java.io.File, profile: NarcissusProfile) {
+        if (VpnManager.status.value.engineKind == VpnManager.KIND_NARCISSUS) {
+            VpnManager.onStage(ConnectStage.CoreStart)
+        }
         try {
             runCatching {
                 (context.applicationContext as? NrgSecureApp)?.container?.narcissusControlHost?.releaseForVpn()
@@ -181,8 +184,17 @@ class NarcissusController(
                 return
             }
 
+            if (VpnManager.status.value.engineKind == VpnManager.KIND_NARCISSUS) {
+                VpnManager.onStage(ConnectStage.LocationSelect)
+            }
             client.applyLocationAndTransport(profile).getOrThrow()
+            if (VpnManager.status.value.engineKind == VpnManager.KIND_NARCISSUS) {
+                VpnManager.onStage(ConnectStage.Dial)
+            }
             client.setPower(on = true).getOrThrow()
+            if (VpnManager.status.value.engineKind == VpnManager.KIND_NARCISSUS) {
+                VpnManager.onStage(ConnectStage.Listener)
+            }
 
             var socksUp = false
             var lastWakeError = ""

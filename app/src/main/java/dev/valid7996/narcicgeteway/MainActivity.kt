@@ -23,6 +23,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.valid7996.narcicgeteway.core.AndroidVpn
+import dev.valid7996.narcicgeteway.core.ConnectStage
 import dev.valid7996.narcicgeteway.core.StartPlanner
 import dev.valid7996.narcicgeteway.core.VpnManager
 import dev.valid7996.narcicgeteway.core.platform.LocaleManager
@@ -54,8 +55,12 @@ class MainActivity : ComponentActivity() {
             val start = pendingStart
             pendingStart = null
             if (result.resultCode == RESULT_OK && start != null) {
-                AndroidVpn.start(this, start.configJson, start.remark, start.socksPort, start.kind)
+                AndroidVpn.start(
+                    this, start.configJson, start.remark, start.socksPort, start.kind,
+                    engineLabel = start.engine,
+                )
             } else if (result.resultCode != RESULT_OK) {
+                VpnManager.onError(getString(R.string.vpn_permission_denied))
                 toast(getString(R.string.vpn_permission_denied))
             }
         }
@@ -71,8 +76,12 @@ class MainActivity : ComponentActivity() {
                 }
             } else {
                 dev.valid7996.narcicgeteway.core.Ikev2Controller.forgetProvisionedProfile(this)
-                VpnManager.onDisconnected()
-                if (result.resultCode != RESULT_OK) toast(getString(R.string.vpn_permission_denied))
+                if (result.resultCode != RESULT_OK) {
+                    VpnManager.onError(getString(R.string.vpn_permission_denied))
+                    toast(getString(R.string.vpn_permission_denied))
+                } else {
+                    VpnManager.onDisconnected()
+                }
             }
         }
 
@@ -418,6 +427,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleConnection() {
+        // Planning already shows as Connecting (real prepare stage); a tap
+        // during it must not be read as a stop request.
+        if (planning) return
         val state = VpnManager.status.value.state
         if (state.isActive || state.isTransitioning) {
             if (dev.valid7996.narcicgeteway.core.Ikev2Controller.isActive) {
@@ -427,13 +439,15 @@ class MainActivity : ComponentActivity() {
             AndroidVpn.stop(this)
             return
         }
-        if (planning) return
         val profile = configRepository.activeProfile()
         if (profile == null) {
             toast(getString(R.string.select_config_first))
             return
         }
         planning = true
+        // Enter the real prepare stage now: planning resolves servers and,
+        // per engine, fetches sessions/server lists before the service runs.
+        VpnManager.onStarting(profile.name, planner.engineKindOf(profile), profile.engineLabel)
         lifecycleScope.launch {
             val plan = try {
                 withContext(Dispatchers.IO) { planner.plan(profile) }
@@ -443,6 +457,7 @@ class MainActivity : ComponentActivity() {
             when (plan) {
                 is StartPlanner.Plan.Ikev2 -> startIkev2(plan.remark, plan.profile)
                 is StartPlanner.Plan.NeedsNarcissusAuth -> {
+                    VpnManager.onDisconnected()
                     dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.requestAuth(
                         profileId = plan.profileId,
                         serverName = plan.remark,
@@ -451,6 +466,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 is StartPlanner.Plan.NeedsUrnetworkAuth -> {
+                    VpnManager.onDisconnected()
                     dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime.requestAuth(
                         profileId = plan.profileId,
                         serverName = plan.remark,
@@ -459,6 +475,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 is StartPlanner.Plan.NeedsTunnelBearAuth -> {
+                    VpnManager.onDisconnected()
                     dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime.requestAuth(
                         profileId = plan.profileId,
                         serverName = plan.remark,
@@ -467,6 +484,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 is StartPlanner.Plan.NeedsWindscribeAuth -> {
+                    VpnManager.onDisconnected()
                     dev.valid7996.narcicgeteway.domain.windscribe.WindscribeRuntime.requestAuth(
                         profileId = plan.profileId,
                         serverName = plan.remark,
@@ -474,18 +492,28 @@ class MainActivity : ComponentActivity() {
                         reason = plan.reason,
                     )
                 }
-                is StartPlanner.Plan.Failure -> toast(plan.message)
+                is StartPlanner.Plan.Failure -> {
+                    VpnManager.onError(plan.message)
+                    toast(plan.message)
+                }
                 is StartPlanner.Plan.Start -> {
                     if (plan.proxyOnly) {
-                        AndroidVpn.start(this@MainActivity, plan.configJson, plan.remark, plan.socksPort, plan.kind, proxyOnly = true)
+                        AndroidVpn.start(
+                            this@MainActivity, plan.configJson, plan.remark, plan.socksPort, plan.kind,
+                            proxyOnly = true, engineLabel = plan.engine,
+                        )
                         return@launch
                     }
                     val consent = VpnService.prepare(this@MainActivity)
                     if (consent != null) {
+                        VpnManager.onStage(ConnectStage.Permission)
                         pendingStart = plan
                         vpnPermissionLauncher.launch(consent)
                     } else {
-                        AndroidVpn.start(this@MainActivity, plan.configJson, plan.remark, plan.socksPort, plan.kind)
+                        AndroidVpn.start(
+                            this@MainActivity, plan.configJson, plan.remark, plan.socksPort, plan.kind,
+                            engineLabel = plan.engine,
+                        )
                     }
                 }
             }
@@ -495,16 +523,18 @@ class MainActivity : ComponentActivity() {
     private fun startIkev2(remark: String, ikev2: dev.valid7996.narcicgeteway.domain.config.Ikev2Profile) {
         val controller = dev.valid7996.narcicgeteway.core.Ikev2Controller
         if (!controller.isSupportedSdk) {
+            VpnManager.onError(getString(R.string.ikev2_requires_android11))
             toast(getString(R.string.ikev2_requires_android11))
             return
         }
         if (!controller.isSupported(this)) {
+            VpnManager.onError(getString(R.string.ikev2_requires_ipsec))
             toast(getString(R.string.ikev2_requires_ipsec))
             return
         }
 
         if (VpnManager.status.value.state.isActive) AndroidVpn.stop(this)
-        VpnManager.onStarting(remark)
+        VpnManager.onStarting(remark, VpnManager.KIND_IKEV2, "IKEv2")
 
         controller.note("connect requested for $remark (server=${ikev2.server}, auth=${ikev2.effectiveAuth})")
         lifecycleScope.launch(Dispatchers.IO) {
@@ -522,6 +552,7 @@ class MainActivity : ComponentActivity() {
                 return@launch
             }
             if (consent != null) {
+                VpnManager.onStage(ConnectStage.Permission)
                 withContext(Dispatchers.Main) {
                     pendingIkev2Remark = remark
                     ikev2ConsentLauncher.launch(consent)

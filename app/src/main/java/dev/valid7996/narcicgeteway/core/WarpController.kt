@@ -92,6 +92,9 @@ class WarpController(
                     "正在启动 Cloudflare WARP…",
                 ),
             )
+            if (VpnManager.status.value.engineKind == VpnManager.KIND_WARP) {
+                VpnManager.onStage(ConnectStage.Dial)
+            }
             val started = WarpEngineHost.startSession(
                 profileSettings = profile,
                 socksPort = warpPort,
@@ -178,6 +181,9 @@ class WarpController(
                     "正在通过 WARP 连接 Psiphon…",
                 ),
             )
+            if (VpnManager.status.value.engineKind == VpnManager.KIND_WARP) {
+                VpnManager.onStage(ConnectStage.Handshake)
+            }
             if (!psi.start()) {
                 return@launch
             }

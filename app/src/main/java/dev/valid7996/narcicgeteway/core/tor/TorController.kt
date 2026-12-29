@@ -1,7 +1,9 @@
 package dev.valid7996.narcicgeteway.core.tor
 
 import android.content.Context
+import dev.valid7996.narcicgeteway.core.ConnectStage
 import dev.valid7996.narcicgeteway.core.LogBus
+import dev.valid7996.narcicgeteway.core.VpnManager
 import dev.valid7996.narcicgeteway.core.NetworkKind
 import dev.valid7996.narcicgeteway.data.settings.SettingsRepository
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
@@ -233,6 +235,9 @@ class TorController(
     ): WebTunnelBridge? {
         TorStatusStore.update(TorPhase.BRIDGING, 0, "Checking WebTunnel bridges")
         LogBus.append("I/Tor: WebTunnel candidates=${bridges.size}")
+        if (VpnManager.status.value.engineKind == VpnManager.KIND_TOR) {
+            VpnManager.onStage(ConnectStage.Scan)
+        }
         TorLiveFlow.start(TorFlowStageId.SCAN, "TLS / HTTP 101 probe")
         val scan = WebTunnelHandshake.scanLive(bridges)
         if (scan.isNotEmpty()) scoreStore.recordScan(networkKey, scan)

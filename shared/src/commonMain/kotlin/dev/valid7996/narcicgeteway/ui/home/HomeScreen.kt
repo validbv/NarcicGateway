@@ -97,6 +97,8 @@ import dev.valid7996.narcicgeteway.shared.resources.anime_window_day
 import dev.valid7996.narcicgeteway.shared.resources.anime_window_night
 import dev.valid7996.narcicgeteway.shared.resources.app_name
 import dev.valid7996.narcicgeteway.shared.resources.home_change_server
+import dev.valid7996.narcicgeteway.shared.resources.home_connect_elapsed
+import dev.valid7996.narcicgeteway.shared.resources.home_connect_failed_stage
 import dev.valid7996.narcicgeteway.shared.resources.home_download_label
 import dev.valid7996.narcicgeteway.shared.resources.home_exit_ip_label
 import dev.valid7996.narcicgeteway.shared.resources.home_ip_copied
@@ -123,6 +125,7 @@ import dev.valid7996.narcicgeteway.ui.format.formatBytes
 import dev.valid7996.narcicgeteway.ui.format.formatRate
 import dev.valid7996.narcicgeteway.ui.format.formatSessionHms
 import dev.valid7996.narcicgeteway.ui.format.ltrIsolate
+import dev.valid7996.narcicgeteway.platform.currentTimeMillis
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
 import dev.valid7996.narcicgeteway.ui.platform.decodeImageBitmap
 import dev.valid7996.narcicgeteway.ui.servers.cleanProfileName
@@ -132,6 +135,7 @@ import dev.valid7996.narcicgeteway.ui.theme.MotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.NaturalPalette
 import dev.valid7996.narcicgeteway.ui.theme.pingTint
 import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
@@ -204,9 +208,46 @@ fun HomeScreen(
     val hasCustomBackground = !settings.heroCustomBackgroundPath.isNullOrBlank()
     val displayPingMs = netInfo.pingMs?.takeIf { it > 0 } ?: activePingMs?.takeIf { it > 0 }
 
+    // Real connection progress: percent comes from completed engine stages
+    // (VpnManager), elapsed is only a clock label, never the percent source.
+    val connecting = ui.state == ConnectionState.Connecting || ui.state == ConnectionState.Reconnecting
+    var connectElapsedSeconds by remember(ui.sessionId) { mutableStateOf(0) }
+    LaunchedEffect(connecting, ui.sessionId, ui.connectingSinceMillis) {
+        if (connecting && ui.connectingSinceMillis > 0L) {
+            while (true) {
+                connectElapsedSeconds =
+                    ((currentTimeMillis() - ui.connectingSinceMillis) / 1000L).toInt().coerceAtLeast(0)
+                delay(500L)
+            }
+        }
+    }
+    var showConnectedPercent by remember { mutableStateOf(false) }
+    var previousState by remember { mutableStateOf(ui.state) }
+    LaunchedEffect(ui.state, ui.sessionId) {
+        val prev = previousState
+        previousState = ui.state
+        if (ui.state == ConnectionState.Connected &&
+            (prev == ConnectionState.Connecting || prev == ConnectionState.Reconnecting)
+        ) {
+            showConnectedPercent = true
+            delay(2_500L)
+            showConnectedPercent = false
+        } else if (ui.state != ConnectionState.Connected) {
+            showConnectedPercent = false
+        }
+    }
+    val displayPercent: Int? = when {
+        connecting -> ui.connectPercent
+        ui.state == ConnectionState.Connected && showConnectedPercent -> 100
+        ui.state == ConnectionState.Error -> ui.connectPercent
+        else -> null
+    }
+
     if (settings.homeTheme == HomeTheme.Lotus) {
         LotusHome(
             ui = ui,
+            percent = displayPercent,
+            connectElapsedSeconds = connectElapsedSeconds,
             netInfo = netInfo,
             pingMs = displayPingMs,
             pingLoading = netInfo.loading || pingTesting,
@@ -303,6 +344,7 @@ fun HomeScreen(
                         hasCustomBackground = hasCustomBackground,
                         customBitmap = customHeroBitmap,
                         showLines = settings.showConnectionLines,
+                        percent = displayPercent,
                         heroArtHeight = heroArtHeight,
                         orbOuterSize = orbOuterSize,
                         orbInnerSize = orbInnerSize,
@@ -313,6 +355,8 @@ fun HomeScreen(
 
                     ConnectionStatusBanner(
                         ui = ui,
+                        percent = displayPercent,
+                        connectElapsedSeconds = connectElapsedSeconds,
                         palette = palette,
                         motion = motion,
                     )
@@ -472,6 +516,7 @@ private fun HeroConnectionStage(
     hasCustomBackground: Boolean,
     customBitmap: ImageBitmap?,
     showLines: Boolean,
+    percent: Int?,
     heroArtHeight: Dp,
     orbOuterSize: Dp,
     orbInnerSize: Dp,
@@ -531,6 +576,7 @@ private fun HeroConnectionStage(
         val orbOffsetY = heroArtHeight - (orbOuterSize / 2f)
         ConnectButtonOrb(
             state = state,
+            percent = percent,
             isVisible = isVisible,
             palette = palette,
             motion = motion,
@@ -804,6 +850,7 @@ private fun ConnectionPlusBeamsOverlay(
 @Composable
 private fun ConnectButtonOrb(
     state: ConnectionState,
+    percent: Int?,
     isVisible: Boolean,
     palette: NaturalPalette,
     motion: MotionPolicy,
@@ -895,8 +942,12 @@ private fun ConnectButtonOrb(
             )
             drawArc(
                 color = ringColor,
-                startAngle = spinAngle,
-                sweepAngle = if (isBusy) 140f else 360f,
+                startAngle = if (percent != null) -90f else spinAngle,
+                sweepAngle = when {
+                    percent != null -> percent.coerceIn(0, 100) * 3.6f
+                    isBusy -> 140f
+                    else -> 360f
+                },
                 useCenter = false,
                 topLeft = Offset(inset, inset),
                 size = Size(size.width - stroke, size.height - stroke),
@@ -920,16 +971,34 @@ private fun ConnectButtonOrb(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_power),
-                contentDescription = null,
-                tint = when {
-                    isConnected -> Color.White
-                    state == ConnectionState.Error -> palette.danger
-                    else -> palette.accent
-                },
-                modifier = Modifier.size(innerSize * 0.38f),
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_power),
+                    contentDescription = null,
+                    tint = when {
+                        isConnected -> Color.White
+                        state == ConnectionState.Error -> palette.danger
+                        else -> palette.accent
+                    },
+                    modifier = Modifier.size(innerSize * if (percent != null) 0.30f else 0.38f),
+                )
+                if (percent != null) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = "$percent%",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Default,
+                            color = when {
+                                isConnected -> Color.White
+                                state == ConnectionState.Error -> palette.danger
+                                else -> palette.accent
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -937,6 +1006,8 @@ private fun ConnectButtonOrb(
 @Composable
 private fun ConnectionStatusBanner(
     ui: ConnectionUiState,
+    percent: Int?,
+    connectElapsedSeconds: Int,
     palette: NaturalPalette,
     motion: MotionPolicy,
 ) {
@@ -953,11 +1024,17 @@ private fun ConnectionStatusBanner(
 
     val label = when (ui.state) {
         ConnectionState.Connected -> stringResource(Res.string.home_status_connected)
-        ConnectionState.Connecting, ConnectionState.Reconnecting -> stringResource(Res.string.home_status_connecting)
+        ConnectionState.Connecting, ConnectionState.Reconnecting ->
+            ui.stageLabel?.takeIf { it.isNotBlank() }
+                ?: stringResource(Res.string.home_status_connecting)
         ConnectionState.Disconnecting -> stringResource(Res.string.home_status_stopping)
-        ConnectionState.Error -> ui.error?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.home_status_ready)
+        ConnectionState.Error -> ui.stageLabel?.takeIf { it.isNotBlank() }
+            ?.let { stringResource(Res.string.home_connect_failed_stage, it) }
+            ?: ui.error?.takeIf { it.isNotBlank() }
+            ?: stringResource(Res.string.home_status_ready)
         ConnectionState.Idle -> stringResource(Res.string.home_status_ready)
     }
+    val busy = ui.state == ConnectionState.Connecting || ui.state == ConnectionState.Reconnecting
 
     Column(
         modifier = Modifier.padding(horizontal = 20.dp),
@@ -984,14 +1061,36 @@ private fun ConnectionStatusBanner(
             )
         }
 
-        Text(
-            text = ltrIsolate(formatSessionHms(ui.elapsedSeconds)),
-            fontSize = 13.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Medium,
-            color = palette.textSecondary,
-            maxLines = 1,
-        )
+        when {
+            busy -> Text(
+                text = stringResource(
+                    Res.string.home_connect_elapsed,
+                    ui.engineLabel?.takeIf { it.isNotBlank() } ?: "VPN",
+                    connectElapsedSeconds,
+                ) + (percent?.let { " · $it%" } ?: ""),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            ui.state == ConnectionState.Error && !ui.error.isNullOrBlank() -> Text(
+                text = ui.error.orEmpty(),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = palette.danger,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            else -> Text(
+                text = ltrIsolate(formatSessionHms(ui.elapsedSeconds)),
+                fontSize = 13.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+                color = palette.textSecondary,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -1461,6 +1560,8 @@ private fun lotusTimerText(totalSeconds: Int): String {
 @Composable
 private fun LotusHome(
     ui: ConnectionUiState,
+    percent: Int?,
+    connectElapsedSeconds: Int,
     netInfo: NetworkInfo,
     pingMs: Int?,
     pingLoading: Boolean,
@@ -1500,11 +1601,17 @@ private fun LotusHome(
         label = "lotus-petal-alpha",
     )
 
+    // Short status in the card header; the full real stage text is the hint
+    // line below the server pill, where it has room to wrap.
     val statusLabel = when (ui.state) {
         ConnectionState.Connected -> stringResource(Res.string.home_status_connected)
-        ConnectionState.Connecting, ConnectionState.Reconnecting -> stringResource(Res.string.home_status_connecting)
+        ConnectionState.Connecting, ConnectionState.Reconnecting ->
+            stringResource(Res.string.home_status_connecting)
         ConnectionState.Disconnecting -> stringResource(Res.string.home_status_stopping)
-        ConnectionState.Error -> ui.error?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.home_status_ready)
+        ConnectionState.Error -> ui.stageLabel?.takeIf { it.isNotBlank() }
+            ?.let { stringResource(Res.string.home_connect_failed_stage, it) }
+            ?: ui.error?.takeIf { it.isNotBlank() }
+            ?: stringResource(Res.string.home_status_ready)
         ConnectionState.Idle -> stringResource(Res.string.home_status_ready)
     }
     val dlRate = formatRate(ui.downloadBps)
@@ -1630,7 +1737,15 @@ private fun LotusHome(
                         )
                     }
                     Text(
-                        text = if (connected) "اتصال برقرار است · ترافیک از تونل می‌گذرد" else "برای اتصال، گل نیلوفر را لمس کنید",
+                        text = when {
+                            busy -> ui.stageLabel?.takeIf { it.isNotBlank() }
+                                ?: stringResource(Res.string.home_status_connecting)
+                            ui.state == ConnectionState.Error ->
+                                ui.error?.takeIf { it.isNotBlank() }
+                                    ?: "برای اتصال، گل نیلوفر را لمس کنید"
+                            connected -> "اتصال برقرار است · ترافیک از تونل می‌گذرد"
+                            else -> "برای اتصال، گل نیلوفر را لمس کنید"
+                        },
                         fontSize = if (compact) 11.sp else 12.sp,
                         color = textSecondary,
                         maxLines = 2,
@@ -1694,6 +1809,7 @@ private fun LotusHome(
                             size = flowerSize,
                             connected = connected,
                             busy = busy,
+                            percent = percent,
                             accent = accentState,
                             petalAlpha = petalAlpha,
                             motion = motion,
@@ -1705,7 +1821,13 @@ private fun LotusHome(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = if (connected) "برای قطع، لمس کنید" else "برای اتصال، لمس کنید",
+                    text = if (busy) {
+                        stringResource(
+                            Res.string.home_connect_elapsed,
+                            ui.engineLabel?.takeIf { it.isNotBlank() } ?: "VPN",
+                            connectElapsedSeconds,
+                        )
+                    } else if (connected) "برای قطع، لمس کنید" else "برای اتصال، لمس کنید",
                     fontSize = 12.sp, color = textSecondary, maxLines = 1,
                 )
                 Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
@@ -1784,6 +1906,7 @@ private fun LotusFlower(
     size: Dp,
     connected: Boolean,
     busy: Boolean,
+    percent: Int?,
     accent: Color,
     petalAlpha: Float,
     motion: MotionPolicy,
@@ -1982,7 +2105,7 @@ private fun LotusFlower(
                     painter = painterResource(Res.drawable.ic_power),
                     contentDescription = null,
                     tint = Color(0xFF04211B),
-                    modifier = Modifier.size(centreSize * 0.27f),
+                    modifier = Modifier.size(centreSize * if (percent != null) 0.22f else 0.27f),
                 )
                 Text(
                     text = if (connected || busy) "قطع" else "اتصال",
@@ -1991,6 +2114,18 @@ private fun LotusFlower(
                     color = Color(0xFF04211B),
                     maxLines = 1,
                 )
+                if (percent != null) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = "$percent%",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Default,
+                            color = Color(0xFF04211B),
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
     }

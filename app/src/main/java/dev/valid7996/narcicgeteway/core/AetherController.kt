@@ -87,6 +87,9 @@ class AetherController(
 
             val missing = AetherIdentityStore.missingKeys(workDir, profile)
             if (missing.isNotEmpty()) {
+                if (VpnManager.status.value.engineKind == VpnManager.KIND_AETHER) {
+                    VpnManager.onStage(ConnectStage.Account)
+                }
                 val upstream = upstreamSocksPort ?: AetherSupport.startExitProxy(profile)
                 try {
                     LogBus.append("I/aether registering missing WARP keys: ${missing.joinToString()}")
@@ -123,6 +126,9 @@ class AetherController(
             val listenPort = AetherCommands.listenerPortOf(arguments) ?: socksPort
             readyWordSeen = false
 
+            if (VpnManager.status.value.engineKind == VpnManager.KIND_AETHER) {
+                VpnManager.onStage(ConnectStage.CoreStart)
+            }
             val p = try {
                 AetherSupport.startProcess(context, arguments, workDir, session = true)
             } catch (e: Exception) {
@@ -145,6 +151,9 @@ class AetherController(
 
             // PattNG waits for the listener as long as the core lives: a scan of a hard network,
             // and a Psiphon or Tor carrier, takes minutes. The stop flag and the process death end it.
+            if (VpnManager.status.value.engineKind == VpnManager.KIND_AETHER) {
+                VpnManager.onStage(ConnectStage.Listener)
+            }
             var ready = false
             while (!stopped) {
                 if ((!needsWord || readyWordSeen) && AetherSupport.answersSocks(listenPort)) {

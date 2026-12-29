@@ -1639,6 +1639,8 @@
     <string name="home_status_connecting">Connecting…</string>
     <string name="home_status_connected">Connected</string>
     <string name="home_status_stopping">Disconnecting…</string>
+    <string name="home_connect_elapsed">%1$s · %2$d s</string>
+    <string name="home_connect_failed_stage">Failed at: %1$s</string>
     <string name="settings_import_target_mode">Import Mode</string>
     <string name="settings_import_mode_ask">Ask when adding config</string>
     <string name="settings_import_mode_sub">Add to personal subscription</string>
