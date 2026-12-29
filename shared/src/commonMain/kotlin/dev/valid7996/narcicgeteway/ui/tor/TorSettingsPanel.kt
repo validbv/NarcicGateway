@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1142,7 +1142,7 @@ private fun ExitCountryPickerDialog(
                         )
                         HorizontalDivider(color = palette.hairline.copy(alpha = 0.4f))
                     }
-                    items(codes, key = { it }) { code ->
+                    itemsIndexed(codes, key = { index, code -> "code-$index-$code" }) { _, code ->
                         CountryRow(
                             title = "${TorExitCountry.displayName(code)} (${code.uppercase()})",
                             selected = selectedCode.equals(code, ignoreCase = true),
@@ -1263,7 +1263,7 @@ private fun WebTunnelBridgeListDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val ordered = bridges.sortedBy { b -> scanResults[b.url.lowercase()] ?: Int.MAX_VALUE }
-                    items(ordered, key = { it.raw }) { bridge ->
+                    itemsIndexed(ordered, key = { index, bridge -> "bridge-$index-${bridge.raw.hashCode()}" }) { _, bridge ->
                         val ms = scanResults[bridge.url.lowercase()]
                         val isCustom = bridge.url.lowercase() in userBridgeUrls
                         Row(

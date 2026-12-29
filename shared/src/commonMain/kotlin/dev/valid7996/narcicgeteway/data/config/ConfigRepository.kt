@@ -2322,7 +2322,19 @@ class ConfigRepository(private val store: KeyValueStore) {
     private fun loadProfiles(): List<VpnProfile> {
         val raw = store.getString(KEY_PROFILES) ?: return emptyList()
         val loaded = runCatching { json.decodeFromString<List<VpnProfile>>(raw) }.getOrDefault(emptyList())
-        return repairOpenVpnType(loaded)
+        // Purge broken proton-null profiles from the build #74 guest sync
+        // on load (before any lazy list can crash on duplicate keys) and
+        // drop any other duplicate profile ids, persisting the cleanup.
+        val cleaned = loaded
+            .filterNot {
+                dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers
+                    .isBrokenNullProfile(it)
+            }
+            .distinctBy { it.id }
+        if (cleaned.size != loaded.size) {
+            store.putString(KEY_PROFILES, json.encodeToString(cleaned))
+        }
+        return repairOpenVpnType(cleaned)
     }
 
     private fun repairOpenVpnType(profiles: List<VpnProfile>): List<VpnProfile> {

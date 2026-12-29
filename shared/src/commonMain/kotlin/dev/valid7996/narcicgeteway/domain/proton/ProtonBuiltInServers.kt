@@ -21,12 +21,21 @@ object ProtonBuiltInServers {
     }
 
     fun profileIdFor(entryIp: String, logicalName: String = ""): String {
+        // Include BOTH logical name and host: guest logicals can share an
+        // entry host, and host-only ids collided in lazy lists. A null /
+        // "null" host must never mint "proton-null" again.
         val cleanIp = entryIp.trim()
             .takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
             .replace(':', '_').replace('.', '-')
-        if (cleanIp.isNotBlank()) return "proton-$cleanIp"
-        val cleanName = logicalName.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
-        return if (cleanName.isNotBlank()) "proton-$cleanName" else "proton-unknown"
+        val cleanName = logicalName.trim()
+            .takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
+            .lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+        return when {
+            cleanName.isNotBlank() && cleanIp.isNotBlank() -> "proton-$cleanName-$cleanIp"
+            cleanIp.isNotBlank() -> "proton-$cleanIp"
+            cleanName.isNotBlank() -> "proton-$cleanName"
+            else -> "proton-unknown"
+        }
     }
 
     /** True for stored profiles minted from a null entry host (build #74 crash). */
@@ -49,7 +58,7 @@ object ProtonBuiltInServers {
             if (!settings.entryIpv6.isNullOrBlank()) append(" · IPv6")
         }
         return VpnProfile(
-            id = existing?.id?.takeUnless { it == "proton-null" }
+            id = existing?.id?.takeUnless { it == "proton-null" || it == "proton-unknown" }
                 ?: profileIdFor(settings.entryIp, settings.logicalName),
             name = settings.logicalName.ifBlank { "Proton ${settings.entryIp}" },
             protocol = Protocol.WIREGUARD.name,

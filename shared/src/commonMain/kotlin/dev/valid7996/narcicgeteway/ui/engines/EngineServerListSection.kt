@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -304,7 +304,7 @@ internal fun LazyListScope.engineServerListItems(
                 }
             }
         }
-        items(manualServers, key = { "manual-${it.id}" }) { profile ->
+        itemsIndexed(manualServers, key = { index, profile -> "manual-$index-${profile.id}" }) { _, profile ->
             EngineServerItemRow(
                 profile = profile,
                 active = profile.id == activeId,
@@ -323,7 +323,7 @@ internal fun LazyListScope.engineServerListItems(
         }
     }
 
-    items(poolServers, key = { it.id }) { profile ->
+    itemsIndexed(poolServers, key = { index, profile -> "pool-$index-${profile.id}" }) { _, profile ->
         EngineServerItemRow(
             profile = profile,
             active = profile.id == activeId,

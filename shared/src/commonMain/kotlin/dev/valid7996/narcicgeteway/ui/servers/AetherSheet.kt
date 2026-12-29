@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -983,7 +983,7 @@ private fun AetherLiveLogPanel(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    items(entries, key = { it.id }) { entry ->
+                    itemsIndexed(entries, key = { index, entry -> "aether-$index-${entry.id}" }) { _, entry ->
                         val textColor = when {
                             entry.priority >= 6 -> MaterialTheme.colorScheme.error
                             entry.priority == 5 -> Color(0xFFF59E0B)
