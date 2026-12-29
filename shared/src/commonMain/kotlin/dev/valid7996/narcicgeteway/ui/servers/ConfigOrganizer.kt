@@ -48,6 +48,7 @@ import dev.valid7996.narcicgeteway.data.config.ConfigRepository
 import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.action_cancel
+import dev.valid7996.narcicgeteway.shared.resources.action_save
 import dev.valid7996.narcicgeteway.shared.resources.ic_check
 import dev.valid7996.narcicgeteway.shared.resources.ic_close
 import dev.valid7996.narcicgeteway.shared.resources.ic_edit

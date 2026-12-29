@@ -591,8 +591,7 @@ fun <T> SegmentedToggle(
             ToggleButton(
                 checked = isSelected,
                 onCheckedChange = { if (it) onSelect(value) },
-                modifier = Modifier.weight(1f),
-                shape = NrgTileShape,
+                modifier = Modifier.weight(1f).clip(NrgTileShape),
                 colors = ToggleButtonDefaults.toggleButtonColors(
                     containerColor = Color.Transparent,
                     contentColor = palette.textSecondary,

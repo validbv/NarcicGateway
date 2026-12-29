@@ -788,6 +788,7 @@ fun ServersScreen(
         )
     }
 
+    val palette = rememberNaturalPalette(amoled = personalization.amoledBlack)
     if (platform.isComputer) {
         dev.valid7996.narcicgeteway.ui.desktop.DesktopServersPanel(
             servers = servers,
@@ -1016,7 +1017,6 @@ fun ServersScreen(
             modifier = modifier.padding(contentPadding),
         )
     } else {
-    val palette = rememberNaturalPalette(amoled = personalization.amoledBlack)
     val motion = LocalMotionPolicy.current
     val headerSurface = if (palette.isDark) Color(0xFF121317) else Color(0xFFF9F9FB)
     val searchSurface = if (palette.isDark) Color(0x14FFFFFF) else Color(0x1F767680)
