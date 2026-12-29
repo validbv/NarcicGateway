@@ -157,9 +157,12 @@ fun ShellHome(
         }
     }
     val badgeCode = rawCode?.takeIf { it.isNotBlank() } ?: stableBadgeCode
+    // Location is only claimed on a CONFIRMED connection (owner request):
+    // READY/idle and connecting show no country on the map or split-flap.
+    val locationBadgeCode = if (connected) badgeCode else null
     val ipText = netInfo.ipv4?.takeIf { it.isNotBlank() }
-    // Split-flap: READY while idle, flips through glyphs to the country
-    // name on connect, and back to READY on disconnect (owner request).
+    // Split-flap: READY while idle, LOCATING while connecting, flips to the
+    // country name only once Connected, back to READY on disconnect.
     val countryFlapText = remember(serverName, badgeCode, configName) {
         if (configName.isNullOrBlank()) {
             badgeCode ?: "READY"
@@ -170,7 +173,11 @@ fun ShellHome(
                 .ifBlank { badgeCode ?: "READY" }
         }
     }
-    val flapText = if (connected || busy) countryFlapText else "READY"
+    val flapText = when {
+        connected -> countryFlapText
+        busy -> "LOCATING"
+        else -> "READY"
+    }
     // Touch observed in Initial pass (non-consuming): ONLY lights up background
     // Neon Glyphs. The Orb ring NEVER pulses on arbitrary screen taps.
     val orbTouch = remember { OrbTouchState() }
@@ -198,13 +205,16 @@ fun ShellHome(
             parseShellCountries(Res.readBytes("files/world_countries.txt").decodeToString())
         }.getOrDefault(emptyList())
     }
-    val selected = remember(countries, badgeCode) {
-        countries.firstOrNull { it.code == badgeCode }
-            ?: countries.firstOrNull { badgeCode == "UK" && it.code == "GB" }
+    // No highlighted country until Connected: blank map (outlines only),
+    // no flag fill, no route, no pulse while READY or LOCATING.
+    val selected = remember(countries, locationBadgeCode) {
+        if (locationBadgeCode == null) null
+        else countries.firstOrNull { it.code == locationBadgeCode }
+            ?: countries.firstOrNull { locationBadgeCode == "UK" && it.code == "GB" }
     }
     val origin = remember(countries) { countries.firstOrNull { it.code == "IR" } }
 
-    val pulse = if (motion.allowLoops && (connected || busy)) {
+    val pulse = if (motion.allowLoops && connected) {
         val t = rememberInfiniteTransition(label = "shell-pulse")
         val v by t.animateFloat(
             initialValue = 0f, targetValue = 1f,
@@ -320,11 +330,11 @@ fun ShellHome(
                         countries = countries,
                         selected = selected,
                         origin = origin,
-                        badgeCode = badgeCode,
+                        badgeCode = locationBadgeCode,
                         centerX = mapCx,
                         centerY = mapCy,
                         pulse = pulse,
-                        animate = motion.allowLoops && (connected || busy),
+                        animate = motion.allowLoops && connected,
                         palette = palette,
                         modifier = Modifier.matchParentSize(),
                     )
@@ -573,7 +583,7 @@ fun ShellHome(
 /**
  * Real split-flap departure board: each tile flips through intermediate
  * glyphs, staggered left to right, whenever the target text changes
- * (READY -> country on connect, country -> READY on disconnect).
+ * (READY -> LOCATING -> country only once Connected -> READY).
  */
 @Composable
 private fun SplitFlapText(
@@ -705,7 +715,12 @@ private fun ShellMap(
     val assetKey = badgeCode?.lowercase()
     var activeFlagBytes by remember { mutableStateOf<ByteArray?>(assetKey?.let { flagCache[it] }) }
     LaunchedEffect(assetKey) {
-        if (assetKey == null) return@LaunchedEffect
+        if (assetKey == null) {
+            activeFlagBytes = null
+            return@LaunchedEffect
+        }
+        // Never show the previous country's flag while the new one loads.
+        activeFlagBytes = flagCache[assetKey]
         val cached = flagCache[assetKey]
         if (cached != null) {
             activeFlagBytes = cached
