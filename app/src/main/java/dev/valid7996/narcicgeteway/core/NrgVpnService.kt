@@ -174,6 +174,9 @@ private var bentoCard: Boolean = false
                 val engineExtra = intent.getStringExtra(VpnManager.EXTRA_ENGINE)
                 engineName = engineExtra ?: dev.valid7996.narcicgeteway.domain.config.VpnProfile.ENGINE_XRAY
                 proxyOnly = intent.getBooleanExtra(VpnManager.EXTRA_PROXY_ONLY, false)
+                if (kind == VpnManager.KIND_NARCIC_TG) {
+                    LogBus.append("I/NARCIC-TG start command received proxyOnly=$proxyOnly")
+                }
                 if (config.isNullOrBlank()) {
                     VpnManager.onError(getString(R.string.engine_missing_config))
                     stopForeground(Service.STOP_FOREGROUND_REMOVE)
@@ -230,6 +233,9 @@ private var bentoCard: Boolean = false
                     remark = plan.remark
                     kind = plan.kind
                     proxyOnly = plan.proxyOnly
+                    if (plan.kind == VpnManager.KIND_NARCIC_TG) {
+                        LogBus.append("I/NARCIC-TG start command received (active profile) proxyOnly=${plan.proxyOnly}")
+                    }
                     startTunnel(plan.configJson, plan.socksPort, plan.kind)
                 }
                 is StartPlanner.Plan.Ikev2 -> {
@@ -1240,6 +1246,7 @@ private var bentoCard: Boolean = false
             stopEverything(); return
         }
         VpnManager.activeSocksPort = port
+        VpnManager.engineSocksPort = enginePort
         finishConnected()
     }
 

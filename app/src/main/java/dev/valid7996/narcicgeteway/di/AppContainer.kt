@@ -89,7 +89,12 @@ class AppContainer(context: Context) {
     ).apply { installHooks() }
     val protonActions = dev.valid7996.narcicgeteway.domain.proton.JvmProtonActions(
         repository = configRepository,
-        socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
+        // Engine core port first (Lantern 10970): the routing-front port
+        // closed Proton's TLS on device; protonHttp probes fallbacks anyway.
+        socksPortProvider = {
+            VpnManager.engineSocksPort ?: VpnManager.activeSocksPort
+                ?: settingsRepository.settings.value.effectiveLocalProxyPort
+        },
     ).apply { installHooks() }
     val argoActions = dev.valid7996.narcicgeteway.domain.argo.JvmArgoActions(
         repository = configRepository,

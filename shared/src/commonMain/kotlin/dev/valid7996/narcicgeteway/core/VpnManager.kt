@@ -82,6 +82,15 @@ object VpnManager {
     @Volatile
     var activeSocksPort: Int? = null
 
+    /**
+     * The active engine core's own loopback SOCKS port (e.g. Lantern 10970),
+     * before the routing front. [activeSocksPort] is the front port TUN
+     * traffic uses; API syncs that must bypass front routing rules (Proton
+     * guest, device-proven SSL closed via the front) dial this port instead.
+     */
+    @Volatile
+    var engineSocksPort: Int? = null
+
     @Volatile
     var deviceVpnProbe: () -> Boolean = { false }
 
@@ -186,6 +195,7 @@ object VpnManager {
             return
         }
         activeSocksPort = null
+        engineSocksPort = null
         val plan = planFor(kind, label)
         val first = plan.firstOrNull()
         _status.value = Status(
@@ -284,6 +294,7 @@ object VpnManager {
 
     fun onDisconnected() {
         activeSocksPort = null
+        engineSocksPort = null
         _activeKind.value = null
         val previous = _status.value
         // Teardown after a failure must not erase the failed stage; the next

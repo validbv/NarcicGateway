@@ -5,7 +5,13 @@ import dev.valid7996.narcicgeteway.domain.config.ServerConfig
 import dev.valid7996.narcicgeteway.domain.config.TransportConfig
 import dev.valid7996.narcicgeteway.domain.config.XrayJsonBuilder
 import dev.valid7996.narcicgeteway.platform.KeyValueStore
+import dev.valid7996.narcicgeteway.core.LogBus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
@@ -72,6 +78,42 @@ object ProtonRuntime {
         val next = transform(_settings.value)
         _settings.value = next
         kvStore?.putString(STORE_KEY, json.encodeToString(ProtonSettings.serializer(), next))
+    }
+
+    /**
+     * Durable app-level scope for guest sync. Device-proven failure: the
+     * panel launched sync from `rememberCoroutineScope`, so leaving the
+     * composition killed it mid-flight (ForgottenCoroutineScopeException)
+     * and no servers ever landed. UI only observes [syncing]/settings and
+     * receives the result callback; the work itself outlives the panel.
+     */
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @kotlin.concurrent.Volatile
+    private var guestJob: Job? = null
+
+    /**
+     * Start guest sync on [syncScope]; [onResult] runs on an IO thread.
+     * Returns false when a sync is already running (callback not invoked)
+     * or the guest module is not installed yet.
+     */
+    fun launchGuestSync(onResult: (Result<ProtonTakeOutcome>) -> Unit): Boolean {
+        val take = takeAsGuestAction ?: return false
+        if (guestJob?.isActive == true) {
+            LogBus.append("I/ProtonGuestSync already running; ignoring duplicate start")
+            return false
+        }
+        guestJob = syncScope.launch {
+                LogBus.append("I/ProtonGuestSync started (durable scope)")
+                val result = take()
+                result.onSuccess {
+                    LogBus.append("I/ProtonGuestSync done addedOrUpdated=${it.addedOrUpdated} total=${it.totalCount}")
+                }.onFailure {
+                    LogBus.append("W/ProtonGuestSync failed: ${it.javaClass.simpleName}: ${it.message}")
+                }
+            runCatching { onResult(result) }
+        }
+        return true
     }
 
     fun setSyncing(value: Boolean) {

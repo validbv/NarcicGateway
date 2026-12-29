@@ -4,6 +4,7 @@ import dev.valid7996.narcicgeteway.core.ConnectStage
 import dev.valid7996.narcicgeteway.core.LogBus
 import dev.valid7996.narcicgeteway.core.VpnManager
 import dev.valid7996.narcicgeteway.data.config.ConfigRepository
+import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.platform.DohResolve
 import dev.valid7996.narcicgeteway.platform.HttpTextResponse
@@ -57,6 +58,10 @@ class JvmProtonActions(
     private val socksPortProvider: () -> Int?,
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    /** Last tunnel SOCKS port that actually carried a Proton request. */
+    @Volatile
+    private var lastGoodSocksPort: Int? = null
 
     /** Proton API failure with enough shape to decide refresh/retry vs. stop. */
     class ProtonApiException(
@@ -704,21 +709,52 @@ class JvmProtonActions(
                 LogBus.append("W/$tag $method $shownPath via $route failed: $cause")
                 null
             }
-        if (socksPort != null) {
-            attempt("tunnel-socks:$socksPort") {
+        // Candidate tunnel SOCKS ports, probed with the real request.
+        // Device-proven: with Lantern up the provider handed us the
+        // routing-front port (10808) and Proton TLS closed through it,
+        // while Lantern's own SOCKS is 10970. Never assume one port:
+        // last known-good first, then engine core ports, then provider.
+        val candidates = if (socksPort == null) {
+            emptyList()
+        } else {
+            listOfNotNull(
+                lastGoodSocksPort,
+                LocalPorts.LANTERN_SOCKS,
+                socksPort,
+                VpnManager.engineSocksPort,
+                VpnManager.activeSocksPort,
+                LocalPorts.XRAY_SOCKS,
+                LocalPorts.WARP_SOCKS,
+                LocalPorts.GEPH_SOCKS,
+                LocalPorts.GOLE_NARGES_SOCKS,
+                LocalPorts.URNWORK_SOCKS,
+                LocalPorts.NARCISSUS_SOCKS,
+                LocalPorts.PSIPHON_SOCKS,
+                LocalPorts.AETHER_SOCKS,
+                LocalPorts.TOR_SOCKS,
+            ).distinct()
+        }
+        for (candidate in candidates) {
+            attempt("tunnel-socks:$candidate") {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val r = rawHttpViaSocks(
                         method, url, headers, body?.encodeToByteArray(),
-                        socksPort, 15_000, 30_000,
+                        candidate, 6_000, 30_000,
                     )
                     HttpTextResponse(r.code, r.body, r.headers)
                 }
-            }?.let { return it }
+            }?.let {
+                if (lastGoodSocksPort != candidate) {
+                    lastGoodSocksPort = candidate
+                    LogBus.append("I/$tag tunnel SOCKS port $candidate works; using it first")
+                }
+                return it
+            }
         }
         val host = runCatching { java.net.URI(url).host }.getOrNull()
         if (!host.isNullOrBlank()) {
             val addrs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                DohResolve.resolve(host)
+                DohResolve.resolve(host, socksPorts = candidates)
             }
             if (addrs.isEmpty()) {
                 failures += "doh (no answer for $host)"
@@ -749,7 +785,7 @@ class JvmProtonActions(
                 body = body,
                 connectTimeoutMs = 20_000,
                 readTimeoutMs = 30_000,
-                socksPort = socksPort,
+                socksPort = null,
             )
         }?.let { return it }
         throw IllegalStateException(

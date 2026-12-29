@@ -349,8 +349,7 @@ fun EnginesScreen(
             // Lazy guest sync: Proton with no servers yet loads its free
             // Tier-0 servers credentiallessly, like other engines that
             // create their profile on demand, then activates the best one.
-            val take = ProtonRuntime.takeAsGuestAction
-            if (take == null) {
+            if (ProtonRuntime.takeAsGuestAction == null) {
                 toastMessage = trRuntime(
                     "Proton sync module not ready",
                     "ماژول همگام‌سازی Proton آماده نیست",
@@ -369,8 +368,8 @@ fun EnginesScreen(
                 "Загрузка бесплатных гостевых серверов Proton…",
                 "正在加载 Proton 免费访客服务器…",
             )
-            scope.launch(Dispatchers.IO) {
-                val result = take()
+            // Durable scope: leaving Engines must not kill guest sync.
+            ProtonRuntime.launchGuestSync { result ->
                 result.onSuccess {
                     activateChoiceProfile(EngineChoiceKind.Proton, repository, createOnDemand = true)
                 }

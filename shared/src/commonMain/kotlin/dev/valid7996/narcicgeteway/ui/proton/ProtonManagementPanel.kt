@@ -249,19 +249,21 @@ fun ProtonManagementPanel(
                 Button(
                     enabled = !syncing,
                     onClick = {
-                        val take = ProtonRuntime.takeAsGuestAction
-                        if (take == null) {
-                            platform.toast(trRuntime("Proton sync module not ready", "ماژول همگام‌سازی Proton آماده نیست", "وحدة مزامنة Proton غير جاهزة", "El módulo de Proton no está listo", "Модуль Proton не готов", "Proton 同步模块未就绪"))
-                        } else {
-                            scope.launch(Dispatchers.IO) {
-                                take().onSuccess { out ->
-                                    withContext(Dispatchers.Main) { platform.toast(out.messageFa) }
-                                }.onFailure { err ->
-                                    withContext(Dispatchers.Main) {
+                        // Durable scope in ProtonRuntime: leaving this panel
+                        // must not kill the sync (device-proven failure).
+                        val started = ProtonRuntime.launchGuestSync { result ->
+                            result.onSuccess { out ->
+                                runCatching { scope.launch(Dispatchers.Main) { platform.toast(out.messageFa) } }
+                            }.onFailure { err ->
+                                runCatching {
+                                    scope.launch(Dispatchers.Main) {
                                         platform.toast(err.message ?: trRuntime("Failed to sync Proton guest servers", "خطا در دریافت سرورهای مهمان Proton", "فشل جلب خوادم ضيف Proton", "Error al obtener servidores de invitado Proton", "Ошибка получения гостевых серверов Proton", "获取 Proton 访客服务器失败"))
                                     }
                                 }
                             }
+                        }
+                        if (!started && !syncing) {
+                            platform.toast(trRuntime("Proton sync module not ready", "ماژول همگام‌سازی Proton آماده نیست", "وحدة مزامنة Proton غير جاهزة", "El módulo de Proton no está listo", "Модуль Proton не готов", "Proton 同步模块未就绪"))
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = PROTON_ACCENT, contentColor = Color.White),
