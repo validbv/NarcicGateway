@@ -629,6 +629,7 @@ data class VpnProfile(
         is ProfileSource.Argo -> NrgLink.build(name, src)
         is ProfileSource.GoleNarges -> null
         is ProfileSource.SoftEther -> dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.format(src.settings, name)
+        is ProfileSource.NarcicTg -> NrgLink.build(name, src)
 
         is ProfileSource.ProxyChain -> null
         is ProfileSource.CrossChain -> null
@@ -770,6 +771,7 @@ data class VpnProfile(
         is ProfileSource.Tor -> throw IllegalStateException("Tor profiles do not build Xray config")
         is ProfileSource.GoleNarges -> throw IllegalStateException("Daffodil profiles do not build Xray config")
         is ProfileSource.SoftEther -> throw IllegalStateException("SoftEther profiles do not build Xray config")
+        is ProfileSource.NarcicTg -> throw IllegalStateException("Narcic TG profiles do not build Xray config")
         is ProfileSource.Ssh -> throw IllegalStateException("SSH profiles do not build Xray config")
 
         is ProfileSource.ProxyChain ->
