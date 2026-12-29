@@ -51,7 +51,7 @@ import kotlin.math.sin
 enum class SignalOrbState(val rate: Float) {
     IDLE(0.065f),
     LISTENING(0.44f),
-    THINKING(0.82f),
+    THINKING(1.0f),
     SPEAKING(0.94f),
 }
 
@@ -121,7 +121,8 @@ half4 main(float2 fragCoord) {
     float speak = motion.w;
 
     float small = 1.0 - smoothstep(36.0, 124.0, resolution.y);
-    float radius = 0.84 + 0.024 * listen + 0.006 * sin(t * 2.0) + energy * 0.076 - 0.018 * speak;
+    float radius = 0.84 + 0.024 * listen + 0.006 * sin(t * 2.0) + energy * 0.076 - 0.018 * speak
+        + wave * 0.030 * sin(t * 3.4);
     float ripple = speechRipple(atan(uv.y, uv.x + 0.00001), t, energy);
     ripple *= speak * smoothstep(0.0, 0.68, length(uv));
     float peak = max(0.0, radius + ripple - 0.92);
@@ -132,9 +133,9 @@ half4 main(float2 fragCoord) {
     float phase = phaseFreq * p.x - 3.2 * t + 0.34 * sin(p.x * 2.4 + t * 1.6) - cursor.x * 0.7;
     float crest = sin(phase);
     float swell = 0.5 + 0.5 * sin(2.2 * t);
-    float sx = 1.0 + wave * 0.032;
-    float sy = 1.0 - wave * 0.059;
-    float waveAmp = wave * (0.03 + 0.019 * swell);
+    float sx = 1.0 + wave * 0.085;
+    float sy = 1.0 - wave * 0.130;
+    float waveAmp = wave * (0.075 + 0.045 * swell);
     p /= float2(sx, sy);
     p.y -= waveAmp * crest;
 
@@ -165,9 +166,9 @@ half4 main(float2 fragCoord) {
     float ca = cos(angle);
     float sa = sin(angle);
     q = float2x2(ca, sa, -sa, ca) * q;
-    float band = (0.23 + 0.094 * swell) * sin(phase + 2.1 * arc);
+    float band = (0.34 + 0.14 * swell) * sin(phase + 2.1 * arc);
     q.y -= 0.54 * arc;
-    q.y += mix(0.24 * sin(q.x * 3.6 - t * 1.3), -0.46 * band, wave) - energy * 0.22 + ripple * 0.85;
+    q.y += mix(0.24 * sin(q.x * 3.6 - t * 1.3), -0.72 * band, wave) - energy * 0.22 + ripple * 0.85;
 
     float2 drift = float2(
         haze(q * 1.45 - float2(t * 0.42, 0.7)),
@@ -176,7 +177,7 @@ half4 main(float2 fragCoord) {
     float2 flow = q + 0.62 * drift;
     float vapor = haze(flow * 1.7 - float2(0.31 * t, 0.0));
     float wisps = haze(flow * float2(2.6, 6.4) + vapor * 0.78 - t * 0.16);
-    float h = q.y - 0.54 * wave * band + (0.44 * drift.y + 0.36 * vapor + (1.0 - small) * 0.092 * wisps) * (1.0 - 0.30 * wave);
+    float h = q.y - 0.85 * wave * band + (0.44 * drift.y + 0.36 * vapor + (1.0 - small) * 0.092 * wisps) * (1.0 - 0.30 * wave);
 
     float shade = 0.26 * vapor + 0.35 * drift.x - 0.18 * drift.y;
     float offset = p.x + 0.27 + shade;
@@ -185,7 +186,7 @@ half4 main(float2 fragCoord) {
     float height = p.y + 0.61 * drift.y + 0.15 * vapor;
     float3 air = mix(tint, light, 0.49 + 0.41 * beam);
     float3 sky = mix(air, tint * 0.54, smoothstep(0.06, 1.57, height) * (0.77 + 0.23 * wave));
-    float density = smoothstep(-0.15, 0.28 + 0.06 * wave, cloud);
+    float density = smoothstep(-0.15 - 0.10 * wave, 0.28 - 0.12 * wave, cloud);
     float scatter = smoothstep(-0.41, 0.16, h) * (1.0 - smoothstep(0.12, 0.68, cloud));
     sky = mix(sky, mist, (0.22 + 0.69 * beam - 0.08 * wave + 0.09 * small) * scatter);
 
@@ -197,7 +198,7 @@ half4 main(float2 fragCoord) {
     float3 col = mix(base, sky, density);
     col = mix(col, deep, 0.44 * (1.0 - front));
     float layer = 1.0 - smoothstep(0.0, 0.21, abs(fold + 0.07 * vapor));
-    col = mix(col, light, layer * (0.035 + 0.20 * beam));
+    col = mix(col, light, layer * (0.035 + 0.20 * beam + 0.22 * wave));
 
     float3 keyDir = normalize(float3(-0.50, 0.58, 0.64) + float3(cursor * 0.14, 0.0));
     float key = dot(float3(p, z), keyDir);
@@ -375,9 +376,9 @@ private fun SignalOrbAgslCanvas(
                 prevNanos = nanos
 
                 val isThinking = opts.state == SignalOrbState.THINKING
-                val k = if (opts.paused) 1f else 1f - exp(-dt * if (isThinking) 12f else 7.5f)
-                if (!opts.paused && isThinking && animState.thinking < 0.85f) {
-                    animState.thinking = 0.85f
+                val k = if (opts.paused) 1f else 1f - exp(-dt * if (isThinking) 16f else 7.5f)
+                if (!opts.paused && isThinking && animState.thinking < 1f) {
+                    animState.thinking = 1f
                     animState.velocity = opts.state.rate
                 }
                 animState.velocity += (opts.state.rate - animState.velocity) * k

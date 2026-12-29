@@ -71,7 +71,7 @@ actual fun SignalOrbButtonLayer(
         // Thinking runs obviously while connecting; connected keeps a
         // slow calm drift; idle/disconnected is completely still.
         speed = when {
-            busy -> 1.6f
+            busy -> 1.9f
             connected -> 0.35f
             else -> 1f
         },
