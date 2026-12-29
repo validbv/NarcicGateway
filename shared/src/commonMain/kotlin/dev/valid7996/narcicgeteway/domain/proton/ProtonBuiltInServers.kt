@@ -21,10 +21,19 @@ object ProtonBuiltInServers {
     }
 
     fun profileIdFor(entryIp: String, logicalName: String = ""): String {
-        val cleanIp = entryIp.trim().replace(':', '_').replace('.', '-')
-        return if (cleanIp.isNotBlank()) "proton-$cleanIp"
-        else "proton-${logicalName.lowercase().replace(Regex("[^a-z0-9]"), "-")}"
+        val cleanIp = entryIp.trim()
+            .takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
+            .replace(':', '_').replace('.', '-')
+        if (cleanIp.isNotBlank()) return "proton-$cleanIp"
+        val cleanName = logicalName.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+        return if (cleanName.isNotBlank()) "proton-$cleanName" else "proton-unknown"
     }
+
+    /** True for stored profiles minted from a null entry host (build #74 crash). */
+    fun isBrokenNullProfile(profile: VpnProfile): Boolean =
+        isProtonProfile(profile) &&
+            (profile.id == "proton-null" || profile.address.isBlank() ||
+                profile.address.equals("null", ignoreCase = true))
 
     fun isProtonProfile(profile: VpnProfile): Boolean =
         profile.source is ProfileSource.Proton || profile.subscriptionId == SUBSCRIPTION_ID
@@ -40,7 +49,8 @@ object ProtonBuiltInServers {
             if (!settings.entryIpv6.isNullOrBlank()) append(" · IPv6")
         }
         return VpnProfile(
-            id = existing?.id ?: profileIdFor(settings.entryIp, settings.logicalName),
+            id = existing?.id?.takeUnless { it == "proton-null" }
+                ?: profileIdFor(settings.entryIp, settings.logicalName),
             name = settings.logicalName.ifBlank { "Proton ${settings.entryIp}" },
             protocol = Protocol.WIREGUARD.name,
             address = settings.entryIp,

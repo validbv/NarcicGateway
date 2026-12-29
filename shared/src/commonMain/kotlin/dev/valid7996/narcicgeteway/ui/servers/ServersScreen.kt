@@ -1724,6 +1724,17 @@ fun ServersScreen(
                 }
                 val reorderEnabled = shown.size <= 1000
                 val gridOrder = if (reorderEnabled) order.take(visibleShown.size) else visibleShown
+                // Stored data can contain duplicate profile ids (build #74
+                // proton-null sync); lazy keys must stay unique or the
+                // screen crashes. First occurrence keeps the plain id.
+                val gridKeys = remember(gridOrder) {
+                    val counts = HashMap<String, Int>()
+                    gridOrder.map { p ->
+                        val n = (counts[p.id] ?: 0) + 1
+                        counts[p.id] = n
+                        if (n == 1) p.id else "${p.id}#$n"
+                    }
+                }
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(mobileColumns),
@@ -1753,11 +1764,11 @@ fun ServersScreen(
                     }
                     gridItemsIndexed(
                         gridOrder,
-                        key = { _, p -> p.id },
+                        key = { index, _ -> gridKeys[index] },
                         contentType = { _, _ -> "server-card" },
-                    ) { _, profile ->
+                    ) { index, profile ->
                         if (reorderEnabled) {
-                            ReorderableItem(reorderState, key = profile.id) {
+                            ReorderableItem(reorderState, key = gridKeys[index]) {
                                 Box(
                                     Modifier
                                         .then(if (mobileColumns > 1) Modifier.fillMaxHeight() else Modifier)

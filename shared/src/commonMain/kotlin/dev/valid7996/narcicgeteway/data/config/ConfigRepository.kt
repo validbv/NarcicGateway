@@ -2966,7 +2966,16 @@ class ConfigRepository(private val store: KeyValueStore) {
         val existing = _profiles.value
         val existingProtonById = existing.filter { it.subscriptionId == DEFAULT_SUB_PROTON }.associateBy { it.id }
         val nonProton = existing.filterNot { it.subscriptionId == DEFAULT_SUB_PROTON }
-        val incomingProfiles = servers.map { s ->
+        // Drop null-host entries and duplicate ids before they can reach
+        // the lazy server grid (duplicate key crash, build #74), and purge
+        // already-stored proton-null profiles from that sync.
+        val cleanServers = servers
+            .filter { it.entryIp.isNotBlank() && !it.entryIp.equals("null", ignoreCase = true) }
+            .distinctBy {
+                dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers
+                    .profileIdFor(it.entryIp, it.logicalName)
+            }
+        val incomingProfiles = cleanServers.map { s ->
             val id = dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.profileIdFor(s.entryIp, s.logicalName)
             dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers.toProfile(
                 settings = s,
@@ -2980,8 +2989,14 @@ class ConfigRepository(private val store: KeyValueStore) {
             emptyList()
         } else {
             existing.filter { it.subscriptionId == DEFAULT_SUB_PROTON && it.id !in incomingIds }
+                .filterNot {
+                    dev.valid7996.narcicgeteway.domain.proton.ProtonBuiltInServers
+                        .isBrokenNullProfile(it)
+                }
+                .distinctBy { it.id }
         }
-        _profiles.value = nonProton.filterNot { it.id in incomingIds } + keptProton + incomingProfiles
+        _profiles.value = (nonProton.filterNot { it.id in incomingIds } + keptProton + incomingProfiles)
+            .distinctBy { it.id }
         persistProfiles()
         val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_PROTON }
         updateProtonSubscriptionMeta(now, count)

@@ -768,8 +768,8 @@ fun DesktopServersPanel(
                         }
                     }
 
-                    gridItemsIndexed(order, key = { _, p -> p.id }) { _, profile ->
-                        ReorderableItem(reorderState, key = profile.id) {
+                    gridItemsIndexed(order, key = { index, p -> "${p.id}#$index" }) { index, profile ->
+                        ReorderableItem(reorderState, key = "${profile.id}#$index") {
                             Box(
                                 Modifier
                                     .then(if (desktopCols > 1) Modifier.fillMaxHeight() else Modifier)

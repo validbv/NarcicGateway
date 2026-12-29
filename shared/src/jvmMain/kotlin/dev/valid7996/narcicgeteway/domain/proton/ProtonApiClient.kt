@@ -649,7 +649,13 @@ class JvmProtonActions(
             )
         }
         val v2Logicals = v2.getOrNull()?.arr("LogicalServers")
-        if (!v2Logicals.isNullOrEmpty()) return v2.getOrThrow()
+        // v2 can answer 200 with entries whose EntryIP is null and no
+        // per-protocol host either; that shape synced "servers" with id
+        // proton-null and crashed the list. Only keep v2 when it yields
+        // at least one usable Tier-0 pick, else fall back to v1.
+        if (!v2Logicals.isNullOrEmpty() &&
+            pickFreeServers(v2Logicals, maxTier = 0, have = emptySet(), max = 1).isNotEmpty()
+        ) return v2.getOrThrow()
         val err = v2.exceptionOrNull()
         if (err is ProtonApiException && (err.humanVerification || err.rateLimited || err.authExpired)) {
             throw err
@@ -963,8 +969,8 @@ class JvmProtonActions(
             if (tier > maxTier || (features and 3) != 0 || status == 0) return@mapNotNull null
             val servers = l.arr("Servers") ?: return@mapNotNull null
             val withKey = servers.mapNotNull { s -> s as? JsonObject }
-                .filter { s -> s.str("X25519PublicKey").isNotBlank() && s.str("EntryIP").isNotBlank() }
-            if (withKey.isEmpty() || withKey.any { it.str("EntryIP") in have }) return@mapNotNull null
+                .filter { s -> s.str("X25519PublicKey").isNotBlank() && s.entryHost().isNotBlank() }
+            if (withKey.isEmpty() || withKey.any { it.entryHost() in have }) return@mapNotNull null
             l to withKey
         }.sortedBy { it.first["Score"]?.jsonPrimitive?.doubleOrNull ?: Double.MAX_VALUE }
 
@@ -973,19 +979,23 @@ class JvmProtonActions(
             byCountry.getOrPut(item.first.str("ExitCountry")) { ArrayList() } += item
         }
         val out = ArrayList<ProtonPick>()
+        val seenHosts = HashSet<String>()
         var round = 0
         while (out.size < max) {
             var any = false
             for (list in byCountry.values) {
                 val (l, servers) = list.getOrNull(round) ?: continue
                 val online = servers.filter { (it.int("Status") ?: 1) != 0 }.ifEmpty { servers }
-                val v6Capable = online.filter { it.str("EntryIPv6").isNotBlank() }.ifEmpty { online }
+                    .filter { it.entryHost() !in seenHosts }
+                if (online.isEmpty()) continue
+                val v6Capable = online.filter { it.entryIpv6().isNotBlank() }.ifEmpty { online }
                 val picked = v6Capable[random.nextInt(v6Capable.size)]
+                seenHosts += picked.entryHost()
                 out += ProtonPick(
                     name = l.str("Name"),
                     countryCode = l.str("ExitCountry"),
-                    ip = picked.str("EntryIP"),
-                    ipv6 = picked.str("EntryIPv6").ifBlank { null },
+                    ip = picked.entryHost(),
+                    ipv6 = picked.entryIpv6().ifBlank { null },
                     publicKey = picked.str("X25519PublicKey"),
                     label = picked.str("Label"),
                     score = l["Score"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
@@ -1006,8 +1016,8 @@ class JvmProtonActions(
             val servers = (el as? JsonObject)?.arr("Servers") ?: continue
             for (sel in servers) {
                 val s = sel as? JsonObject ?: continue
-                val v4 = s.str("EntryIP")
-                val v6 = s.str("EntryIPv6")
+                val v4 = s.entryHost()
+                val v6 = s.entryIpv6()
                 if (v4.isNotBlank() && v6.isNotBlank()) out[v4] = v6
             }
         }
@@ -1078,8 +1088,38 @@ class JvmProtonActions(
 
     private fun JsonObject.obj(k: String): JsonObject? = this[k] as? JsonObject
     private fun JsonObject.arr(k: String): JsonArray? = this[k] as? JsonArray
-    private fun JsonObject.str(k: String): String =
-        runCatching { (this[k] as? JsonPrimitive)?.content }.getOrNull().orEmpty().trim()
+    private fun JsonObject.str(k: String): String {
+        // JsonNull is a JsonPrimitive whose content is the literal "null".
+        // Guest v2 logicals carry EntryIP: null, which used to pass
+        // isNotBlank() and mint dozens of profiles all id "proton-null",
+        // crashing LazyColumn with a duplicate key (build #74 device).
+        val p = this[k] as? JsonPrimitive ?: return ""
+        if (!p.isString) return ""
+        return p.content.trim().takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
+    }
+
+    /** Entry host for a logical server entry across API shapes. */
+    private fun JsonObject.entryHost(): String {
+        str("EntryIP").takeIf { it.isNotBlank() }?.let { return it }
+        val perProtocol = obj("EntryPerProtocol")
+        if (perProtocol != null) {
+            for (proto in listOf("WireGuardUDP", "WireGuardTLS", "OpenVPNUDP", "OpenVPNTCP")) {
+                val e = perProtocol.obj(proto) ?: continue
+                e.str("IPv4").takeIf { it.isNotBlank() }?.let { return it }
+                e.str("Domain").takeIf { it.isNotBlank() }?.let { return it }
+            }
+        }
+        return str("Domain")
+    }
+
+    private fun JsonObject.entryIpv6(): String {
+        str("EntryIPv6").takeIf { it.isNotBlank() }?.let { return it }
+        val perProtocol = obj("EntryPerProtocol") ?: return ""
+        for (proto in listOf("WireGuardUDP", "WireGuardTLS")) {
+            perProtocol.obj(proto)?.str("IPv6")?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        return ""
+    }
     private fun JsonObject.int(k: String): Int? = (this[k] as? JsonPrimitive)?.intOrNull
     private fun JsonObject.truthy(k: String): Boolean {
         val p = this[k] as? JsonPrimitive ?: return false
