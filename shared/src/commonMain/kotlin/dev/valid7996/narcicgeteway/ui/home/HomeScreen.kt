@@ -47,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -64,6 +65,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -85,6 +88,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.valid7996.narcicgeteway.data.net.NetworkInfo
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
+import dev.valid7996.narcicgeteway.domain.model.HomeTheme
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.action_copy
 import dev.valid7996.narcicgeteway.shared.resources.anime_window_day
@@ -197,6 +201,35 @@ fun HomeScreen(
     val scrollState = rememberScrollState()
     val hasCustomBackground = !settings.heroCustomBackgroundPath.isNullOrBlank()
     val displayPingMs = netInfo.pingMs?.takeIf { it > 0 } ?: activePingMs?.takeIf { it > 0 }
+
+    if (settings.homeTheme == HomeTheme.Lotus) {
+        LotusHome(
+            ui = ui,
+            netInfo = netInfo,
+            pingMs = displayPingMs,
+            pingLoading = netInfo.loading || pingTesting,
+            configName = activeConfigName,
+            countryCode = activeCountryCode,
+            motion = motion,
+            contentPadding = contentPadding,
+            onToggleConnection = onToggleConnection,
+            onBrowseConfigs = onBrowseConfigs,
+            onOpenLogs = { showLogs = true },
+            onRefreshPing = {
+                if (ui.state == ConnectionState.Connected) homeVm.refreshPingOnly()
+                else onTestServerPing?.invoke() ?: homeVm.refreshPingOnly()
+            },
+            onCopyIp = { ipText ->
+                platform.copyToClipboard(ipText)
+                scope.launch { platform.toast(getString(Res.string.home_ip_copied, ipText)) }
+            },
+            onRefreshIp = {
+                if (ui.state == ConnectionState.Connected && showConnectionInfo) homeVm.refresh(0L)
+            },
+        )
+        if (showLogs) LogSheet(onDismiss = { showLogs = false })
+        return
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -1381,6 +1414,466 @@ private fun ExitIpLocationCard(
                     color = if (ipText != null) palette.textPrimary else palette.textSecondary,
                     maxLines = 1,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Lotus home theme: exact layout of the approved green-lotus reference.
+ * Dark green-black canvas, mint/teal accent, top timer card, a large lotus
+ * flower whose centre is the connect button, dotted arc above the petals,
+ * and a bottom exit-IP pill. All values are the real connection state:
+ * timer, upload/download rate, measured ping and exit IP.
+ *
+ * Motion (Emil Kowalski principles, React Bits concepts only):
+ * press feedback scale 0.97 ease-out, state colour ease-out 220ms,
+ * gentle petal breathing + dotted-arc twinkle only when motion allows loops,
+ * one expanding spark ring on press. Nothing animates when motion is off.
+ */
+@Composable
+private fun LotusHome(
+    ui: ConnectionUiState,
+    netInfo: NetworkInfo,
+    pingMs: Int?,
+    pingLoading: Boolean,
+    configName: String?,
+    countryCode: String?,
+    motion: MotionPolicy,
+    contentPadding: PaddingValues,
+    onToggleConnection: () -> Unit,
+    onBrowseConfigs: () -> Unit,
+    onOpenLogs: () -> Unit,
+    onRefreshPing: () -> Unit,
+    onCopyIp: (String) -> Unit,
+    onRefreshIp: () -> Unit,
+) {
+    val bg = Color(0xFF04120E)
+    val cardBg = Color(0xFF0A211A)
+    val cardBorder = Color(0xFF1E4D3E)
+    val mint = Color(0xFF5EEAD4)
+    val accent = Color(0xFF2DD4BF)
+    val textPrimary = Color(0xFFE9FFFA)
+    val textSecondary = Color(0xFF93BBAE)
+    val connected = ui.state == ConnectionState.Connected
+    val busy = ui.state == ConnectionState.Connecting || ui.state == ConnectionState.Reconnecting
+
+    val accentState by animateColorAsState(
+        targetValue = when {
+            connected -> accent
+            busy -> Color(0xFF14B8A6)
+            else -> Color(0xFF155E52)
+        },
+        animationSpec = motion.easeSpec(220, 140),
+        label = "lotus-accent",
+    )
+    val petalAlpha by animateFloatAsState(
+        targetValue = if (connected || busy) 1f else 0.55f,
+        animationSpec = motion.easeSpec(220, 140),
+        label = "lotus-petal-alpha",
+    )
+
+    val statusLabel = when (ui.state) {
+        ConnectionState.Connected -> stringResource(Res.string.home_status_connected)
+        ConnectionState.Connecting, ConnectionState.Reconnecting -> stringResource(Res.string.home_status_connecting)
+        ConnectionState.Disconnecting -> stringResource(Res.string.home_status_stopping)
+        ConnectionState.Error -> ui.error?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.home_status_ready)
+        ConnectionState.Idle -> stringResource(Res.string.home_status_ready)
+    }
+    val dlRate = formatRate(ui.downloadBps)
+    val ulRate = formatRate(ui.uploadBps)
+    val ipText = netInfo.ipv4?.takeIf { it.isNotBlank() }
+    val locationLine = listOfNotNull(
+        netInfo.isp?.takeIf { it.isNotBlank() },
+        netInfo.countryCode?.takeIf { it.isNotBlank() }?.uppercase(),
+    ).joinToString(" · ").ifBlank {
+        netInfo.country?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.home_exit_ip_label)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bg)
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = contentPadding.calculateBottomPadding() + 12.dp, top = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        // ---- Top timer card (reference: rounded card, big timer, status, server pill, metrics) ----
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF0D2A20), cardBg)))
+                .border(1.dp, cardBorder, RoundedCornerShape(24.dp))
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenLogs),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_description),
+                        contentDescription = null,
+                        tint = textSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Text(statusLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = mint, maxLines = 1)
+                    Box(Modifier.size(9.dp).clip(CircleShape).background(accentState))
+                }
+            }
+
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    text = formatSessionHms(ui.elapsedSeconds),
+                    fontSize = 54.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Default,
+                    color = textPrimary,
+                    maxLines = 1,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Server pill (tap = change server), flag + name like the reference.
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFF071A14))
+                        .border(1.dp, cardBorder, RoundedCornerShape(50))
+                        .clickable(onClick = onBrowseConfigs)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!countryCode.isNullOrBlank()) {
+                        FlagBadge(countryCode = countryCode, size = 22.dp)
+                    }
+                    Text(
+                        text = configName?.takeIf { it.isNotBlank() }?.let(::cleanProfileName)
+                            ?: stringResource(Res.string.home_server_placeholder),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = if (connected) "اتصال برقرار است · ترافیک از تونل می‌گذرد" else "برای اتصال، گل نیلوفر را لمس کنید",
+                    fontSize = 12.sp,
+                    color = textSecondary,
+                    maxLines = 2,
+                    modifier = Modifier.weight(1f, fill = false).padding(start = 12.dp),
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(thickness = 1.dp, color = cardBorder)
+            Spacer(Modifier.height(10.dp))
+
+            Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                LotusMetric(
+                    label = stringResource(Res.string.home_upload_label),
+                    value = "${ulRate.first} ${ulRate.second}",
+                    labelColor = textSecondary, valueColor = textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(Modifier.width(1.dp).fillMaxHeight().background(cardBorder))
+                LotusMetric(
+                    label = stringResource(Res.string.home_download_label),
+                    value = "${dlRate.first} ${dlRate.second}",
+                    labelColor = textSecondary, valueColor = textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(Modifier.width(1.dp).fillMaxHeight().background(cardBorder))
+                Column(
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(onClick = onRefreshPing)
+                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("پینگ", fontSize = 11.sp, color = textSecondary, maxLines = 1)
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = when {
+                                pingLoading -> "…"
+                                pingMs != null && pingMs > 0 -> "$pingMs ms"
+                                else -> "—"
+                            },
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Default, color = mint, maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
+        // ---- Lotus flower with centre connect button ----
+        LotusFlower(
+            connected = connected,
+            busy = busy,
+            accent = accentState,
+            petalAlpha = petalAlpha,
+            motion = motion,
+            onToggleConnection = onToggleConnection,
+        )
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = if (connected) "برای قطع، لمس کنید" else "برای اتصال، لمس کنید",
+                fontSize = 12.sp, color = textSecondary, maxLines = 1,
+            )
+            Spacer(Modifier.height(10.dp))
+            // ---- Bottom exit-IP pill ----
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 520.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(cardBg)
+                    .border(1.dp, cardBorder, RoundedCornerShape(50))
+                    .clickable { if (ipText != null) onCopyIp(ipText) else onRefreshIp() }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val badgeCode = netInfo.countryCode ?: countryCode
+                if (!badgeCode.isNullOrBlank()) {
+                    FlagBadge(countryCode = badgeCode, size = 26.dp)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = ipText ?: if (connected && netInfo.loading)
+                                stringResource(Res.string.home_ip_loading)
+                            else stringResource(Res.string.home_ip_disconnected),
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Default, color = textPrimary,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(locationLine, fontSize = 12.sp, color = textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, cardBorder, CircleShape)
+                        .clickable(onClick = onRefreshIp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("↻", fontSize = 17.sp, color = mint)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LotusMetric(
+    label: String,
+    value: String,
+    labelColor: Color,
+    valueColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(label, fontSize = 11.sp, color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                value, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Default, color = valueColor,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LotusFlower(
+    connected: Boolean,
+    busy: Boolean,
+    accent: Color,
+    petalAlpha: Float,
+    motion: MotionPolicy,
+    onToggleConnection: () -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && !motion.isOff) 0.97f else 1f,
+        animationSpec = motion.easeSpec(motion.pressDurationMs, 95),
+        label = "lotus-press",
+    )
+    val spark = remember { Animatable(1f) }
+
+    val breathe = if (motion.allowLoops && (connected || busy)) {
+        val transition = rememberInfiniteTransition(label = "lotus-breathe")
+        val v by transition.animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Reverse),
+            label = "lotus-breathe-v",
+        )
+        0.992f + 0.02f * v
+    } else 1f
+    val twinkle = if (motion.allowLoops) {
+        val transition = rememberInfiniteTransition(label = "lotus-twinkle")
+        val v by transition.animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse),
+            label = "lotus-twinkle-v",
+        )
+        v
+    } else 0.5f
+
+    Box(
+        modifier = Modifier.size(330.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = breathe
+                    scaleY = breathe
+                },
+        ) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val r = size.minDimension / 2f
+
+            // Dotted arc above the flower (reference).
+            val arcR = r * 0.98f
+            var deg = 185.0
+            var dotIndex = 0
+            while (deg <= 355.0) {
+                val rad = deg * PI / 180.0
+                val a = (0.35f + 0.55f * ((dotIndex % 3) / 2f) * (0.5f + twinkle * 0.5f)) * petalAlpha
+                drawCircle(
+                    color = Color(0xFFCCFBF1).copy(alpha = a.coerceIn(0f, 1f)),
+                    radius = 2.4f,
+                    center = Offset(cx + (arcR * cos(rad)).toFloat(), cy + (arcR * sin(rad)).toFloat()),
+                )
+                deg += 8.5
+                dotIndex++
+            }
+
+            fun petal(length: Float, width: Float, brush: Brush) {
+                val path = Path().apply {
+                    moveTo(cx, cy)
+                    quadraticBezierTo(cx - width, cy - length * 0.45f, cx, cy - length)
+                    quadraticBezierTo(cx + width, cy - length * 0.45f, cx, cy)
+                    close()
+                }
+                drawPath(path, brush)
+            }
+
+            // Outer ring: 10 mint-gradient petals.
+            val outerBrush = Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF99F6E4).copy(alpha = petalAlpha),
+                    Color(0xFF5EEAD4).copy(alpha = petalAlpha),
+                    Color(0xFF0F766E).copy(alpha = petalAlpha),
+                ),
+                startY = cy - r * 0.92f, endY = cy,
+            )
+            for (i in 0 until 10) {
+                withTransform({ rotate(degrees = i * 36f, pivot = Offset(cx, cy)) }) {
+                    petal(length = r * 0.92f, width = r * 0.30f, brush = outerBrush)
+                }
+            }
+            // Inner ring: 10 shorter, paler petals offset by half a step.
+            val innerBrush = Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFFCCFBF1).copy(alpha = 0.95f * petalAlpha),
+                    Color(0xFF99F6E4).copy(alpha = 0.9f * petalAlpha),
+                    Color(0xFF14B8A6).copy(alpha = 0.9f * petalAlpha),
+                ),
+                startY = cy - r * 0.66f, endY = cy,
+            )
+            for (i in 0 until 10) {
+                withTransform({ rotate(degrees = i * 36f + 18f, pivot = Offset(cx, cy)) }) {
+                    petal(length = r * 0.66f, width = r * 0.24f, brush = innerBrush)
+                }
+            }
+
+            // Press spark ring (React Bits click-spark concept, single ring).
+            if (spark.value < 1f) {
+                drawCircle(
+                    color = accent.copy(alpha = (1f - spark.value) * 0.7f),
+                    radius = r * (0.38f + 0.5f * spark.value),
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 3f),
+                )
+            }
+        }
+
+        // Centre connect button: teal disc, thin gold ring, plug icon + label.
+        Box(
+            modifier = Modifier
+                .size(116.dp)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .shadow(18.dp, CircleShape)
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        listOf(accent, Color(0xFF0B3B33)),
+                    ),
+                )
+                .border(2.dp, Color(0xFFD9B45B).copy(alpha = 0.85f), CircleShape)
+                .clickable(interactionSource = interaction, indication = null) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (!motion.isOff) {
+                        scope.launch {
+                            spark.snapTo(0f)
+                            spark.animateTo(1f, tween(480, easing = LinearEasing))
+                        }
+                    }
+                    onToggleConnection()
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_power),
+                    contentDescription = null,
+                    tint = Color(0xFF04211B),
+                    modifier = Modifier.size(30.dp),
+                )
+                Text(
+                    text = if (connected || busy) "قطع" else "اتصال",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF04211B),
+                    maxLines = 1,
                 )
             }
         }
