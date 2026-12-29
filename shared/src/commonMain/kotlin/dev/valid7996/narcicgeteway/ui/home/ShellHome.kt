@@ -95,10 +95,12 @@ import kotlinx.coroutines.delay
 /**
  * Orb (گوی) home theme, third beside Classic and Lotus. Owner replaced the
  * nautilus shell entirely (2026-12-29): connect button is a Signal Orb
- * (glowing sphere; idle = soft breathing glow, connecting = Thinking wave
- * rolling through its centre, connected = calm ripples) inside a large
- * Orb ring background (swirling blue/violet ring that breathes and trails
- * an orbiting light), adapted in Compose Canvas from the React Bits
+ * inside a harmonised Orb ring behind it (orb ~53% of the ring diameter,
+ * one unit). Owner motion rule (2026-12-29): orb and ring are completely
+ * still when stopped/disconnected and when connected (static glow only);
+ * on tap/connecting the orb rolls its Thinking wave and the ring only
+ * lights up (glow pulse + orbiting light, no ring rotation/scaling).
+ * Adapted in Compose Canvas from the React Bits
  * Signal Orb / Orb visual ideas (no React/GLSL code copied).
  * Timer card keeps the live world map (real outlines of all 178 countries,
  * selected country filled with its flag, animated route + pulse).
@@ -168,14 +170,16 @@ fun ShellHome(
         )
         v
     } else 0.5f
-    // Continuous phase for orb ring orbit + signal wave. Thinking rolls
-    // faster; reduced motion freezes at a calm frame.
-    val phase = if (motion.allowLoops) {
+    // Phase drives ONLY the connecting motion (orb Thinking wave + ring
+    // lighting). Idle/disconnected and connected are completely still:
+    // no breathing, no wave, no orbit (owner 2026-12-29). Reduced motion
+    // also freezes at the same calm frame.
+    val phase = if (motion.allowLoops && busy) {
         val t = rememberInfiniteTransition(label = "orb-phase")
         val v by t.animateFloat(
-            initialValue = 0f, targetValue = 1f,
+            initialValue = 0.25f, targetValue = 1.25f,
             animationSpec = infiniteRepeatable(
-                tween(if (busy) 1700 else 4600, easing = LinearEasing), RepeatMode.Restart,
+                tween(1700, easing = LinearEasing), RepeatMode.Restart,
             ),
             label = "orb-phase-v",
         )
@@ -325,16 +329,15 @@ fun ShellHome(
                 }
             }
 
-            // Centrepiece: Orb ring background (swirling glowing ring,
-            // breathing, orbiting light trail) with the Signal Orb connect
-            // button centred inside it. Sizes are balanced off the actual
-            // available space: ring = 84% of width, capped by height so it
-            // never touches the card metrics above or Tap/server row below;
-            // orb = 42% of the ring diameter.
+            // Centrepiece: Orb ring behind the Signal Orb connect button,
+            // harmonised as one unit (owner 2026-12-29: ring was huge, orb
+            // small). Ring slightly smaller, orb much bigger: ring = 80%
+            // of width capped by height so it never touches the card above
+            // or Tap/server row below; orb = 53% of the ring diameter.
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                val ringD = minOf(maxWidth * 0.86f, maxHeight * 0.96f, 392.dp)
+                val ringD = minOf(maxWidth * 0.80f, maxHeight * 0.92f, 360.dp)
                     .coerceAtLeast(150.dp)
-                val orbD = ringD * 0.42f
+                val orbD = ringD * 0.53f
                 val centreX = maxWidth / 2
                 val centreY = maxHeight * 0.53f
                 Canvas(Modifier.fillMaxSize()) {
@@ -343,7 +346,8 @@ fun ShellHome(
                         centre = Offset(centreX.toPx(), centreY.toPx()),
                         ringRadius = ringD.toPx() / 2f,
                         phase = phase,
-                        active = connected || busy,
+                        active = connected,
+                        busy = busy,
                         error = ui.state == ConnectionState.Error,
                         isDark = palette.isDark,
                     )
@@ -757,10 +761,11 @@ private fun ShellMap(
 // ---------------------------------------------------------------------------
 // Orb ring background + Signal Orb button, adapted in Canvas from the
 // React Bits visual ideas (owner request 2026-12-29; no React/GLSL copied):
-//  - Orb: glowing ring of swirling blue/violet colour that breathes and
-//    trails an orbiting light around the ring.
-//  - Signal Orb: glowing sphere; idle glows softly, Thinking rolls a wave
-//    through its centre, connected ripples calmly, error tints red.
+//  - Orb: glowing ring behind the orb, harmonised size/colour. Still when
+//    idle/connected; on tap/connecting it only lights up (glow pulse +
+//    orbiting light) — the ring itself never rotates or scales.
+//  - Signal Orb: glowing sphere, completely still when stopped/connected;
+//    Thinking wave rolls through its centre only while connecting.
 // ---------------------------------------------------------------------------
 
 private fun DrawScope.drawOrbRing(
@@ -768,11 +773,13 @@ private fun DrawScope.drawOrbRing(
     ringRadius: Float,
     phase: Float,
     active: Boolean,
+    busy: Boolean,
     error: Boolean,
     isDark: Boolean,
 ) {
+    // Lighting pulse only while connecting; geometry never moves.
     val breathe = 0.5f + 0.5f * sin(phase * PI * 2).toFloat()
-    val r = ringRadius * (0.985f + 0.015f * breathe)
+    val r = ringRadius
     val swirl = if (error) {
         listOf(
             Color(0xFFFF7A6B), Color(0xFFE5484D), Color(0xFF7A1F2B),
@@ -784,7 +791,11 @@ private fun DrawScope.drawOrbRing(
             Color(0xFFA6F3FA), Color(0xFF6FD6F7), Color(0xFF3B82F6),
         )
     }
-    val glowAlpha = (if (active) 0.34f else 0.22f) + 0.10f * breathe
+    val glowAlpha = when {
+        busy -> 0.34f + 0.14f * breathe
+        active || error -> 0.30f
+        else -> 0.20f
+    }
     // Soft halo behind the ring.
     drawCircle(
         Brush.radialGradient(
@@ -797,44 +808,46 @@ private fun DrawScope.drawOrbRing(
         ),
         r * 1.18f, centre,
     )
-    // Swirling ring: layered sweep-gradient arcs rotating at different
-    // speeds/directions, thick translucent glow under a bright core.
+    // Ring band: layered sweep-gradient arcs, thinner/elegant, FIXED in
+    // place (no rotation ever). Only its lighting changes: brighter and
+    // pulsing while connecting, steady glow otherwise.
     val topLeft = Offset(centre.x - r, centre.y - r)
     val arcSize = Size(r * 2, r * 2)
-    rotate(degrees = phase * 360f, pivot = centre) {
-        drawArc(
-            Brush.sweepGradient(swirl, centre), startAngle = 0f, sweepAngle = 360f,
-            useCenter = false, topLeft = topLeft, size = arcSize,
-            style = Stroke(width = r * 0.16f, cap = StrokeCap.Round),
-            alpha = glowAlpha,
-        )
-        drawArc(
-            Brush.sweepGradient(swirl.reversed(), centre), startAngle = 40f, sweepAngle = 300f,
-            useCenter = false, topLeft = topLeft, size = arcSize,
-            style = Stroke(width = r * 0.075f, cap = StrokeCap.Round),
-            alpha = 0.85f,
-        )
-    }
-    rotate(degrees = -phase * 240f, pivot = centre) {
-        drawArc(
-            Brush.sweepGradient(
-                listOf(Color.Transparent, swirl[4], swirl[3], Color.Transparent), centre,
-            ),
-            startAngle = 0f, sweepAngle = 360f, useCenter = false,
-            topLeft = Offset(centre.x - r * 0.94f, centre.y - r * 0.94f),
-            size = Size(r * 1.88f, r * 1.88f),
-            style = Stroke(width = r * 0.035f, cap = StrokeCap.Round),
-            alpha = 0.8f,
-        )
-    }
+    drawArc(
+        Brush.sweepGradient(swirl, centre), startAngle = 0f, sweepAngle = 360f,
+        useCenter = false, topLeft = topLeft, size = arcSize,
+        style = Stroke(width = r * 0.10f, cap = StrokeCap.Round),
+        alpha = glowAlpha,
+    )
+    drawArc(
+        Brush.sweepGradient(swirl.reversed(), centre), startAngle = 40f, sweepAngle = 300f,
+        useCenter = false, topLeft = topLeft, size = arcSize,
+        style = Stroke(width = r * 0.050f, cap = StrokeCap.Round),
+        alpha = if (busy) 0.80f + 0.20f * breathe else 0.85f,
+    )
+    drawArc(
+        Brush.sweepGradient(
+            listOf(Color.Transparent, swirl[4], swirl[3], Color.Transparent), centre,
+        ),
+        startAngle = 0f, sweepAngle = 360f, useCenter = false,
+        topLeft = Offset(centre.x - r * 0.94f, centre.y - r * 0.94f),
+        size = Size(r * 1.88f, r * 1.88f),
+        style = Stroke(width = r * 0.025f, cap = StrokeCap.Round),
+        alpha = if (busy) 0.65f + 0.35f * breathe else 0.8f,
+    )
     // Bright core line of the ring.
     drawCircle(
         if (isDark) Color(0xFFA6F3FA) else Color(0xFF6FD6F7),
         r, centre, style = Stroke(width = r * 0.012f + 1f),
-        alpha = 0.55f + 0.30f * breathe,
+        alpha = when {
+            busy -> 0.65f + 0.35f * breathe
+            active -> 0.85f
+            else -> 0.55f
+        },
     )
-    // Orbiting light with a fading trail.
-    for (i in 0..14) {
+    // Orbiting light with a fading trail: lighting effect while
+    // connecting only; idle/connected ring is completely still.
+    if (busy) for (i in 0..14) {
         val a = (phase - i * 0.012f) * PI * 2
         val pos = Offset(centre.x + (r * cos(a)).toFloat(), centre.y + (r * sin(a)).toFloat())
         val f = 1f - i / 15f
@@ -858,11 +871,18 @@ private fun DrawScope.drawSignalOrb(phase: Float, state: ConnectionState, isDark
         busy -> listOf(Color(0xFFA6F3FA), Color(0xFF6FD6F7), Color(0xFF1B5D92))
         else -> listOf(Color(0xFFA6F3FA), Color(0xFF3B82F6), Color(0xFF1B5D92))
     }
-    // Outer glow (idle breathes softly, active glows stronger).
+    // Outer glow: static when idle/connected, lighting pulse while
+    // connecting. The orb itself never breathes or scales.
     drawCircle(
         Brush.radialGradient(
             colors = listOf(
-                core[1].copy(alpha = if (connected || busy) 0.42f else 0.26f + 0.10f * breathe),
+                core[1].copy(
+                    alpha = when {
+                        busy -> 0.42f + 0.10f * breathe
+                        connected || error -> 0.40f
+                        else -> 0.26f
+                    },
+                ),
                 Color.Transparent,
             ),
             center = centre, radius = r * 1.22f,
@@ -878,22 +898,15 @@ private fun DrawScope.drawSignalOrb(phase: Float, state: ConnectionState, isDark
         ),
         r * 0.94f, centre,
     )
-    // Wave rolling through the centre, clipped to the sphere. Thinking:
-    // taller, brighter, three bands + particles flowing across. Idle: one
-    // soft slow band. Connected: two calm bands.
+    // Thinking wave rolling through the centre, clipped to the sphere:
+    // ONLY while connecting (owner: orb must not move at all when
+    // stopped; it moves when tapped). Idle/connected/error: no wave,
+    // just the static sphere + specular highlight below.
     val clip = Path().apply { addOval(androidx.compose.ui.geometry.Rect(centre.x - r * 0.94f, centre.y - r * 0.94f, centre.x + r * 0.94f, centre.y + r * 0.94f)) }
     clipPath(clip) {
-        val bands = when {
-            busy -> 3
-            connected -> 2
-            else -> 1
-        }
+        val bands = if (busy) 3 else 0
         for (band in 0 until bands) {
-            val amp = r * when {
-                busy -> 0.20f - band * 0.045f
-                connected -> 0.10f - band * 0.03f
-                else -> 0.07f
-            }
+            val amp = r * (0.20f - band * 0.045f)
             val yOff = (band - (bands - 1) / 2f) * r * 0.20f
             val wave = Path()
             val steps = 56
@@ -910,15 +923,11 @@ private fun DrawScope.drawSignalOrb(phase: Float, state: ConnectionState, isDark
                 Brush.horizontalGradient(
                     listOf(Color.Transparent, Color.White, core[0], Color.Transparent),
                 ),
-                style = Stroke(width = r * if (busy) 0.045f else 0.032f, cap = StrokeCap.Round),
-                alpha = when {
-                    busy -> 0.95f - band * 0.22f
-                    connected -> 0.75f - band * 0.25f
-                    else -> 0.45f + 0.20f * breathe
-                },
+                style = Stroke(width = r * 0.045f, cap = StrokeCap.Round),
+                alpha = 0.95f - band * 0.22f,
             )
             // Particles riding the Thinking wave.
-            if (busy) {
+            run {
                 for (k in 0..7) {
                     val nx = -0.85f + ((k / 8f + phase * 1.6f) % 1f) * 1.7f
                     val envelope = max(0f, 1f - nx * nx)
@@ -946,16 +955,7 @@ private fun DrawScope.drawSignalOrb(phase: Float, state: ConnectionState, isDark
         if (isDark) Color(0xFFA6F3FA) else Color(0xFF6FD6F7),
         r * 0.94f, centre, style = Stroke(width = 2f), alpha = 0.75f,
     )
-    // Connected: calm ripple rings expanding from the orb.
-    if (connected) {
-        for (i in 0..1) {
-            val f = (phase + i * 0.5f) % 1f
-            drawCircle(
-                core[1].copy(alpha = 0.30f * (1f - f)),
-                r * (0.98f + 0.30f * f), centre, style = Stroke(width = 2.5f),
-            )
-        }
-    }
+    // Connected: still orb, steady rim/glow only (no ripples, no wave).
 }
 
 /** Small orb logo mark for the header: ring + glowing core. */
