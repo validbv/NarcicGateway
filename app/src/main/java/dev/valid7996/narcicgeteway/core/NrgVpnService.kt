@@ -1117,6 +1117,7 @@ private var bentoCard: Boolean = false
                     "I/NARCIC-TG service start mode=${profile.mode} uplink=${profile.uplink} " +
                         "worker=${profile.workerHost.isNotBlank()}",
                 )
+                Log.i(TAG, "NARCIC-TG service start mode=${profile.mode} uplink=${profile.uplink}")
                 dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgRuntime.tunnelSocksPort = null
                 tg.configure(container.configRepository.keyValueStore)
                 if (profile.workerHost.isNotBlank()) tg.setWorkerHost(profile.workerHost)
@@ -1181,6 +1182,11 @@ private var bentoCard: Boolean = false
                 LogBus.append(
                     "I/NARCIC-TG connected mode=${profile.mode} uplink=${profile.uplink} " +
                         "mtproto=${started.mtprotoPort} socks=${started.socksPort} ping=${ping ?: -1}ms",
+                )
+                Log.i(
+                    TAG,
+                    "NARCIC-TG connected mtproto=${started.mtprotoPort} " +
+                        "socks=${started.socksPort} ping=${ping ?: -1}ms",
                 )
                 finishConnected()
             } catch (e: Exception) {
@@ -2076,6 +2082,12 @@ private var bentoCard: Boolean = false
                         VpnManager.KIND_LANTERN -> lantern?.isRunning == true
                         VpnManager.KIND_WARP -> warp?.isRunning == true
                         VpnManager.KIND_GOLE_NARGES -> goleNarges?.isRunning == true
+                        // Narcic TG had no branch here and fell through to Xray's:
+                        // Xray never runs for the TG gateway, so ~25s after the
+                        // ports bound the watchdog declared narcic_tg dead and
+                        // cancelled the FGS (device log 2026-12-30).
+                        VpnManager.KIND_NARCIC_TG ->
+                            dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.state().running
 
                         VpnManager.KIND_CROSS_CHAIN ->
                             engineAlive(crossInnerKind, outer = false) && engineAlive(crossOuterKind, outer = true)
@@ -2144,7 +2156,7 @@ private var bentoCard: Boolean = false
                         VpnManager.KIND_XRAY, VpnManager.KIND_SNISPOOF, VpnManager.KIND_PROTON, VpnManager.KIND_ARGO -> XrayController.readTrafficDelta()
 
                         // The core and its carriers are processes of this app, so their sockets are the tunnel's own traffic.
-                        VpnManager.KIND_PSIPHON, VpnManager.KIND_AETHER, VpnManager.KIND_NARCISSUS, VpnManager.KIND_URNW, VpnManager.KIND_GEPH, VpnManager.KIND_LANTERN, VpnManager.KIND_WARP, VpnManager.KIND_GOLE_NARGES -> uidTrafficDelta()
+                        VpnManager.KIND_PSIPHON, VpnManager.KIND_AETHER, VpnManager.KIND_NARCISSUS, VpnManager.KIND_URNW, VpnManager.KIND_GEPH, VpnManager.KIND_LANTERN, VpnManager.KIND_WARP, VpnManager.KIND_GOLE_NARGES, VpnManager.KIND_NARCIC_TG -> uidTrafficDelta()
                         VpnManager.KIND_OPENCONNECT -> { openConnect?.pokeStats(); openConnect?.trafficDelta() ?: (0L to 0L) }
                         VpnManager.KIND_SSTP -> sstp?.trafficDelta() ?: (0L to 0L)
                         VpnManager.KIND_SOFTETHER -> softEther?.trafficDelta() ?: (0L to 0L)
@@ -2540,6 +2552,8 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_WHITEDNS -> whiteDns?.isRunning == true
         VpnManager.KIND_TOR -> (if (outer) outerTor else tor)?.isRunning == true
         VpnManager.KIND_SSH -> (if (outer) outerSsh else ssh)?.isRunning == true
+        VpnManager.KIND_NARCIC_TG ->
+            dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.state().running
         else -> XrayController.isRunning
     }
 

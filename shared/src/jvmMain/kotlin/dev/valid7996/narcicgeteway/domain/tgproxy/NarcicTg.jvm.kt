@@ -131,6 +131,9 @@ actual object NarcicTg {
     private fun log(msg: String) {
         synchronized(logs) { logs.addLast(msg); while (logs.size > 60) logs.removeFirst() }
         LogBus.append("I/NARCIC-TG $msg")
+        // LogBus is in-app only; mirror to stdout so Android logcat
+        // (WebADB/adb) can see gateway start/stop/route lines.
+        println("I/NARCIC-TG $msg")
     }
 
     actual fun configure(store: KeyValueStore?) {
