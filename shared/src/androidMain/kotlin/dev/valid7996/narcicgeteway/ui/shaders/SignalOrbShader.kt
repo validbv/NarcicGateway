@@ -376,8 +376,8 @@ private fun SignalOrbAgslCanvas(
 
                 val isThinking = opts.state == SignalOrbState.THINKING
                 val k = if (opts.paused) 1f else 1f - exp(-dt * if (isThinking) 12f else 7.5f)
-                if (!opts.paused && isThinking && animState.thinking < 0.35f) {
-                    animState.thinking = 0.65f
+                if (!opts.paused && isThinking && animState.thinking < 0.85f) {
+                    animState.thinking = 0.85f
                     animState.velocity = opts.state.rate
                 }
                 animState.velocity += (opts.state.rate - animState.velocity) * k

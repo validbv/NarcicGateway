@@ -1,6 +1,5 @@
 package dev.valid7996.narcicgeteway.ui.home
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -53,8 +52,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -161,9 +158,9 @@ fun ShellHome(
     }
     val badgeCode = rawCode?.takeIf { it.isNotBlank() } ?: stableBadgeCode
     val ipText = netInfo.ipv4?.takeIf { it.isNotBlank() }
-    // Display the selected server's country name stably across Idle/Connecting/Connected
-    // (no jarring READY <-> GERMANY resize/scramble flash on power toggle).
-    val flapText = remember(serverName, badgeCode, configName) {
+    // Split-flap: READY while idle, flips through glyphs to the country
+    // name on connect, and back to READY on disconnect (owner request).
+    val countryFlapText = remember(serverName, badgeCode, configName) {
         if (configName.isNullOrBlank()) {
             badgeCode ?: "READY"
         } else {
@@ -173,6 +170,7 @@ fun ShellHome(
                 .ifBlank { badgeCode ?: "READY" }
         }
     }
+    val flapText = if (connected || busy) countryFlapText else "READY"
     // Touch observed in Initial pass (non-consuming): ONLY lights up background
     // Neon Glyphs. The Orb ring NEVER pulses on arbitrary screen taps.
     val orbTouch = remember { OrbTouchState() }
@@ -250,32 +248,18 @@ fun ShellHome(
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-      Box(
-        Modifier.fillMaxSize().pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull() ?: continue
-                    if (change.pressed) {
-                        if (!orbTouch.down) orbTouch.glyphPulseKey++
-                        orbTouch.x = (change.position.x / size.width.coerceAtLeast(1))
-                            .coerceIn(0f, 1f)
-                        orbTouch.y = (change.position.y / size.height.coerceAtLeast(1))
-                            .coerceIn(0f, 1f)
-                        orbTouch.down = true
+      Box(Modifier.fillMaxSize()) {
+        // Plain deep-navy background (owner: glyph background removed).
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    if (palette.isDark) {
+                        listOf(Color(0xFF020814), Color(0xFF051833), Color(0xFF02060F))
                     } else {
-                        orbTouch.down = false
-                    }
-                }
-            }
-        },
-      ) {
-        // Neon Glyphs full background behind everything: direct AGSL on Android 13+.
-        NeonGlyphBackgroundLayer(
-            isDark = palette.isDark,
-            animate = motion.allowLoops,
-            touch = orbTouch,
-            modifier = Modifier.fillMaxSize(),
+                        listOf(Color(0xFFDCEBF8), Color(0xFFC5DFF5), Color(0xFFE6F1FC))
+                    },
+                ),
+            ),
         )
         Column(
             modifier = Modifier.fillMaxSize()
@@ -465,9 +449,9 @@ fun ShellHome(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
-                val ringD = minOf(maxWidth * 0.78f, maxHeight * 0.88f, 320.dp)
+                val ringD = minOf(maxWidth * 0.82f, maxHeight * 0.90f, 340.dp)
                     .coerceAtLeast(150.dp)
-                val orbD = ringD * 0.56f
+                val orbD = ringD * 0.72f
                 val ringBox = ringD / 0.72f
                 val orbBox = orbD / 0.84f
                 OrbRingLayer(
@@ -587,9 +571,9 @@ fun ShellHome(
 
 
 /**
- * Departure-board style country tiles: stable native Compose tiles with a crisp
- * crossfade when the selected server country changes (no jarring scramble or
- * resize flicker when toggling connect/disconnect).
+ * Real split-flap departure board: each tile flips through intermediate
+ * glyphs, staggered left to right, whenever the target text changes
+ * (READY -> country on connect, country -> READY on disconnect).
  */
 @Composable
 private fun SplitFlapText(
@@ -597,45 +581,51 @@ private fun SplitFlapText(
     maxWidthDp: Float,
     palette: NaturalPalette,
 ) {
-    Crossfade(
-        targetState = target,
-        animationSpec = tween(220),
-        label = "split-flap-crossfade",
-    ) { label ->
-        val len = max(label.length, 1)
-        val tileW = min(22f, (maxWidthDp - 2f * (len - 1)) / len).coerceAtLeast(10f)
-        val tileH = tileW * 1.38f
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            label.forEach { c ->
-                Box(
-                    Modifier.size(width = tileW.dp, height = tileH.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                if (palette.isDark) {
-                                    listOf(Color(0xFF1F2F42), Color(0xFF0E1926), Color(0xFF182636))
-                                } else {
-                                    listOf(Color(0xFF2B3A4D), Color(0xFF16222F), Color(0xFF223146))
-                                },
-                            ),
-                        )
-                        .border(0.8.dp, Color(0xFF6FD6F7).copy(alpha = if (palette.isDark) 0.25f else 0.18f), RoundedCornerShape(4.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        c.toString(),
-                        color = Color(0xFFA6F3FA),
-                        fontSize = (tileW * 0.68f).coerceAtLeast(8f).sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Default,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                    Box(
-                        Modifier.fillMaxWidth().height(0.8.dp)
-                            .background(Color.Black.copy(alpha = 0.45f)),
-                    )
+    val slots = max(5, target.length)
+    val padded = target.padEnd(slots, ' ')
+    val tileW = min(22f, (maxWidthDp - 2f * (slots - 1)) / slots).coerceAtLeast(10f)
+    val tileH = tileW * 1.38f
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        padded.forEachIndexed { index, finalChar ->
+            var shown by remember(index) { mutableStateOf(' ') }
+            LaunchedEffect(padded, index) {
+                val glyphs = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+                delay(index * 70L)
+                val steps = 7 + index * 2
+                repeat(steps) { step ->
+                    shown = glyphs[(index * 11 + step * 7) % glyphs.length]
+                    delay(45L)
                 }
+                shown = finalChar
+            }
+            Box(
+                Modifier.size(width = tileW.dp, height = tileH.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            if (palette.isDark) {
+                                listOf(Color(0xFF1F2F42), Color(0xFF0E1926), Color(0xFF182636))
+                            } else {
+                                listOf(Color(0xFF2B3A4D), Color(0xFF16222F), Color(0xFF223146))
+                            },
+                        ),
+                    )
+                    .border(0.8.dp, Color(0xFF6FD6F7).copy(alpha = if (palette.isDark) 0.25f else 0.18f), RoundedCornerShape(4.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    shown.toString(),
+                    color = Color(0xFFA6F3FA),
+                    fontSize = (tileW * 0.68f).coerceAtLeast(8f).sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Default,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Box(
+                    Modifier.fillMaxWidth().height(0.8.dp)
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                )
             }
         }
     }
