@@ -1117,6 +1117,7 @@ private var bentoCard: Boolean = false
                     "I/NARCIC-TG service start mode=${profile.mode} uplink=${profile.uplink} " +
                         "worker=${profile.workerHost.isNotBlank()}",
                 )
+                dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgRuntime.tunnelSocksPort = null
                 tg.configure(container.configRepository.keyValueStore)
                 if (profile.workerHost.isNotBlank()) tg.setWorkerHost(profile.workerHost)
                 tg.setUplink(profile.uplinkEnum)
@@ -1150,7 +1151,21 @@ private var bentoCard: Boolean = false
                     ),
                 )
                 VpnManager.onStage(ConnectStage.Dial)
-                val uplinkMs = tg.validateUplink()
+                var uplinkMs = tg.validateUplink()
+                if (uplinkMs == null) {
+                    // Direct DC + WsPool are filtered/poisoned on this
+                    // network (device log 2026-12-30). Bring up Lantern
+                    // as an outer carrier (same mechanism as cross-chain)
+                    // and dial the TG uplink through its SOCKS; it stays
+                    // up for the whole TG session and stopEngines() stops
+                    // it with the gateway.
+                    val carrierPort = startLanternCarrierForTg()
+                    if (carrierPort != null) {
+                        dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgRuntime.tunnelSocksPort = carrierPort
+                        LogBus.append("I/NARCIC-TG uplink via Lantern carrier socks=$carrierPort; revalidating")
+                        uplinkMs = tg.validateUplink()
+                    }
+                }
                 if (uplinkMs == null) {
                     LogBus.append("W/NARCIC-TG uplink not validated yet; gateway stays up, Telegram will retry")
                 }
@@ -1174,6 +1189,56 @@ private var bentoCard: Boolean = false
                 stopEverything()
             }
         }
+    }
+
+    /**
+     * Start Lantern (free, no account, device-proven in Iran) as the
+     * outer carrier for Narcic TG and wait for its mixed SOCKS port.
+     * Returns null when no Lantern profile exists or it does not connect
+     * in time; the gateway then stays on its direct/WsPool chain.
+     */
+    private suspend fun startLanternCarrierForTg(): Int? {
+        val profile = container.configRepository.profiles.value.firstOrNull { it.isLantern }
+        if (profile == null) {
+            LogBus.append("W/NARCIC-TG carrier unavailable: no Lantern profile")
+            return null
+        }
+        val plan = StartPlanner(this).plan(profile)
+        if (plan !is StartPlanner.Plan.Start) {
+            LogBus.append("W/NARCIC-TG carrier unavailable: Lantern plan $plan")
+            return null
+        }
+        LogBus.append("I/NARCIC-TG starting Lantern carrier for uplink")
+        val established = java.util.concurrent.atomic.AtomicInteger(-1)
+        val c = LanternController(
+            context = this,
+            profileJson = plan.configJson,
+            onEstablished = { port -> established.set(if (port > 0) port else -2) },
+            onStopped = { reason ->
+                LogBus.append("W/NARCIC-TG Lantern carrier stopped: $reason")
+                dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgRuntime.tunnelSocksPort = null
+            },
+        )
+        outerLantern = c
+        if (!c.start()) {
+            LogBus.append("W/NARCIC-TG Lantern carrier failed to start")
+            outerLantern = null
+            return null
+        }
+        val deadline = System.currentTimeMillis() + 90_000L
+        while (System.currentTimeMillis() < deadline) {
+            val port = established.get()
+            if (port > 0) {
+                LogBus.append("I/NARCIC-TG Lantern carrier up socks=$port")
+                return port
+            }
+            if (port == -2) break
+            delay(500L)
+        }
+        LogBus.append("W/NARCIC-TG Lantern carrier timed out")
+        runCatching { c.stop() }
+        if (outerLantern === c) outerLantern = null
+        return null
     }
 
     private fun startEngineProxyOnly(configJson: String, settings: AppSettings) {
@@ -2318,6 +2383,7 @@ private var bentoCard: Boolean = false
         geph?.stop(); geph = null
         lantern?.stop(); lantern = null
         dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.stop()
+        dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgRuntime.tunnelSocksPort = null
         warp?.stop(); warp = null
         goleNarges?.stop(); goleNarges = null
         runCatching { tunnelBearRelay?.close() }; tunnelBearRelay = null

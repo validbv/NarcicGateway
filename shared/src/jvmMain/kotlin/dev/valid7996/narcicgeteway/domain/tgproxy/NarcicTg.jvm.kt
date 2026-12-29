@@ -58,6 +58,49 @@ actual object NarcicTg {
     )
     private val ipToDc: Map<String, Int> = dcIps.entries.associate { (dc, ip) -> ip to dc }
 
+    // Real kws endpoint IPs (verified via Cloudflare DoH 2026-12-29).
+    // System DNS for kws*.web.telegram.org is poisoned on the owner's
+    // network (10.10.34.35), and direct DoH times out there, so WsPool
+    // dials these with the real hostname as TLS SNI + Host. They are a
+    // fallback only: tunnel route first when set, then system DNS when
+    // it answers a public address, then these, then DoH.
+    private val kwsIps = mapOf(
+        1 to "149.154.174.100", 2 to "149.154.167.99", 3 to "149.154.174.100",
+        4 to "149.154.167.99", 5 to "149.154.170.100",
+    )
+
+    private fun tunnelPort(): Int? =
+        NarcicTgRuntime.tunnelSocksPort?.takeIf { it in 1024..65535 }
+
+    /** Raw SOCKS5 CONNECT (no auth) through the Lantern carrier tunnel. */
+    private fun tunnelConnect(host: String, port: Int, timeoutMs: Int = 10000): Socket {
+        val tp = tunnelPort() ?: error("no tunnel")
+        val sock = Socket()
+        sock.connect(InetSocketAddress("127.0.0.1", tp), 5000)
+        sock.soTimeout = timeoutMs
+        val out = sock.getOutputStream(); val inp = sock.getInputStream()
+        out.write(byteArrayOf(0x05, 0x01, 0x00)); out.flush()
+        val greet = ByteArray(2); readFullyRaw(inp, greet)
+        check(greet[0] == 0x05.toByte() && greet[1] == 0x00.toByte()) { "tunnel socks greeting rejected" }
+        val ipBytes = host.split('.').map { it.toIntOrNull() }
+            .takeIf { it.size == 4 && it.all { n -> n != null && n in 0..255 } }
+            ?.map { it!!.toByte() }?.toByteArray()
+        val req = if (ipBytes != null) {
+            byteArrayOf(0x05, 0x01, 0x00, 0x01) + ipBytes
+        } else {
+            val h = host.toByteArray(Charsets.US_ASCII)
+            byteArrayOf(0x05, 0x01, 0x00, 0x03, h.size.toByte()) + h
+        } + byteArrayOf((port shr 8).toByte(), port.toByte())
+        out.write(req); out.flush()
+        val head = ByteArray(4); readFullyRaw(inp, head)
+        check(head[1] == 0x00.toByte()) { "tunnel socks connect refused code=${head[1].toInt() and 0xff}" }
+        val addrLen = when (head[3].toInt()) { 0x01 -> 4; 0x04 -> 16; 0x03 -> inp.read(); else -> error("tunnel socks bad atyp") }
+        if (addrLen > 0) readFullyRaw(inp, ByteArray(addrLen))
+        readFullyRaw(inp, ByteArray(2))
+        sock.soTimeout = 0
+        return sock
+    }
+
     private val running = AtomicBoolean(false)
     private val connections = AtomicInteger(0)
     private val pool = Executors.newCachedThreadPool { r ->
@@ -144,6 +187,20 @@ actual object NarcicTg {
             .filter { it != NarcicTgUplink.Worker || workerHost.isNotBlank() }
 
     actual fun validateUplink(): Long? {
+        // Tunnel carrier first when the service set one: it is only set
+        // after direct/WsPool already failed on this network.
+        tunnelPort()?.let { tp ->
+            val t0 = System.currentTimeMillis()
+            try {
+                tunnelConnect(dcIps[4]!!, 443).use { }
+                val ms = System.currentTimeMillis() - t0
+                pingMs = ms
+                log("uplink validated via Tunnel socks=$tp -> DC4 in ${ms}ms")
+                return ms
+            } catch (e: Exception) {
+                log("uplink validation failed via Tunnel socks=$tp: ${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
         // Device log showed uplink=Direct with no successful handshake:
         // direct DC TCP is filtered on the user's network, so a single
         // chosen uplink must never be a dead end. Try the chain and log
@@ -159,7 +216,7 @@ actual object NarcicTg {
                         ws.close()
                     }
                     NarcicTgUplink.WsPool -> {
-                        val ws = WsClient(wsHost(4, false), "/apiws", ::log).also { it.handshake() }
+                        val ws = WsClient(wsHost(4, false), "/apiws", ::log, kwsIps[4]).also { it.handshake() }
                         val queue = synchronized(wsPool) {
                             wsPool.getOrPut(poolKey(4, false)) { ConcurrentLinkedQueue() }
                         }
@@ -254,7 +311,11 @@ actual object NarcicTg {
     actual fun pingDc(): Long? {
         val t0 = System.currentTimeMillis()
         return try {
-            Socket().use { it.connect(InetSocketAddress(dcIps[4], 443), 4000) }
+            // Real measured connect, through the tunnel when one is set
+            // (direct DC is refused on the owner's network, so a direct
+            // ping would always read -1 even with a working gateway).
+            if (tunnelPort() != null) tunnelConnect(dcIps[4]!!, 443, 6000).use { }
+            else Socket().use { it.connect(InetSocketAddress(dcIps[4], 443), 4000) }
             (System.currentTimeMillis() - t0).also { pingMs = it }
         } catch (e: Exception) { log("ping failed: ${e.message}"); null }
     }
@@ -283,6 +344,10 @@ actual object NarcicTg {
     private fun poolKey(dc: Int, media: Boolean) = if (media) "$dc-media" else "$dc"
 
     private fun warmPool() {
+        if (tunnelPort() != null) {
+            log("WsPool warm skipped: uplink via Tunnel socks=${tunnelPort()}")
+            return
+        }
         val remaining = AtomicInteger(10)
         val warmed = AtomicInteger(0)
         for (dc in 1..5) {
@@ -292,7 +357,7 @@ actual object NarcicTg {
                         val key = poolKey(dc, media)
                         val queue = synchronized(wsPool) { wsPool.getOrPut(key) { ConcurrentLinkedQueue() } }
                         if (queue.isEmpty()) {
-                            queue.add(WsClient(wsHost(dc, media), "/apiws", ::log).also { it.handshake() })
+                            queue.add(WsClient(wsHost(dc, media), "/apiws", ::log, kwsIps[dc]).also { it.handshake() })
                             warmed.incrementAndGet()
                             log("WsPool warm ${wsHost(dc, media)} ok")
                         } else {
@@ -321,12 +386,12 @@ actual object NarcicTg {
         if (pooled != null) {
             // Replenish in the background so the next connection is warm too.
             pool.execute {
-                try { queue.add(WsClient(wsHost(dc, media), "/apiws", ::log).also { it.handshake() }) }
+                try { queue.add(WsClient(wsHost(dc, media), "/apiws", ::log, kwsIps[dc]).also { it.handshake() }) }
                 catch (_: Exception) {}
             }
             return pooled
         }
-        return try { WsClient(wsHost(dc, media), "/apiws", ::log).also { it.handshake() } }
+        return try { WsClient(wsHost(dc, media), "/apiws", ::log, kwsIps[dc]).also { it.handshake() } }
         catch (e: Exception) { log("WS ${wsHost(dc, media)} failed: ${e.javaClass.simpleName}: ${e.message}"); null }
     }
 
@@ -563,6 +628,40 @@ actual object NarcicTg {
         dcDec.skip(64)
 
         log("MTProto init ok tag=${tag.joinToString("") { "%02x".format(it) }} dc=$dc media=$media uplink=$uplink")
+        // Tunnel carrier (Lantern) first when set: raw TCP to the DC
+        // through its SOCKS, MTProto stream unchanged. Only set after
+        // direct/WsPool failed validation on this network.
+        if (tunnelPort() != null) {
+            try {
+                val upstream = tunnelConnect(dcIps[dc] ?: dcIps[4]!!, 443)
+                lastRoute = "Tunnel socks=${tunnelPort()} -> DC$dc"
+                log("DC$dc${if (media) " media" else ""} via $lastRoute")
+                upstream.use {
+                    val uin = it.getInputStream(); val uout = it.getOutputStream()
+                    uout.write(encInit); uout.flush()
+                    val t = Thread {
+                        try {
+                            val buf = ByteArray(16384)
+                            while (true) {
+                                val n = uin.read(buf); if (n < 0) break
+                                stream.write(clientEnc.apply(dcDec.apply(buf.copyOf(n))))
+                            }
+                        } catch (_: Exception) {}
+                    }.apply { isDaemon = true; start() }
+                    try {
+                        val buf = ByteArray(16384)
+                        while (true) {
+                            val n = stream.read(buf); if (n < 0) break
+                            uout.write(dcEnc.apply(clientDec.apply(buf.copyOf(n)))); uout.flush()
+                        }
+                    } catch (_: Exception) {}
+                    t.interrupt()
+                }
+                return
+            } catch (e: Exception) {
+                log("DC$dc tunnel route failed: ${e.javaClass.simpleName}: ${e.message}; trying chain")
+            }
+        }
         // Fallback chain: chosen uplink first, then the others. A route
         // only counts as failed before the init is sent, so retrying on
         // the next route never corrupts the MTProto stream.
@@ -689,6 +788,27 @@ actual object NarcicTg {
             // others; success is only replied after an upstream is really
             // established, so Telegram sees a clean failure, not a hang.
             val dc = ipToDc[host]
+            if (tunnelPort() != null) {
+                try {
+                    val upstream = tunnelConnect(host, port)
+                    if (dc != null) lastDc = dc
+                    lastRoute = "SOCKS5 Tunnel socks=${tunnelPort()}"
+                    log("SOCKS5 $host:$port via $lastRoute")
+                    cout.write(socksReply(0x00)); cout.flush()
+                    upstream.use {
+                        val uin = it.getInputStream(); val uout = it.getOutputStream()
+                        val t = Thread {
+                            try { pumpRaw(uin, cout) } catch (_: Exception) {}
+                            try { client.close() } catch (_: Exception) {}
+                        }.apply { isDaemon = true; start() }
+                        try { pumpRaw(cin, uout) } catch (_: Exception) {}
+                        t.interrupt()
+                    }
+                    return
+                } catch (e: Exception) {
+                    log("SOCKS5 $host:$port tunnel route failed: ${e.javaClass.simpleName}: ${e.message}; trying chain")
+                }
+            }
             val modes = if (dc != null) uplinkChain()
                 else uplinkChain().filter { it != NarcicTgUplink.WsPool }
             for (mode in modes) {
@@ -780,19 +900,41 @@ actual object NarcicTg {
     }
 
     /** Minimal RFC6455 client: TLS, masked binary frames. */
-    private class WsClient(
+    private inner class WsClient(
         private val host: String,
         private val path: String,
         private val onLog: (String) -> Unit = {},
+        private val fallbackIp: String? = null,
     ) {
         private val socket: SSLSocket = connectTls(host, onLog)
         private fun connectTls(host: String, onLog: (String) -> Unit): SSLSocket {
-            // System DNS first; when it fails or is poisoned (TLS verify
-            // error), resolve via DoH and connect to the IP with the real
-            // hostname as SNI + hostname verification intact.
-            val attempts = mutableListOf<Pair<String, InetSocketAddress>>()
-            attempts += "system-dns" to InetSocketAddress(host, 443)
             var lastError: Exception? = null
+            // Tunnel carrier: proxy resolves the hostname, no local DNS.
+            tunnelPort()?.let { tp ->
+                try {
+                    val raw = tunnelConnect(host, 443)
+                    val tls = tlsOver(host, raw)
+                    onLog("WS TLS $host via tunnel-socks:$tp ok")
+                    return tls
+                } catch (e: Exception) {
+                    lastError = e
+                    onLog("WS TLS $host via tunnel-socks:$tp failed: ${e.javaClass.simpleName}: ${e.message}")
+                }
+            }
+            // System DNS only when it answers a public address: on the
+            // owner's network kws* is poisoned to 10.10.34.35 and every
+            // attempt burned an 8s timeout. Then the verified hardcoded
+            // kws IP, then DoH — always SNI + hostname verification.
+            val attempts = mutableListOf<Pair<String, InetSocketAddress>>()
+            val systemAddr = runCatching { InetAddress.getByName(host) }.getOrNull()
+            if (systemAddr != null && !systemAddr.isSiteLocalAddress &&
+                !systemAddr.isLoopbackAddress && !systemAddr.isLinkLocalAddress
+            ) {
+                attempts += "system-dns" to InetSocketAddress(systemAddr, 443)
+            } else if (systemAddr != null) {
+                onLog("WS TLS $host system-dns poisoned/private ${systemAddr.hostAddress}; skipping")
+            }
+            fallbackIp?.let { attempts += "hardcoded-ip" to InetSocketAddress(it, 443) }
             for ((route, endpoint) in attempts) {
                 try {
                     return tlsSocket(host, endpoint)
@@ -816,7 +958,11 @@ actual object NarcicTg {
 
         private fun tlsSocket(host: String, endpoint: InetSocketAddress): SSLSocket {
             val raw = Socket()
-            raw.connect(endpoint, 8000)
+            raw.connect(endpoint, 6000)
+            return tlsOver(host, raw)
+        }
+
+        private fun tlsOver(host: String, raw: Socket): SSLSocket {
             // getDefault() is declared to return SocketFactory, which has
             // no createSocket(Socket, String, Int, Boolean) overload —
             // that overload lives on SSLSocketFactory, hence the cast

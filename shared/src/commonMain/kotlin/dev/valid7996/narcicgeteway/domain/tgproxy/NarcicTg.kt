@@ -84,6 +84,17 @@ data class NarcicTgState(
 object NarcicTgRuntime {
     @kotlin.concurrent.Volatile
     var toggleAction: (() -> Unit)? = null
+
+    /**
+     * Local SOCKS5 port of an underlying free-engine tunnel (Lantern
+     * carrier started by the service) that the gateway dials its uplink
+     * through when direct DC TCP and WsPool are filtered/poisoned on the
+     * user's network (device log 2026-12-30, Iran: DC ECONNREFUSED,
+     * kws*.web.telegram.org poisoned to 10.10.34.35, direct DoH timeout).
+     * Null = dial direct as before. Set/cleared by the service only.
+     */
+    @kotlin.concurrent.Volatile
+    var tunnelSocksPort: Int? = null
 }
 
 expect object NarcicTg {
