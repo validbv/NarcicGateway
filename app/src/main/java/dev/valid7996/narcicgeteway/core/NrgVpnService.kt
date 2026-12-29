@@ -1107,6 +1107,10 @@ private var bentoCard: Boolean = false
                     )
                 }.getOrDefault(dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile())
                 val tg = dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg
+                LogBus.append(
+                    "I/NARCIC-TG service start mode=${profile.mode} uplink=${profile.uplink} " +
+                        "worker=${profile.workerHost.isNotBlank()}",
+                )
                 tg.configure(container.configRepository.keyValueStore)
                 if (profile.workerHost.isNotBlank()) tg.setWorkerHost(profile.workerHost)
                 tg.setUplink(profile.uplinkEnum)

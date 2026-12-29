@@ -5,7 +5,11 @@ import dev.valid7996.narcicgeteway.core.LogBus
 import dev.valid7996.narcicgeteway.core.VpnManager
 import dev.valid7996.narcicgeteway.data.config.ConfigRepository
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
+import dev.valid7996.narcicgeteway.platform.DohResolve
+import dev.valid7996.narcicgeteway.platform.HttpTextResponse
 import dev.valid7996.narcicgeteway.platform.httpJson
+import dev.valid7996.narcicgeteway.platform.rawHttpExchange
+import dev.valid7996.narcicgeteway.platform.rawHttpViaSocks
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -252,7 +256,7 @@ class JvmProtonActions(
                 )
             }
         } catch (e: Exception) {
-            LogBus.append("W/ProtonGuestSync failed: ${e.message}")
+            LogBus.append("W/ProtonGuestSync failed: ${e.javaClass.simpleName}: ${e.message}")
             throw e
         } finally {
             ProtonRuntime.setSyncing(false)
@@ -647,15 +651,7 @@ class JvmProtonActions(
             put("User-Agent", ua)
             if (body != null) put("Content-Type", "application/json;charset=utf-8")
         }
-        val res = httpJson(
-            method = method,
-            url = "$baseApi/$path",
-            headers = headers,
-            body = body,
-            connectTimeoutMs = 20_000,
-            readTimeoutMs = 30_000,
-            socksPort = socksPort,
-        )
+        val res = protonHttp(method, "$baseApi/$path", headers, body, socksPort, baseApi)
         val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
             ?: throw ProtonApiException(
                 "Invalid Proton server response (HTTP ${res.code})",
@@ -669,6 +665,97 @@ class JvmProtonActions(
         // Merge so callers can read either level.
         val response = obj["Response"] as? JsonObject
         return if (response.isNullOrEmpty()) obj else JsonObject(obj + response)
+    }
+
+    /**
+     * Transport with route fallbacks, after the device log showed guest
+     * sync dying on `Unable to resolve host "api.proton.me"` and then
+     * `connection closed`: on Android, httpJson's SOCKS path goes through
+     * HttpURLConnection, which resolves the hostname locally first, so a
+     * blocked/poisoned local DNS kills the request even with a tunnel up.
+     * Routes, in order, each logged with its real failure cause:
+     *  1. raw SOCKS5 through the active tunnel, hostname sent to the proxy
+     *     (no local DNS at all);
+     *  2. direct to a DoH-resolved IP, hostname kept as TLS SNI with
+     *     hostname verification intact (cold start, no tunnel);
+     *  3. system-DNS httpJson as the last resort.
+     * Only transport failures fall through; an HTTP answer (even an error
+     * code) is returned as-is so auth/verification handling never retries
+     * a request the server already saw.
+     */
+    private suspend fun protonHttp(
+        method: String,
+        url: String,
+        headers: Map<String, String>,
+        body: String?,
+        socksPort: Int?,
+        baseApi: String,
+    ): HttpTextResponse {
+        val tag = if (baseApi == GUEST_API) "ProtonGuestSync" else "ProtonSync"
+        val shownPath = url.substringAfter(baseApi).substringBefore('?')
+        val failures = mutableListOf<String>()
+        suspend fun attempt(route: String, block: suspend () -> HttpTextResponse): HttpTextResponse? =
+            try {
+                block().also { LogBus.append("I/$tag $method $shownPath via $route -> HTTP ${it.code}") }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                val cause = "${e.javaClass.simpleName}: ${e.message}"
+                failures += "$route ($cause)"
+                LogBus.append("W/$tag $method $shownPath via $route failed: $cause")
+                null
+            }
+        if (socksPort != null) {
+            attempt("tunnel-socks:$socksPort") {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val r = rawHttpViaSocks(
+                        method, url, headers, body?.encodeToByteArray(),
+                        socksPort, 15_000, 30_000,
+                    )
+                    HttpTextResponse(r.code, r.body, r.headers)
+                }
+            }?.let { return it }
+        }
+        val host = runCatching { java.net.URI(url).host }.getOrNull()
+        if (!host.isNullOrBlank()) {
+            val addrs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                DohResolve.resolve(host)
+            }
+            if (addrs.isEmpty()) {
+                failures += "doh (no answer for $host)"
+                LogBus.append("W/$tag DoH resolution returned nothing for $host")
+            }
+            for (addr in addrs.take(3)) {
+                attempt("doh-direct:${addr.hostAddress}") {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val r = rawHttpExchange(
+                            method = method,
+                            url = url,
+                            headers = headers,
+                            body = body?.encodeToByteArray(),
+                            connectTimeoutMs = 15_000,
+                            readTimeoutMs = 30_000,
+                            hostResolver = { arrayOf(addr) },
+                        )
+                        HttpTextResponse(r.code, r.body, r.headers)
+                    }
+                }?.let { return it }
+            }
+        }
+        attempt("system-dns") {
+            httpJson(
+                method = method,
+                url = url,
+                headers = headers,
+                body = body,
+                connectTimeoutMs = 20_000,
+                readTimeoutMs = 30_000,
+                socksPort = socksPort,
+            )
+        }?.let { return it }
+        throw IllegalStateException(
+            "Proton API unreachable ($method $shownPath); routes tried: " +
+                failures.joinToString("; "),
+        )
     }
 
     private fun protonError(obj: JsonObject, httpCode: Int, apiCode: Int): ProtonApiException {

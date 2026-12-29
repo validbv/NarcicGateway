@@ -1,6 +1,7 @@
 package dev.valid7996.narcicgeteway.domain.tgproxy
 
 import dev.valid7996.narcicgeteway.core.LogBus
+import dev.valid7996.narcicgeteway.platform.DohResolve
 import dev.valid7996.narcicgeteway.platform.KeyValueStore
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -21,6 +22,7 @@ import javax.crypto.Mac
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import javax.net.ssl.SSLSocket
+import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocketFactory
 
 /**
@@ -125,7 +127,7 @@ actual object NarcicTg {
     actual fun setUplink(uplink: NarcicTgUplink): NarcicTgState {
         this.uplink = uplink
         log("uplink=$uplink")
-        if (running.get() && uplink == NarcicTgUplink.WsPool) warmPool()
+        if (running.get()) warmPool()
         return state()
     }
 
@@ -136,33 +138,45 @@ actual object NarcicTg {
         return state()
     }
 
+    /** Uplink attempt order: chosen uplink first, then the rest. */
+    private fun uplinkChain(): List<NarcicTgUplink> =
+        (listOf(uplink) + NarcicTgUplink.entries).distinct()
+            .filter { it != NarcicTgUplink.Worker || workerHost.isNotBlank() }
+
     actual fun validateUplink(): Long? {
-        val t0 = System.currentTimeMillis()
-        return try {
-            when (uplink) {
-                NarcicTgUplink.Direct -> Socket().use { it.connect(InetSocketAddress(dcIps[4], 443), 6000) }
-                NarcicTgUplink.Worker -> {
-                    val ws = workerWs(dcIps[4]!!, 443) ?: error("worker unreachable")
-                    ws.close()
-                }
-                NarcicTgUplink.WsPool -> {
-                    // Fresh handshake (not a pooled socket): proves DNS+TLS+
-                    // WS upgrade to a real DC right now, then seeds the pool.
-                    val ws = WsClient(wsHost(4, false), "/apiws").also { it.handshake() }
-                    val queue = synchronized(wsPool) {
-                        wsPool.getOrPut(poolKey(4, false)) { ConcurrentLinkedQueue() }
+        // Device log showed uplink=Direct with no successful handshake:
+        // direct DC TCP is filtered on the user's network, so a single
+        // chosen uplink must never be a dead end. Try the chain and log
+        // every attempt with its real cause.
+        for (mode in uplinkChain()) {
+            val t0 = System.currentTimeMillis()
+            try {
+                when (mode) {
+                    NarcicTgUplink.Direct ->
+                        Socket().use { it.connect(InetSocketAddress(dcIps[4], 443), 6000) }
+                    NarcicTgUplink.Worker -> {
+                        val ws = workerWs(dcIps[4]!!, 443) ?: error("worker unreachable")
+                        ws.close()
                     }
-                    queue.add(ws)
+                    NarcicTgUplink.WsPool -> {
+                        val ws = WsClient(wsHost(4, false), "/apiws", ::log).also { it.handshake() }
+                        val queue = synchronized(wsPool) {
+                            wsPool.getOrPut(poolKey(4, false)) { ConcurrentLinkedQueue() }
+                        }
+                        queue.add(ws)
+                    }
                 }
+                val ms = System.currentTimeMillis() - t0
+                pingMs = ms
+                log("uplink validated via $mode in ${ms}ms" +
+                    if (mode != uplink) " (fallback from $uplink)" else "")
+                return ms
+            } catch (e: Exception) {
+                log("uplink validation failed via $mode: ${e.javaClass.simpleName}: ${e.message}")
             }
-            (System.currentTimeMillis() - t0).also {
-                pingMs = it
-                log("uplink validated via $uplink in ${it}ms")
-            }
-        } catch (e: Exception) {
-            log("uplink validation failed via $uplink: ${e.message}")
-            null
         }
+        log("uplink validation failed on every route ${uplinkChain()}")
+        return null
     }
 
     private fun bindWithFallback(preferred: Int, label: String): ServerSocket? {
@@ -193,7 +207,11 @@ actual object NarcicTg {
     }
 
     actual fun start(): NarcicTgState {
-        if (running.get()) return state()
+        log("start requested uplink=$uplink chain=${uplinkChain()}")
+        if (running.get()) {
+            log("already running mtproto=$boundMtprotoPort socks=$boundSocksPort")
+            return state()
+        }
         // Each gateway binds independently: one taken port must never take
         // the other gateway down (that was the ee/dd/SOCKS5 all-dead bug).
         val mt = bindWithFallback(MTPROTO_PORT, "MTProto")
@@ -214,13 +232,14 @@ actual object NarcicTg {
             log("SOCKS5 listening 127.0.0.1:$boundSocksPort")
             acceptLoop(sk) { handleSocks(it) }
         }
-        if (uplink == NarcicTgUplink.WsPool) warmPool()
+        if (uplinkChain().contains(NarcicTgUplink.WsPool)) warmPool()
         pool.execute { pingMs = pingDc() }
+        log("gateway up mtproto=$boundMtprotoPort socks=$boundSocksPort uplink=$uplink")
         return state()
     }
 
     actual fun stop(): NarcicTgState {
-        running.set(false)
+        val wasRunning = running.getAndSet(false)
         try { mtprotoServer?.close() } catch (_: Exception) {}
         try { socksServer?.close() } catch (_: Exception) {}
         mtprotoServer = null; socksServer = null
@@ -228,7 +247,7 @@ actual object NarcicTg {
             wsPool.values.forEach { q -> while (true) (q.poll() ?: break).close() }
             wsPool.clear()
         }
-        log("stopped")
+        if (wasRunning) log("stopped")
         return state()
     }
 
@@ -264,17 +283,27 @@ actual object NarcicTg {
     private fun poolKey(dc: Int, media: Boolean) = if (media) "$dc-media" else "$dc"
 
     private fun warmPool() {
+        val remaining = AtomicInteger(10)
+        val warmed = AtomicInteger(0)
         for (dc in 1..5) {
             for (media in listOf(false, true)) {
                 pool.execute {
-                    val key = poolKey(dc, media)
-                    val queue = synchronized(wsPool) { wsPool.getOrPut(key) { ConcurrentLinkedQueue() } }
-                    if (queue.isEmpty()) {
-                        try {
-                            queue.add(WsClient(wsHost(dc, media), "/apiws").also { it.handshake() })
-                            log("WsPool warm ${wsHost(dc, media)}")
-                        } catch (e: Exception) {
-                            log("WsPool warm ${wsHost(dc, media)} failed: ${e.message}")
+                    try {
+                        val key = poolKey(dc, media)
+                        val queue = synchronized(wsPool) { wsPool.getOrPut(key) { ConcurrentLinkedQueue() } }
+                        if (queue.isEmpty()) {
+                            queue.add(WsClient(wsHost(dc, media), "/apiws", ::log).also { it.handshake() })
+                            warmed.incrementAndGet()
+                            log("WsPool warm ${wsHost(dc, media)} ok")
+                        } else {
+                            warmed.incrementAndGet()
+                        }
+                    } catch (e: Exception) {
+                        log("WsPool warm ${wsHost(dc, media)} failed: ${e.javaClass.simpleName}: ${e.message}")
+                    } finally {
+                        if (remaining.decrementAndGet() == 0) {
+                            log("WsPool warm summary: ${warmed.get()}/10 endpoints, " +
+                                "pool=${synchronized(wsPool) { wsPool.values.sumOf { it.size } }}")
                         }
                     }
                 }
@@ -292,20 +321,20 @@ actual object NarcicTg {
         if (pooled != null) {
             // Replenish in the background so the next connection is warm too.
             pool.execute {
-                try { queue.add(WsClient(wsHost(dc, media), "/apiws").also { it.handshake() }) }
+                try { queue.add(WsClient(wsHost(dc, media), "/apiws", ::log).also { it.handshake() }) }
                 catch (_: Exception) {}
             }
             return pooled
         }
-        return try { WsClient(wsHost(dc, media), "/apiws").also { it.handshake() } }
-        catch (e: Exception) { log("WS ${wsHost(dc, media)} failed: ${e.message}"); null }
+        return try { WsClient(wsHost(dc, media), "/apiws", ::log).also { it.handshake() } }
+        catch (e: Exception) { log("WS ${wsHost(dc, media)} failed: ${e.javaClass.simpleName}: ${e.message}"); null }
     }
 
     private fun workerWs(dstHost: String, dstPort: Int): WsClient? {
         if (workerHost.isEmpty()) return null
         val path = "/apiws?dst=$dstHost:$dstPort"
-        return try { WsClient(workerHost, path).also { it.handshake() } }
-        catch (e: Exception) { log("Worker WS failed: ${e.message}"); null }
+        return try { WsClient(workerHost, path, ::log).also { it.handshake() } }
+        catch (e: Exception) { log("Worker WS $workerHost failed: ${e.javaClass.simpleName}: ${e.message}"); null }
     }
 
     // --- MTProto gateway --------------------------------------------------
@@ -416,6 +445,7 @@ actual object NarcicTg {
                 init = stream.readExactly(64)
                 log("FakeTLS session, init received")
             } else {
+                log("MTProto dd connection, reading init")
                 stream = ClientStream(cin, cout, fakeTls = false)
                 val rest = ByteArray(63)
                 var off = 0
@@ -428,7 +458,7 @@ actual object NarcicTg {
             }
             relayMtproto(stream, init)
         } catch (e: Exception) {
-            log("MTProto connection failed: ${e.message}")
+            log("MTProto connection failed: ${e.javaClass.simpleName}: ${e.message}")
         } finally {
             connections.decrementAndGet()
             try { client.close() } catch (_: Exception) {}
@@ -532,43 +562,60 @@ actual object NarcicTg {
         val dcDec = AesCtr(dcRev.copyOfRange(8, 40), dcRev.copyOfRange(40, 56))
         dcDec.skip(64)
 
-        val ws = when (uplink) {
-            NarcicTgUplink.Worker -> workerWs(dcIps[dc] ?: dcIps[4]!!, 443) ?: borrowWs(dc, media)
-            NarcicTgUplink.WsPool -> borrowWs(dc, media)
-            NarcicTgUplink.Direct -> null
-        }
-        if (ws != null) {
-            lastRoute = if (uplink == NarcicTgUplink.Worker && workerHost.isNotEmpty())
-                "Worker WSS -> DC$dc" else "WsPool ${wsHost(dc, media)}"
-            log("DC$dc${if (media) " media" else ""} via $lastRoute")
-            ws.sendBinary(encInit)
-            bridgeWs(stream, clientDec, clientEnc, ws, dcEnc, dcDec)
-        } else {
-            lastRoute = "direct TCP DC$dc"
-            log("DC$dc via direct TCP")
-            Socket().use { upstream ->
-                upstream.connect(InetSocketAddress(dcIps[dc], 443), 8000)
-                val uin = upstream.getInputStream(); val uout = upstream.getOutputStream()
-                uout.write(encInit); uout.flush()
-                val t = Thread {
-                    try {
-                        val buf = ByteArray(16384)
-                        while (true) {
-                            val n = uin.read(buf); if (n < 0) break
-                            stream.write(clientEnc.apply(dcDec.apply(buf.copyOf(n))))
-                        }
-                    } catch (_: Exception) {}
-                }.apply { isDaemon = true; start() }
+        log("MTProto init ok tag=${tag.joinToString("") { "%02x".format(it) }} dc=$dc media=$media uplink=$uplink")
+        // Fallback chain: chosen uplink first, then the others. A route
+        // only counts as failed before the init is sent, so retrying on
+        // the next route never corrupts the MTProto stream.
+        for (mode in uplinkChain()) {
+            val ws = when (mode) {
+                NarcicTgUplink.Worker -> workerWs(dcIps[dc] ?: dcIps[4]!!, 443)
+                NarcicTgUplink.WsPool -> borrowWs(dc, media)
+                NarcicTgUplink.Direct -> null
+            }
+            if (ws != null) {
+                lastRoute = if (mode == NarcicTgUplink.Worker) "Worker WSS -> DC$dc"
+                    else "WsPool ${wsHost(dc, media)}"
+                log("DC$dc${if (media) " media" else ""} via $lastRoute")
+                ws.sendBinary(encInit)
+                bridgeWs(stream, clientDec, clientEnc, ws, dcEnc, dcDec)
+                return
+            }
+            if (mode == NarcicTgUplink.Direct) {
                 try {
-                    val buf = ByteArray(16384)
-                    while (true) {
-                        val n = stream.read(buf); if (n < 0) break
-                        uout.write(dcEnc.apply(clientDec.apply(buf.copyOf(n)))); uout.flush()
+                    val upstream = Socket()
+                    upstream.connect(InetSocketAddress(dcIps[dc], 443), 8000)
+                    lastRoute = "direct TCP DC$dc"
+                    log("DC$dc via direct TCP ${dcIps[dc]}:443")
+                    upstream.use {
+                        val uin = it.getInputStream(); val uout = it.getOutputStream()
+                        uout.write(encInit); uout.flush()
+                        val t = Thread {
+                            try {
+                                val buf = ByteArray(16384)
+                                while (true) {
+                                    val n = uin.read(buf); if (n < 0) break
+                                    stream.write(clientEnc.apply(dcDec.apply(buf.copyOf(n))))
+                                }
+                            } catch (_: Exception) {}
+                        }.apply { isDaemon = true; start() }
+                        try {
+                            val buf = ByteArray(16384)
+                            while (true) {
+                                val n = stream.read(buf); if (n < 0) break
+                                uout.write(dcEnc.apply(clientDec.apply(buf.copyOf(n)))); uout.flush()
+                            }
+                        } catch (_: Exception) {}
+                        t.interrupt()
                     }
-                } catch (_: Exception) {}
-                t.interrupt()
+                    return
+                } catch (e: Exception) {
+                    log("DC$dc direct TCP failed: ${e.javaClass.simpleName}: ${e.message}")
+                }
+            } else {
+                log("DC$dc route $mode unavailable, trying next")
             }
         }
+        log("DC$dc all routes failed ${uplinkChain()}; closing MTProto connection")
     }
 
     private fun bridgeWs(
@@ -638,40 +685,55 @@ actual object NarcicTg {
             val port = ((portBytes[0].toInt() and 0xff) shl 8) or (portBytes[1].toInt() and 0xff)
             client.soTimeout = 0
 
-            // DC affinity: Telegram DC destinations ride the WsPool/Worker.
+            // DC affinity + fallback chain: chosen uplink first, then the
+            // others; success is only replied after an upstream is really
+            // established, so Telegram sees a clean failure, not a hang.
             val dc = ipToDc[host]
-            val ws = when {
-                uplink == NarcicTgUplink.Worker -> workerWs(host, port)
-                uplink == NarcicTgUplink.WsPool && dc != null -> borrowWs(dc, media = false)
-                else -> null
-            }
-            if (ws != null) {
-                if (dc != null) lastDc = dc
-                lastRoute = if (uplink == NarcicTgUplink.Worker) "SOCKS5 Worker WSS"
-                    else "SOCKS5 WsPool DC$dc"
-                log("SOCKS5 $host:$port via $lastRoute")
-                cout.write(socksReply(0x00)); cout.flush()
-                bridgeRawWs(cin, cout, ws)
-            } else {
-                lastRoute = "SOCKS5 direct"
-                Socket().use { upstream ->
-                    try {
-                        upstream.connect(InetSocketAddress(host, port), 8000)
-                    } catch (e: Exception) {
-                        cout.write(socksReply(0x05)); cout.flush(); return
-                    }
+            val modes = if (dc != null) uplinkChain()
+                else uplinkChain().filter { it != NarcicTgUplink.WsPool }
+            for (mode in modes) {
+                val ws = when (mode) {
+                    NarcicTgUplink.Worker -> workerWs(host, port)
+                    NarcicTgUplink.WsPool -> if (dc != null) borrowWs(dc, media = false) else null
+                    NarcicTgUplink.Direct -> null
+                }
+                if (ws != null) {
+                    if (dc != null) lastDc = dc
+                    lastRoute = if (mode == NarcicTgUplink.Worker) "SOCKS5 Worker WSS"
+                        else "SOCKS5 WsPool DC$dc"
+                    log("SOCKS5 $host:$port via $lastRoute")
                     cout.write(socksReply(0x00)); cout.flush()
-                    val uin = upstream.getInputStream(); val uout = upstream.getOutputStream()
-                    val t = Thread {
-                        try { pumpRaw(uin, cout) } catch (_: Exception) {}
-                        try { client.close() } catch (_: Exception) {}
-                    }.apply { isDaemon = true; start() }
-                    try { pumpRaw(cin, uout) } catch (_: Exception) {}
-                    t.interrupt()
+                    bridgeRawWs(cin, cout, ws)
+                    return
+                }
+                if (mode == NarcicTgUplink.Direct) {
+                    try {
+                        val upstream = Socket()
+                        upstream.connect(InetSocketAddress(host, port), 8000)
+                        lastRoute = "SOCKS5 direct"
+                        log("SOCKS5 $host:$port via direct TCP")
+                        cout.write(socksReply(0x00)); cout.flush()
+                        upstream.use {
+                            val uin = it.getInputStream(); val uout = it.getOutputStream()
+                            val t = Thread {
+                                try { pumpRaw(uin, cout) } catch (_: Exception) {}
+                                try { client.close() } catch (_: Exception) {}
+                            }.apply { isDaemon = true; start() }
+                            try { pumpRaw(cin, uout) } catch (_: Exception) {}
+                            t.interrupt()
+                        }
+                        return
+                    } catch (e: Exception) {
+                        log("SOCKS5 $host:$port direct failed: ${e.javaClass.simpleName}: ${e.message}")
+                    }
+                } else {
+                    log("SOCKS5 $host:$port route $mode unavailable, trying next")
                 }
             }
+            log("SOCKS5 $host:$port all routes failed $modes")
+            cout.write(socksReply(0x05)); cout.flush()
         } catch (e: Exception) {
-            log("SOCKS5 connection failed: ${e.message}")
+            log("SOCKS5 connection failed: ${e.javaClass.simpleName}: ${e.message}")
         } finally {
             connections.decrementAndGet()
             try { client.close() } catch (_: Exception) {}
@@ -718,9 +780,53 @@ actual object NarcicTg {
     }
 
     /** Minimal RFC6455 client: TLS, masked binary frames. */
-    private class WsClient(private val host: String, private val path: String) {
-        private val socket: SSLSocket = (SSLSocketFactory.getDefault().createSocket() as SSLSocket).apply {
-            connect(InetSocketAddress(host, 443), 8000); soTimeout = 10000; startHandshake()
+    private class WsClient(
+        private val host: String,
+        private val path: String,
+        private val onLog: (String) -> Unit = {},
+    ) {
+        private val socket: SSLSocket = connectTls(host, onLog)
+        private fun connectTls(host: String, onLog: (String) -> Unit): SSLSocket {
+            // System DNS first; when it fails or is poisoned (TLS verify
+            // error), resolve via DoH and connect to the IP with the real
+            // hostname as SNI + hostname verification intact.
+            val attempts = mutableListOf<Pair<String, InetSocketAddress>>()
+            attempts += "system-dns" to InetSocketAddress(host, 443)
+            var lastError: Exception? = null
+            for ((route, endpoint) in attempts) {
+                try {
+                    return tlsSocket(host, endpoint)
+                } catch (e: Exception) {
+                    lastError = e
+                    onLog("WS TLS $host via $route failed: ${e.javaClass.simpleName}: ${e.message}")
+                }
+            }
+            for (addr in DohResolve.resolve(host)) {
+                try {
+                    val sock = tlsSocket(host, InetSocketAddress(addr, 443))
+                    onLog("WS TLS $host via doh:${addr.hostAddress} ok")
+                    return sock
+                } catch (e: Exception) {
+                    lastError = e
+                    onLog("WS TLS $host via doh:${addr.hostAddress} failed: ${e.javaClass.simpleName}: ${e.message}")
+                }
+            }
+            throw lastError ?: IllegalStateException("WS connect to $host failed")
+        }
+
+        private fun tlsSocket(host: String, endpoint: InetSocketAddress): SSLSocket {
+            val raw = Socket()
+            raw.connect(endpoint, 8000)
+            val tls = SSLSocketFactory.getDefault()
+                .createSocket(raw, host, 443, true) as SSLSocket
+            tls.useClientMode = true
+            tls.sslParameters = tls.sslParameters.apply {
+                endpointIdentificationAlgorithm = "HTTPS"
+                serverNames = listOf(SNIHostName(host))
+            }
+            tls.soTimeout = 10000
+            tls.startHandshake()
+            return tls
         }
         private val input = socket.getInputStream()
         private val output = socket.getOutputStream()
