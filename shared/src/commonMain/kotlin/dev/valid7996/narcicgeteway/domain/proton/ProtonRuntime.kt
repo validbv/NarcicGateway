@@ -59,7 +59,7 @@ object ProtonRuntime {
 
     /**
      * Cold-start bootstrap for guest sync: when nothing is connected,
-     * direct DoH/system DNS to api.proton.me are filtered (device-proven
+     * direct DoH/system DNS to vpn-api.proton.me are filtered (device-proven
      * in Iran, 2026-12-29: all resolvers timed out), so the platform
      * starts a free no-account engine (Lantern, device-proven) proxy-only
      * just for the sync and returns its SOCKS port plus a release that

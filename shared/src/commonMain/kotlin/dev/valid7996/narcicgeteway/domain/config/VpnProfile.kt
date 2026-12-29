@@ -188,12 +188,18 @@ data class VpnProfile(
     val isLoopbackOrRstaPort: Boolean
         get() = SniSpoofConfig.isSpoofTarget(address, port)
 
-    val isSniSpoof: Boolean get() = source is ProfileSource.SniSpoof || isLoopbackOrRstaPort
+    // Narcic TG profiles also point at 127.0.0.1 (the local MTProto/SOCKS5
+    // gateway, ports 1443/10818), so the loopback heuristic must never
+    // classify them as SNI-spoof: that routed home connect into
+    // toXrayConfigJson(), which rightly throws for Narcic TG.
+    val isSniSpoof: Boolean
+        get() = source is ProfileSource.SniSpoof || (isLoopbackOrRstaPort && !isNarcicTg)
 
     /** The SNI spoof that runs without root, on the SNI spoof engine; its address says nothing about the server, so it is pinged through the engine. */
     val isNoRootSniSpoof: Boolean
         get() = (source as? ProfileSource.SniSpoof)?.settings?.noRoot == true ||
-            (isLoopbackOrRstaPort && source !is ProfileSource.CrossChain && source !is ProfileSource.AutoSelect)
+            (isLoopbackOrRstaPort && !isNarcicTg &&
+                source !is ProfileSource.CrossChain && source !is ProfileSource.AutoSelect)
 
 
     val isOpenConnect: Boolean get() = source is ProfileSource.OpenConnect
@@ -262,6 +268,9 @@ data class VpnProfile(
     fun sshSettings(): SshProfile? = (source as? ProfileSource.Ssh)?.settings
 
     fun sniSpoofSettings(): SniSpoofProfile? {
+        // See isSniSpoof: a Narcic TG gateway profile is loopback by design
+        // and must reach its own proxy-only start, never the Xray builder.
+        if (isNarcicTg) return null
         if (source is ProfileSource.CrossChain || source is ProfileSource.AutoSelect) return null
         if (source is ProfileSource.SniSpoof) {
             val s = (source as ProfileSource.SniSpoof).settings

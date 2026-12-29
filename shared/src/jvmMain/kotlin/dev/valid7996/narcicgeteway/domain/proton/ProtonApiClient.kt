@@ -8,9 +8,10 @@ import dev.valid7996.narcicgeteway.domain.config.LocalPorts
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.platform.DohResolve
 import dev.valid7996.narcicgeteway.platform.HttpTextResponse
-import dev.valid7996.narcicgeteway.platform.httpJson
 import dev.valid7996.narcicgeteway.platform.rawHttpExchange
+import dev.valid7996.narcicgeteway.platform.rawHttpViaHttpConnect
 import dev.valid7996.narcicgeteway.platform.rawHttpViaSocks
+import dev.valid7996.narcicgeteway.platform.socks5PortAlive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -46,7 +47,7 @@ import kotlin.random.Random
  * - account: WebView session cookie (`AUTH-*`) against the web settings API;
  * - guest: credentialless session (official Android "Continue as guest" flow:
  *   `POST auth/v4/sessions` -> `POST auth/v4/credentialless` with the device
- *   challenge frame) against `api.proton.me`, Bearer-authenticated, Tier 0 only.
+ *   challenge frame) against `vpn-api.proton.me`, Bearer-authenticated, Tier 0 only.
  *   The official app restricts free-server choice client-side (fastest/random
  *   with a cooldown); here the synced Tier-0 servers are selectable in the
  *   normal server list, as the user explicitly requested. Paid tiers are
@@ -98,7 +99,7 @@ class JvmProtonActions(
     ) : ProtonAuth {
         override fun authHeaders(version: String): Map<String, String> = buildMap {
             put("x-pm-uid", uid)
-            put("x-pm-appversion", "android-vpn@5.15.95.5+play")
+            put("x-pm-appversion", "android-vpn@$version")
             put("x-pm-apiversion", "4")
             put("x-pm-locale", Locale.getDefault().toLanguageTag().replace('-', '_'))
             if (accessToken.isNotBlank()) put("Authorization", "Bearer $accessToken")
@@ -237,7 +238,7 @@ class JvmProtonActions(
         var bootstrap: ProtonRuntime.BootstrapHandle? = null
         try {
             // Cold start: nothing connected means direct routes to
-            // api.proton.me are filtered, so bootstrap a free engine
+            // vpn-api.proton.me are filtered, so bootstrap a free engine
             // (Lantern) just for this sync, then restore prior state.
             if (VpnManager.status.value.state != ConnectionState.Connected) {
                 bootstrap = runCatching { ProtonRuntime.bootstrapTunnelAction?.invoke() }
@@ -702,20 +703,35 @@ class JvmProtonActions(
     }
 
     /**
-     * Transport with route fallbacks, after the device log showed guest
-     * sync dying on `Unable to resolve host "api.proton.me"` and then
-     * `connection closed`: on Android, httpJson's SOCKS path goes through
-     * HttpURLConnection, which resolves the hostname locally first, so a
-     * blocked/poisoned local DNS kills the request even with a tunnel up.
-     * Routes, in order, each logged with its real failure cause:
-     *  1. raw SOCKS5 through the active tunnel, hostname sent to the proxy
-     *     (no local DNS at all);
-     *  2. direct to a DoH-resolved IP, hostname kept as TLS SNI with
-     *     hostname verification intact (cold start, no tunnel);
-     *  3. system-DNS httpJson as the last resort.
+     * Transport with route fallbacks. Device log 2026-12-29: guest sync
+     * died with SSLHandshakeException "connection closed" through a
+     * connected Lantern (10970) and through the routing front (10808),
+     * after probing 8 dead ports for ~1 min. Root causes, in order:
+     *  1. the guest host was `api.proton.me`, which is NXDOMAIN in public
+     *     DNS — every proxy closed the connection on its own DNS failure
+     *     before TLS started (now `vpn-api.proton.me`, see GUEST_API);
+     *  2. DoH fallback used a dns-json query shape Google/Quad9 reject
+     *     (HTTP 400/505) and its IPs were only ever dialled direct
+     *     (filtered), never through the tunnel;
+     *  3. every candidate port was probed with the real request at a 6 s
+     *     connect timeout even when the bootstrap/active port was known.
+     *
+     * Routes now, each logged with its real failure cause:
+     *  1. known tunnel port(s) only (bootstrap/active/engine): HTTP
+     *     CONNECT first on Lantern's mixed inbound, then raw SOCKS5,
+     *     hostname sent to the proxy (no local DNS at all);
+     *  2. DoH-resolved IPs dialled through the same tunnel port(s) as IP
+     *     literals (CONNECT/SOCKS ATYP 1), so proxy-side DNS is bypassed
+     *     entirely while TLS SNI + hostname verification keep the name;
+     *  3. only when no tunnel is known: candidate ports that answer a
+     *     450 ms SOCKS greeting probe (dead ports cost milliseconds,
+     *     never the real request), then routes 1-2 on the responders;
+     *  4. direct to a DoH-resolved IP, then direct with system DNS —
+     *     both strict-TLS raw exchanges (the old httpJson fallback used
+     *     a trust-all socket factory; tokens must never ride that).
      * Only transport failures fall through; an HTTP answer (even an error
      * code) is returned as-is so auth/verification handling never retries
-     * a request the server already saw.
+     * a request the server already saw. Headers/bodies are never logged.
      */
     private suspend fun protonHttp(
         method: String,
@@ -738,19 +754,32 @@ class JvmProtonActions(
                 LogBus.append("W/$tag $method $shownPath via $route failed: $cause")
                 null
             }
-        // Candidate tunnel SOCKS ports, probed with the real request.
-        // Device-proven: with Lantern up the provider handed us the
-        // routing-front port (10808) and Proton TLS closed through it,
-        // while Lantern's own SOCKS is 10970. Never assume one port:
-        // last known-good first, then engine core ports, then provider.
-        // ALWAYS probe: device log 2026-12-29 showed guest sync after
-        // Lantern disconnect trying only DoH/system-DNS (both filtered)
-        // because candidates were gated on a recorded active port. A
-        // still-listening engine SOCKS (Lantern 10970 first) must be
-        // tried even when nothing is recorded as connected; closed
-        // loopback ports refuse instantly and every probe is logged.
-        val candidates = run {
-            listOfNotNull(
+        val bodyBytes = body?.encodeToByteArray()
+        val host = runCatching { java.net.URI(url).host }.getOrNull()
+
+        // Known tunnel ports: a bootstrap session or a connected engine
+        // has already told us exactly where its inbound is. Probing the
+        // full candidate list anyway is what burned ~1 min on dead
+        // ports; when a port is known, nothing else is probed.
+        val connected = VpnManager.status.value.state == ConnectionState.Connected
+        val knownPorts = when {
+            connected -> listOfNotNull(
+                VpnManager.engineSocksPort,
+                socksPort,
+                VpnManager.activeSocksPort,
+            ).distinct()
+            socksPort == LocalPorts.LANTERN_SOCKS -> listOf(LocalPorts.LANTERN_SOCKS)
+            else -> emptyList()
+        }
+        val tunnelPorts = if (knownPorts.isNotEmpty()) {
+            LogBus.append("I/$tag $method $shownPath using known tunnel port(s) $knownPorts")
+            knownPorts
+        } else {
+            // Nothing recorded as connected: a still-listening engine
+            // SOCKS (e.g. Lantern after a disconnect race) must still be
+            // found, but only ports that answer a fast greeting probe
+            // ever see the real request.
+            val candidates = listOfNotNull(
                 lastGoodSocksPort,
                 LocalPorts.LANTERN_SOCKS,
                 socksPort,
@@ -766,33 +795,75 @@ class JvmProtonActions(
                 LocalPorts.AETHER_SOCKS,
                 LocalPorts.TOR_SOCKS,
             ).distinct()
+            val alive = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                candidates.filter { socks5PortAlive(it) }
+            }.take(3)
+            LogBus.append(
+                "I/$tag $method $shownPath no known tunnel; " +
+                    "greeting probe of $candidates -> alive $alive",
+            )
+            alive
         }
-        LogBus.append("I/$tag $method $shownPath probing tunnel SOCKS ports $candidates")
-        for (candidate in candidates) {
-            attempt("tunnel-socks:$candidate") {
+
+        suspend fun tunnelAttempt(port: Int, dialHost: String?): HttpTextResponse? {
+            // CONNECT first on Lantern's mixed SOCKS/HTTP inbound; the
+            // Xray routing front (10808) is SOCKS-only, so CONNECT is
+            // never attempted there.
+            if (port == LocalPorts.LANTERN_SOCKS) {
+                attempt("tunnel-connect:$port${dialHost?.let { "->$it" } ?: ""}") {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val r = rawHttpViaHttpConnect(
+                            method, url, headers, bodyBytes,
+                            port, 4_000, 30_000,
+                            dialHost = dialHost,
+                            strictTls = true,
+                            handshakeTimeoutMs = 8_000,
+                        )
+                        HttpTextResponse(r.code, r.body, r.headers)
+                    }
+                }?.let { return it }
+            }
+            return attempt("tunnel-socks:$port${dialHost?.let { "->$it" } ?: ""}") {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val r = rawHttpViaSocks(
-                        method, url, headers, body?.encodeToByteArray(),
-                        candidate, 6_000, 30_000,
+                        method, url, headers, bodyBytes,
+                        port, 4_000, 30_000,
+                        dialHost = dialHost,
+                        strictTls = true,
+                        handshakeTimeoutMs = 8_000,
                     )
                     HttpTextResponse(r.code, r.body, r.headers)
                 }
-            }?.let {
-                if (lastGoodSocksPort != candidate) {
-                    lastGoodSocksPort = candidate
-                    LogBus.append("I/$tag tunnel SOCKS port $candidate works; using it first")
+            }
+        }
+
+        for (port in tunnelPorts) {
+            tunnelAttempt(port, dialHost = null)?.let {
+                if (lastGoodSocksPort != port) {
+                    lastGoodSocksPort = port
+                    LogBus.append("I/$tag tunnel port $port works; using it first")
                 }
                 return it
             }
         }
-        val host = runCatching { java.net.URI(url).host }.getOrNull()
+
         if (!host.isNullOrBlank()) {
             val addrs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                DohResolve.resolve(host, socksPorts = candidates)
+                DohResolve.resolve(host, socksPorts = tunnelPorts)
             }
             if (addrs.isEmpty()) {
                 failures += "doh (no answer for $host)"
                 LogBus.append("W/$tag DoH resolution returned nothing for $host")
+            }
+            // Same IPs through the tunnel as IP literals: bypasses any
+            // proxy-side DNS failure while SNI/verification keep $host.
+            for (addr in addrs.take(2)) {
+                for (port in tunnelPorts) {
+                    tunnelAttempt(port, dialHost = addr.hostAddress)?.let {
+                        if (lastGoodSocksPort != port) lastGoodSocksPort = port
+                        return it
+                    }
+                }
             }
             for (addr in addrs.take(3)) {
                 attempt("doh-direct:${addr.hostAddress}") {
@@ -801,26 +872,32 @@ class JvmProtonActions(
                             method = method,
                             url = url,
                             headers = headers,
-                            body = body?.encodeToByteArray(),
-                            connectTimeoutMs = 15_000,
+                            body = bodyBytes,
+                            connectTimeoutMs = 10_000,
                             readTimeoutMs = 30_000,
                             hostResolver = { arrayOf(addr) },
+                            strictTls = true,
+                            handshakeTimeoutMs = 10_000,
                         )
                         HttpTextResponse(r.code, r.body, r.headers)
                     }
                 }?.let { return it }
             }
         }
-        attempt("system-dns") {
-            httpJson(
-                method = method,
-                url = url,
-                headers = headers,
-                body = body,
-                connectTimeoutMs = 20_000,
-                readTimeoutMs = 30_000,
-                socksPort = null,
-            )
+        attempt("direct-system-dns") {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val r = rawHttpExchange(
+                    method = method,
+                    url = url,
+                    headers = headers,
+                    body = bodyBytes,
+                    connectTimeoutMs = 10_000,
+                    readTimeoutMs = 30_000,
+                    strictTls = true,
+                    handshakeTimeoutMs = 10_000,
+                )
+                HttpTextResponse(r.code, r.body, r.headers)
+            }
         }?.let { return it }
         throw IllegalStateException(
             "Proton API unreachable ($method $shownPath); routes tried: " +
@@ -1018,12 +1095,21 @@ class JvmProtonActions(
             "https://account.protonvpn.com/api",
             "https://account.proton.me/api",
         )
-        private const val GUEST_API = "https://api.proton.me"
+        // NOT api.proton.me: that name is NXDOMAIN in public DNS (verified
+        // 2026-12-29 via Google/Cloudflare DoH, Status 3), which is why
+        // every tunnel route died in the TLS handshake with the proxy
+        // closing on its own DNS failure. The official Android app's
+        // production API host is vpn-api.proton.me.
+        private const val GUEST_API = "https://vpn-api.proton.me"
         private const val CLIENT_ID = "web-vpn-settings"
         const val FALLBACK_VERSION = "5.0.421.0"
-        private const val GUEST_APP_VERSION = "5.15.95.5+play"
+        // Must track a currently supported official release: the API
+        // rejects old app versions with HTTP 422 Code 5003 ("This
+        // version of the app is no longer supported"; 5.15.95.5 verified
+        // rejected 2026-12-29, 5.22.38.0 = latest stable that day).
+        private const val GUEST_APP_VERSION = "5.22.38.0+play"
         private const val DEFAULT_UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/128.0 Mobile Safari/537.36"
-        private const val GUEST_UA = "ProtonVPN/5.15.95.5 (Android 14)"
+        private const val GUEST_UA = "ProtonVPN/5.22.38.0 (Android 14)"
         private const val CHALLENGE_VERSION = "2.0.7"
         private const val CHALLENGE_FRAME_KEY = "vpn-android-v4-challenge-0"
         private const val MAX_SERVERS = 150

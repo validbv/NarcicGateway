@@ -17,6 +17,7 @@ import dev.valid7996.narcicgeteway.domain.model.RoutingMode
 import dev.valid7996.narcicgeteway.domain.model.RulesetItem
 import dev.valid7996.narcicgeteway.domain.model.RunMode
 import dev.valid7996.narcicgeteway.domain.model.ThemeMode
+import dev.valid7996.narcicgeteway.domain.model.UiScale
 import dev.valid7996.narcicgeteway.domain.model.VpnBypassLan
 import dev.valid7996.narcicgeteway.domain.model.VpnInterfaceAddress
 import dev.valid7996.narcicgeteway.domain.model.XudpQuic
@@ -71,8 +72,23 @@ class SettingsRepository(context: Context) {
             customServerActiveColor = prefs.argb("custom_color_server_active"),
             customConfigCardColor = prefs.argb("custom_color_config_card"),
             customConfigCardTextColor = prefs.argb("custom_color_config_card_text"),
+            customTextColor = prefs.argb("custom_color_text"),
+            customServerBorderColor = prefs.argb("custom_color_server_border"),
+            customCardWaterColor = prefs.argb("custom_color_card_water"),
+            customCardBgColor = prefs.argb("custom_color_card_bg"),
+            customDashboardBorderColor = prefs.argb("custom_color_dashboard_border"),
+            customDashboardBgColor = prefs.argb("custom_color_dashboard_bg"),
+            customDashboardTextColor = prefs.argb("custom_color_dashboard_text"),
+            customNavActiveColor = prefs.argb("custom_color_nav_active"),
+            customNavBgColor = prefs.argb("custom_color_nav_bg"),
+            customNavBorderColor = prefs.argb("custom_color_nav_border"),
+            customAmbientGlowColor = prefs.argb("custom_color_ambient_glow"),
+            customBgGradientTop = prefs.argb("custom_color_bg_gradient_top"),
+            customBgGradientBottom = prefs.argb("custom_color_bg_gradient_bottom"),
             connectButtonStyle = prefs.enum("connect_button_style", d.connectButtonStyle),
             navBarStyle = prefs.enum("nav_bar_style", d.navBarStyle),
+            settingsTileLayout = prefs.enum("settings_tile_layout", d.settingsTileLayout),
+            alwaysShowDashboard = prefs.getBoolean("always_show_dashboard", d.alwaysShowDashboard),
             themeProfileId = prefs.getString("theme_profile_id", null) ?: "noir",
             cardCornerStyle = prefs.enum("card_corner_style", d.cardCornerStyle),
             listDensity = prefs.enum("list_density", d.listDensity),
@@ -106,6 +122,7 @@ class SettingsRepository(context: Context) {
             importTargetMode = prefs.enum("import_target_mode", d.importTargetMode),
             groupAllDisplay = prefs.getBoolean("group_all", d.groupAllDisplay),
             reduceMotion = resolvedAnimMode == AnimationMode.Off || prefs.getBoolean("reduce_motion", d.reduceMotion),
+            renderingMode = prefs.enum("rendering_mode", d.renderingMode),
             runMode = prefs.enum("run_mode", d.runMode),
 
             enableIpv6 = prefs.getBoolean("ipv6", d.enableIpv6),
@@ -251,6 +268,21 @@ class SettingsRepository(context: Context) {
                     }.getOrNull()
                 }
                 ?: d.whiteDns,
+
+            autoSelectExcludedCountries = prefs.getStringSet("auto_excluded_countries", null)?.toList()
+                ?: d.autoSelectExcludedCountries,
+            localProxyAuth = prefs.getBoolean("local_proxy_auth", d.localProxyAuth),
+            reconnectOnNetworkChange = prefs.getBoolean("reconnect_network_change", d.reconnectOnNetworkChange),
+            useSystemCa = prefs.getBoolean("use_system_ca", d.useSystemCa),
+            useHevOnMac = prefs.getBoolean("use_hev_on_mac", d.useHevOnMac),
+            localProxyPort = prefs.getInt("local_proxy_port", d.localProxyPort),
+            lanShareAuth = prefs.getBoolean("lan_share_auth", d.lanShareAuth),
+            detectServerLocation = prefs.getBoolean("detect_server_location", d.detectServerLocation),
+            regionCode = prefs.str("region_code", d.regionCode),
+            notifStyle = prefs.enum("notif_style", d.notifStyle),
+            uiFont = prefs.enum("ui_font", d.uiFont),
+            uiScale = UiScale.clamp(prefs.getFloat("ui_scale", d.uiScale)),
+            homeTheme = prefs.enum("home_theme", d.homeTheme),
         ).also { s ->
             dev.valid7996.narcicgeteway.domain.config.SniSpoofConfig.defaultConnectIp = s.rstaSpoofConnectIp.trim().ifEmpty { dev.valid7996.narcicgeteway.domain.config.SniSpoofConfig.DEFAULT_CONNECT_IP }
             dev.valid7996.narcicgeteway.domain.config.SniSpoofConfig.defaultConnectPort = s.rstaSpoofConnectPort.takeIf { it in 1..65535 } ?: dev.valid7996.narcicgeteway.domain.config.SniSpoofConfig.DEFAULT_CONNECT_PORT
@@ -284,8 +316,23 @@ class SettingsRepository(context: Context) {
             putArgb("custom_color_server_active", s.customServerActiveColor)
             putArgb("custom_color_config_card", s.customConfigCardColor)
             putArgb("custom_color_config_card_text", s.customConfigCardTextColor)
+            putArgb("custom_color_text", s.customTextColor)
+            putArgb("custom_color_server_border", s.customServerBorderColor)
+            putArgb("custom_color_card_water", s.customCardWaterColor)
+            putArgb("custom_color_card_bg", s.customCardBgColor)
+            putArgb("custom_color_dashboard_border", s.customDashboardBorderColor)
+            putArgb("custom_color_dashboard_bg", s.customDashboardBgColor)
+            putArgb("custom_color_dashboard_text", s.customDashboardTextColor)
+            putArgb("custom_color_nav_active", s.customNavActiveColor)
+            putArgb("custom_color_nav_bg", s.customNavBgColor)
+            putArgb("custom_color_nav_border", s.customNavBorderColor)
+            putArgb("custom_color_ambient_glow", s.customAmbientGlowColor)
+            putArgb("custom_color_bg_gradient_top", s.customBgGradientTop)
+            putArgb("custom_color_bg_gradient_bottom", s.customBgGradientBottom)
             putString("connect_button_style", s.connectButtonStyle.name)
             putString("nav_bar_style", s.navBarStyle.name)
+            putString("settings_tile_layout", s.settingsTileLayout.name)
+            putBoolean("always_show_dashboard", s.alwaysShowDashboard)
             putString("theme_profile_id", s.themeProfileId)
             putString("card_corner_style", s.cardCornerStyle.name)
             putString("list_density", s.listDensity.name)
@@ -313,6 +360,7 @@ class SettingsRepository(context: Context) {
             putString("import_target_mode", s.importTargetMode.name)
             putBoolean("group_all", s.groupAllDisplay)
             putBoolean("reduce_motion", s.reduceMotion)
+            putString("rendering_mode", s.renderingMode.name)
             remove("real_origin_code")
             remove("real_origin_label")
 
@@ -450,6 +498,20 @@ class SettingsRepository(context: Context) {
                 "whitedns_settings",
                 aiJson.encodeToString(dev.valid7996.narcicgeteway.domain.config.WhiteDnsSettings.serializer(), s.whiteDns),
             )
+
+            putStringSet("auto_excluded_countries", s.autoSelectExcludedCountries.toSet())
+            putBoolean("local_proxy_auth", s.localProxyAuth)
+            putBoolean("reconnect_network_change", s.reconnectOnNetworkChange)
+            putBoolean("use_system_ca", s.useSystemCa)
+            putBoolean("use_hev_on_mac", s.useHevOnMac)
+            putInt("local_proxy_port", s.localProxyPort)
+            putBoolean("lan_share_auth", s.lanShareAuth)
+            putBoolean("detect_server_location", s.detectServerLocation)
+            putString("region_code", s.regionCode)
+            putString("notif_style", s.notifStyle.name)
+            putString("ui_font", s.uiFont.name)
+            putFloat("ui_scale", UiScale.clamp(s.uiScale))
+            putString("home_theme", s.homeTheme.name)
         }.commit()
         dev.valid7996.narcicgeteway.domain.config.SniSpoofConfig.defaultConnectIp = s.rstaSpoofConnectIp.trim().ifEmpty { dev.valid7996.narcicgeteway.domain.config.SniSpoofConfig.DEFAULT_CONNECT_IP }
         dev.valid7996.narcicgeteway.domain.config.SniSpoofConfig.defaultConnectPort = s.rstaSpoofConnectPort.takeIf { it in 1..65535 } ?: dev.valid7996.narcicgeteway.domain.config.SniSpoofConfig.DEFAULT_CONNECT_PORT
