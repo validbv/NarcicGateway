@@ -93,6 +93,9 @@ class GoleNargesController(
                 ),
             )
 
+            if (VpnManager.status.value.engineKind == VpnManager.KIND_GOLE_NARGES) {
+                VpnManager.onStage(ConnectStage.CoreStart)
+            }
             proc = GoleNargesSupport.startProcess(
                 context = context,
                 profile = profile,
@@ -109,6 +112,9 @@ class GoleNargesController(
             }
             reader = logThread
 
+            if (VpnManager.status.value.engineKind == VpnManager.KIND_GOLE_NARGES) {
+                VpnManager.onStage(ConnectStage.Listener)
+            }
             val deadline = SystemClock.elapsedRealtime() + CONNECT_BUDGET_MS
             var connected = false
             while (!stopped.get() && SystemClock.elapsedRealtime() < deadline) {

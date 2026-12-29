@@ -79,6 +79,9 @@ class GephController(
     private fun runSession(profile: GephProfile) {
         try {
             val cred = GephEngineHost.credential() ?: run {
+                if (VpnManager.status.value.engineKind == VpnManager.KIND_GEPH) {
+                    VpnManager.onStage(ConnectStage.Account)
+                }
                 GephRuntime.setStatusDetail(
                     trRuntime(
                         "Creating free Geph account (first time only)...",
@@ -91,6 +94,9 @@ class GephController(
                 )
                 GephEngineHost.registerFree(
                     onProgress = { pct ->
+                        if (VpnManager.status.value.engineKind == VpnManager.KIND_GEPH) {
+                            VpnManager.onStageDetail(subPercent = pct)
+                        }
                         GephRuntime.setStatusDetail(
                             trRuntime(
                                 "Creating free Geph account... $pct%",
@@ -126,6 +132,19 @@ class GephController(
             for (exit in attempts) {
                 if (stopped.get()) return
                 val label = exit.country ?: trRuntime("Auto", "خودکار", "تلقائي", "Auto", "Авто", "自动")
+                if (VpnManager.status.value.engineKind == VpnManager.KIND_GEPH) {
+                    VpnManager.onStage(
+                        ConnectStage.Dial,
+                        label = trRuntime(
+                            "Connecting to Geph exit · $label…",
+                            "اتصال Geph به خروجی · $label…",
+                            "جارٍ الاتصال بمخرج Geph · $label…",
+                            "Conectando a la salida Geph · $label…",
+                            "Подключение к выходу Geph · $label…",
+                            "正在连接 Geph 出口 · $label…",
+                        ),
+                    )
+                }
                 GephRuntime.setStatusDetail(
                     trRuntime(
                         "Connecting to Geph · $label",
@@ -171,6 +190,9 @@ class GephController(
                 control = ctrl
 
                 val info = awaitSession(proc, ctrl, CONNECT_BUDGET_MS)
+                if (info != null && VpnManager.status.value.engineKind == VpnManager.KIND_GEPH) {
+                    VpnManager.onStage(ConnectStage.PingVerify)
+                }
                 val latency = if (info != null && !stopped.get()) {
                     WindscribeLatencyProbe.livePingMeasure("127.0.0.1", socksPort, PROBE_TIMEOUT_MS)
                         ?: WindscribeLatencyProbe.livePingMeasure("127.0.0.1", socksPort, PROBE_TIMEOUT_MS)

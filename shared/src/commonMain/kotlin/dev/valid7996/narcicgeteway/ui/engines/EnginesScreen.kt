@@ -24,11 +24,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,6 +68,8 @@ import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
 import dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime
 import dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime
+import dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg
+import dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgUplink
 import dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime
 import dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime
 import dev.valid7996.narcicgeteway.domain.warp.LocalWarpActions
@@ -113,6 +117,8 @@ private val GOLE_NARGES_ACCENT = Color(0xFFE4573D)
 
 private val LANTERN_ACCENT = Color(0xFFF59E0B)
 
+private val NARCIC_TG_ACCENT = Color(0xFF2AABEE)
+
 enum class BuiltInEngineKind(
     val title: String,
     val subtitle: String,
@@ -129,6 +135,7 @@ enum class BuiltInEngineKind(
     Proton("Proton VPN", "Stealth TLS 443 · WireGuard", PROTON_ACCENT),
     Argo("Argo VPN", "Bridges · Falcons · Clean IP", dev.valid7996.narcicgeteway.ui.argo.ARGO_ACCENT),
     SoftEther("SoftEther VPN Gate", "SSL-VPN · 4-Step Tester · Archive", SOFTETHER_ACCENT),
+    NarcicTg("Narcic TG", "Telegram · FakeTLS ee/dd · SOCKS5", NARCIC_TG_ACCENT),
 }
 
 fun engineKindForProfile(profile: VpnProfile?): BuiltInEngineKind? = when {
@@ -144,6 +151,7 @@ fun engineKindForProfile(profile: VpnProfile?): BuiltInEngineKind? = when {
     profile.isProton || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_PROTON -> BuiltInEngineKind.Proton
     profile.isArgo || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_ARGO -> BuiltInEngineKind.Argo
     profile.isSoftEther || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_SOFTETHER -> BuiltInEngineKind.SoftEther
+    profile.isNarcicTg || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_NARCIC_TG -> BuiltInEngineKind.NarcicTg
     else -> null
 }
 
@@ -163,6 +171,7 @@ private fun EngineChoiceKind.icon(): ImageVector = when (this) {
     EngineChoiceKind.Argo -> EngineIcons.Shield
     EngineChoiceKind.GoleNarges -> EngineIcons.PublicGlobe
     EngineChoiceKind.SoftEther -> EngineIcons.VpnKey
+    EngineChoiceKind.NarcicTg -> EngineIcons.Hub
 }
 
 private fun EngineChoiceKind.accentFor(palette: NaturalPalette): Color = when (this) {
@@ -178,6 +187,7 @@ private fun EngineChoiceKind.accentFor(palette: NaturalPalette): Color = when (t
     EngineChoiceKind.Argo -> dev.valid7996.narcicgeteway.ui.argo.ARGO_ACCENT
     EngineChoiceKind.GoleNarges -> GOLE_NARGES_ACCENT
     EngineChoiceKind.SoftEther -> SOFTETHER_ACCENT
+    EngineChoiceKind.NarcicTg -> NARCIC_TG_ACCENT
     else -> palette.accent
 }
 
@@ -336,6 +346,50 @@ fun EnginesScreen(
         EngineAutoStore.save(repository, nextState)
 
         val chosen = activateChoiceProfile(choice, repository, createOnDemand = true)
+        if (chosen == null && choice == EngineChoiceKind.Proton) {
+            // Lazy guest sync: Proton with no servers yet loads its free
+            // Tier-0 servers credentiallessly, like other engines that
+            // create their profile on demand, then activates the best one.
+            if (ProtonRuntime.takeAsGuestAction == null) {
+                toastMessage = trRuntime(
+                    "Proton sync module not ready",
+                    "ماژول همگام‌سازی Proton آماده نیست",
+                    "وحدة مزامنة Proton غير جاهزة",
+                    "El módulo de Proton no está listo",
+                    "Модуль Proton не готов",
+                    "Proton 同步模块未就绪",
+                )
+                return
+            }
+            toastMessage = trRuntime(
+                "Loading free Proton guest servers…",
+                "در حال دریافت سرورهای رایگان مهمان Proton…",
+                "جارٍ جلب خوادم ضيف Proton المجانية…",
+                "Cargando servidores gratuitos de invitado Proton…",
+                "Загрузка бесплатных гостевых серверов Proton…",
+                "正在加载 Proton 免费访客服务器…",
+            )
+            // Durable scope: leaving Engines must not kill guest sync.
+            ProtonRuntime.launchGuestSync { result ->
+                result.onSuccess {
+                    activateChoiceProfile(EngineChoiceKind.Proton, repository, createOnDemand = true)
+                }
+                toastMessage = result.fold(
+                    onSuccess = { it.messageFa },
+                    onFailure = { err ->
+                        err.message ?: trRuntime(
+                            "Failed to load Proton guest servers",
+                            "خطا در دریافت سرورهای مهمان Proton",
+                            "فشل جلب خوادم ضيف Proton",
+                            "Error al cargar servidores de invitado Proton",
+                            "Ошибка загрузки гостевых серверов Proton",
+                            "加载 Proton 访客服务器失败",
+                        )
+                    },
+                )
+            }
+            return
+        }
         if (chosen == null && choice == EngineChoiceKind.Xray) {
             toastMessage = trRuntime(
                 "Add an Xray config or subscription in Servers first",
@@ -553,10 +607,19 @@ fun EnginesScreen(
                                         rtl = rtl,
                                         onSettings = { openSubPage("detail:${choice.id}") },
                                         onClick = { onPickManual(choice) },
+                                        needsSetup = choice in setOf(
+                                            EngineChoiceKind.Windscribe,
+                                            EngineChoiceKind.Firefox,
+                                            EngineChoiceKind.Geph,
+                                            EngineChoiceKind.Urnetwork,
+                                            EngineChoiceKind.TunnelBear,
+                                            EngineChoiceKind.Proton,
+                                        ) && !readiness.isReady(choice, profiles),
                                     )
                                 }
                             }
                         }
+
 
                         item(key = "tools-h", contentType = "header") {
                             EngineSectionTitle(
@@ -1816,6 +1879,11 @@ private fun EngineDetailSubPage(
                                 }
                             }
                         }
+                        EngineChoiceKind.NarcicTg -> NarcicTgManagementPanel(
+                            repository = repository,
+                            palette = palette,
+                            cardColor = cardColor,
+                        )
                         EngineChoiceKind.Tor -> {
                             val torSettings by dev.valid7996.narcicgeteway.domain.tor.TorRuntime.settings
                                 .collectAsStateWithLifecycle()
@@ -2024,6 +2092,168 @@ private fun EngineDetailSubPage(
                 },
             )
             }
+        }
+    }
+}
+
+
+/**
+ * Narcic TG detail panel: Start/Stop (same toggle path as the Home
+ * connect button), uplink choice, Worker host, live gateway state and
+ * the tg:// links for Telegram (actual bound port + persistent secret).
+ */
+@androidx.compose.runtime.Composable
+private fun NarcicTgManagementPanel(
+    repository: ConfigRepository,
+    palette: NaturalPalette,
+    cardColor: Color,
+) {
+    val platform = LocalPlatform.current
+    var tgState by androidx.compose.runtime.remember {
+        dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.configure(repository.keyValueStore)
+        androidx.compose.runtime.mutableStateOf(dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.state())
+    }
+    var workerText by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(tgState.workerHost) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(2000)
+            tgState = dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.state()
+        }
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().blackdeyCard(palette).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = tr(
+                "Telegram gateway: press Start here (or connect from Home), then open its link in Telegram. Telegram only, no account.",
+                "دروازه تلگرام: همین‌جا «شروع» را بزن (یا از صفحه اصلی وصل شو)، بعد لینکش رو در تلگرام باز کن. فقط تلگرام، بدون حساب.",
+                "بوابة تيليجرام: اضغط «ابدأ» هنا (أو اتصل من الرئيسية)، ثم افتح رابطه في تيليجرام.",
+                "Puerta de Telegram: pulsa Iniciar aquí (o conecta desde Inicio) y abre su enlace en Telegram.",
+                "Шлюз Telegram: нажмите «Старт» здесь (или подключитесь с главного экрана) и откройте ссылку в Telegram.",
+                "Telegram 网关：在此点击“启动”（或从主页连接），然后在 Telegram 中打开链接。",
+            ),
+            fontSize = 13.sp, color = palette.textSecondary,
+        )
+        // Explicit Start/Stop in the panel, same start path as Home:
+        // activate a Narcic TG server entry, then run the Home toggle.
+        val vpnStatus by VpnManager.status.collectAsStateWithLifecycle()
+        val otherActive = (vpnStatus.state.isActive || vpnStatus.state.isTransitioning) &&
+            vpnStatus.engineKind != VpnManager.KIND_NARCIC_TG && !tgState.running
+        val tgActive = !otherActive &&
+            (vpnStatus.state.isActive || vpnStatus.state.isTransitioning)
+        // tr() is @Composable: resolve toast strings here, not in onClick.
+        val disconnectFirstText = tr(
+            "Disconnect the current engine first",
+            "اول موتور فعلی را قطع کن",
+            "افصل المحرك الحالي أولاً",
+            "Desconecta primero el motor actual",
+            "Сначала отключите текущий движок",
+            "请先断开当前引擎",
+        )
+        val connectFromHomeText = tr(
+            "Connect from Home",
+            "از صفحه اصلی وصل شو",
+            "اتصل من الرئيسية",
+            "Conecta desde Inicio",
+            "Подключитесь с главного экрана",
+            "从主页连接",
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = {
+                if (otherActive) {
+                    platform.toast(disconnectFirstText)
+                    return@Button
+                }
+                if (!tgActive) {
+                    val tgProfiles = profilesForChoice(EngineChoiceKind.NarcicTg, repository.profiles.value)
+                    val target = tgProfiles.firstOrNull { it.id == repository.activeId.value }
+                        ?: tgProfiles.firstOrNull()
+                    if (target != null) repository.setActive(target.id)
+                }
+                dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgRuntime.toggleAction?.invoke()
+                    ?: platform.toast(connectFromHomeText)
+            }) {
+                Text(
+                    if (tgActive || tgState.running)
+                        tr("Stop Narcic TG", "توقف Narcic TG", "إيقاف Narcic TG", "Detener Narcic TG", "Остановить Narcic TG", "停止 Narcic TG")
+                    else
+                        tr("Start Narcic TG", "شروع Narcic TG", "بدء Narcic TG", "Iniciar Narcic TG", "Запустить Narcic TG", "启动 Narcic TG"),
+                )
+            }
+            Text(
+                text = when {
+                    tgState.running -> tr("Running", "در حال اجرا", "يعمل", "En ejecución", "Работает", "运行中")
+                    tgActive -> tr("Starting…", "در حال شروع…", "جارٍ البدء…", "Iniciando…", "Запуск…", "启动中…")
+                    else -> tr("Stopped", "خاموش", "متوقف", "Detenido", "Остановлен", "已停止")
+                },
+                fontSize = 13.sp,
+                color = if (tgState.running) palette.accent else palette.textTertiary,
+            )
+        }
+        Text(
+            text = if (tgState.running)
+                "MTProto 127.0.0.1:${tgState.mtprotoPort} · SOCKS5 127.0.0.1:${tgState.socksPort}" +
+                    " · DC${tgState.lastDc ?: "-"} · ${tgState.lastRoute}" +
+                    " · pool ${tgState.poolWarm}" +
+                    (tgState.pingMs?.let { " · $it ms" } ?: "")
+            else tr("Stopped — press Start above", "خاموش — «شروع» بالا را بزن", "متوقف — اضغط «ابدأ» بالأعلى", "Detenido — pulsa Iniciar arriba", "Остановлен — нажмите «Старт» выше", "已停止 — 点击上方“启动”"),
+            fontSize = 13.sp, color = if (tgState.running) palette.accent else palette.textTertiary,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgUplink.entries.forEach { mode ->
+                OutlinedButton(onClick = {
+                    tgState = dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.setUplink(mode)
+                    // Persist the choice on the seeded server entries.
+                    profilesForChoice(EngineChoiceKind.NarcicTg, repository.profiles.value).forEach { vp ->
+                        vp.narcicTgSettings()?.let { st ->
+                            repository.update(
+                                vp.copy(
+                                    source = dev.valid7996.narcicgeteway.domain.config.ProfileSource.NarcicTg(
+                                        st.copy(uplink = mode.name, workerHost = workerText.trim()),
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                }) {
+                    Text(text = (if (tgState.uplink == mode) "● " else "") + mode.name, fontSize = 12.sp)
+                }
+            }
+        }
+        OutlinedTextField(
+            value = workerText,
+            onValueChange = { workerText = it },
+            label = { Text("Cloudflare Worker host") },
+            placeholder = { Text("my-proxy.workers.dev") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                tgState = dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.setWorkerHost(workerText)
+                profilesForChoice(EngineChoiceKind.NarcicTg, repository.profiles.value).forEach { vp ->
+                    vp.narcicTgSettings()?.let { st ->
+                        repository.update(
+                            vp.copy(
+                                source = dev.valid7996.narcicgeteway.domain.config.ProfileSource.NarcicTg(
+                                    st.copy(workerHost = workerText.trim()),
+                                ),
+                            ),
+                        )
+                    }
+                }
+            }) { Text(tr("Save", "ذخیره", "حفظ", "Guardar", "Сохранить", "保存")) }
+            OutlinedButton(onClick = { platform.openUri(tgState.fakeTlsLink) }) { Text("FakeTLS ee") }
+            OutlinedButton(onClick = {
+                platform.copyToClipboard(tgState.link); platform.toast("tg://proxy dd")
+            }) { Text("dd") }
+            OutlinedButton(onClick = {
+                platform.copyToClipboard(tgState.socksLink); platform.toast("tg://socks")
+            }) { Text("SOCKS5") }
+        }
+        tgState.log.takeLast(5).forEach { line ->
+            Text(text = line, fontSize = 11.sp, color = palette.textTertiary)
         }
     }
 }

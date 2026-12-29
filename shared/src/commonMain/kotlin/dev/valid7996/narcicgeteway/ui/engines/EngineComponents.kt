@@ -496,6 +496,7 @@ internal fun BlackdeyChoiceRow(
     rtl: Boolean,
     onSettings: () -> Unit,
     onClick: () -> Unit,
+    needsSetup: Boolean = false,
 ) {
     val rowBg by animateColorAsState(
         targetValue = if (selected) lerp(palette.cardSurface, palette.accent, 0.06f) else Color.Transparent,
@@ -537,6 +538,20 @@ internal fun BlackdeyChoiceRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (needsSetup && !running) {
+                    Spacer(Modifier.width(8.dp))
+                    EngineTag(
+                        text = dev.valid7996.narcicgeteway.domain.i18n.tr(
+                            en = "Setup needed",
+                            fa = "نیاز به راه‌اندازی",
+                            ar = "يلزم الإعداد",
+                            es = "Requiere configuración",
+                            ru = "Нужна настройка",
+                            zh = "需要设置",
+                        ),
+                        color = palette.warning,
+                    )
+                }
                 if (running) {
                     Spacer(Modifier.width(8.dp))
                     EngineTag(

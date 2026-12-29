@@ -47,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -64,17 +65,21 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -85,12 +90,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.valid7996.narcicgeteway.data.net.NetworkInfo
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
+import dev.valid7996.narcicgeteway.domain.model.HomeTheme
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.action_copy
 import dev.valid7996.narcicgeteway.shared.resources.anime_window_day
 import dev.valid7996.narcicgeteway.shared.resources.anime_window_night
 import dev.valid7996.narcicgeteway.shared.resources.app_name
 import dev.valid7996.narcicgeteway.shared.resources.home_change_server
+import dev.valid7996.narcicgeteway.shared.resources.home_connect_elapsed
+import dev.valid7996.narcicgeteway.shared.resources.home_connect_failed_stage
 import dev.valid7996.narcicgeteway.shared.resources.home_download_label
 import dev.valid7996.narcicgeteway.shared.resources.home_exit_ip_label
 import dev.valid7996.narcicgeteway.shared.resources.home_ip_copied
@@ -117,6 +125,7 @@ import dev.valid7996.narcicgeteway.ui.format.formatBytes
 import dev.valid7996.narcicgeteway.ui.format.formatRate
 import dev.valid7996.narcicgeteway.ui.format.formatSessionHms
 import dev.valid7996.narcicgeteway.ui.format.ltrIsolate
+import dev.valid7996.narcicgeteway.platform.currentTimeMillis
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
 import dev.valid7996.narcicgeteway.ui.platform.decodeImageBitmap
 import dev.valid7996.narcicgeteway.ui.servers.cleanProfileName
@@ -126,6 +135,7 @@ import dev.valid7996.narcicgeteway.ui.theme.MotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.NaturalPalette
 import dev.valid7996.narcicgeteway.ui.theme.pingTint
 import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
@@ -198,6 +208,103 @@ fun HomeScreen(
     val hasCustomBackground = !settings.heroCustomBackgroundPath.isNullOrBlank()
     val displayPingMs = netInfo.pingMs?.takeIf { it > 0 } ?: activePingMs?.takeIf { it > 0 }
 
+    // Real connection progress: percent comes from completed engine stages
+    // (VpnManager), elapsed is only a clock label, never the percent source.
+    val connecting = ui.state == ConnectionState.Connecting || ui.state == ConnectionState.Reconnecting
+    var connectElapsedSeconds by remember(ui.sessionId) { mutableStateOf(0) }
+    LaunchedEffect(connecting, ui.sessionId, ui.connectingSinceMillis) {
+        if (connecting && ui.connectingSinceMillis > 0L) {
+            while (true) {
+                connectElapsedSeconds =
+                    ((currentTimeMillis() - ui.connectingSinceMillis) / 1000L).toInt().coerceAtLeast(0)
+                delay(500L)
+            }
+        }
+    }
+    var showConnectedPercent by remember { mutableStateOf(false) }
+    var previousState by remember { mutableStateOf(ui.state) }
+    LaunchedEffect(ui.state, ui.sessionId) {
+        val prev = previousState
+        previousState = ui.state
+        if (ui.state == ConnectionState.Connected &&
+            (prev == ConnectionState.Connecting || prev == ConnectionState.Reconnecting)
+        ) {
+            showConnectedPercent = true
+            delay(2_500L)
+            showConnectedPercent = false
+        } else if (ui.state != ConnectionState.Connected) {
+            showConnectedPercent = false
+        }
+    }
+    val displayPercent: Int? = when {
+        connecting -> ui.connectPercent
+        ui.state == ConnectionState.Connected && showConnectedPercent -> 100
+        ui.state == ConnectionState.Error -> ui.connectPercent
+        else -> null
+    }
+
+    if (settings.homeTheme == HomeTheme.Shell) {
+        ShellHome(
+            ui = ui,
+            percent = displayPercent,
+            connectElapsedSeconds = connectElapsedSeconds,
+            netInfo = netInfo,
+            pingMs = displayPingMs,
+            pingLoading = netInfo.loading || pingTesting,
+            configName = activeConfigName,
+            countryCode = activeCountryCode,
+            motion = motion,
+            contentPadding = contentPadding,
+            onToggleConnection = onToggleConnection,
+            onBrowseConfigs = onBrowseConfigs,
+            onOpenLogs = { showLogs = true },
+            onRefreshPing = {
+                if (ui.state == ConnectionState.Connected) homeVm.refreshPingOnly()
+                else onTestServerPing?.invoke() ?: homeVm.refreshPingOnly()
+            },
+            onCopyIp = { ipText ->
+                platform.copyToClipboard(ipText)
+                scope.launch { platform.toast(getString(Res.string.home_ip_copied, ipText)) }
+            },
+            onRefreshIp = {
+                if (ui.state == ConnectionState.Connected && showConnectionInfo) homeVm.refresh(0L)
+            },
+        )
+        if (showLogs) LogSheet(onDismiss = { showLogs = false })
+        return
+    }
+
+    if (settings.homeTheme == HomeTheme.Lotus) {
+        LotusHome(
+            ui = ui,
+            percent = displayPercent,
+            connectElapsedSeconds = connectElapsedSeconds,
+            netInfo = netInfo,
+            pingMs = displayPingMs,
+            pingLoading = netInfo.loading || pingTesting,
+            configName = activeConfigName,
+            countryCode = activeCountryCode,
+            motion = motion,
+            contentPadding = contentPadding,
+            onToggleConnection = onToggleConnection,
+            onBrowseConfigs = onBrowseConfigs,
+            onOpenLogs = { showLogs = true },
+            onRefreshPing = {
+                if (ui.state == ConnectionState.Connected) homeVm.refreshPingOnly()
+                else onTestServerPing?.invoke() ?: homeVm.refreshPingOnly()
+            },
+            onCopyIp = { ipText ->
+                platform.copyToClipboard(ipText)
+                scope.launch { platform.toast(getString(Res.string.home_ip_copied, ipText)) }
+            },
+            onRefreshIp = {
+                if (ui.state == ConnectionState.Connected && showConnectionInfo) homeVm.refresh(0L)
+            },
+        )
+        if (showLogs) LogSheet(onDismiss = { showLogs = false })
+        return
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -268,6 +375,7 @@ fun HomeScreen(
                         hasCustomBackground = hasCustomBackground,
                         customBitmap = customHeroBitmap,
                         showLines = settings.showConnectionLines,
+                        percent = displayPercent,
                         heroArtHeight = heroArtHeight,
                         orbOuterSize = orbOuterSize,
                         orbInnerSize = orbInnerSize,
@@ -278,6 +386,8 @@ fun HomeScreen(
 
                     ConnectionStatusBanner(
                         ui = ui,
+                        percent = displayPercent,
+                        connectElapsedSeconds = connectElapsedSeconds,
                         palette = palette,
                         motion = motion,
                     )
@@ -437,6 +547,7 @@ private fun HeroConnectionStage(
     hasCustomBackground: Boolean,
     customBitmap: ImageBitmap?,
     showLines: Boolean,
+    percent: Int?,
     heroArtHeight: Dp,
     orbOuterSize: Dp,
     orbInnerSize: Dp,
@@ -496,6 +607,7 @@ private fun HeroConnectionStage(
         val orbOffsetY = heroArtHeight - (orbOuterSize / 2f)
         ConnectButtonOrb(
             state = state,
+            percent = percent,
             isVisible = isVisible,
             palette = palette,
             motion = motion,
@@ -769,6 +881,7 @@ private fun ConnectionPlusBeamsOverlay(
 @Composable
 private fun ConnectButtonOrb(
     state: ConnectionState,
+    percent: Int?,
     isVisible: Boolean,
     palette: NaturalPalette,
     motion: MotionPolicy,
@@ -860,8 +973,12 @@ private fun ConnectButtonOrb(
             )
             drawArc(
                 color = ringColor,
-                startAngle = spinAngle,
-                sweepAngle = if (isBusy) 140f else 360f,
+                startAngle = if (percent != null) -90f else spinAngle,
+                sweepAngle = when {
+                    percent != null -> percent.coerceIn(0, 100) * 3.6f
+                    isBusy -> 140f
+                    else -> 360f
+                },
                 useCenter = false,
                 topLeft = Offset(inset, inset),
                 size = Size(size.width - stroke, size.height - stroke),
@@ -885,16 +1002,34 @@ private fun ConnectButtonOrb(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_power),
-                contentDescription = null,
-                tint = when {
-                    isConnected -> Color.White
-                    state == ConnectionState.Error -> palette.danger
-                    else -> palette.accent
-                },
-                modifier = Modifier.size(innerSize * 0.38f),
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_power),
+                    contentDescription = null,
+                    tint = when {
+                        isConnected -> Color.White
+                        state == ConnectionState.Error -> palette.danger
+                        else -> palette.accent
+                    },
+                    modifier = Modifier.size(innerSize * if (percent != null) 0.30f else 0.38f),
+                )
+                if (percent != null) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = "$percent%",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Default,
+                            color = when {
+                                isConnected -> Color.White
+                                state == ConnectionState.Error -> palette.danger
+                                else -> palette.accent
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -902,6 +1037,8 @@ private fun ConnectButtonOrb(
 @Composable
 private fun ConnectionStatusBanner(
     ui: ConnectionUiState,
+    percent: Int?,
+    connectElapsedSeconds: Int,
     palette: NaturalPalette,
     motion: MotionPolicy,
 ) {
@@ -918,11 +1055,17 @@ private fun ConnectionStatusBanner(
 
     val label = when (ui.state) {
         ConnectionState.Connected -> stringResource(Res.string.home_status_connected)
-        ConnectionState.Connecting, ConnectionState.Reconnecting -> stringResource(Res.string.home_status_connecting)
+        ConnectionState.Connecting, ConnectionState.Reconnecting ->
+            ui.stageLabel?.takeIf { it.isNotBlank() }
+                ?: stringResource(Res.string.home_status_connecting)
         ConnectionState.Disconnecting -> stringResource(Res.string.home_status_stopping)
-        ConnectionState.Error -> ui.error?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.home_status_ready)
+        ConnectionState.Error -> ui.stageLabel?.takeIf { it.isNotBlank() }
+            ?.let { stringResource(Res.string.home_connect_failed_stage, it) }
+            ?: ui.error?.takeIf { it.isNotBlank() }
+            ?: stringResource(Res.string.home_status_ready)
         ConnectionState.Idle -> stringResource(Res.string.home_status_ready)
     }
+    val busy = ui.state == ConnectionState.Connecting || ui.state == ConnectionState.Reconnecting
 
     Column(
         modifier = Modifier.padding(horizontal = 20.dp),
@@ -949,14 +1092,36 @@ private fun ConnectionStatusBanner(
             )
         }
 
-        Text(
-            text = ltrIsolate(formatSessionHms(ui.elapsedSeconds)),
-            fontSize = 13.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Medium,
-            color = palette.textSecondary,
-            maxLines = 1,
-        )
+        when {
+            busy -> Text(
+                text = stringResource(
+                    Res.string.home_connect_elapsed,
+                    ui.engineLabel?.takeIf { it.isNotBlank() } ?: "VPN",
+                    connectElapsedSeconds,
+                ) + (percent?.let { " · $it%" } ?: ""),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            ui.state == ConnectionState.Error && !ui.error.isNullOrBlank() -> Text(
+                text = ui.error.orEmpty(),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = palette.danger,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            else -> Text(
+                text = ltrIsolate(formatSessionHms(ui.elapsedSeconds)),
+                fontSize = 13.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+                color = palette.textSecondary,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -1382,6 +1547,618 @@ private fun ExitIpLocationCard(
                     maxLines = 1,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Lotus home theme: layout of the approved green-lotus reference.
+ * Dark green-black canvas, mint/teal accent, top timer card, a large lotus
+ * flower whose centre is the connect button, dotted arc above the petals,
+ * and a bottom exit-IP pill. All values are the real connection state:
+ * timer, upload/download rate, measured ping and exit IP.
+ *
+ * Responsive: the flower lives in a weighted slot between the top card and
+ * the IP pill and is capped by both the available width and the height left
+ * over, so card + flower + pill + bottom nav fit at normal and large
+ * display sizes (not only at the smallest display size). Timer size scales
+ * with width and its fontScale is capped so large system fonts cannot blow
+ * up the card.
+ *
+ * Motion (Emil Kowalski principles, React Bits concepts only):
+ * press feedback scale 0.97 ease-out, state colour ease-out 220ms,
+ * gentle petal breathing + dotted-arc twinkle only when motion allows loops,
+ * one expanding spark ring on press. Nothing animates when motion is off.
+ */
+
+/**
+ * Plain ASCII `HH:MM:SS` for the Lotus timer.
+ *
+ * Do NOT use formatSessionHms here: it is `"%02d:%02d:%02d".format(...)`,
+ * and String.format follows the default locale, so under fa_IR it emits
+ * Persian digits (U+06F0..). At the big Lotus size the Persian zero renders
+ * as a solid diamond in the device font, so the whole timer read as
+ * diamonds. Classic only hides this because its timer is 13sp monospace.
+ * Building the digits by hand always yields ASCII 0-9 and ':'.
+ */
+private fun lotusTimerText(totalSeconds: Int): String {
+    val safe = totalSeconds.coerceAtLeast(0)
+    fun two(value: Int): String = value.toString().padStart(2, '0')
+    return "${two(safe / 3600)}:${two((safe % 3600) / 60)}:${two(safe % 60)}"
+}
+
+@Composable
+private fun LotusHome(
+    ui: ConnectionUiState,
+    percent: Int?,
+    connectElapsedSeconds: Int,
+    netInfo: NetworkInfo,
+    pingMs: Int?,
+    pingLoading: Boolean,
+    configName: String?,
+    countryCode: String?,
+    motion: MotionPolicy,
+    contentPadding: PaddingValues,
+    onToggleConnection: () -> Unit,
+    onBrowseConfigs: () -> Unit,
+    onOpenLogs: () -> Unit,
+    onRefreshPing: () -> Unit,
+    onCopyIp: (String) -> Unit,
+    onRefreshIp: () -> Unit,
+) {
+    val bg = Color(0xFF04120E)
+    val cardBg = Color(0xFF0A211A)
+    val cardBorder = Color(0xFF1E4D3E)
+    val mint = Color(0xFF5EEAD4)
+    val accent = Color(0xFF2DD4BF)
+    val textPrimary = Color(0xFFE9FFFA)
+    val textSecondary = Color(0xFF93BBAE)
+    val connected = ui.state == ConnectionState.Connected
+    val busy = ui.state == ConnectionState.Connecting || ui.state == ConnectionState.Reconnecting
+
+    val accentState by animateColorAsState(
+        targetValue = when {
+            connected -> accent
+            busy -> Color(0xFF14B8A6)
+            else -> Color(0xFF2A9D8F)
+        },
+        animationSpec = motion.easeSpec(220, 140),
+        label = "lotus-accent",
+    )
+    val petalAlpha by animateFloatAsState(
+        targetValue = if (connected || busy) 1f else 0.88f,
+        animationSpec = motion.easeSpec(220, 140),
+        label = "lotus-petal-alpha",
+    )
+
+    // Short status in the card header; the full real stage text is the hint
+    // line below the server pill, where it has room to wrap.
+    val statusLabel = when (ui.state) {
+        ConnectionState.Connected -> stringResource(Res.string.home_status_connected)
+        ConnectionState.Connecting, ConnectionState.Reconnecting ->
+            stringResource(Res.string.home_status_connecting)
+        ConnectionState.Disconnecting -> stringResource(Res.string.home_status_stopping)
+        ConnectionState.Error -> ui.stageLabel?.takeIf { it.isNotBlank() }
+            ?.let { stringResource(Res.string.home_connect_failed_stage, it) }
+            ?: ui.error?.takeIf { it.isNotBlank() }
+            ?: stringResource(Res.string.home_status_ready)
+        ConnectionState.Idle -> stringResource(Res.string.home_status_ready)
+    }
+    val dlRate = formatRate(ui.downloadBps)
+    val ulRate = formatRate(ui.uploadBps)
+    val ipText = netInfo.ipv4?.takeIf { it.isNotBlank() }
+    val locationLine = listOfNotNull(
+        netInfo.isp?.takeIf { it.isNotBlank() },
+        netInfo.countryCode?.takeIf { it.isNotBlank() }?.uppercase(),
+    ).joinToString(" · ").ifBlank {
+        netInfo.country?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.home_exit_ip_label)
+    }
+
+    // Cap fontScale for the big timer only, so a large system font setting
+    // cannot push the card/flower/IP pill into each other.
+    val density = LocalDensity.current
+    val timerDensity = remember(density) {
+        Density(density.density, density.fontScale.coerceAtMost(1.15f))
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bg)
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = contentPadding.calculateBottomPadding() + 8.dp, top = 8.dp),
+    ) {
+        val compact = maxHeight < 720.dp || maxWidth < 370.dp
+        val timerSize = minOf(maxWidth.value * 0.13f, if (compact) 42f else 52f)
+            .coerceAtLeast(32f).sp
+        val cardPaddingH = if (compact) 14.dp else 18.dp
+        val cardPaddingV = if (compact) 12.dp else 16.dp
+        val metricValueSize = if (compact) 14.sp else 15.sp
+        val lotusMaxWidth = maxWidth
+
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // ---- Top timer card (reference: rounded card, big timer, status, server pill, metrics) ----
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 520.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Brush.verticalGradient(listOf(Color(0xFF0D2A20), cardBg)))
+                    .border(1.dp, cardBorder, RoundedCornerShape(24.dp))
+                    .padding(horizontal = cardPaddingH, vertical = cardPaddingV),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenLogs),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_description),
+                            contentDescription = null,
+                            tint = textSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Text(statusLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = mint, maxLines = 1)
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(accentState))
+                    }
+                }
+
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Ltr,
+                    LocalDensity provides timerDensity,
+                ) {
+                    Text(
+                        text = lotusTimerText(ui.elapsedSeconds),
+                        fontSize = timerSize,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Default,
+                        letterSpacing = 1.sp,
+                        color = textPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Server pill (tap = change server), flag + name like the reference.
+                    // Capped to a fraction of the card so a long config name
+                    // ellipsises instead of squeezing the hint text.
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = lotusMaxWidth * 0.58f)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF071A14))
+                            .border(1.dp, cardBorder, RoundedCornerShape(50))
+                            .clickable(onClick = onBrowseConfigs)
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!countryCode.isNullOrBlank()) {
+                            FlagBadge(countryCode = countryCode, size = 22.dp)
+                        }
+                        Text(
+                            text = configName?.takeIf { it.isNotBlank() }?.let(::cleanProfileName)
+                                ?: stringResource(Res.string.home_server_placeholder),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = when {
+                            busy -> ui.stageLabel?.takeIf { it.isNotBlank() }
+                                ?: stringResource(Res.string.home_status_connecting)
+                            ui.state == ConnectionState.Error ->
+                                ui.error?.takeIf { it.isNotBlank() }
+                                    ?: "برای اتصال، گل نیلوفر را لمس کنید"
+                            connected -> "اتصال برقرار است · ترافیک از تونل می‌گذرد"
+                            else -> "برای اتصال، گل نیلوفر را لمس کنید"
+                        },
+                        fontSize = if (compact) 11.sp else 12.sp,
+                        color = textSecondary,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
+                HorizontalDivider(thickness = 1.dp, color = cardBorder)
+                Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
+
+                Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    LotusMetric(
+                        label = stringResource(Res.string.home_upload_label),
+                        value = "${ulRate.first} ${ulRate.second}",
+                        labelColor = textSecondary, valueColor = textPrimary,
+                        valueSize = metricValueSize,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(cardBorder))
+                    LotusMetric(
+                        label = stringResource(Res.string.home_download_label),
+                        value = "${dlRate.first} ${dlRate.second}",
+                        labelColor = textSecondary, valueColor = textPrimary,
+                        valueSize = metricValueSize,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(cardBorder))
+                    Column(
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(onClick = onRefreshPing)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("پینگ", fontSize = 11.sp, color = textSecondary, maxLines = 1)
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = when {
+                                    pingLoading -> "…"
+                                    pingMs != null && pingMs > 0 -> "$pingMs ms"
+                                    else -> "—"
+                                },
+                                fontSize = metricValueSize, fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Default, color = mint, maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ---- Lotus flower: weighted slot, sized by what is actually left ----
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                BoxWithConstraints(contentAlignment = Alignment.Center) {
+                    val flowerSize = minOf(maxWidth * 0.96f, maxHeight * 0.98f, 344.dp)
+                    if (flowerSize > 0.dp) {
+                        LotusFlower(
+                            size = flowerSize,
+                            connected = connected,
+                            busy = busy,
+                            percent = percent,
+                            accent = accentState,
+                            petalAlpha = petalAlpha,
+                            motion = motion,
+                            onToggleConnection = onToggleConnection,
+                        )
+                    }
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = if (busy) {
+                        stringResource(
+                            Res.string.home_connect_elapsed,
+                            ui.engineLabel?.takeIf { it.isNotBlank() } ?: "VPN",
+                            connectElapsedSeconds,
+                        )
+                    } else if (connected) "برای قطع، لمس کنید" else "برای اتصال، لمس کنید",
+                    fontSize = 12.sp, color = textSecondary, maxLines = 1,
+                )
+                Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
+                // ---- Bottom exit-IP pill ----
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 520.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(cardBg)
+                        .border(1.dp, cardBorder, RoundedCornerShape(50))
+                        .clickable { if (ipText != null) onCopyIp(ipText) else onRefreshIp() }
+                        .padding(horizontal = 16.dp, vertical = if (compact) 9.dp else 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val badgeCode = netInfo.countryCode ?: countryCode
+                    if (!badgeCode.isNullOrBlank()) {
+                        FlagBadge(countryCode = badgeCode, size = if (compact) 24.dp else 26.dp)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = ipText ?: if (connected && netInfo.loading)
+                                    stringResource(Res.string.home_ip_loading)
+                                else stringResource(Res.string.home_ip_disconnected),
+                                fontSize = if (compact) 14.sp else 15.sp, fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Default, color = textPrimary,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(locationLine, fontSize = 12.sp, color = textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, cardBorder, CircleShape)
+                            .clickable(onClick = onRefreshIp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("↻", fontSize = 17.sp, color = mint)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LotusMetric(
+    label: String,
+    value: String,
+    labelColor: Color,
+    valueColor: Color,
+    valueSize: androidx.compose.ui.unit.TextUnit = 15.sp,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(label, fontSize = 11.sp, color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                value, fontSize = valueSize, fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Default, color = valueColor,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LotusFlower(
+    size: Dp,
+    connected: Boolean,
+    busy: Boolean,
+    percent: Int?,
+    accent: Color,
+    petalAlpha: Float,
+    motion: MotionPolicy,
+    onToggleConnection: () -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && !motion.isOff) 0.97f else 1f,
+        animationSpec = motion.easeSpec(motion.pressDurationMs, 95),
+        label = "lotus-press",
+    )
+    val spark = remember { Animatable(1f) }
+
+    val breathe = if (motion.allowLoops && (connected || busy)) {
+        val transition = rememberInfiniteTransition(label = "lotus-breathe")
+        val v by transition.animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Reverse),
+            label = "lotus-breathe-v",
+        )
+        0.992f + 0.02f * v
+    } else 1f
+    val twinkle = if (motion.allowLoops) {
+        val transition = rememberInfiniteTransition(label = "lotus-twinkle")
+        val v by transition.animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse),
+            label = "lotus-twinkle-v",
+        )
+        v
+    } else 0.5f
+
+    val centreSize = (size * 0.30f).coerceIn(84.dp, 112.dp)
+
+    Box(
+        modifier = Modifier.size(size),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = breathe
+                    scaleY = breathe
+                },
+        ) {
+            val canvasSize = this.size
+            val cx = canvasSize.width / 2f
+            val cy = canvasSize.height / 2f
+            val r = canvasSize.minDimension / 2f
+
+            // Dotted arc above the flower only (reference): white dots along
+            // the top semicircle, outside the petal tips.
+            val arcR = r * 0.97f
+            var deg = 188.0
+            var dotIndex = 0
+            while (deg <= 352.0) {
+                val rad = deg * PI / 180.0
+                val a = (0.45f + 0.5f * ((dotIndex % 3) / 2f) * (0.5f + twinkle * 0.5f)) * petalAlpha
+                drawCircle(
+                    color = Color(0xFFF0FDF9).copy(alpha = a.coerceIn(0f, 1f)),
+                    radius = (r * 0.013f).coerceAtLeast(1.6f),
+                    center = Offset(cx + (arcR * cos(rad)).toFloat(), cy + (arcR * sin(rad)).toFloat()),
+                )
+                deg += 7.5
+                dotIndex++
+            }
+
+            // Rounded lotus petal pointing up from the centre: wide cubic
+            // sides and a quadratic cap over the tip, so the tip is round
+            // like the reference instead of a pointed leaf/star point.
+            fun petalPath(length: Float, width: Float): Path {
+                val base = r * 0.06f
+                val tipHalf = width * 0.26f
+                return Path().apply {
+                    moveTo(cx, cy - base)
+                    cubicTo(
+                        cx - width, cy - length * 0.28f,
+                        cx - width * 0.94f, cy - length * 0.74f,
+                        cx - tipHalf, cy - length * 0.96f,
+                    )
+                    quadraticTo(cx, cy - length * 1.04f, cx + tipHalf, cy - length * 0.96f)
+                    cubicTo(
+                        cx + width * 0.94f, cy - length * 0.74f,
+                        cx + width, cy - length * 0.28f,
+                        cx, cy - base,
+                    )
+                    close()
+                }
+            }
+
+            // Radial mint gradient: deep teal at the centre, bright mint at
+            // the petal tips, whichever way a petal is rotated.
+            val outerBrush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFF0F766E).copy(alpha = petalAlpha),
+                    Color(0xFF2FBFA5).copy(alpha = petalAlpha),
+                    Color(0xFF6EE7C8).copy(alpha = petalAlpha),
+                    Color(0xFFA7F3D0).copy(alpha = petalAlpha),
+                ),
+                center = Offset(cx, cy),
+                radius = r * 0.92f,
+            )
+            val innerBrush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFF14B8A6).copy(alpha = 0.95f * petalAlpha),
+                    Color(0xFF5EEAD4).copy(alpha = 0.95f * petalAlpha),
+                    Color(0xFFCCFBF1).copy(alpha = 0.95f * petalAlpha),
+                ),
+                center = Offset(cx, cy),
+                radius = r * 0.68f,
+            )
+            val petalStroke = Color(0xFF0B4F45).copy(alpha = 0.28f * petalAlpha)
+
+            // Outer ring: 8 broad rounded petals (reference count).
+            val outerPetal = petalPath(length = r * 0.90f, width = r * 0.32f)
+            for (i in 0 until 8) {
+                withTransform({ rotate(degrees = i * 45f, pivot = Offset(cx, cy)) }) {
+                    drawPath(outerPetal, outerBrush)
+                    drawPath(outerPetal, petalStroke, style = Stroke(width = 1.2f))
+                }
+            }
+            // Inner ring: 8 shorter, paler petals offset by half a step.
+            val innerPetal = petalPath(length = r * 0.66f, width = r * 0.25f)
+            for (i in 0 until 8) {
+                withTransform({ rotate(degrees = i * 45f + 22.5f, pivot = Offset(cx, cy)) }) {
+                    drawPath(innerPetal, innerBrush)
+                    drawPath(innerPetal, petalStroke, style = Stroke(width = 1f))
+                }
+            }
+
+            // Tiny gold speckles around the centre button (reference).
+            var speckleDeg = 0.0
+            while (speckleDeg < 360.0) {
+                val rad = speckleDeg * PI / 180.0
+                val speckleR = r * 0.345f
+                drawCircle(
+                    color = Color(0xFFD9B45B).copy(alpha = 0.75f * petalAlpha),
+                    radius = (r * 0.009f).coerceAtLeast(1.2f),
+                    center = Offset(
+                        cx + (speckleR * cos(rad)).toFloat(),
+                        cy + (speckleR * sin(rad)).toFloat(),
+                    ),
+                )
+                speckleDeg += 24.0
+            }
+
+            // Press spark ring (React Bits click-spark concept, single ring).
+            if (spark.value < 1f) {
+                drawCircle(
+                    color = accent.copy(alpha = (1f - spark.value) * 0.7f),
+                    radius = r * (0.38f + 0.5f * spark.value),
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 3f),
+                )
+            }
+        }
+
+        // Centre connect button: bright teal disc (also when idle, like the
+        // reference), thin gold ring, power icon + label.
+        Box(
+            modifier = Modifier
+                .size(centreSize)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .shadow(18.dp, CircleShape)
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        if (connected || busy) {
+                            listOf(Color(0xFF5EEAD4), Color(0xFF14B8A6), Color(0xFF0F766E))
+                        } else {
+                            listOf(Color(0xFF2DD4BF), Color(0xFF14957F), Color(0xFF0B5A4E))
+                        },
+                    ),
+                )
+                .border(2.dp, Color(0xFFD9B45B).copy(alpha = 0.9f), CircleShape)
+                .clickable(interactionSource = interaction, indication = null) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (!motion.isOff) {
+                        scope.launch {
+                            spark.snapTo(0f)
+                            spark.animateTo(1f, tween(480, easing = LinearEasing))
+                        }
+                    }
+                    onToggleConnection()
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_power),
+                    contentDescription = null,
+                    tint = Color(0xFF04211B),
+                    modifier = Modifier.size(centreSize * if (percent != null) 0.22f else 0.27f),
+                )
+                Text(
+                    text = if (connected || busy) "قطع" else "اتصال",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF04211B),
+                    maxLines = 1,
+                )
+                if (percent != null) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = "$percent%",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Default,
+                            color = Color(0xFF04211B),
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
     }

@@ -288,6 +288,7 @@ object PingService {
         val argoTargets = profiles.filter { it.isArgo }
         val softEtherTargets = profiles.filter { it.isSoftEther }
         val lanternTargets = profiles.filter { it.isLantern }
+        val narcicTgTargets = profiles.filter { it.isNarcicTg }
         val aetherPermits = Semaphore(1)
         val tunnelBearPermits = Semaphore(TUNNELBEAR_PROBE_CONCURRENCY)
         val windscribePermits = Semaphore(3)
@@ -297,7 +298,7 @@ object PingService {
         val protonPermits = Semaphore(minOf(realPermits, 3))
         val argoPermits = Semaphore(minOf(realPermits, 4))
         val softEtherPermits = Semaphore(16)
-        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size + gephTargets.size + warpTargets.size + goleNargesTargets.size + protonTargets.size + argoTargets.size + softEtherTargets.size + lanternTargets.size
+        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size + gephTargets.size + warpTargets.size + goleNargesTargets.size + protonTargets.size + argoTargets.size + softEtherTargets.size + lanternTargets.size + narcicTgTargets.size
         var done = 0
         val doneLock = Semaphore(1)
         onProgress(0, total)
@@ -350,6 +351,15 @@ object PingService {
                             },
                             profile.countryCode,
                         )
+                        doneLock.withPermit { onProgress(++done, total) }
+                    }
+                }
+                // Real TCP ping to a Telegram DC; same value for the three
+                // gateway modes because they share the same uplink.
+                val narcicTgJobs = narcicTgTargets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        val ms = dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.pingDc() ?: -1L
+                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
                         doneLock.withPermit { onProgress(++done, total) }
                     }
                 }
@@ -740,6 +750,9 @@ object PingService {
         if (effective.isArgo) return argoDelay(effective)
         if (effective.isTor) return -1L
         if (effective.isLantern) return lanternDelay(url)
+        if (effective.isNarcicTg) {
+            return dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.pingDc() ?: -1L
+        }
         if (effective.isOpenVpn) {
             val config = runCatching { effective.toXrayConfigJson(forSpeedtest = true) }.getOrNull()
             // A request through the real core is the answer; a port that happens to be open is not.

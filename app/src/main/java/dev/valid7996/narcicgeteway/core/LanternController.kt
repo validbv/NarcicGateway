@@ -89,6 +89,9 @@ class LanternController(
     }
 
     private fun runSession(profile: LanternProfile) {
+        if (VpnManager.status.value.engineKind == VpnManager.KIND_LANTERN) {
+            VpnManager.onStage(ConnectStage.ConfigFetch)
+        }
         try {
             val dataDir = File(context.filesDir, LanternDefaults.DATA_DIR_NAME).apply { mkdirs() }
             val logDir = File(dataDir, "logs").apply { mkdirs() }
@@ -128,8 +131,14 @@ class LanternController(
 
             LogBus.append("I/LANTERN starting (env=${LanternDefaults.ENV})")
             if (profile.serverTag.isBlank()) {
+                if (VpnManager.status.value.engineKind == VpnManager.KIND_LANTERN) {
+                    VpnManager.onStage(ConnectStage.Dial)
+                }
                 LanternCoreBridge.startVPN()
             } else {
+                if (VpnManager.status.value.engineKind == VpnManager.KIND_LANTERN) {
+                    VpnManager.onStage(ConnectStage.LocationSelect)
+                }
                 // A picked location goes through connectToServer from the
                 // start: upstream starts the tunnel with that tag (or
                 // switches live if already connected), so the selection is
@@ -149,6 +158,9 @@ class LanternController(
             }
             if (stopped.get()) return
 
+            if (VpnManager.status.value.engineKind == VpnManager.KIND_LANTERN) {
+                VpnManager.onStage(ConnectStage.Listener)
+            }
             if (!awaitConnected()) {
                 if (!stopped.get()) {
                     fail(

@@ -13,8 +13,9 @@ object AndroidVpn {
         kind: String = VpnManager.KIND_XRAY,
 
         proxyOnly: Boolean = false,
+        engineLabel: String? = null,
     ) {
-        VpnManager.onStarting(remark)
+        VpnManager.onStarting(remark, kind, engineLabel)
 
         val viaFile = configJson.length > INLINE_CONFIG_LIMIT
         val handoff = if (viaFile) {
@@ -31,6 +32,7 @@ object AndroidVpn {
             putExtra(VpnManager.EXTRA_REMARK, remark)
             putExtra(VpnManager.EXTRA_SOCKS_PORT, socksPort)
             putExtra(VpnManager.EXTRA_KIND, kind)
+            engineLabel?.let { putExtra(VpnManager.EXTRA_ENGINE, it) }
             putExtra(VpnManager.EXTRA_PROXY_ONLY, proxyOnly)
         }
         ContextCompat.startForegroundService(context, intent)

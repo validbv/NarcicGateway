@@ -38,7 +38,12 @@ class PsiphonController(
         }
 
         override fun onSocksProxyPortInUse(port: Int) = fail("socks port $port already in use")
-        override fun onConnecting() { Log.i(TAG, "connecting") }
+        override fun onConnecting() {
+            Log.i(TAG, "connecting")
+            if (VpnManager.status.value.engineKind == VpnManager.KIND_PSIPHON) {
+                VpnManager.onStage(ConnectStage.Dial)
+            }
+        }
         override fun onConnected() {
             Log.i(TAG, "tunnel established")
             onEstablished()

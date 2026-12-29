@@ -69,6 +69,7 @@ import dev.valid7996.narcicgeteway.domain.model.AppLanguage
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.domain.model.FragmentPackets
 import dev.valid7996.narcicgeteway.domain.model.HevLogLevel
+import dev.valid7996.narcicgeteway.domain.model.HomeTheme
 import dev.valid7996.narcicgeteway.domain.model.ImportTargetMode
 import dev.valid7996.narcicgeteway.domain.model.LogLevel
 import dev.valid7996.narcicgeteway.domain.model.OutboundDomainResolve
@@ -555,6 +556,17 @@ private fun UiPage(
         modifier = modifier,
     ) {
         SettingsGroup {
+            SettingsListRow(
+                title = "قالب صفحه اصلی",
+                options = listOf(
+                    HomeTheme.Classic to "کلاسیک",
+                    HomeTheme.Lotus to "نیلوفر",
+                    HomeTheme.Shell to "گوی",
+                ),
+                selected = s.homeTheme,
+                onSelected = { v -> onUpdate { it.copy(homeTheme = v) } },
+            )
+            SettingsDivider(hasIcon = false)
             SettingsListRow(
                 title = stringResource(Res.string.title_pref_ui_mode_night),
                 options = listOf(

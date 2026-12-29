@@ -76,6 +76,7 @@ object NrgLink {
         is ProfileSource.Argo,
         is ProfileSource.GoleNarges,
         is ProfileSource.SoftEther,
+        is ProfileSource.NarcicTg,
         is ProfileSource.Aether,
         is ProfileSource.ProxyChain,
         is ProfileSource.CrossChain,

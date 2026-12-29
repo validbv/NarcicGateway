@@ -252,3 +252,29 @@ repository's LICENSE file.
 Provide is off in every build: the wrapper sets ProvideModeNone and disables
 the provide extender, and `tools/build-urnetwork-core.sh` refuses to build if
 that ever changes. This device never relays traffic for other URnetwork users.
+
+Narcic TG (Telegram gateway)
+----------------------------
+Approach based on Mirrly TG Proxy / mirrlyengine by MirrlyDev
+Source: https://github.com/MirrlyDev/Mirrly-TG-Proxy
+        https://github.com/MirrlyDev/mirrlyengine
+License: GPL-3.0
+
+The Narcic TG engine (MTProto FakeTLS ee/dd gateway, local SOCKS5,
+warm WsPool to kws{dc}.web.telegram.org, DC affinity and the optional
+Cloudflare Worker uplink) is a Kotlin reimplementation following the
+Mirrly architecture; no Mirrly code is copied. It replaces the earlier
+Flowseal/tg-ws-proxy (MIT) based core. NarcicGateway is GPL-3.0, so the
+combined work remains under GPL-3.0.
+
+React Bits (SignalOrb / Orb / NeonGlyphs design)
+------------------------------------------------
+Source: https://reactbits.dev (DavidHDev/react-bits)
+License: MIT + Commons Clause
+
+The third home theme (گوی) shader components in
+`shared/src/androidMain/kotlin/dev/valid7996/narcicgeteway/ui/shaders/`
+are an AGSL port of the React Bits SignalOrb, Orb and NeonGlyphs
+components, included at the project owner's direction for use inside
+this app. React Bits is MIT-licensed with the Commons Clause, which
+restricts selling or redistributing the components themselves.

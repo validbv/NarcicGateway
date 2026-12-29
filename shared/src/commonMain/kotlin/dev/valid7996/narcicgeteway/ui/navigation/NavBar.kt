@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import dev.valid7996.narcicgeteway.domain.model.NavBarStyle
+import dev.valid7996.narcicgeteway.ui.theme.LocalLotusTheme
 import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import org.jetbrains.compose.resources.painterResource
@@ -59,6 +61,7 @@ fun NrgNavBar(
         }
     }
     val palette = rememberNaturalPalette(amoledBlack)
+    val lotus = LocalLotusTheme.current
     val motion = LocalMotionPolicy.current
     val haptics = LocalHapticFeedback.current
 
@@ -94,7 +97,7 @@ fun NrgNavBar(
                         label = "nav-press-scale",
                     )
                     val contentColor by animateColorAsState(
-                        targetValue = if (isSelected) palette.onAccentSoft else palette.textSecondary,
+                        targetValue = if (isSelected) (if (lotus) palette.accent else palette.onAccentSoft) else palette.textSecondary,
                         animationSpec = motion.easeSpec(normalMs = 150, mediumMs = 110),
                         label = "nav-tint",
                     )
@@ -107,7 +110,11 @@ fun NrgNavBar(
                                 scaleX = pressScale
                                 scaleY = pressScale
                             }
-                            .clip(RoundedCornerShape(12.dp))
+                            .padding(horizontal = 6.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (lotus && isSelected) palette.navActiveIndicator else androidx.compose.ui.graphics.Color.Transparent,
+                            )
                             .clickable(
                                 interactionSource = interaction,
                                 indication = null,

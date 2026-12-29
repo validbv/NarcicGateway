@@ -3,6 +3,7 @@ package dev.valid7996.narcicgeteway.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 
@@ -88,9 +89,90 @@ fun naturalPalette(dark: Boolean, amoled: Boolean = false): NaturalPalette = if 
     )
 }
 
+/** True when the Lotus (green lotus) theme is selected; Classic leaves this false. */
+val LocalLotusTheme = compositionLocalOf { false }
+
+/** True when the Shell (blue nautilus / Sadaf) theme is selected. */
+val LocalShellTheme = compositionLocalOf { false }
+
+/** Shell dark: deep navy canvas, slate cards, bright nautilus blue accent. */
+fun shellPalette(): NaturalPalette = NaturalPalette(
+    isDark = true, bgCanvas = Color(0xFF050A12), headerTint = Color(0xFF0A1626),
+    cardSurface = Color(0xFF0B1524), cardSecondary = Color(0xFF122036), cardPressed = Color(0xFF1A2E4A),
+    hairline = Color(0xFF24344D), textPrimary = Color(0xFFF4F8FF), textSecondary = Color(0xFF9DB2CC),
+    textTertiary = Color(0xFF647A99), accent = Color(0xFF3B9BFF), accentSoft = Color(0x383B9BFF),
+    onAccentSoft = Color(0xFF7CC0FF), connectBeamGreen = Color(0xFF3B9BFF), connectBeamWhite = Color(0xFFF4F8FF),
+    warning = Color(0xFFF5B84C), warningSoft = Color(0xFF3A2A10), danger = Color(0xFFF87171),
+    dangerSoft = Color(0xFF3A1717), navBg = Color(0xFF07101E), navActiveIndicator = Color(0xFF123A66),
+)
+
+/** Shell light: coordinated pale-blue surfaces, same nautilus family. */
+fun shellLightPalette(): NaturalPalette = NaturalPalette(
+    isDark = false, bgCanvas = Color(0xFFEAF2FC), headerTint = Color(0xFFD9E9FA),
+    cardSurface = Color(0xFFFFFFFF), cardSecondary = Color(0xFFE1EDFB), cardPressed = Color(0xFFCBDEF5),
+    hairline = Color(0xFFB9D2F0), textPrimary = Color(0xFF0A1E38), textSecondary = Color(0xFF3D5A7D),
+    textTertiary = Color(0xFF6E8AAC), accent = Color(0xFF1479E6), accentSoft = Color(0xFFD3E7FD),
+    onAccentSoft = Color(0xFF0B5CBC), connectBeamGreen = Color(0xFF1479E6), connectBeamWhite = Color(0xFFFFFFFF),
+    warning = Color(0xFFB54708), warningSoft = Color(0xFFFEF0C7), danger = Color(0xFFB42318),
+    dangerSoft = Color(0xFFFEE4E2), navBg = Color(0xFAFFFFFF), navActiveIndicator = Color(0xFFD3E7FD),
+)
+
+/** Lotus palette from the reference: dark green-black canvas, mint accent, rounded green cards. */
+fun lotusPalette(): NaturalPalette = NaturalPalette(
+    isDark = true,
+    bgCanvas = Color(0xFF04120D),
+    headerTint = Color(0xFF07231A),
+    cardSurface = Color(0xFF0A2016),
+    cardSecondary = Color(0xFF102B1E),
+    cardPressed = Color(0xFF173B2A),
+    hairline = Color(0xFF1F4A36),
+    textPrimary = Color(0xFFF2FFF8),
+    textSecondary = Color(0xFFA7C4B4),
+    textTertiary = Color(0xFF71907E),
+    accent = Color(0xFF3CE8B0),
+    accentSoft = Color(0x3863E6BE),
+    onAccentSoft = Color(0xFF63E6BE),
+    connectBeamGreen = Color(0xFF3CE8B0),
+    connectBeamWhite = Color(0xFFF2FFF8),
+    warning = Color(0xFFF5B84C),
+    warningSoft = Color(0xFF3A2A10),
+    danger = Color(0xFFF87171),
+    dangerSoft = Color(0xFF3A1717),
+    navBg = Color(0xFF061A12),
+    navActiveIndicator = Color(0xFF14532D),
+)
+
+
+/** Lotus light (day): coordinated mint-green surfaces, same family as dark lotus. */
+fun lotusLightPalette(): NaturalPalette = NaturalPalette(
+    isDark = false,
+    bgCanvas = Color(0xFFEAF6EF),
+    headerTint = Color(0xFFD9F0E2),
+    cardSurface = Color(0xFFFFFFFF),
+    cardSecondary = Color(0xFFE2F2E8),
+    cardPressed = Color(0xFFCFEAD9),
+    hairline = Color(0xFFBFE0CC),
+    textPrimary = Color(0xFF0B2E1F),
+    textSecondary = Color(0xFF3E6650),
+    textTertiary = Color(0xFF6E9180),
+    accent = Color(0xFF0E9F6E),
+    accentSoft = Color(0xFFCFF3DF),
+    onAccentSoft = Color(0xFF067647),
+    connectBeamGreen = Color(0xFF0E9F6E),
+    connectBeamWhite = Color(0xFFFFFFFF),
+    warning = Color(0xFFB54708),
+    warningSoft = Color(0xFFFEF0C7),
+    danger = Color(0xFFB42318),
+    dangerSoft = Color(0xFFFEE4E2),
+    navBg = Color(0xFAFFFFFF),
+    navActiveIndicator = Color(0xFFCFF3DF),
+)
+
 @Composable
 fun rememberNaturalPalette(amoled: Boolean = false): NaturalPalette {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    if (LocalShellTheme.current) return if (isDark) shellPalette() else shellLightPalette()
+    if (LocalLotusTheme.current) return if (isDark) lotusPalette() else lotusLightPalette()
     return naturalPalette(dark = isDark, amoled = amoled)
 }
 

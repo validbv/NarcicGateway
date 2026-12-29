@@ -25,6 +25,8 @@ import dev.valid7996.narcicgeteway.domain.model.AppLanguage
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.ui.servers.ServersScreen
 import dev.valid7996.narcicgeteway.ui.theme.LocalMotionBudget
+import dev.valid7996.narcicgeteway.ui.theme.LocalLotusTheme
+import dev.valid7996.narcicgeteway.ui.theme.LocalShellTheme
 import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.MotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.toDesktopPersonalization
@@ -203,6 +205,8 @@ fun MainScaffold(
         androidx.compose.ui.platform.LocalLayoutDirection provides layoutDirection,
         LocalMotionPolicy provides motionPolicy,
         LocalMotionBudget provides motionPolicy.budget,
+        LocalLotusTheme provides (settings.homeTheme == dev.valid7996.narcicgeteway.domain.model.HomeTheme.Lotus),
+        LocalShellTheme provides (settings.homeTheme == dev.valid7996.narcicgeteway.domain.model.HomeTheme.Shell),
     ) {
         if (platform.isComputer) {
             dev.valid7996.narcicgeteway.ui.desktop.DesktopScaffoldBody(
@@ -231,6 +235,13 @@ fun MainScaffold(
             )
         } else {
         Scaffold(
+        containerColor = if (settings.homeTheme == dev.valid7996.narcicgeteway.domain.model.HomeTheme.Shell) {
+            if (themeDark) androidx.compose.ui.graphics.Color(0xFF050A12) else androidx.compose.ui.graphics.Color(0xFFEAF2FC)
+        } else if (settings.homeTheme == dev.valid7996.narcicgeteway.domain.model.HomeTheme.Lotus) {
+            androidx.compose.ui.graphics.Color(0xFF04120D)
+        } else {
+            MaterialTheme.colorScheme.background
+        },
         bottomBar = {
             dev.valid7996.narcicgeteway.ui.navigation.NrgNavBar(
                 style = settings.navBarStyle,

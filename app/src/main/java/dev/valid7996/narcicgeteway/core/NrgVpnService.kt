@@ -171,8 +171,12 @@ private var bentoCard: Boolean = false
                 remark = intent.getStringExtra(VpnManager.EXTRA_REMARK).orEmpty()
                 val socksPort = intent.getIntExtra(VpnManager.EXTRA_SOCKS_PORT, LocalPorts.XRAY_SOCKS)
                 kind = intent.getStringExtra(VpnManager.EXTRA_KIND) ?: VpnManager.KIND_XRAY
-                engineName = intent.getStringExtra(VpnManager.EXTRA_ENGINE) ?: dev.valid7996.narcicgeteway.domain.config.VpnProfile.ENGINE_XRAY
+                val engineExtra = intent.getStringExtra(VpnManager.EXTRA_ENGINE)
+                engineName = engineExtra ?: dev.valid7996.narcicgeteway.domain.config.VpnProfile.ENGINE_XRAY
                 proxyOnly = intent.getBooleanExtra(VpnManager.EXTRA_PROXY_ONLY, false)
+                if (kind == VpnManager.KIND_NARCIC_TG) {
+                    LogBus.append("I/NARCIC-TG start command received proxyOnly=$proxyOnly")
+                }
                 if (config.isNullOrBlank()) {
                     VpnManager.onError(getString(R.string.engine_missing_config))
                     stopForeground(Service.STOP_FOREGROUND_REMOVE)
@@ -184,6 +188,7 @@ private var bentoCard: Boolean = false
 
                 resetSessionState()
                 stage = VpnNotifications.Stage.Preparing
+                VpnManager.onStarting(remark, kind, engineExtra)
                 startInForeground(connectingNotification())
                 scope.launch {
                     startLock.withLock {
@@ -215,6 +220,7 @@ private var bentoCard: Boolean = false
         resetSessionState()
         val container = (application as dev.valid7996.narcicgeteway.NrgSecureApp).container
         remark = container.configRepository.activeProfile()?.name.orEmpty()
+        VpnManager.onStarting(remark)
         kind = VpnManager.KIND_XRAY
         proxyOnly = false
         stage = VpnNotifications.Stage.Preparing
@@ -223,10 +229,13 @@ private var bentoCard: Boolean = false
         scope.launch {
             when (val plan = StartPlanner(this@NrgVpnService).planActive(allowProxyOnly)) {
                 is StartPlanner.Plan.Start -> {
-                    VpnManager.onStarting(plan.remark)
+                    VpnManager.onStarting(plan.remark, plan.kind, plan.engine)
                     remark = plan.remark
                     kind = plan.kind
                     proxyOnly = plan.proxyOnly
+                    if (plan.kind == VpnManager.KIND_NARCIC_TG) {
+                        LogBus.append("I/NARCIC-TG start command received (active profile) proxyOnly=${plan.proxyOnly}")
+                    }
                     startTunnel(plan.configJson, plan.socksPort, plan.kind)
                 }
                 is StartPlanner.Plan.Ikev2 -> {
@@ -334,6 +343,8 @@ private var bentoCard: Boolean = false
         hevLogLevel = settings.hevTunLogLevel.value
         hevRwTimeout = settings.hevTunRwTimeout
 
+        if (kind == VpnManager.KIND_NARCIC_TG) { startNarcicTg(configJson); return }
+
         if (proxyOnly) {
             if (kind == VpnManager.KIND_XRAY || kind == VpnManager.KIND_ARGO) {
                 startProxyOnly(configJson, socksPort)
@@ -389,6 +400,7 @@ private var bentoCard: Boolean = false
         }
         tun = descriptor
         advance(VpnNotifications.Stage.Interface)
+        VpnManager.onStage(ConnectStage.Interface)
 
         VpnManager.setActiveKind(kind)
 
@@ -453,6 +465,7 @@ private var bentoCard: Boolean = false
                     ?: runCatching { java.net.InetAddress.getByName(target.first).hostAddress }.getOrNull()
                     ?: target.first
 
+                VpnManager.onStage(ConnectStage.CoreStart)
                 // Run the Go spoof engine inside the isolated :snispoof process
                 RstaSpoofClient.start(this@NrgVpnService, listenPort, ip, target.second, fakeSni, method)
                 if (!RstaSpoofClient.awaitListener(listenPort, timeoutMs = 5_000L)) {
@@ -462,6 +475,7 @@ private var bentoCard: Boolean = false
 
                 writeProxyOutbound(xray, "127.0.0.1", listenPort, realHost, fakeSni)
 
+                VpnManager.onStage(ConnectStage.Dial)
                 if (!XrayController.start(xray.toString())) {
                     VpnManager.onError(coreStartError())
                     stopEverything(); return@launch
@@ -469,6 +483,7 @@ private var bentoCard: Boolean = false
 
                 if (!bridge(descriptor, socksPort, tunMtu, pipeline = true)) return@launch
 
+                VpnManager.onStage(ConnectStage.Verify)
                 val ready = TunnelReadiness.verify(socksPort, timeoutMs = 4_000, attempts = 2)
                 if (!ready) {
                     Log.w(TAG, "SNI-spoof: HTTP readiness probe timed out (likely port 80 filtered), proceeding with connection")
@@ -592,6 +607,7 @@ private var bentoCard: Boolean = false
                 maxListenPort = LocalPorts.SSH_MAX,
             )
             ssh = controller
+            VpnManager.onStage(ConnectStage.Dial)
             val port = controller.start()
             if (port < 0) {
                 VpnManager.onError(engineFailed(R.string.engine_failed_ssh, controller.lastError))
@@ -610,7 +626,23 @@ private var bentoCard: Boolean = false
             onBootstrapped = {
                 if (bridged.compareAndSet(false, true)) bridgeEngine(descriptor, torPort, tunMtu, onion = true)
             },
-            onProgress = { pct -> LogBus.append("I/Tor bootstrap $pct%") },
+            onProgress = { pct ->
+                LogBus.append("I/Tor bootstrap $pct%")
+                if (kind == VpnManager.KIND_TOR) {
+                    VpnManager.onStage(
+                        ConnectStage.Handshake,
+                        label = trRuntime(
+                            en = "Bootstrapping the Tor network… $pct%",
+                            fa = "بوت‌استرپ شبکه Tor… $pct٪",
+                            ar = "جارٍ إقلاع شبكة Tor… $pct%",
+                            es = "Iniciando la red Tor… $pct%",
+                            ru = "Бутстрап сети Tor… $pct%",
+                            zh = "正在引导 Tor 网络… $pct%",
+                        ),
+                        subPercent = pct,
+                    )
+                }
+            },
             onStopped = { reason ->
                 onTunnelFailed(reason)
             },
@@ -647,6 +679,7 @@ private var bentoCard: Boolean = false
             poolFullVerification = appSettings.dnsPoolFullVerification,
         )
         dnsTunnel = controller
+        VpnManager.onStage(ConnectStage.Dial)
         val port = controller.start()
         if (port < 0) {
             VpnManager.onError(engineFailed(R.string.engine_failed_dnstunnel, controller.lastError))
@@ -733,6 +766,7 @@ private var bentoCard: Boolean = false
             poolFullVerification = appSettings.dnsPoolFullVerification,
         )
         masterDns = controller
+        VpnManager.onStage(ConnectStage.Dial)
         val port = controller.start()
         if (port < 0) {
             if (controller.stopped) return
@@ -740,6 +774,7 @@ private var bentoCard: Boolean = false
             stopEverything(); return
         }
 
+        VpnManager.onStage(ConnectStage.DataVerify)
         if (!controller.awaitReady(MASTERDNS_IDLE_TIMEOUT_MS, MASTERDNS_MAX_WAIT_MS)) {
             if (controller.stopped) return
             VpnManager.onError(masterDnsError(controller))
@@ -797,12 +832,14 @@ private var bentoCard: Boolean = false
             systemResolvers = if (profile.isSoar) underlyingDnsServers() else emptyList(),
         )
         whiteDns = controller
+        VpnManager.onStage(ConnectStage.Dial)
         val port = controller.start()
         if (port < 0) {
             if (controller.stopped) return
             VpnManager.onError(whiteDnsError(controller))
             stopEverything(); return
         }
+        VpnManager.onStage(ConnectStage.DataVerify)
         if (!controller.awaitReady(WHITEDNS_IDLE_TIMEOUT_MS, WHITEDNS_MAX_WAIT_MS)) {
             if (controller.stopped) return
             VpnManager.onError(whiteDnsError(controller))
@@ -869,6 +906,7 @@ private var bentoCard: Boolean = false
             socksPort = LocalPorts.MHRV_SOCKS,
         )
         mhrv = controller
+        VpnManager.onStage(ConnectStage.CoreStart)
         if (!controller.start()) {
             VpnManager.onError(
                 if (controller.missingCredentials) getString(R.string.mhrv_missing_creds)
@@ -876,6 +914,7 @@ private var bentoCard: Boolean = false
             )
             stopEverything(); return
         }
+        VpnManager.onStage(ConnectStage.Listener)
         if (!controller.awaitReady(MHRV_READY_TIMEOUT_MS)) {
             VpnManager.onError(getString(R.string.mhrv_no_socks))
             stopEverything(); return
@@ -891,6 +930,7 @@ private var bentoCard: Boolean = false
         // Non-blocking readiness check: port 80 plaintext may be censored or redirected on some networks,
         // so we log a warning instead of aborting the connection if the probe times out.
         if (profile.mode != dev.valid7996.narcicgeteway.domain.config.MhrvRelayProfile.MODE_DIRECT) {
+            VpnManager.onStage(ConnectStage.Verify)
             val ready = TunnelReadiness.verify(SHIM_PORT, timeoutMs = 4_000, attempts = 1)
             if (!ready) {
                 Log.w(TAG, "MHRV relay: HTTP probe timed out (likely port 80 filtered), proceeding with connection")
@@ -913,6 +953,7 @@ private var bentoCard: Boolean = false
 
     private fun startOpenConnect(configJson: String, appSettings: AppSettings) {
         VpnManager.setActiveKind(kind)
+        VpnManager.onStage(ConnectStage.Dial)
         val profile = try {
             kotlinx.serialization.json.Json.decodeFromString(
                 dev.valid7996.narcicgeteway.domain.config.OpenConnectProfile.serializer(), configJson,
@@ -931,7 +972,10 @@ private var bentoCard: Boolean = false
             configureBuilder = { b -> b.applyAppRules(appSettings, selfInTunnel = true) },
 
             fallbackDns = appSettings.vpnDns.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() },
-            onUp = { finishConnected() },
+            onUp = {
+                VpnManager.onStage(ConnectStage.Tunnel)
+                finishConnected()
+            },
             onDown = { reason -> onTunnelFailed(reason) },
         )
         openConnect = controller
@@ -941,6 +985,7 @@ private var bentoCard: Boolean = false
     private fun startSstp(configJson: String, appSettings: AppSettings) {
         VpnManager.setActiveKind(kind)
         advance(VpnNotifications.Stage.Engine)
+        VpnManager.onStage(ConnectStage.Dial)
         val profile = try {
             kotlinx.serialization.json.Json.decodeFromString(
                 dev.valid7996.narcicgeteway.domain.config.SstpProfile.serializer(), configJson,
@@ -957,6 +1002,7 @@ private var bentoCard: Boolean = false
             fallbackDns = appSettings.vpnDns.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() },
             onUp = {
                 advance(VpnNotifications.Stage.Tunnel)
+                VpnManager.onStage(ConnectStage.Tunnel)
                 finishConnected()
             },
             onDown = { reason -> onTunnelFailed(reason) },
@@ -968,6 +1014,7 @@ private var bentoCard: Boolean = false
     private fun startSoftEther(configJson: String, appSettings: AppSettings) {
         VpnManager.setActiveKind(kind)
         advance(VpnNotifications.Stage.Engine)
+        VpnManager.onStage(ConnectStage.Dial)
         val profile = try {
             kotlinx.serialization.json.Json.decodeFromString(
                 dev.valid7996.narcicgeteway.domain.softether.SoftEtherProfile.serializer(),
@@ -986,6 +1033,7 @@ private var bentoCard: Boolean = false
             userMtu = appSettings.vpnMtu,
             onUp = {
                 advance(VpnNotifications.Stage.Tunnel)
+                VpnManager.onStage(ConnectStage.Tunnel)
                 finishConnected()
             },
             onDown = { reason -> onTunnelFailed(reason) },
@@ -997,6 +1045,7 @@ private var bentoCard: Boolean = false
     private fun startSingBox(configJson: String, appSettings: AppSettings) {
         VpnManager.setActiveKind(kind)
         advance(VpnNotifications.Stage.Engine)
+        VpnManager.onStage(ConnectStage.CoreStart)
         val engine = SingBoxEngine(
             service = this,
             session = remark,
@@ -1021,6 +1070,7 @@ private var bentoCard: Boolean = false
                 dev.valid7996.narcicgeteway.domain.config.SingBoxConfigs.prepareForDevice(configJson).socksPort
             }.getOrNull()
             advance(VpnNotifications.Stage.Tunnel)
+            VpnManager.onStage(ConnectStage.Tunnel)
             finishConnected()
         }
     }
@@ -1044,6 +1094,88 @@ private var bentoCard: Boolean = false
     }
 
     
+    /**
+     * Narcic TG connect path: Telegram-only local gateway inside this
+     * foreground service (background survival + notification), no TUN and
+     * no VPN permission. Stages are the real steps: core start, local
+     * ports bound, uplink handshake, real DC ping, gateway up.
+     */
+    private fun startNarcicTg(configJson: String) {
+        killSwitchEnabled = false
+        proxyOnly = true
+        VpnManager.setActiveKind(kind)
+        scope.launch {
+            try {
+                val profile = runCatching {
+                    kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(
+                        dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile.serializer(),
+                        configJson,
+                    )
+                }.getOrDefault(dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile())
+                val tg = dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg
+                LogBus.append(
+                    "I/NARCIC-TG service start mode=${profile.mode} uplink=${profile.uplink} " +
+                        "worker=${profile.workerHost.isNotBlank()}",
+                )
+                tg.configure(container.configRepository.keyValueStore)
+                if (profile.workerHost.isNotBlank()) tg.setWorkerHost(profile.workerHost)
+                tg.setUplink(profile.uplinkEnum)
+
+                VpnManager.onStage(ConnectStage.CoreStart)
+                advance(VpnNotifications.Stage.Engine)
+                val started = tg.start()
+                if (!started.running) {
+                    VpnManager.onError(
+                        trRuntime(
+                            en = "Narcic TG could not bind a local port",
+                            fa = "Narcic TG نتونست پورت محلی باز کنه",
+                            ar = "تعذر على Narcic TG فتح منفذ محلي",
+                            es = "Narcic TG no pudo abrir un puerto local",
+                            ru = "Narcic TG не смог открыть локальный порт",
+                            zh = "Narcic TG 无法打开本地端口",
+                        ),
+                    )
+                    stopEverything()
+                    return@launch
+                }
+                VpnManager.onStage(
+                    ConnectStage.Listener,
+                    label = trRuntime(
+                        en = "MTProto 127.0.0.1:${started.mtprotoPort} · SOCKS5 127.0.0.1:${started.socksPort}",
+                        fa = "MTProto روی 127.0.0.1:${started.mtprotoPort} · SOCKS5 روی 127.0.0.1:${started.socksPort}",
+                        ar = "MTProto على 127.0.0.1:${started.mtprotoPort} · SOCKS5 على 127.0.0.1:${started.socksPort}",
+                        es = "MTProto en 127.0.0.1:${started.mtprotoPort} · SOCKS5 en 127.0.0.1:${started.socksPort}",
+                        ru = "MTProto на 127.0.0.1:${started.mtprotoPort} · SOCKS5 на 127.0.0.1:${started.socksPort}",
+                        zh = "MTProto 127.0.0.1:${started.mtprotoPort} · SOCKS5 127.0.0.1:${started.socksPort}",
+                    ),
+                )
+                VpnManager.onStage(ConnectStage.Dial)
+                val uplinkMs = tg.validateUplink()
+                if (uplinkMs == null) {
+                    LogBus.append("W/NARCIC-TG uplink not validated yet; gateway stays up, Telegram will retry")
+                }
+                VpnManager.onStage(ConnectStage.PingVerify)
+                val ping = tg.pingDc()
+                if (ping != null) {
+                    container.configRepository.activeProfile()
+                        ?.takeIf { it.isNarcicTg }
+                        ?.let { container.configRepository.setPing(it.id, ping.toInt(), it.countryCode, persist = true) }
+                }
+                VpnManager.onStage(ConnectStage.Tunnel)
+                VpnManager.activeSocksPort = started.socksPort
+                LogBus.append(
+                    "I/NARCIC-TG connected mode=${profile.mode} uplink=${profile.uplink} " +
+                        "mtproto=${started.mtprotoPort} socks=${started.socksPort} ping=${ping ?: -1}ms",
+                )
+                finishConnected()
+            } catch (e: Exception) {
+                LogBus.append("E/NARCIC-TG start failed: ${e.message}")
+                VpnManager.onError(e.message ?: "Narcic TG failed")
+                stopEverything()
+            }
+        }
+    }
+
     private fun startEngineProxyOnly(configJson: String, settings: AppSettings) {
         killSwitchEnabled = false
         VpnManager.setActiveKind(kind)
@@ -1094,6 +1226,7 @@ private var bentoCard: Boolean = false
             VpnManager.onError(getString(R.string.crosschain_inner_failed))
             stopEverything(); return
         }
+        VpnManager.onStage(ConnectStage.Front)
         val front = runCatching { StartPlanner(this).engineFront(enginePort, onion) }
             .onFailure { Log.e(TAG, "the routing front could not be built", it) }
             .getOrNull()
@@ -1107,11 +1240,13 @@ private var bentoCard: Boolean = false
         } else {
             advance(VpnNotifications.Stage.Engine)
         }
+        if (unreachable != null) VpnManager.onStage(ConnectStage.Verify)
         if (unreachable != null && !TunnelReadiness.verify(port)) {
             VpnManager.onError(getString(unreachable))
             stopEverything(); return
         }
         VpnManager.activeSocksPort = port
+        VpnManager.engineSocksPort = enginePort
         finishConnected()
     }
 
@@ -1128,6 +1263,7 @@ private var bentoCard: Boolean = false
     }
 
     private fun prepareProtonRuntimeConfig(configJson: String, carrierPort: Int? = null): String? {
+        VpnManager.onStage(ConnectStage.CoreStart)
         return try {
             val wrapper = JSONObject(configJson)
             val protonRaw = wrapper.getJSONObject("proton").toString()
@@ -1193,6 +1329,7 @@ private var bentoCard: Boolean = false
         killSwitchEnabled = false
         VpnManager.setActiveKind(kind)
         advance(VpnNotifications.Stage.Engine)
+        VpnManager.onStage(ConnectStage.CoreStart)
         val effectiveConfig = prepareTunnelBearRuntimeConfig(ported(configJson, socksPort))
         if (!XrayController.start(effectiveConfig)) {
             VpnManager.onError(coreStartError())
@@ -1231,6 +1368,9 @@ private var bentoCard: Boolean = false
             }.getOrDefault(configJson)
         }
         effectiveConfig = prepareTunnelBearRuntimeConfig(effectiveConfig)
+        VpnManager.onStage(
+            if (kind == VpnManager.KIND_PROTON) ConnectStage.Dial else ConnectStage.CoreStart,
+        )
         val tunFd = if (useHevTun) 0 else descriptor.fd
         if (!XrayController.start(effectiveConfig, tunFd)) {
             VpnManager.onError(coreStartError())
@@ -1324,6 +1464,7 @@ private var bentoCard: Boolean = false
         // The routing front goes up first: it carries the exit the core dials out through, which the core
         // starts on its own only when it finds none.
         val dialPort = if (front != null) {
+            VpnManager.onStage(ConnectStage.CoreStart)
             if (!XrayController.start(front)) {
                 VpnManager.onError(coreStartError())
                 stopEverything()
@@ -1510,6 +1651,7 @@ private var bentoCard: Boolean = false
         val bypassLan = shouldBypassLan(settings, configJson, VpnManager.KIND_URNW)
         VpnManager.setActiveKind(VpnManager.KIND_URNW)
         advance(VpnNotifications.Stage.Engine)
+        VpnManager.onStage(ConnectStage.CoreStart)
         startUrnetworkCore(configJson, tunMtu) {
             if (userStop) null
             else buildTunDescriptor(configJson, settings, VpnManager.KIND_URNW, tunMtu, bypassLan)
@@ -1539,6 +1681,7 @@ private var bentoCard: Boolean = false
                         }
                         tun = it
                         advance(VpnNotifications.Stage.Interface)
+                        VpnManager.onStage(ConnectStage.Interface)
                     }
                 }
                 bridgeEngine(descriptor, port, tunMtu)
@@ -1559,6 +1702,7 @@ private var bentoCard: Boolean = false
         pipeline: Boolean = false,
     ): Boolean {
         advance(VpnNotifications.Stage.Engine)
+        VpnManager.onStage(ConnectStage.Tunnel)
 
         val startHev = {
             HevTunCore.start(
@@ -1659,6 +1803,7 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_URNW -> "URnetwork"
         VpnManager.KIND_GEPH -> "Geph"
         VpnManager.KIND_LANTERN -> "Lantern"
+        VpnManager.KIND_NARCIC_TG -> "Narcic TG"
         VpnManager.KIND_WARP -> "Cloudflare WARP"
         VpnManager.KIND_GOLE_NARGES -> "Daffodil"
         VpnManager.KIND_SINGBOX -> "sing-box"
@@ -1684,6 +1829,7 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_URNW -> "URnetwork"
         VpnManager.KIND_GEPH -> "Geph"
         VpnManager.KIND_LANTERN -> "Lantern"
+        VpnManager.KIND_NARCIC_TG -> "Narcic TG"
         VpnManager.KIND_WARP -> "Cloudflare WARP"
         VpnManager.KIND_GOLE_NARGES -> "Daffodil"
         VpnManager.KIND_SOFTETHER -> "SoftEther"
@@ -2171,6 +2317,7 @@ private var bentoCard: Boolean = false
         urnetwork?.stop(); urnetwork = null
         geph?.stop(); geph = null
         lantern?.stop(); lantern = null
+        dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg.stop()
         warp?.stop(); warp = null
         goleNarges?.stop(); goleNarges = null
         runCatching { tunnelBearRelay?.close() }; tunnelBearRelay = null
@@ -2347,6 +2494,17 @@ private var bentoCard: Boolean = false
         crossInnerKind = innerKind
         crossOuterKind = outerKind
         Log.i(TAG, "cross chain: $innerKind through $outerKind")
+        VpnManager.onStage(
+            ConnectStage.Dial,
+            label = trRuntime(
+                en = "Connecting the outer carrier (${engineLabel(outerKind)})…",
+                fa = "اتصال حامل بیرونی (${engineLabel(outerKind)})…",
+                ar = "جارٍ توصيل الحامل الخارجي (${engineLabel(outerKind)})…",
+                es = "Conectando el portador externo (${engineLabel(outerKind)})…",
+                ru = "Подключение внешнего носителя (${engineLabel(outerKind)})…",
+                zh = "正在连接外层载体（${engineLabel(outerKind)}）…",
+            ),
+        )
 
         startCrossOuter(outerKind, outerConfig, settings) { carrierPort ->
             if (carrierPort <= 0) {
@@ -2524,6 +2682,17 @@ private var bentoCard: Boolean = false
         tunMtu: Int,
         settings: AppSettings,
     ) {
+        VpnManager.onStage(
+            ConnectStage.Handshake,
+            label = trRuntime(
+                en = "Connecting the inner engine (${engineLabel(innerKind)}) through the carrier…",
+                fa = "اتصال موتور داخلی (${engineLabel(innerKind)}) از روی حامل…",
+                ar = "جارٍ توصيل المحرك الداخلي (${engineLabel(innerKind)}) عبر الحامل…",
+                es = "Conectando el motor interno (${engineLabel(innerKind)}) vía el portador…",
+                ru = "Подключение внутреннего движка (${engineLabel(innerKind)}) через носитель…",
+                zh = "正在通过载体连接内层引擎（${engineLabel(innerKind)}）…",
+            ),
+        )
         val dns = if (settings.remoteDnsMode == "custom") {
             settings.remoteDnsPrimary.ifBlank { "8.8.8.8" }
         } else "8.8.8.8"

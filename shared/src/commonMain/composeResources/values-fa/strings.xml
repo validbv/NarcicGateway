@@ -1632,6 +1632,8 @@
     <string name="home_status_connecting">در حال اتصال…</string>
     <string name="home_status_connected">متصل</string>
     <string name="home_status_stopping">در حال قطع…</string>
+    <string name="home_connect_elapsed">%1$s · %2$d ثانیه</string>
+    <string name="home_connect_failed_stage">در این مرحله ناموفق بود: %1$s</string>
     <string name="settings_import_target_mode">حالت ایمپورت</string>
     <string name="settings_import_mode_ask">پرسش هنگام افزودن کانفیگ</string>
     <string name="settings_import_mode_sub">افزودن به سابسکرپشن شخصی</string>

@@ -132,6 +132,7 @@ object Ikev2Controller {
         }
 
         VpnManager.setActiveKind(VpnManager.KIND_IKEV2)
+        VpnManager.onStage(ConnectStage.Dial)
         try {
             awaitConnected(context, remark, latch)
         } finally {
@@ -415,7 +416,7 @@ object Ikev2Controller {
         if (up && activeRemark == null) {
             activeRemark = context.getString(R.string.ikev2_adopted_session)
             if (state == VpnProfileState.STATE_CONNECTED) VpnManager.onConnected(activeRemark).also { startMetrics(context) }
-            else VpnManager.onStarting(activeRemark!!)
+            else VpnManager.onStarting(activeRemark!!, VpnManager.KIND_IKEV2, "IKEv2")
         } else if (!up && activeRemark != null) {
             activeRemark = null
             stopMetrics()

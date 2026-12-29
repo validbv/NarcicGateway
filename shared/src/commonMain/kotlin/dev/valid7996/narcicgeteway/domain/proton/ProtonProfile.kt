@@ -73,12 +73,29 @@ data class ProtonAccountKey(
     val uid: String = "",
 )
 
+/**
+ * Credentialless ("Continue as guest") Proton session. Tokens live only in the
+ * existing Proton KV store (same store as the account WireGuard key) and are
+ * never logged. [expiresAt] is epoch seconds for the access token.
+ */
+@Serializable
+data class ProtonGuestSession(
+    val uid: String,
+    val accessToken: String,
+    val refreshToken: String,
+    val userId: String = "",
+    val expiresAt: Long = 0L,
+)
+
 @Serializable
 data class ProtonSettings(
     val transportMode: ProtonTransportMode = ProtonTransportMode.AUTO,
     val accountKey: ProtonAccountKey? = null,
     val ipv6ByIpv4: Map<String, String> = emptyMap(),
     val signedInLabel: String? = null,
+    /** True when the synced servers belong to a credentialless guest session (Tier 0 only). */
+    val guestMode: Boolean = false,
+    val guestSession: ProtonGuestSession? = null,
     val lastSyncedAt: Long = 0L,
     /** Cloudflare WARP carrier chained in front of this Proton exit. */
     val chain: CarrierChainSettings = CarrierChainSettings(),

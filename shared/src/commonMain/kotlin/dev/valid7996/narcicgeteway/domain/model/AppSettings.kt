@@ -4,6 +4,9 @@ import kotlinx.serialization.Serializable
 
 enum class ThemeMode { System, Light, Dark }
 
+/** Home-screen visual theme. Classic is the original; Lotus is the green lotus design. */
+enum class HomeTheme { Classic, Lotus, Shell }
+
 enum class ScreenTransition {
     Fade,
 
@@ -516,6 +519,7 @@ data class AppSettings(
     val notifStyle: NotifStyle = NotifStyle.System,
     val uiFont: UiFont = UiFont.Auto,
     val uiScale: Float = UiScale.DEFAULT,
+    val homeTheme: HomeTheme = HomeTheme.Classic,
 
 ) {
     val localProxyForced: Boolean get() = runMode == RunMode.Vpn && useHevTun

@@ -202,8 +202,12 @@ class StartPlanner(context: Context) {
         }
         val settings = settingsRepository.settings.value
 
-        val proxyOnly = allowProxyOnly && settings.runMode == RunMode.ProxyOnly &&
-            (kind == VpnManager.KIND_XRAY || kind in PROXY_ENGINES)
+        // Narcic TG is a Telegram-only local gateway: it never creates a
+        // TUN, so it always runs proxy-only inside the foreground service,
+        // whatever the run mode says.
+        val proxyOnly = kind == VpnManager.KIND_NARCIC_TG ||
+            (allowProxyOnly && settings.runMode == RunMode.ProxyOnly &&
+                (kind == VpnManager.KIND_XRAY || kind in PROXY_ENGINES))
         return Plan.Start(
             configJson = configJson,
             remark = if (profile.isAutoSelect) autoSelectRemark(profile) else profile.name,
@@ -272,6 +276,7 @@ class StartPlanner(context: Context) {
         profile.urNetworkSettings() != null -> VpnManager.KIND_URNW
         profile.gephSettings() != null -> VpnManager.KIND_GEPH
         profile.lanternSettings() != null -> VpnManager.KIND_LANTERN
+        profile.narcicTgSettings() != null -> VpnManager.KIND_NARCIC_TG
         profile.warpSettings() != null -> VpnManager.KIND_WARP
         profile.goleNargesSettings() != null -> VpnManager.KIND_GOLE_NARGES
         profile.protonSettings() != null -> VpnManager.KIND_PROTON
@@ -400,6 +405,11 @@ class StartPlanner(context: Context) {
                 dev.valid7996.narcicgeteway.domain.config.GephProfile.serializer(), it,
             )
         }
+        profile.narcicTgSettings()?.let {
+            return kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile.serializer(), it,
+            )
+        }
         profile.lanternSettings()?.let {
             // Like Geph, the serialized profile is the whole config: the Radiance
             // core fetches its own server config and keeps its account state in
@@ -460,6 +470,16 @@ class StartPlanner(context: Context) {
             }.toString()
         }
         profile.windscribeSettings()?.let { ws ->
+            VpnManager.onStageDetail(
+                trRuntime(
+                    en = "Getting the Windscribe session, server list and WireGuard key…",
+                    fa = "دریافت نشست، فهرست سرورها و کلید WireGuard از Windscribe…",
+                    ar = "جارٍ الحصول على جلسة Windscribe وقائمة الخوادم ومفتاح WireGuard…",
+                    es = "Obteniendo sesión, servidores y clave WireGuard de Windscribe…",
+                    ru = "Получение сессии, серверов и ключа WireGuard Windscribe…",
+                    zh = "正在获取 Windscribe 会话、服务器列表和 WireGuard 密钥…",
+                ),
+            )
             return try {
                 kotlinx.coroutines.runBlocking {
                     dev.valid7996.narcicgeteway.domain.windscribe.WindscribeSessionManager.prepareXrayConfig(
@@ -476,6 +496,16 @@ class StartPlanner(context: Context) {
             }
         }
         profile.argoSettings()?.let { argo ->
+            VpnManager.onStageDetail(
+                trRuntime(
+                    en = "Preparing the Argo config and fallback servers…",
+                    fa = "آماده‌سازی پیکربندی Argo و سرورهای جایگزین…",
+                    ar = "جارٍ تجهيز إعدادات Argo والخوادم الاحتياطية…",
+                    es = "Preparando la configuración Argo y servidores alternativos…",
+                    ru = "Подготовка конфигурации Argo и запасных серверов…",
+                    zh = "正在准备 Argo 配置和备用服务器…",
+                ),
+            )
             val options = settings.buildOptions(geoReady, carrier, profile)
             val fallback = if (carrier) {
                 emptyList()
@@ -497,6 +527,16 @@ class StartPlanner(context: Context) {
             }
         }
         if (profile.isAutoSelect) {
+            VpnManager.onStageDetail(
+                trRuntime(
+                    en = "Building the auto-select config over its servers…",
+                    fa = "ساخت پیکربندی انتخاب خودکار روی سرورهایش…",
+                    ar = "جارٍ بناء إعدادات الاختيار التلقائي على خوادمه…",
+                    es = "Creando la configuración automática sobre sus servidores…",
+                    ru = "Сборка конфигурации автовыбора по его серверам…",
+                    zh = "正在基于其服务器构建自动选择配置…",
+                ),
+            )
             val build = configRepository.buildAutoSelectConfig(
                 profile,
                 settings.buildOptions(geoReady, carrier),
@@ -504,6 +544,18 @@ class StartPlanner(context: Context) {
             )
             AutoSelect.prepare(profile.id, build.memberProfiles)
             return build.json
+        }
+        if (resolveServers) {
+            VpnManager.onStageDetail(
+                trRuntime(
+                    en = "Resolving the server address and building the Xray config…",
+                    fa = "حل نشانی سرور و ساخت پیکربندی Xray…",
+                    ar = "جارٍ حل عنوان الخادم وبناء إعدادات Xray…",
+                    es = "Resolviendo la dirección y creando la configuración Xray…",
+                    ru = "Разрешение адреса сервера и сборка конфигурации Xray…",
+                    zh = "正在解析服务器地址并构建 Xray 配置…",
+                ),
+            )
         }
         val options = settings.buildOptions(geoReady, carrier, if (resolveServers) profile else null)
 
@@ -674,6 +726,7 @@ class StartPlanner(context: Context) {
             VpnManager.KIND_LANTERN,
             VpnManager.KIND_WARP,
             VpnManager.KIND_GOLE_NARGES,
+            VpnManager.KIND_NARCIC_TG,
         )
     }
 }

@@ -250,6 +250,9 @@ class UrnetworkController(
             val listening = AtomicBoolean(false)
             startReaderThread(spawned, listening)
 
+            if (VpnManager.status.value.engineKind == VpnManager.KIND_URNW) {
+                VpnManager.onStage(ConnectStage.CoreStart)
+            }
             // 1. Wait for the local SOCKS5 listener.
             val sockDeadline = System.currentTimeMillis() + SOCKS_WAIT_MS
             var listeningReady = false
@@ -268,6 +271,9 @@ class UrnetworkController(
             }
 
             // 2. Wait for at least one provider to join the window before touching TUN.
+            if (VpnManager.status.value.engineKind == VpnManager.KIND_URNW) {
+                VpnManager.onStage(ConnectStage.Providers)
+            }
             UrnetworkRuntime.updateLive { it.copy(phase = UrnetworkRuntime.Phase.FINDING) }
             val provDeadline = System.currentTimeMillis() + PROVIDER_WAIT_MS
             var sentProbeAt = 0L
@@ -290,6 +296,9 @@ class UrnetworkController(
             }
 
             // 3. Prove end-to-end encrypted traffic flows through the SOCKS5 proxy.
+            if (VpnManager.status.value.engineKind == VpnManager.KIND_URNW) {
+                VpnManager.onStage(ConnectStage.DataVerify)
+            }
             UrnetworkRuntime.updateLive { it.copy(phase = UrnetworkRuntime.Phase.TESTING) }
             UrnetworkRuntime.appendLog(
                 trRuntime(

@@ -245,7 +245,57 @@ fun ProtonManagementPanel(
                     }
                 }
 
-                if (protonServers.isNotEmpty() || settings.accountKey != null) {
+                // Credentialless guest mode: free (Tier 0) servers, no account.
+                Button(
+                    enabled = !syncing,
+                    onClick = {
+                        // Durable scope in ProtonRuntime: leaving this panel
+                        // must not kill the sync (device-proven failure).
+                        val started = ProtonRuntime.launchGuestSync { result ->
+                            result.onSuccess { out ->
+                                runCatching { scope.launch(Dispatchers.Main) { platform.toast(out.messageFa) } }
+                            }.onFailure { err ->
+                                runCatching {
+                                    scope.launch(Dispatchers.Main) {
+                                        platform.toast(err.message ?: trRuntime("Failed to sync Proton guest servers", "خطا در دریافت سرورهای مهمان Proton", "فشل جلب خوادم ضيف Proton", "Error al obtener servidores de invitado Proton", "Ошибка получения гостевых серверов Proton", "获取 Proton 访客服务器失败"))
+                                    }
+                                }
+                            }
+                        }
+                        if (!started && !syncing) {
+                            platform.toast(trRuntime("Proton sync module not ready", "ماژول همگام‌سازی Proton آماده نیست", "وحدة مزامنة Proton غير جاهزة", "El módulo de Proton no está listo", "Модуль Proton не готов", "Proton 同步模块未就绪"))
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PROTON_ACCENT, contentColor = Color.White),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        if (syncing) {
+                            tr("Loading free servers…", "در حال دریافت سرورهای رایگان…", "جارٍ جلب الخوادم المجانية…", "Cargando servidores gratuitos…", "Загрузка бесплатных серверов…", "正在加载免费服务器…")
+                        } else if (settings.guestMode) {
+                            tr("Refresh Proton guest servers", "به‌روزرسانی سرورهای مهمان Proton", "تحديث خوادم ضيف Proton", "Actualizar servidores de invitado Proton", "Обновить гостевые серверы Proton", "刷新 Proton 访客服务器")
+                        } else {
+                            tr("Continue as guest", "ادامه به‌عنوان مهمان", "المتابعة كضيف", "Continuar como invitado", "Продолжить как гость", "以访客身份继续")
+                        },
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Text(
+                    text = tr(
+                        en = "Guest mode loads Proton's free servers without an account; pick any of them in the server list.",
+                        fa = "حالت مهمان سرورهای رایگان Proton را بدون حساب می‌گیرد؛ هرکدام را از فهرست سرورها انتخاب کنید.",
+                        ar = "وضع الضيف يجلب خوادم Proton المجانية دون حساب؛ اختر أيّاً منها من قائمة الخوادم.",
+                        es = "El modo invitado carga los servidores gratuitos de Proton sin cuenta; elige cualquiera en la lista.",
+                        ru = "Гостевой режим загружает бесплатные серверы Proton без аккаунта; выберите любой в списке серверов.",
+                        zh = "访客模式无需账户即可加载 Proton 免费服务器；在服务器列表中任选其一。",
+                    ),
+                    fontSize = 11.5.sp,
+                    color = palette.textSecondary,
+                )
+
+                if (protonServers.isNotEmpty() || settings.accountKey != null || settings.guestMode) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,

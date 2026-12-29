@@ -136,6 +136,10 @@ sealed interface ProfileSource {
     @Serializable
     @SerialName("softether")
     data class SoftEther(val settings: dev.valid7996.narcicgeteway.domain.softether.SoftEtherProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("narcic_tg")
+    data class NarcicTg(val settings: dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile) : ProfileSource
 }
 
 @Serializable
@@ -231,6 +235,8 @@ data class VpnProfile(
 
     val isSoftEther: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.SoftEther)
 
+    val isNarcicTg: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.NarcicTg)
+
     val isTunnelBear: Boolean
         get() = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.isTunnelBearProfile(this)
 
@@ -286,7 +292,7 @@ data class VpnProfile(
 
     val isManagedTunnel: Boolean
         get() = isPsiphon || isDnsTunnel || isMasterDns || isWhiteDns || isMhrvRelay || isTor || isSsh || isSniSpoof ||
-            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork || isWindscribe || isGeph || isLantern || isWarp || isProton || isArgo || isSoftEther
+            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork || isWindscribe || isGeph || isLantern || isWarp || isProton || isArgo || isSoftEther || isNarcicTg
 
     val isDnsBasedTunnel: Boolean get() = isDnsTunnel || isMasterDns || isWhiteDns
 
@@ -334,6 +340,9 @@ data class VpnProfile(
 
     fun softEtherSettings(): dev.valid7996.narcicgeteway.domain.softether.SoftEtherProfile? =
         ((resolveUnsealed() ?: this).source as? ProfileSource.SoftEther)?.settings
+
+    fun narcicTgSettings(): dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile? =
+        ((resolveUnsealed() ?: this).source as? ProfileSource.NarcicTg)?.settings
 
     fun proxyChainSettings(): List<String>? = (source as? ProfileSource.ProxyChain)?.memberIds
 
@@ -620,6 +629,7 @@ data class VpnProfile(
         is ProfileSource.Argo -> NrgLink.build(name, src)
         is ProfileSource.GoleNarges -> null
         is ProfileSource.SoftEther -> dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.format(src.settings, name)
+        is ProfileSource.NarcicTg -> NrgLink.build(name, src)
 
         is ProfileSource.ProxyChain -> null
         is ProfileSource.CrossChain -> null
@@ -761,6 +771,7 @@ data class VpnProfile(
         is ProfileSource.Tor -> throw IllegalStateException("Tor profiles do not build Xray config")
         is ProfileSource.GoleNarges -> throw IllegalStateException("Daffodil profiles do not build Xray config")
         is ProfileSource.SoftEther -> throw IllegalStateException("SoftEther profiles do not build Xray config")
+        is ProfileSource.NarcicTg -> throw IllegalStateException("Narcic TG profiles do not build Xray config")
         is ProfileSource.Ssh -> throw IllegalStateException("SSH profiles do not build Xray config")
 
         is ProfileSource.ProxyChain ->
@@ -851,6 +862,7 @@ data class VpnProfile(
             is ProfileSource.Argo -> "Argo VPN"
             is ProfileSource.GoleNarges -> "Daffodil"
             is ProfileSource.SoftEther -> "SoftEther"
+            is ProfileSource.NarcicTg -> "Narcic TG"
             is ProfileSource.MhrvRelay -> "MHRV"
             is ProfileSource.CrossChain -> ENGINE_CHAIN
             is ProfileSource.AutoSelect -> ENGINE_AUTO
@@ -1305,6 +1317,28 @@ data class VpnProfile(
                 subscriptionId = subscriptionId,
             )
         }
+
+        fun fromNarcicTg(
+            settings: dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile,
+            id: String,
+            addedAt: Long,
+            name: String,
+            subscriptionId: String = "",
+        ): VpnProfile = VpnProfile(
+            id = id,
+            name = name.ifBlank { "Narcic TG" },
+            protocol = "NARCIC-TG",
+            address = "127.0.0.1",
+            port = if (settings.modeEnum == dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgMode.Socks5) 10818 else 1443,
+            transportLabel = when (settings.modeEnum) {
+                dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgMode.FakeTls -> "MTProto FakeTLS"
+                dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgMode.Padded -> "MTProto dd"
+                dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgMode.Socks5 -> "SOCKS5"
+            },
+            source = ProfileSource.NarcicTg(settings),
+            addedAt = addedAt,
+            subscriptionId = subscriptionId,
+        )
 
         fun fromTor(id: String, addedAt: Long, name: String): VpnProfile = VpnProfile(
             id = id,
