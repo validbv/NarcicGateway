@@ -345,6 +345,51 @@ fun EnginesScreen(
         EngineAutoStore.save(repository, nextState)
 
         val chosen = activateChoiceProfile(choice, repository, createOnDemand = true)
+        if (chosen == null && choice == EngineChoiceKind.Proton) {
+            // Lazy guest sync: Proton with no servers yet loads its free
+            // Tier-0 servers credentiallessly, like other engines that
+            // create their profile on demand, then activates the best one.
+            val take = ProtonRuntime.takeAsGuestAction
+            if (take == null) {
+                toastMessage = trRuntime(
+                    "Proton sync module not ready",
+                    "ماژول همگام‌سازی Proton آماده نیست",
+                    "وحدة مزامنة Proton غير جاهزة",
+                    "El módulo de Proton no está listo",
+                    "Модуль Proton не готов",
+                    "Proton 同步模块未就绪",
+                )
+                return
+            }
+            toastMessage = trRuntime(
+                "Loading free Proton guest servers…",
+                "در حال دریافت سرورهای رایگان مهمان Proton…",
+                "جارٍ جلب خوادم ضيف Proton المجانية…",
+                "Cargando servidores gratuitos de invitado Proton…",
+                "Загрузка бесплатных гостевых серверов Proton…",
+                "正在加载 Proton 免费访客服务器…",
+            )
+            scope.launch(Dispatchers.IO) {
+                val result = take()
+                result.onSuccess {
+                    activateChoiceProfile(EngineChoiceKind.Proton, repository, createOnDemand = true)
+                }
+                toastMessage = result.fold(
+                    onSuccess = { it.messageFa },
+                    onFailure = { err ->
+                        err.message ?: trRuntime(
+                            "Failed to load Proton guest servers",
+                            "خطا در دریافت سرورهای مهمان Proton",
+                            "فشل جلب خوادم ضيف Proton",
+                            "Error al cargar servidores de invitado Proton",
+                            "Ошибка загрузки гостевых серверов Proton",
+                            "加载 Proton 访客服务器失败",
+                        )
+                    },
+                )
+            }
+            return
+        }
         if (chosen == null && choice == EngineChoiceKind.Xray) {
             toastMessage = trRuntime(
                 "Add an Xray config or subscription in Servers first",

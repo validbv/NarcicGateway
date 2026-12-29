@@ -47,6 +47,10 @@ object ProtonRuntime {
         suspend (uid: String?, cookieHeader: String, appVersion: String, userAgent: String) -> Result<ProtonTakeOutcome>
     )? = null
 
+    /** Credentialless guest sync: creates/refreshes a guest session and loads Tier-0 servers. */
+    @kotlin.concurrent.Volatile
+    var takeAsGuestAction: (suspend () -> Result<ProtonTakeOutcome>)? = null
+
     @kotlin.concurrent.Volatile
     var importConfAction: ((confText: String, fileName: String?) -> Result<ProtonProfile>)? = null
 

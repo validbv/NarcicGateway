@@ -482,8 +482,8 @@ internal fun EngineChoiceKind.needsAuthWarning(
     } else null
     EngineChoiceKind.Proton -> if (!readiness.protonReady) {
         dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
-            en = "Selected; tap gear to sign in to Proton VPN or import .conf",
-            fa = "انتخاب شد؛ از آیکون چرخ‌دنده وارد Proton شوید یا فایل .conf وارد کنید",
+            en = "Selected; free Proton guest servers load automatically, or tap gear to sign in / import .conf",
+            fa = "انتخاب شد؛ سرورهای رایگان مهمان Proton خودکار می‌آیند، یا از چرخ‌دنده وارد شوید / .conf وارد کنید",
             ar = "تم التحديد؛ اضغط الترس لتسجيل الدخول إلى Proton أو استيراد .conf",
             es = "Seleccionado; toca el engranaje para entrar en Proton o importar .conf",
             ru = "Выбрано; нажмите шестерёнку для входа в Proton или импорта .conf",

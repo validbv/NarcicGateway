@@ -428,8 +428,12 @@ object VpnManager {
                 ConnectStage.CoreStart, ConnectStage.Dial,
                 ConnectStage.Tunnel, ConnectStage.Verify,
             )
+            // Account/ConfigFetch are the real guest-or-account session and
+            // free-server fetch steps; they are skipped (percent jumps over
+            // them) when servers were already synced before connecting.
             KIND_PROTON -> listOf(
                 ConnectStage.Prepare, ConnectStage.Permission, ConnectStage.Interface,
+                ConnectStage.Account, ConnectStage.ConfigFetch,
                 ConnectStage.CoreStart, ConnectStage.Dial, ConnectStage.Tunnel,
             )
             KIND_CROSS_CHAIN -> listOf(
@@ -625,6 +629,22 @@ object VpnManager {
                 es = "Registrando claves WARP para Aether…",
                 ru = "Регистрация ключей WARP для Aether…",
                 zh = "正在为 Aether 注册 WARP 密钥…",
+            )
+            kind == KIND_PROTON && stage == ConnectStage.Account -> trRuntime(
+                en = "Checking the Proton guest/account session…",
+                fa = "بررسی نشست مهمان/حساب Proton…",
+                ar = "جارٍ التحقق من جلسة ضيف/حساب Proton…",
+                es = "Comprobando la sesión de invitado/cuenta Proton…",
+                ru = "Проверка гостевой сессии/аккаунта Proton…",
+                zh = "正在检查 Proton 访客/账户会话…",
+            )
+            kind == KIND_PROTON && stage == ConnectStage.ConfigFetch -> trRuntime(
+                en = "Fetching free Proton servers…",
+                fa = "دریافت سرورهای رایگان Proton…",
+                ar = "جارٍ جلب خوادم Proton المجانية…",
+                es = "Obteniendo servidores gratuitos de Proton…",
+                ru = "Получение бесплатных серверов Proton…",
+                zh = "正在获取 Proton 免费服务器…",
             )
             kind == KIND_PROTON && stage == ConnectStage.CoreStart -> trRuntime(
                 en = "Starting the Proton Stealth relay…",
