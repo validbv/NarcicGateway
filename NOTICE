@@ -266,3 +266,15 @@ Cloudflare Worker uplink) is a Kotlin reimplementation following the
 Mirrly architecture; no Mirrly code is copied. It replaces the earlier
 Flowseal/tg-ws-proxy (MIT) based core. NarcicGateway is GPL-3.0, so the
 combined work remains under GPL-3.0.
+
+React Bits (SignalOrb / Orb / NeonGlyphs design)
+------------------------------------------------
+Source: https://reactbits.dev (DavidHDev/react-bits)
+License: MIT + Commons Clause
+
+The third home theme (گوی) shader components in
+`shared/src/androidMain/kotlin/dev/valid7996/narcicgeteway/ui/shaders/`
+are an AGSL port of the React Bits SignalOrb, Orb and NeonGlyphs
+components, included at the project owner's direction for use inside
+this app. React Bits is MIT-licensed with the Commons Clause, which
+restricts selling or redistributing the components themselves.

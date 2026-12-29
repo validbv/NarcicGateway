@@ -11,8 +11,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -53,8 +51,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -89,7 +87,6 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
-import kotlin.random.Random
 import kotlinx.coroutines.delay
 
 /**
@@ -100,8 +97,9 @@ import kotlinx.coroutines.delay
  * still when stopped/disconnected and when connected (static glow only);
  * on tap/connecting the orb rolls its Thinking wave and the ring only
  * lights up (glow pulse + orbiting light, no ring rotation/scaling).
- * Adapted in Compose Canvas from the React Bits
- * Signal Orb / Orb visual ideas (no React/GLSL code copied).
+ * Real AGSL shaders on Android API 33+ (Antigravity port of the
+ * React Bits SignalOrb / Orb / NeonGlyphs components, owner-chosen;
+ * see NOTICE), Canvas fallbacks on desktop / older Android.
  * Timer card keeps the live world map (real outlines of all 178 countries,
  * selected country filled with its flag, animated route + pulse).
  *
@@ -147,6 +145,9 @@ fun ShellHome(
         raw.uppercase().filter { it in 'A'..'Z' || it == ' ' }.trim()
             .ifBlank { badgeCode ?: "READY" }
     } else "READY"
+    // Touch observed in Initial pass (non-consuming): tap on the
+    // connect button also bursts glyphs + pulses the ring.
+    val orbTouch = remember { OrbTouchState() }
     val dl = formatRate(ui.downloadBps)
     val ul = formatRate(ui.uploadBps)
 
@@ -190,11 +191,32 @@ fun ShellHome(
     val mapCy by animateFloatAsState(selected?.centroid?.y ?: 120f, tween(1000), label = "map-cy")
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-      Box(Modifier.fillMaxSize()) {
-        // Neon Glyphs full background behind everything (owner 2026-12-29).
-        NeonGlyphsBackground(
+      Box(
+        Modifier.fillMaxSize().pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull() ?: continue
+                    if (change.pressed) {
+                        if (!orbTouch.down) orbTouch.pulseKey++
+                        orbTouch.x = (change.position.x / size.width.coerceAtLeast(1))
+                            .coerceIn(0f, 1f)
+                        orbTouch.y = (change.position.y / size.height.coerceAtLeast(1))
+                            .coerceIn(0f, 1f)
+                        orbTouch.down = true
+                    } else {
+                        orbTouch.down = false
+                    }
+                }
+            }
+        },
+      ) {
+        // Neon Glyphs full background behind everything (owner 2026-12-29):
+        // real AGSL raymarched letters on Android 13+.
+        NeonGlyphBackgroundLayer(
             isDark = palette.isDark,
             animate = motion.allowLoops,
+            touch = orbTouch,
             modifier = Modifier.fillMaxSize(),
         )
         Column(
@@ -330,54 +352,46 @@ fun ShellHome(
             }
 
             // Centrepiece: Orb ring behind the Signal Orb connect button,
-            // harmonised as one unit (owner 2026-12-29: ring was huge, orb
-            // small). Ring slightly smaller, orb much bigger: ring = 80%
-            // of width capped by height so it never touches the card above
-            // or Tap/server row below; orb = 53% of the ring diameter.
+            // harmonised as one unit, same centre, ring like its halo and
+            // never detached (owner 2026-12-29). Visible ring diameter =
+            // 80% of width capped by height; orb blob = 53% of ring.
+            // AGSL geometry: Orb shader ring sits at 72% of its box
+            // (size=0.90), SignalOrb blob at 84% of its box, so boxes are
+            // sized up accordingly and NOT clipped (bloom/echo room).
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val ringD = minOf(maxWidth * 0.80f, maxHeight * 0.92f, 360.dp)
                     .coerceAtLeast(150.dp)
                 val orbD = ringD * 0.53f
+                val ringBox = ringD / 0.72f
+                val orbBox = orbD / 0.84f
                 val centreX = maxWidth / 2
                 val centreY = maxHeight * 0.53f
-                Canvas(Modifier.fillMaxSize()) {
-                    drawDottedArc(blue, pulse, palette.isDark)
-                    drawOrbRing(
-                        centre = Offset(centreX.toPx(), centreY.toPx()),
-                        ringRadius = ringD.toPx() / 2f,
-                        phase = phase,
-                        active = connected,
-                        busy = busy,
-                        error = ui.state == ConnectionState.Error,
-                        isDark = palette.isDark,
-                    )
-                }
-                // Signal Orb button: whole orb is the tap target, press
-                // scale 0.97 ease-out (Emil Kowalski motion rule).
-                val interaction = remember { MutableInteractionSource() }
-                val pressed by interaction.collectIsPressedAsState()
-                val pressScale by animateFloatAsState(
-                    if (pressed) 0.97f else 1f, tween(150), label = "orb-press",
+                OrbRingLayer(
+                    busy = busy,
+                    connected = connected,
+                    error = ui.state == ConnectionState.Error,
+                    animate = motion.allowLoops,
+                    touch = orbTouch,
+                    modifier = Modifier.align(Alignment.TopStart)
+                        .offset(x = centreX - ringBox / 2, y = centreY - ringBox / 2)
+                        .size(ringBox),
                 )
+                // Signal Orb button: whole orb is the tap target; wrapper
+                // press scale 0.97. Percent/power overlay on top.
                 Box(
                     Modifier.align(Alignment.TopStart)
-                        .offset(x = centreX - orbD / 2, y = centreY - orbD / 2)
-                        .size(orbD)
-                        .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
-                        .clip(CircleShape)
-                        .clickable(
-                            interactionSource = interaction, indication = null,
-                            onClick = onToggleConnection,
-                        ),
+                        .offset(x = centreX - orbBox / 2, y = centreY - orbBox / 2)
+                        .size(orbBox),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        drawSignalOrb(
-                            phase = phase,
-                            state = ui.state,
-                            isDark = palette.isDark,
-                        )
-                    }
+                    SignalOrbButtonLayer(
+                        busy = busy,
+                        connected = connected,
+                        error = ui.state == ConnectionState.Error,
+                        animate = motion.allowLoops,
+                        size = orbBox,
+                        onClick = onToggleConnection,
+                    )
                     if (percent != null) {
                         Text(
                             "$percent%", color = Color.White, fontWeight = FontWeight.Bold,
@@ -386,8 +400,9 @@ fun ShellHome(
                         )
                     } else {
                         Icon(
-                            painterResource(Res.drawable.ic_power), null, tint = Color.White,
-                            modifier = Modifier.size(orbD * 0.36f),
+                            painterResource(Res.drawable.ic_power), null,
+                            tint = Color.White.copy(alpha = 0.88f),
+                            modifier = Modifier.size(orbD * 0.30f),
                         )
                     }
                 }
@@ -758,244 +773,6 @@ private fun ShellMap(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Orb ring background + Signal Orb button, adapted in Canvas from the
-// React Bits visual ideas (owner request 2026-12-29; no React/GLSL copied):
-//  - Orb: glowing ring behind the orb, harmonised size/colour. Still when
-//    idle/connected; on tap/connecting it only lights up (glow pulse +
-//    orbiting light) — the ring itself never rotates or scales.
-//  - Signal Orb: glowing sphere, completely still when stopped/connected;
-//    Thinking wave rolls through its centre only while connecting.
-// ---------------------------------------------------------------------------
-
-// Dotted arc curving under the compact map card, above the Orb ring.
-// Restored after the orb rewrite dropped the definition but kept the call
-// (build #68). Lowered/thinned vs the shell version so it stays clear of
-// the card metrics (Ping) above and the ring below.
-private fun DrawScope.drawDottedArc(blue: Color, pulse: Float, isDark: Boolean) {
-    val cx = size.width * 0.54f
-    val cy = -size.height * 0.46f
-    val r = size.height * 0.60f
-    val band = Path()
-    val steps = 48
-    for (i in 0..steps) {
-        val a = PI * (0.18 + 0.64 * i / steps)
-        val x = cx + (r * cos(a)).toFloat()
-        val y = cy + (r * sin(a)).toFloat()
-        if (i == 0) band.moveTo(x, y) else band.lineTo(x, y)
-    }
-    drawPath(
-        band, if (isDark) Color(0xFF0A1E38) else Color(0xFFB9D2F0),
-        style = Stroke(width = size.height * 0.055f, cap = StrokeCap.Round),
-    )
-    for (i in 0..36) {
-        val a = PI * (0.20 + 0.60 * i / 36.0)
-        val x = cx + (r * cos(a)).toFloat()
-        val y = cy + (r * sin(a)).toFloat()
-        val glow = 0.45f + 0.55f * (0.5f + 0.5f * sin(pulse * PI * 2 + i * 0.55))
-        drawCircle(blue.copy(alpha = 0.30f * glow.toFloat()), size.width * 0.016f, Offset(x, y))
-        drawCircle(Color(0xFFA6F3FA).copy(alpha = glow.toFloat()), size.width * 0.0075f, Offset(x, y))
-        // Tick marks just inside the band.
-        val r2 = r - size.height * 0.035f
-        drawLine(
-            Color(0xFF6FD6F7).copy(alpha = 0.55f),
-            Offset(cx + (r2 * cos(a)).toFloat(), cy + (r2 * sin(a)).toFloat()),
-            Offset(cx + ((r2 - size.height * 0.015f) * cos(a)).toFloat(), cy + ((r2 - size.height * 0.015f) * sin(a)).toFloat()),
-            strokeWidth = 1.6f,
-        )
-    }
-}
-
-private fun DrawScope.drawOrbRing(
-    centre: Offset,
-    ringRadius: Float,
-    phase: Float,
-    active: Boolean,
-    busy: Boolean,
-    error: Boolean,
-    isDark: Boolean,
-) {
-    // Lighting pulse only while connecting; geometry never moves.
-    val breathe = 0.5f + 0.5f * sin(phase * PI * 2).toFloat()
-    val r = ringRadius
-    val swirl = if (error) {
-        listOf(
-            Color(0xFFFF7A6B), Color(0xFFE5484D), Color(0xFF7A1F2B),
-            Color(0xFFFFB3A7), Color(0xFFE5484D), Color(0xFFFF7A6B),
-        )
-    } else {
-        listOf(
-            Color(0xFF6FD6F7), Color(0xFF3B82F6), Color(0xFF1B5D92),
-            Color(0xFFA6F3FA), Color(0xFF6FD6F7), Color(0xFF3B82F6),
-        )
-    }
-    val glowAlpha = when {
-        busy -> 0.34f + 0.14f * breathe
-        active || error -> 0.30f
-        else -> 0.20f
-    }
-    // Soft halo behind the ring.
-    drawCircle(
-        Brush.radialGradient(
-            colors = listOf(
-                swirl[2].copy(alpha = glowAlpha * 0.55f),
-                swirl[1].copy(alpha = glowAlpha * 0.22f),
-                Color.Transparent,
-            ),
-            center = centre, radius = r * 1.18f,
-        ),
-        r * 1.18f, centre,
-    )
-    // Ring band: layered sweep-gradient arcs, thinner/elegant, FIXED in
-    // place (no rotation ever). Only its lighting changes: brighter and
-    // pulsing while connecting, steady glow otherwise.
-    val topLeft = Offset(centre.x - r, centre.y - r)
-    val arcSize = Size(r * 2, r * 2)
-    drawArc(
-        Brush.sweepGradient(swirl, centre), startAngle = 0f, sweepAngle = 360f,
-        useCenter = false, topLeft = topLeft, size = arcSize,
-        style = Stroke(width = r * 0.10f, cap = StrokeCap.Round),
-        alpha = glowAlpha,
-    )
-    drawArc(
-        Brush.sweepGradient(swirl.reversed(), centre), startAngle = 40f, sweepAngle = 300f,
-        useCenter = false, topLeft = topLeft, size = arcSize,
-        style = Stroke(width = r * 0.050f, cap = StrokeCap.Round),
-        alpha = if (busy) 0.80f + 0.20f * breathe else 0.85f,
-    )
-    drawArc(
-        Brush.sweepGradient(
-            listOf(Color.Transparent, swirl[4], swirl[3], Color.Transparent), centre,
-        ),
-        startAngle = 0f, sweepAngle = 360f, useCenter = false,
-        topLeft = Offset(centre.x - r * 0.94f, centre.y - r * 0.94f),
-        size = Size(r * 1.88f, r * 1.88f),
-        style = Stroke(width = r * 0.025f, cap = StrokeCap.Round),
-        alpha = if (busy) 0.65f + 0.35f * breathe else 0.8f,
-    )
-    // Bright core line of the ring.
-    drawCircle(
-        if (isDark) Color(0xFFA6F3FA) else Color(0xFF6FD6F7),
-        r, centre, style = Stroke(width = r * 0.012f + 1f),
-        alpha = when {
-            busy -> 0.65f + 0.35f * breathe
-            active -> 0.85f
-            else -> 0.55f
-        },
-    )
-    // Orbiting light with a fading trail: lighting effect while
-    // connecting only; idle/connected ring is completely still.
-    if (busy) for (i in 0..14) {
-        val a = (phase - i * 0.012f) * PI * 2
-        val pos = Offset(centre.x + (r * cos(a)).toFloat(), centre.y + (r * sin(a)).toFloat())
-        val f = 1f - i / 15f
-        drawCircle(swirl[4].copy(alpha = 0.16f * f), r * 0.055f * f + 2f, pos)
-        if (i == 0) {
-            drawCircle(Color.White.copy(alpha = 0.95f), r * 0.020f + 2f, pos)
-        }
-    }
-}
-
-private fun DrawScope.drawSignalOrb(phase: Float, state: ConnectionState, isDark: Boolean) {
-    val centre = Offset(size.width / 2f, size.height / 2f)
-    val r = size.minDimension / 2f
-    val busy = state == ConnectionState.Connecting || state == ConnectionState.Reconnecting
-    val connected = state == ConnectionState.Connected
-    val error = state == ConnectionState.Error
-    val breathe = 0.5f + 0.5f * sin(phase * PI * 2).toFloat()
-    val core = when {
-        error -> listOf(Color(0xFFFFB3A7), Color(0xFFE5484D), Color(0xFF7A1F2B))
-        connected -> listOf(Color(0xFFA6F3FA), Color(0xFF3B82F6), Color(0xFF1B5D92))
-        busy -> listOf(Color(0xFFA6F3FA), Color(0xFF6FD6F7), Color(0xFF1B5D92))
-        else -> listOf(Color(0xFFA6F3FA), Color(0xFF3B82F6), Color(0xFF1B5D92))
-    }
-    // Outer glow: static when idle/connected, lighting pulse while
-    // connecting. The orb itself never breathes or scales.
-    drawCircle(
-        Brush.radialGradient(
-            colors = listOf(
-                core[1].copy(
-                    alpha = when {
-                        busy -> 0.42f + 0.10f * breathe
-                        connected || error -> 0.40f
-                        else -> 0.26f
-                    },
-                ),
-                Color.Transparent,
-            ),
-            center = centre, radius = r * 1.22f,
-        ),
-        r * 1.22f, centre,
-    )
-    // Sphere body.
-    drawCircle(
-        Brush.radialGradient(
-            colors = core,
-            center = Offset(centre.x - r * 0.32f, centre.y - r * 0.38f),
-            radius = r * 1.35f,
-        ),
-        r * 0.94f, centre,
-    )
-    // Thinking wave rolling through the centre, clipped to the sphere:
-    // ONLY while connecting (owner: orb must not move at all when
-    // stopped; it moves when tapped). Idle/connected/error: no wave,
-    // just the static sphere + specular highlight below.
-    val clip = Path().apply { addOval(androidx.compose.ui.geometry.Rect(centre.x - r * 0.94f, centre.y - r * 0.94f, centre.x + r * 0.94f, centre.y + r * 0.94f)) }
-    clipPath(clip) {
-        val bands = if (busy) 3 else 0
-        for (band in 0 until bands) {
-            val amp = r * (0.20f - band * 0.045f)
-            val yOff = (band - (bands - 1) / 2f) * r * 0.20f
-            val wave = Path()
-            val steps = 56
-            for (i in 0..steps) {
-                val x = centre.x - r + (2f * r) * i / steps
-                val nx = (x - centre.x) / r
-                val envelope = max(0f, 1f - nx * nx)
-                val y = centre.y + yOff + amp * envelope *
-                    sin(nx * 4.2f - phase * PI.toFloat() * 4f + band * 1.15f)
-                if (i == 0) wave.moveTo(x, y) else wave.lineTo(x, y)
-            }
-            drawPath(
-                wave,
-                Brush.horizontalGradient(
-                    listOf(Color.Transparent, Color.White, core[0], Color.Transparent),
-                ),
-                style = Stroke(width = r * 0.045f, cap = StrokeCap.Round),
-                alpha = 0.95f - band * 0.22f,
-            )
-            // Particles riding the Thinking wave.
-            run {
-                for (k in 0..7) {
-                    val nx = -0.85f + ((k / 8f + phase * 1.6f) % 1f) * 1.7f
-                    val envelope = max(0f, 1f - nx * nx)
-                    val y = centre.y + yOff + amp * envelope *
-                        sin(nx * 4.2f - phase * PI.toFloat() * 4f + band * 1.15f)
-                    drawCircle(
-                        Color.White.copy(alpha = 0.85f * envelope),
-                        r * 0.022f + 1f, Offset(centre.x + nx * r, y),
-                    )
-                }
-            }
-        }
-        // Top-left specular highlight.
-        drawCircle(
-            Brush.radialGradient(
-                colors = listOf(Color.White.copy(alpha = 0.55f), Color.Transparent),
-                center = Offset(centre.x - r * 0.36f, centre.y - r * 0.42f),
-                radius = r * 0.55f,
-            ),
-            r * 0.55f, Offset(centre.x - r * 0.36f, centre.y - r * 0.42f),
-        )
-    }
-    // Rim light.
-    drawCircle(
-        if (isDark) Color(0xFFA6F3FA) else Color(0xFF6FD6F7),
-        r * 0.94f, centre, style = Stroke(width = 2f), alpha = 0.75f,
-    )
-    // Connected: still orb, steady rim/glow only (no ripples, no wave).
-}
-
 /** Small orb logo mark for the header: ring + glowing core. */
 private fun DrawScope.drawMiniOrb(phase: Float) {
     val centre = Offset(size.width / 2f, size.height / 2f)
@@ -1018,149 +795,3 @@ private fun DrawScope.drawMiniOrb(phase: Float) {
     )
 }
 
-/**
- * Neon Glyphs full background (owner 2026-12-29, React Bits idea adapted
- * in Canvas, no React/GLSL copied): deep field of glowing glyphs floating
- * at varying depth over a dark navy base, bloom via layered alpha strokes,
- * slow upward drift + sway + twinkle, parallax by depth, vignette edge
- * fade so card/text stay readable. Palette exactly from the owner's URL:
- * a6f3fa, 3b82f6, 6fd6f7, 3b82f6, 1b5d92. Light mode: pale blue-grey base,
- * soft low-alpha glyphs. Field precomputed once (seeded); reduced motion
- * renders it static. Draw uses only line/circle primitives, no per-frame
- * Path allocations.
- */
-private data class NeonGlyph(
-    val x: Float,          // 0..1 of width
-    val y: Float,          // 0..1 of height
-    val depth: Float,      // 0 far .. 1 near
-    val kind: Int,         // glyph shape 0..7
-    val colorIndex: Int,   // into neon palette
-    val phase: Float,      // twinkle/sway phase 0..1
-    val drift: Float,      // upward drift speed factor
-    val spin: Float,       // slow rotation factor (signed)
-)
-
-private val neonGlyphPalette = listOf(
-    Color(0xFFA6F3FA), Color(0xFF3B82F6), Color(0xFF6FD6F7),
-    Color(0xFF3B82F6), Color(0xFF1B5D92),
-)
-
-@Composable
-private fun NeonGlyphsBackground(isDark: Boolean, animate: Boolean, modifier: Modifier = Modifier) {
-    val glyphs = remember {
-        val rnd = Random(20261229)
-        List(120) {
-            val depth = rnd.nextFloat().let { it * it * 0.7f + it * 0.3f }
-            NeonGlyph(
-                x = rnd.nextFloat(),
-                y = rnd.nextFloat(),
-                depth = depth,
-                kind = rnd.nextInt(8),
-                colorIndex = rnd.nextInt(neonGlyphPalette.size),
-                phase = rnd.nextFloat(),
-                drift = 0.25f + rnd.nextFloat() * 0.75f,
-                spin = (rnd.nextFloat() - 0.5f) * 2f,
-            )
-        }.sortedBy { it.depth }
-    }
-    val phase = if (animate) {
-        val t = rememberInfiniteTransition(label = "neon-glyphs")
-        val v by t.animateFloat(
-            initialValue = 0f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(36000, easing = LinearEasing), RepeatMode.Restart),
-            label = "neon-glyphs-v",
-        )
-        v
-    } else 0f
-    Canvas(modifier) {
-        // Deep navy base (pale coordinated base in light mode).
-        drawRect(
-            Brush.verticalGradient(
-                if (isDark) listOf(Color(0xFF020814), Color(0xFF04122B), Color(0xFF02060F))
-                else listOf(Color(0xFFEDF4FC), Color(0xFFDCEBFA), Color(0xFFF4F9FF)),
-            ),
-        )
-        val w = size.width
-        val h = size.height
-        val unit = size.minDimension
-        for (g in glyphs) {
-            // Slow upward drift, faster for near glyphs (parallax), wraps.
-            val yy = ((g.y - phase * 0.05f * g.drift * (0.3f + g.depth)) % 1f + 1f) % 1f
-            val sway = sin((phase + g.phase) * 2f * PI.toFloat()) * 0.012f * (0.4f + g.depth)
-            val cx = (g.x + sway) * w
-            val cy = yy * h
-            val r = unit * (0.006f + g.depth * 0.020f)
-            val twinkle = 0.72f + 0.28f * sin((phase * 3f + g.phase) * 2f * PI.toFloat())
-            val baseAlpha = (if (isDark) 0.10f + g.depth * 0.52f else 0.05f + g.depth * 0.26f) * twinkle
-            val color = neonGlyphPalette[g.colorIndex]
-            val rot = g.phase * 360f + phase * 40f * g.spin
-            // Bloom: wide faint halo stroke, mid glow, bright core; plus a
-            // slight cyan/blue color-split offset copy for the neon edge.
-            drawNeonGlyph(g.kind, cx + r * 0.16f, cy, r, rot,
-                Color(0xFF6FD6F7), baseAlpha * 0.20f, r * 0.34f)
-            drawNeonGlyph(g.kind, cx - r * 0.16f, cy, r, rot,
-                Color(0xFF3B82F6), baseAlpha * 0.20f, r * 0.34f)
-            drawNeonGlyph(g.kind, cx, cy, r, rot, color, baseAlpha * 0.30f, r * 0.52f)
-            drawNeonGlyph(g.kind, cx, cy, r, rot, color, baseAlpha * 0.55f, r * 0.28f)
-            drawNeonGlyph(g.kind, cx, cy, r, rot,
-                if (isDark) Color(0xFFA6F3FA) else color, baseAlpha, r * 0.14f)
-        }
-        // Vignette / edge fade: keeps centre content focal and readable.
-        drawRect(
-            Brush.radialGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    (if (isDark) Color(0xFF01040C) else Color(0xFFC9DEF5)).copy(alpha = 0.55f),
-                ),
-                center = Offset(w / 2f, h * 0.46f),
-                radius = max(w, h) * 0.72f,
-            ),
-        )
-    }
-}
-
-/** One neon glyph drawn with line/circle primitives only. */
-private fun DrawScope.drawNeonGlyph(
-    kind: Int, cx: Float, cy: Float, r: Float, rotDeg: Float,
-    color: Color, alpha: Float, stroke: Float,
-) {
-    if (alpha <= 0.003f) return
-    val c = color.copy(alpha = alpha.coerceIn(0f, 1f))
-    val wdt = max(stroke, 1f)
-    rotate(rotDeg, Offset(cx, cy)) {
-        when (kind) {
-            0 -> { // plus
-                drawLine(c, Offset(cx - r, cy), Offset(cx + r, cy), wdt, StrokeCap.Round)
-                drawLine(c, Offset(cx, cy - r), Offset(cx, cy + r), wdt, StrokeCap.Round)
-            }
-            1 -> { // diamond
-                drawLine(c, Offset(cx, cy - r), Offset(cx + r * 0.7f, cy), wdt, StrokeCap.Round)
-                drawLine(c, Offset(cx + r * 0.7f, cy), Offset(cx, cy + r), wdt, StrokeCap.Round)
-                drawLine(c, Offset(cx, cy + r), Offset(cx - r * 0.7f, cy), wdt, StrokeCap.Round)
-                drawLine(c, Offset(cx - r * 0.7f, cy), Offset(cx, cy - r), wdt, StrokeCap.Round)
-            }
-            2 -> // ring
-                drawCircle(c, r * 0.72f, Offset(cx, cy), style = Stroke(width = wdt))
-            3 -> { // triangle
-                drawLine(c, Offset(cx, cy - r), Offset(cx + r * 0.85f, cy + r * 0.7f), wdt, StrokeCap.Round)
-                drawLine(c, Offset(cx + r * 0.85f, cy + r * 0.7f), Offset(cx - r * 0.85f, cy + r * 0.7f), wdt, StrokeCap.Round)
-                drawLine(c, Offset(cx - r * 0.85f, cy + r * 0.7f), Offset(cx, cy - r), wdt, StrokeCap.Round)
-            }
-            4 -> { // X
-                drawLine(c, Offset(cx - r * 0.75f, cy - r * 0.75f), Offset(cx + r * 0.75f, cy + r * 0.75f), wdt, StrokeCap.Round)
-                drawLine(c, Offset(cx + r * 0.75f, cy - r * 0.75f), Offset(cx - r * 0.75f, cy + r * 0.75f), wdt, StrokeCap.Round)
-            }
-            5 -> { // rune: stem with two branches
-                drawLine(c, Offset(cx, cy - r), Offset(cx, cy + r), wdt, StrokeCap.Round)
-                drawLine(c, Offset(cx, cy - r * 0.55f), Offset(cx + r * 0.75f, cy - r * 0.95f), wdt, StrokeCap.Round)
-                drawLine(c, Offset(cx, cy + r * 0.05f), Offset(cx + r * 0.75f, cy - r * 0.35f), wdt, StrokeCap.Round)
-            }
-            6 -> // dot with halo ring
-                drawCircle(c, r * 0.30f, Offset(cx, cy))
-            else -> { // chevron
-                drawLine(c, Offset(cx - r * 0.8f, cy + r * 0.45f), Offset(cx, cy - r * 0.55f), wdt, StrokeCap.Round)
-                drawLine(c, Offset(cx, cy - r * 0.55f), Offset(cx + r * 0.8f, cy + r * 0.45f), wdt, StrokeCap.Round)
-            }
-        }
-    }
-}
