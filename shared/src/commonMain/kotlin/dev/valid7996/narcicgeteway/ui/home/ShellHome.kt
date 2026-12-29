@@ -768,6 +768,44 @@ private fun ShellMap(
 //    Thinking wave rolls through its centre only while connecting.
 // ---------------------------------------------------------------------------
 
+// Dotted arc curving under the compact map card, above the Orb ring.
+// Restored after the orb rewrite dropped the definition but kept the call
+// (build #68). Lowered/thinned vs the shell version so it stays clear of
+// the card metrics (Ping) above and the ring below.
+private fun DrawScope.drawDottedArc(blue: Color, pulse: Float, isDark: Boolean) {
+    val cx = size.width * 0.54f
+    val cy = -size.height * 0.46f
+    val r = size.height * 0.60f
+    val band = Path()
+    val steps = 48
+    for (i in 0..steps) {
+        val a = PI * (0.18 + 0.64 * i / steps)
+        val x = cx + (r * cos(a)).toFloat()
+        val y = cy + (r * sin(a)).toFloat()
+        if (i == 0) band.moveTo(x, y) else band.lineTo(x, y)
+    }
+    drawPath(
+        band, if (isDark) Color(0xFF0A1E38) else Color(0xFFB9D2F0),
+        style = Stroke(width = size.height * 0.055f, cap = StrokeCap.Round),
+    )
+    for (i in 0..36) {
+        val a = PI * (0.20 + 0.60 * i / 36.0)
+        val x = cx + (r * cos(a)).toFloat()
+        val y = cy + (r * sin(a)).toFloat()
+        val glow = 0.45f + 0.55f * (0.5f + 0.5f * sin(pulse * PI * 2 + i * 0.55))
+        drawCircle(blue.copy(alpha = 0.30f * glow.toFloat()), size.width * 0.016f, Offset(x, y))
+        drawCircle(Color(0xFFA6F3FA).copy(alpha = glow.toFloat()), size.width * 0.0075f, Offset(x, y))
+        // Tick marks just inside the band.
+        val r2 = r - size.height * 0.035f
+        drawLine(
+            Color(0xFF6FD6F7).copy(alpha = 0.55f),
+            Offset(cx + (r2 * cos(a)).toFloat(), cy + (r2 * sin(a)).toFloat()),
+            Offset(cx + ((r2 - size.height * 0.015f) * cos(a)).toFloat(), cy + ((r2 - size.height * 0.015f) * sin(a)).toFloat()),
+            strokeWidth = 1.6f,
+        )
+    }
+}
+
 private fun DrawScope.drawOrbRing(
     centre: Offset,
     ringRadius: Float,

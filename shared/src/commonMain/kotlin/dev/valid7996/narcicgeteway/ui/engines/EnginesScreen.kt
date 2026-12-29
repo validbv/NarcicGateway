@@ -2142,19 +2142,27 @@ private fun NarcicTgManagementPanel(
             vpnStatus.engineKind != VpnManager.KIND_NARCIC_TG && !tgState.running
         val tgActive = !otherActive &&
             (vpnStatus.state.isActive || vpnStatus.state.isTransitioning)
+        // tr() is @Composable: resolve toast strings here, not in onClick.
+        val disconnectFirstText = tr(
+            "Disconnect the current engine first",
+            "اول موتور فعلی را قطع کن",
+            "افصل المحرك الحالي أولاً",
+            "Desconecta primero el motor actual",
+            "Сначала отключите текущий движок",
+            "请先断开当前引擎",
+        )
+        val connectFromHomeText = tr(
+            "Connect from Home",
+            "از صفحه اصلی وصل شو",
+            "اتصل من الرئيسية",
+            "Conecta desde Inicio",
+            "Подключитесь с главного экрана",
+            "从主页连接",
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = {
                 if (otherActive) {
-                    platform.toast(
-                        tr(
-                            "Disconnect the current engine first",
-                            "اول موتور فعلی را قطع کن",
-                            "افصل المحرك الحالي أولاً",
-                            "Desconecta primero el motor actual",
-                            "Сначала отключите текущий движок",
-                            "请先断开当前引擎",
-                        ),
-                    )
+                    platform.toast(disconnectFirstText)
                     return@Button
                 }
                 if (!tgActive) {
@@ -2164,16 +2172,7 @@ private fun NarcicTgManagementPanel(
                     if (target != null) repository.setActive(target.id)
                 }
                 dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgRuntime.toggleAction?.invoke()
-                    ?: platform.toast(
-                        tr(
-                            "Connect from Home",
-                            "از صفحه اصلی وصل شو",
-                            "اتصل من الرئيسية",
-                            "Conecta desde Inicio",
-                            "Подключитесь с главного экрана",
-                            "从主页连接",
-                        ),
-                    )
+                    ?: platform.toast(connectFromHomeText)
             }) {
                 Text(
                     if (tgActive || tgState.running)
