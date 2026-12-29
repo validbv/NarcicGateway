@@ -817,7 +817,11 @@ actual object NarcicTg {
         private fun tlsSocket(host: String, endpoint: InetSocketAddress): SSLSocket {
             val raw = Socket()
             raw.connect(endpoint, 8000)
-            val tls = SSLSocketFactory.getDefault()
+            // getDefault() is declared to return SocketFactory, which has
+            // no createSocket(Socket, String, Int, Boolean) overload —
+            // that overload lives on SSLSocketFactory, hence the cast
+            // (build #64 compileAndroidMain failure).
+            val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                 .createSocket(raw, host, 443, true) as SSLSocket
             tls.useClientMode = true
             tls.sslParameters = tls.sslParameters.apply {
