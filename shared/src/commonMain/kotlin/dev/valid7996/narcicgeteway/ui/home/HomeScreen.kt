@@ -1645,6 +1645,7 @@ private fun LotusHome(
         val cardPaddingH = if (compact) 14.dp else 18.dp
         val cardPaddingV = if (compact) 12.dp else 16.dp
         val metricValueSize = if (compact) 14.sp else 15.sp
+        val lotusMaxWidth = maxWidth
 
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -1714,7 +1715,7 @@ private fun LotusHome(
                     // ellipsises instead of squeezing the hint text.
                     Row(
                         modifier = Modifier
-                            .widthIn(max = maxWidth * 0.58f)
+                            .widthIn(max = lotusMaxWidth * 0.58f)
                             .clip(RoundedCornerShape(50))
                             .background(Color(0xFF071A14))
                             .border(1.dp, cardBorder, RoundedCornerShape(50))
@@ -1956,9 +1957,10 @@ private fun LotusFlower(
                     scaleY = breathe
                 },
         ) {
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            val r = size.minDimension / 2f
+            val canvasSize = this.size
+            val cx = canvasSize.width / 2f
+            val cy = canvasSize.height / 2f
+            val r = canvasSize.minDimension / 2f
 
             // Dotted arc above the flower only (reference): white dots along
             // the top semicircle, outside the petal tips.
@@ -1985,13 +1987,13 @@ private fun LotusFlower(
                 val tipHalf = width * 0.26f
                 return Path().apply {
                     moveTo(cx, cy - base)
-                    cubicBezierTo(
+                    cubicTo(
                         cx - width, cy - length * 0.28f,
                         cx - width * 0.94f, cy - length * 0.74f,
                         cx - tipHalf, cy - length * 0.96f,
                     )
-                    quadraticBezierTo(cx, cy - length * 1.04f, cx + tipHalf, cy - length * 0.96f)
-                    cubicBezierTo(
+                    quadraticTo(cx, cy - length * 1.04f, cx + tipHalf, cy - length * 0.96f)
+                    cubicTo(
                         cx + width * 0.94f, cy - length * 0.74f,
                         cx + width, cy - length * 0.28f,
                         cx, cy - base,
