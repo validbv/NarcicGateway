@@ -57,6 +57,21 @@ object ProtonRuntime {
     @kotlin.concurrent.Volatile
     var takeAsGuestAction: (suspend () -> Result<ProtonTakeOutcome>)? = null
 
+    /**
+     * Cold-start bootstrap for guest sync: when nothing is connected,
+     * direct DoH/system DNS to api.proton.me are filtered (device-proven
+     * in Iran, 2026-12-29: all resolvers timed out), so the platform
+     * starts a free no-account engine (Lantern, device-proven) proxy-only
+     * just for the sync and returns its SOCKS port plus a release that
+     * restores the user's previous state (disconnects the bootstrap
+     * engine when the user had nothing connected). Returns null when an
+     * engine is already active or bootstrap is unavailable.
+     */
+    class BootstrapHandle(val socksPort: Int, val release: () -> Unit)
+
+    @kotlin.concurrent.Volatile
+    var bootstrapTunnelAction: (suspend () -> BootstrapHandle?)? = null
+
     @kotlin.concurrent.Volatile
     var importConfAction: ((confText: String, fileName: String?) -> Result<ProtonProfile>)? = null
 

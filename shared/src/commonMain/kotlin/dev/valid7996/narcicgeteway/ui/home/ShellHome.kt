@@ -263,7 +263,10 @@ fun ShellHome(
                         )
                         Spacer(Modifier.weight(1f))
                         // Real metrics, ASCII always.
-                        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        ) {
                             Box(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onRefreshPing)) {
                                 ShellMetric("Ping", when {
                                     pingLoading -> "…"
@@ -449,7 +452,10 @@ private fun ShellMap(
         // selected country shape is large and clear like the reference
         // (Finland fills the right side); neighbours stay visible around it.
         val mapLeft = w * 0.42f
-        val scale = (w * 0.58f).value / 120f // dp per world unit
+        // Tighter zoom (was /120): small selected countries (Netherlands
+        // on device) were tiny; /78 makes shape+flag readable like the
+        // reference Finland while neighbours stay visible.
+        val scale = (w * 0.58f).value / 78f // dp per world unit
         fun project(p: Offset): Offset = Offset(
             mapLeft.value + (w * 0.29f).value + (p.x - centerX) * scale,
             h.value * 0.46f + (p.y - centerY) * scale,
@@ -508,8 +514,8 @@ private fun ShellMap(
                         }
                         close()
                     }
-                    drawPath(path, Color(0xFF2B8BF5).copy(alpha = 0.55f + 0.25f * pulse))
-                    drawPath(path, Color(0xFFB9DEFF), style = Stroke(width = 2.2f))
+                    drawPath(path, Color(0xFF1B74DC).copy(alpha = 0.72f + 0.20f * pulse))
+                    drawPath(path, Color(0xFFD6EEFF), style = Stroke(width = 3.2f))
                 }
                 // Pulse rings at the selected country.
                 val c = px(selected.centroid)
@@ -562,18 +568,22 @@ private fun ShellMap(
             val maxX = pts.maxOf { it.x }
             val minY = pts.minOf { it.y }
             val maxY = pts.maxOf { it.y }
-            val bw = max(maxX - minX, 8f)
-            val bh = max(maxY - minY, 8f)
+            val rawBw = max(maxX - minX, 8f)
+            val rawBh = max(maxY - minY, 8f)
+            // Minimum flag-fill size so small countries stay readable;
+            // shape normalizes by the raw bounds, so it stretches to fit.
+            val bw = max(rawBw, 36f)
+            val bh = max(rawBh, 36f)
             val shape = GenericShape { size, _ ->
                 pts.forEachIndexed { i, p ->
-                    val x = (p.x - minX) / bw * size.width
-                    val y = (p.y - minY) / bh * size.height
+                    val x = (p.x - minX) / rawBw * size.width
+                    val y = (p.y - minY) / rawBh * size.height
                     if (i == 0) moveTo(x, y) else lineTo(x, y)
                 }
                 close()
             }
             Box(
-                Modifier.offset(x = minX.dp, y = minY.dp)
+                Modifier.offset(x = (minX - (bw - rawBw) / 2f).dp, y = (minY - (bh - rawBh) / 2f).dp)
                     .size(width = bw.dp, height = bh.dp)
                     .clip(shape),
                 contentAlignment = Alignment.Center,
@@ -597,7 +607,8 @@ private fun ShellMap(
 private fun DrawScope.drawDottedArc(blue: Color, pulse: Float, isDark: Boolean) {
     // Dark band + glowing dots + ticks curving under the card, over the wing.
     val cx = size.width * 0.54f
-    val cy = -size.height * 0.52f
+    // Lower than before: on device the arc overlapped the Ping value.
+    val cy = -size.height * 0.46f
     val r = size.height * 0.66f
     val band = Path()
     val steps = 48
@@ -609,7 +620,7 @@ private fun DrawScope.drawDottedArc(blue: Color, pulse: Float, isDark: Boolean) 
     }
     drawPath(
         band, if (isDark) Color(0xFF1A242F) else Color(0xFFB9D2F0),
-        style = Stroke(width = size.height * 0.075f, cap = StrokeCap.Round),
+        style = Stroke(width = size.height * 0.058f, cap = StrokeCap.Round),
     )
     for (i in 0..36) {
         val a = PI * (0.20 + 0.60 * i / 36.0)
@@ -631,9 +642,9 @@ private fun DrawScope.drawDottedArc(blue: Color, pulse: Float, isDark: Boolean) 
 
 private fun DrawScope.drawNautilus(active: Boolean, pulse: Float) {
     val hub = Offset(size.width * 0.52f, size.height * 0.62f)
-    val r0 = min(size.width * 0.47f, size.height * 0.60f)
-    val thetaStart = PI * 198.0 / 180.0 // wing tip, left-up
-    val k = 0.085 // spiral decay; one turn shrinks to ~58%
+    val r0 = min(size.width * 0.47f, size.height * 0.64f)
+    val thetaStart = PI * 212.0 / 180.0 // wing tip sweeping up-left under the card
+    val k = 0.115 // spiral decay; one turn shrinks to ~48%, chambers grow along the spiral
     fun radiusAt(theta: Double): Float = (r0 * exp(-k * (theta - thetaStart))).toFloat()
     fun pointAt(theta: Double, r: Float): Offset =
         Offset(hub.x + (r * cos(theta)).toFloat(), hub.y + (r * sin(theta)).toFloat())
@@ -647,9 +658,11 @@ private fun DrawScope.drawNautilus(active: Boolean, pulse: Float) {
         )
     }
 
+    // Deep saturated blues like the reference (device build read pale/
+    // washed-out with the previous light bases).
     val bases = listOf(
-        Color(0xFF6FB7FF), Color(0xFF45A2FF), Color(0xFF2B8BF5), Color(0xFF5FB0FF),
-        Color(0xFF8CC8FF), Color(0xFF3D9BFF), Color(0xFF1F7FE8),
+        Color(0xFF2E8CF0), Color(0xFF1B74DC), Color(0xFF0E5FB8), Color(0xFF2B84E8),
+        Color(0xFF4AA3F5), Color(0xFF1668C8), Color(0xFF0A4E9E),
     )
     val total = PI * 2 * 3.15
     var theta = thetaStart
@@ -657,9 +670,10 @@ private fun DrawScope.drawNautilus(active: Boolean, pulse: Float) {
     while (theta < thetaStart + total) {
         // Wing chambers are wider; inner chambers tighten.
         val step = when {
-            index == 0 -> PI * 58.0 / 180.0
-            index == 1 -> PI * 44.0 / 180.0
-            else -> PI * 30.0 / 180.0
+            index == 0 -> PI * 68.0 / 180.0
+            index == 1 -> PI * 52.0 / 180.0
+            index == 2 -> PI * 42.0 / 180.0
+            else -> PI * 32.0 / 180.0
         }
         val theta2 = min(theta + step, thetaStart + total)
         // Chamber polygon: outer spiral edge, curved septum, inner spiral
@@ -676,7 +690,7 @@ private fun DrawScope.drawNautilus(active: Boolean, pulse: Float) {
             (1..5).map { j ->
                 val f = j / 6.0
                 // Bow the septum toward the hub, concave like the reference.
-                val bow = sin(f * PI) * r0 * 0.045f
+                val bow = sin(f * PI) * r0 * 0.075f
                 Offset(
                     (from.x + (to.x - from.x) * f - cos(angle) * bow).toFloat(),
                     (from.y + (to.y - from.y) * f - sin(angle) * bow).toFloat(),
@@ -699,7 +713,7 @@ private fun DrawScope.drawNautilus(active: Boolean, pulse: Float) {
         drawPath(
             path,
             Brush.radialGradient(
-                colors = listOf(Color(0xFFD6EEFF), base, Color(0xFF0B5CBC)),
+                colors = listOf(Color(0xFF9FD2FF), base, Color(0xFF062F63)),
                 center = Offset(centroid.x - chamberR * 0.25f, centroid.y - chamberR * 0.30f),
                 radius = chamberR * 1.25f,
             ),
@@ -720,14 +734,14 @@ private fun DrawScope.drawNautilus(active: Boolean, pulse: Float) {
             drawPath(
                 hl,
                 Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0f)),
+                    colors = listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0f)),
                     center = Offset(centroid.x, centroid.y - chamberR * 0.2f),
                     radius = chamberR * 0.85f,
                 ),
             )
         }
         // Dark septum outline.
-        drawPath(path, Color(0xFF083A6E).copy(alpha = 0.65f), style = Stroke(width = 2f))
+        drawPath(path, Color(0xFF04294F).copy(alpha = 0.92f), style = Stroke(width = 2.6f))
         theta = theta2
         index++
     }

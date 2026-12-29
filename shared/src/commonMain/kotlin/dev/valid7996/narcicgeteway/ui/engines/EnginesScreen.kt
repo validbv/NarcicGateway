@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -2097,10 +2098,9 @@ private fun EngineDetailSubPage(
 
 
 /**
- * Narcic TG detail panel: uplink choice, Worker host, live gateway state
- * and the tg:// links for Telegram (actual bound port + persistent
- * secret). Connecting happens from the Home connect button like every
- * other engine; this panel never starts/stops the gateway itself.
+ * Narcic TG detail panel: Start/Stop (same toggle path as the Home
+ * connect button), uplink choice, Worker host, live gateway state and
+ * the tg:// links for Telegram (actual bound port + persistent secret).
  */
 @androidx.compose.runtime.Composable
 private fun NarcicTgManagementPanel(
@@ -2126,22 +2126,79 @@ private fun NarcicTgManagementPanel(
     ) {
         Text(
             text = tr(
-                "Telegram gateway: pick a server below, connect from Home, then open its link in Telegram. Telegram only, no account.",
-                "دروازه تلگرام: یک سرور از پایین انتخاب کن، از صفحه اصلی وصل شو، بعد لینکش رو در تلگرام باز کن. فقط تلگرام، بدون حساب.",
-                "بوابة تيليجرام: اختر خادمًا بالأسفل، اتصل من الرئيسية، ثم افتح رابطه في تيليجرام.",
-                "Puerta de Telegram: elige un servidor, conecta desde Inicio y abre su enlace en Telegram.",
-                "Шлюз Telegram: выберите сервер ниже, подключитесь с главного экрана и откройте ссылку в Telegram.",
-                "Telegram 网关：在下方选择服务器，从主页连接，然后在 Telegram 中打开链接。",
+                "Telegram gateway: press Start here (or connect from Home), then open its link in Telegram. Telegram only, no account.",
+                "دروازه تلگرام: همین‌جا «شروع» را بزن (یا از صفحه اصلی وصل شو)، بعد لینکش رو در تلگرام باز کن. فقط تلگرام، بدون حساب.",
+                "بوابة تيليجرام: اضغط «ابدأ» هنا (أو اتصل من الرئيسية)، ثم افتح رابطه في تيليجرام.",
+                "Puerta de Telegram: pulsa Iniciar aquí (o conecta desde Inicio) y abre su enlace en Telegram.",
+                "Шлюз Telegram: нажмите «Старт» здесь (или подключитесь с главного экрана) и откройте ссылку в Telegram.",
+                "Telegram 网关：在此点击“启动”（或从主页连接），然后在 Telegram 中打开链接。",
             ),
             fontSize = 13.sp, color = palette.textSecondary,
         )
+        // Explicit Start/Stop in the panel, same start path as Home:
+        // activate a Narcic TG server entry, then run the Home toggle.
+        val vpnStatus by VpnManager.status.collectAsStateWithLifecycle()
+        val otherActive = (vpnStatus.state.isActive || vpnStatus.state.isTransitioning) &&
+            vpnStatus.engineKind != VpnManager.KIND_NARCIC_TG && !tgState.running
+        val tgActive = !otherActive &&
+            (vpnStatus.state.isActive || vpnStatus.state.isTransitioning)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = {
+                if (otherActive) {
+                    platform.toast(
+                        tr(
+                            "Disconnect the current engine first",
+                            "اول موتور فعلی را قطع کن",
+                            "افصل المحرك الحالي أولاً",
+                            "Desconecta primero el motor actual",
+                            "Сначала отключите текущий движок",
+                            "请先断开当前引擎",
+                        ),
+                    )
+                    return@Button
+                }
+                if (!tgActive) {
+                    val tgProfiles = profilesForChoice(EngineChoiceKind.NarcicTg, repository.profiles.value)
+                    val target = tgProfiles.firstOrNull { it.id == repository.activeId.value }
+                        ?: tgProfiles.firstOrNull()
+                    if (target != null) repository.setActive(target.id)
+                }
+                dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgRuntime.toggleAction?.invoke()
+                    ?: platform.toast(
+                        tr(
+                            "Connect from Home",
+                            "از صفحه اصلی وصل شو",
+                            "اتصل من الرئيسية",
+                            "Conecta desde Inicio",
+                            "Подключитесь с главного экрана",
+                            "从主页连接",
+                        ),
+                    )
+            }) {
+                Text(
+                    if (tgActive || tgState.running)
+                        tr("Stop Narcic TG", "توقف Narcic TG", "إيقاف Narcic TG", "Detener Narcic TG", "Остановить Narcic TG", "停止 Narcic TG")
+                    else
+                        tr("Start Narcic TG", "شروع Narcic TG", "بدء Narcic TG", "Iniciar Narcic TG", "Запустить Narcic TG", "启动 Narcic TG"),
+                )
+            }
+            Text(
+                text = when {
+                    tgState.running -> tr("Running", "در حال اجرا", "يعمل", "En ejecución", "Работает", "运行中")
+                    tgActive -> tr("Starting…", "در حال شروع…", "جارٍ البدء…", "Iniciando…", "Запуск…", "启动中…")
+                    else -> tr("Stopped", "خاموش", "متوقف", "Detenido", "Остановлен", "已停止")
+                },
+                fontSize = 13.sp,
+                color = if (tgState.running) palette.accent else palette.textTertiary,
+            )
+        }
         Text(
             text = if (tgState.running)
                 "MTProto 127.0.0.1:${tgState.mtprotoPort} · SOCKS5 127.0.0.1:${tgState.socksPort}" +
                     " · DC${tgState.lastDc ?: "-"} · ${tgState.lastRoute}" +
                     " · pool ${tgState.poolWarm}" +
                     (tgState.pingMs?.let { " · $it ms" } ?: "")
-            else tr("Stopped — connect from Home", "خاموش — از صفحه اصلی وصل شو", "متوقف — اتصل من الرئيسية", "Detenido — conecta desde Inicio", "Остановлен — подключитесь с главного экрана", "已停止 — 从主页连接"),
+            else tr("Stopped — press Start above", "خاموش — «شروع» بالا را بزن", "متوقف — اضغط «ابدأ» بالأعلى", "Detenido — pulsa Iniciar arriba", "Остановлен — нажмите «Старт» выше", "已停止 — 点击上方“启动”"),
             fontSize = 13.sp, color = if (tgState.running) palette.accent else palette.textTertiary,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

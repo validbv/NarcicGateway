@@ -74,6 +74,18 @@ data class NarcicTgState(
     }
 }
 
+/**
+ * Panel start/stop hook: the platform installs the exact same toggle
+ * path the Home connect button uses, so the Narcic TG detail panel can
+ * start/stop the gateway itself (device feedback 2026-12-29: user
+ * opened the panel, set the Worker host, and the gateway never started
+ * because connecting was only discoverable from Home).
+ */
+object NarcicTgRuntime {
+    @kotlin.concurrent.Volatile
+    var toggleAction: (() -> Unit)? = null
+}
+
 expect object NarcicTg {
     /** Loads/persists secret + SOCKS5 password + worker host in [store]. */
     fun configure(store: KeyValueStore?)

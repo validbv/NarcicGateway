@@ -307,6 +307,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Narcic TG panel Start/Stop uses the Home connect toggle path.
+        dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgRuntime.toggleAction = ::toggleConnection
         dev.valid7996.narcicgeteway.core.Ikev2CertBridgeAndroid.install(this)
         dev.valid7996.narcicgeteway.core.CertImportAndroid.installer = ::installCredential
         dev.valid7996.narcicgeteway.core.CertImportAndroid.install()

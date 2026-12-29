@@ -120,6 +120,13 @@ class AppContainer(context: Context) {
 
     init {
         val appContext = context.applicationContext
+        // Proton guest cold-start bootstrap: start Lantern (free, no
+        // account, device-proven in Iran) proxy-only just for the guest
+        // sync when nothing is connected, then disconnect it again so
+        // the user's previous state is restored.
+        dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.bootstrapTunnelAction = {
+            bootstrapLanternForProton(appContext)
+        }
         AppInfo.versionName = BuildConfig.VERSION_NAME
         dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.setCoreAvailable(
             dev.valid7996.narcicgeteway.core.NarcissusSupport.isBinaryAvailable(appContext),
@@ -434,6 +441,68 @@ private class TrafficAccountant(
             }
         }
     }
+}
+
+/**
+ * Start Lantern proxy-only for a Proton guest sync. Returns null when
+ * something is already active/transitioning (existing flow untouched),
+ * when no Lantern profile exists, or when Lantern does not connect in
+ * time. The handle's release disconnects only this bootstrap session.
+ */
+private suspend fun AppContainer.bootstrapLanternForProton(
+    appContext: Context,
+): dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.BootstrapHandle? {
+    val log = dev.valid7996.narcicgeteway.core.LogBus
+    val state = VpnManager.status.value.state
+    if (state.isActive || state.isTransitioning) {
+        log.append("I/ProtonGuestSync bootstrap skipped: engine already $state")
+        return null
+    }
+    val profile = configRepository.profiles.value.firstOrNull { it.isLantern }
+    if (profile == null) {
+        log.append("W/ProtonGuestSync bootstrap unavailable: no Lantern profile")
+        return null
+    }
+    val plan = dev.valid7996.narcicgeteway.core.StartPlanner(appContext).plan(profile)
+    if (plan !is dev.valid7996.narcicgeteway.core.StartPlanner.Plan.Start) {
+        log.append("W/ProtonGuestSync bootstrap unavailable: Lantern plan $plan")
+        return null
+    }
+    log.append("I/ProtonGuestSync bootstrap via Lantern: starting proxy-only")
+    VpnManager.onStarting(plan.remark, plan.kind, plan.engine)
+    dev.valid7996.narcicgeteway.core.AndroidVpn.start(
+        appContext, plan.configJson, plan.remark, plan.socksPort, plan.kind,
+        proxyOnly = true, engineLabel = plan.engine,
+    )
+    val deadline = System.currentTimeMillis() + 90_000L
+    while (System.currentTimeMillis() < deadline) {
+        val status = VpnManager.status.value
+        if (status.state == ConnectionState.Connected) {
+            val port = VpnManager.engineSocksPort
+                ?: dev.valid7996.narcicgeteway.domain.config.LocalPorts.LANTERN_SOCKS
+            val session = status.sessionId
+            log.append("I/ProtonGuestSync bootstrap via Lantern connected socks=$port")
+            return dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.BootstrapHandle(port) {
+                val now = VpnManager.status.value
+                if (now.state == ConnectionState.Connected && now.sessionId == session) {
+                    log.append("I/ProtonGuestSync bootstrap done; disconnecting Lantern")
+                    dev.valid7996.narcicgeteway.core.AndroidVpn.stop(appContext)
+                } else {
+                    log.append("I/ProtonGuestSync bootstrap done; leaving engine state as-is")
+                }
+            }
+        }
+        if (status.state == ConnectionState.Error ||
+            (status.state == ConnectionState.Idle && System.currentTimeMillis() > deadline - 85_000L)
+        ) {
+            log.append("W/ProtonGuestSync bootstrap via Lantern failed: state=${status.state} error=${status.error}")
+            return null
+        }
+        kotlinx.coroutines.delay(500L)
+    }
+    log.append("W/ProtonGuestSync bootstrap via Lantern timed out")
+    dev.valid7996.narcicgeteway.core.AndroidVpn.stop(appContext)
+    return null
 }
 
 private fun startEphemeralSocksCore(

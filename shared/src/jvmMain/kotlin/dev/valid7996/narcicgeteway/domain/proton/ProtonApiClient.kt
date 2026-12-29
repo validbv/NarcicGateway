@@ -234,8 +234,23 @@ class JvmProtonActions(
      */
     suspend fun takeAsGuest(): Result<ProtonTakeOutcome> = runCatching {
         ProtonRuntime.setSyncing(true)
+        var bootstrap: ProtonRuntime.BootstrapHandle? = null
         try {
-            val socksPort = activeProxyPort()
+            // Cold start: nothing connected means direct routes to
+            // api.proton.me are filtered, so bootstrap a free engine
+            // (Lantern) just for this sync, then restore prior state.
+            if (VpnManager.status.value.state != ConnectionState.Connected) {
+                bootstrap = runCatching { ProtonRuntime.bootstrapTunnelAction?.invoke() }
+                    .onFailure {
+                        LogBus.append("W/ProtonGuestSync bootstrap failed: ${it.javaClass.simpleName}: ${it.message}")
+                    }
+                    .getOrNull()
+                if (bootstrap != null) {
+                    LogBus.append("I/ProtonGuestSync bootstrap via Lantern socks=${bootstrap.socksPort}")
+                }
+            }
+            val socksPort = bootstrap?.socksPort ?: activeProxyPort()
+                ?: runCatching { socksPortProvider() }.getOrNull()
             var session = ensureGuestSession(socksPort)
             try {
                 syncServers(
@@ -262,8 +277,22 @@ class JvmProtonActions(
             }
         } catch (e: Exception) {
             LogBus.append("W/ProtonGuestSync failed: ${e.javaClass.simpleName}: ${e.message}")
+            if (e is IllegalStateException && e.message?.contains("unreachable") == true) {
+                throw IllegalStateException(
+                    dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+                        en = "Could not reach Proton. Connect Lantern (or another free engine) first, keep it connected, then tap Continue as guest again.",
+                        fa = "به Proton نرسیدیم. اول Lantern (یا یک موتور رایگان دیگر) را وصل کن، وصل نگهش دار، بعد دوباره «ادامه به‌عنوان مهمان» را بزن.",
+                        ar = "تعذر الوصول إلى Proton. اتصل بـ Lantern (أو محرك مجاني آخر) أولاً وأبقه متصلاً، ثم اضغط «المتابعة كضيف» مجدداً.",
+                        es = "No se pudo llegar a Proton. Conecta Lantern (u otro motor gratuito) primero, mantenlo conectado y toca «Continuar como invitado» otra vez.",
+                        ru = "Не удалось достичь Proton. Сначала подключите Lantern (или другой бесплатный движок), не отключайте его и нажмите «Продолжить как гость» ещё раз.",
+                        zh = "无法连接 Proton。请先连接 Lantern（或其他免费引擎）并保持连接，然后再次点击“以访客身份继续”。",
+                    ) + " (" + e.message + ")",
+                )
+            }
             throw e
         } finally {
+            runCatching { bootstrap?.release?.invoke() }
+                .onFailure { LogBus.append("W/ProtonGuestSync bootstrap release failed: ${it.message}") }
             ProtonRuntime.setSyncing(false)
         }
     }
@@ -714,9 +743,13 @@ class JvmProtonActions(
         // routing-front port (10808) and Proton TLS closed through it,
         // while Lantern's own SOCKS is 10970. Never assume one port:
         // last known-good first, then engine core ports, then provider.
-        val candidates = if (socksPort == null) {
-            emptyList()
-        } else {
+        // ALWAYS probe: device log 2026-12-29 showed guest sync after
+        // Lantern disconnect trying only DoH/system-DNS (both filtered)
+        // because candidates were gated on a recorded active port. A
+        // still-listening engine SOCKS (Lantern 10970 first) must be
+        // tried even when nothing is recorded as connected; closed
+        // loopback ports refuse instantly and every probe is logged.
+        val candidates = run {
             listOfNotNull(
                 lastGoodSocksPort,
                 LocalPorts.LANTERN_SOCKS,
@@ -734,6 +767,7 @@ class JvmProtonActions(
                 LocalPorts.TOR_SOCKS,
             ).distinct()
         }
+        LogBus.append("I/$tag $method $shownPath probing tunnel SOCKS ports $candidates")
         for (candidate in candidates) {
             attempt("tunnel-socks:$candidate") {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
