@@ -11,6 +11,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -51,6 +54,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -82,22 +86,25 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 /**
- * Shell (صدف) home theme, third beside Classic and Lotus, built exactly to
- * the blue nautilus reference: menu circle top-left + logo, thick-framed
- * timer card with a live world map on its right (real outlines of all 178
- * countries from files/world_countries.txt, selected country filled with
- * its flag from files/flags/<code>.svg, animated route + pulse), glowing
- * dotted arc under the card, big glossy spiral shell whose hub centre is
- * the power button, then Tap-to-connect and the server row bottom-left.
+ * Orb (گوی) home theme, third beside Classic and Lotus. Owner replaced the
+ * nautilus shell entirely (2026-12-29): connect button is a Signal Orb
+ * (glowing sphere; idle = soft breathing glow, connecting = Thinking wave
+ * rolling through its centre, connected = calm ripples) inside a large
+ * Orb ring background (swirling blue/violet ring that breathes and trails
+ * an orbiting light), adapted in Compose Canvas from the React Bits
+ * Signal Orb / Orb visual ideas (no React/GLSL code copied).
+ * Timer card keeps the live world map (real outlines of all 178 countries,
+ * selected country filled with its flag, animated route + pulse).
  *
- * Layout is forced LTR like the reference even in Persian; Persian strings
- * stay Persian. All numbers are real state and always ASCII digits.
+ * Layout is forced LTR; Persian strings stay Persian. All numbers are real
+ * state and always ASCII digits. Enum value stays HomeTheme.Shell so saved
+ * settings migrate untouched; only the label changed صدف -> گوی.
  */
 @Composable
 fun ShellHome(
@@ -126,6 +133,15 @@ fun ShellHome(
         ?: stringResource(Res.string.home_server_placeholder)
     val badgeCode = (netInfo.countryCode ?: countryCode)?.uppercase()
     val ipText = netInfo.ipv4?.takeIf { it.isNotBlank() }
+    // Split-flap country name (owner 2026-12-29): real selected location,
+    // ASCII uppercase; disconnected shows READY. Parsed from the real
+    // server name "Amsterdam, Netherlands · Hysteria2" -> NETHERLANDS.
+    val flapText = if (connected || busy) {
+        val raw = serverName.substringAfter(',', "").substringBefore('·').trim()
+            .ifBlank { serverName.substringBefore('·').trim() }
+        raw.uppercase().filter { it in 'A'..'Z' || it == ' ' }.trim()
+            .ifBlank { badgeCode ?: "READY" }
+    } else "READY"
     val dl = formatRate(ui.downloadBps)
     val ul = formatRate(ui.uploadBps)
 
@@ -149,6 +165,19 @@ fun ShellHome(
         )
         v
     } else 0.5f
+    // Continuous phase for orb ring orbit + signal wave. Thinking rolls
+    // faster; reduced motion freezes at a calm frame.
+    val phase = if (motion.allowLoops) {
+        val t = rememberInfiniteTransition(label = "orb-phase")
+        val v by t.animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                tween(if (busy) 1700 else 4600, easing = LinearEasing), RepeatMode.Restart,
+            ),
+            label = "orb-phase-v",
+        )
+        v
+    } else 0.25f
     // Map centre glides to the selected country on location change.
     val mapCx by animateFloatAsState(selected?.centroid?.x ?: 540f, tween(1000), label = "map-cx")
     val mapCy by animateFloatAsState(selected?.centroid?.y ?: 120f, tween(1000), label = "map-cy")
@@ -176,7 +205,7 @@ fun ShellHome(
                     contentAlignment = Alignment.Center,
                 ) { Text("☰", color = palette.textPrimary, fontSize = 18.sp) }
                 Spacer(Modifier.size(16.dp))
-                Canvas(Modifier.size(34.dp)) { drawMiniShell() }
+                Canvas(Modifier.size(34.dp)) { drawMiniOrb(phase) }
                 Spacer(Modifier.size(10.dp))
                 Text("Narcic", color = palette.textPrimary, fontSize = 25.sp, fontWeight = FontWeight.Bold)
             }
@@ -256,8 +285,16 @@ fun ShellHome(
                             fontSize = timerSp, fontWeight = FontWeight.SemiBold,
                             fontFamily = FontFamily.Default, maxLines = 1, softWrap = false,
                         )
+                        Spacer(Modifier.height(6.dp))
+                        SplitFlapText(
+                            target = flapText,
+                            maxWidthDp = (cardW.value * 0.58f - 44f).coerceAtLeast(120f),
+                            palette = palette,
+                            animate = motion.allowLoops,
+                        )
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            serverName, color = palette.textSecondary, fontSize = 16.sp,
+                            serverName, color = palette.textSecondary, fontSize = 14.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth(0.62f),
                         )
@@ -281,40 +318,65 @@ fun ShellHome(
                 }
             }
 
-            // Big glossy nautilus shell; hub centre is the power button.
-            // Glowing dotted arc curves over the wing under the card.
+            // Centrepiece: Orb ring background (swirling glowing ring,
+            // breathing, orbiting light trail) with the Signal Orb connect
+            // button centred inside it. Sizes are balanced off the actual
+            // available space: ring = 84% of width, capped by height so it
+            // never touches the card metrics above or Tap/server row below;
+            // orb = 42% of the ring diameter.
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                val shellW = maxWidth
-                val shellH = maxHeight
-                val hubX = shellW * 0.52f
-                val hubY = shellH * 0.62f
+                val ringD = minOf(maxWidth * 0.84f, maxHeight * 0.94f, 368.dp)
+                    .coerceAtLeast(150.dp)
+                val orbD = ringD * 0.42f
+                val centreX = maxWidth / 2
+                val centreY = maxHeight * 0.53f
                 Canvas(Modifier.fillMaxSize()) {
                     drawDottedArc(blue, pulse, palette.isDark)
-                    drawNautilus(connected || busy, pulse)
+                    drawOrbRing(
+                        centre = Offset(centreX.toPx(), centreY.toPx()),
+                        ringRadius = ringD.toPx() / 2f,
+                        phase = phase,
+                        active = connected || busy,
+                        error = ui.state == ConnectionState.Error,
+                        isDark = palette.isDark,
+                    )
                 }
-                val btn = (min(shellW.value, shellH.value) * 0.17f).dp
+                // Signal Orb button: whole orb is the tap target, press
+                // scale 0.97 ease-out (Emil Kowalski motion rule).
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val pressScale by animateFloatAsState(
+                    if (pressed) 0.97f else 1f, tween(150), label = "orb-press",
+                )
                 Box(
                     Modifier.align(Alignment.TopStart)
-                        .offset(x = hubX - btn / 2, y = hubY - btn / 2)
-                        .size(btn).clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                listOf(Color(0xFF9FD2FF), Color(0xFF2B8BF5), Color(0xFF0B5CBC)),
-                            ),
-                        )
-                        .border(2.dp, Color(0xFF083A6E), CircleShape)
-                        .clickable(onClick = onToggleConnection),
+                        .offset(x = centreX - orbD / 2, y = centreY - orbD / 2)
+                        .size(orbD)
+                        .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = interaction, indication = null,
+                            onClick = onToggleConnection,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        drawSignalOrb(
+                            phase = phase,
+                            state = ui.state,
+                            isDark = palette.isDark,
+                        )
+                    }
                     if (percent != null) {
                         Text(
                             "$percent%", color = Color.White, fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp, fontFamily = FontFamily.Default,
+                            fontSize = (orbD.value * 0.17f).coerceIn(15f, 24f).sp,
+                            fontFamily = FontFamily.Default,
                         )
                     } else {
                         Icon(
                             painterResource(Res.drawable.ic_power), null, tint = Color.White,
-                            modifier = Modifier.size(btn * 0.52f),
+                            modifier = Modifier.size(orbD * 0.36f),
                         )
                     }
                 }
@@ -383,6 +445,93 @@ fun ShellHome(
                         .border(1.dp, palette.hairline, CircleShape).clickable(onClick = onBrowseConfigs),
                     contentAlignment = Alignment.Center,
                 ) { Text("⇄", color = palette.textPrimary, fontSize = 20.sp) }
+            }
+        }
+    }
+}
+
+
+/**
+ * Split-flap country name: mechanical departure-board tiles. On location
+ * change each character clacks through intermediate glyphs, staggered
+ * left-to-right, settling on the real country name. Tile size shrinks
+ * with name length so long names (NETHERLANDS) fit the card's left
+ * column on one line without touching timer or map. Reduced motion:
+ * instant text.
+ */
+@Composable
+private fun SplitFlapText(
+    target: String,
+    maxWidthDp: Float,
+    palette: NaturalPalette,
+    animate: Boolean,
+) {
+    var shown by remember { mutableStateOf(target) }
+    var tick by remember { mutableStateOf(0) }
+    LaunchedEffect(target, animate) {
+        if (!animate) {
+            shown = target
+            return@LaunchedEffect
+        }
+        val charset = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        val steps = target.length + 9
+        for (step in 0 until steps) {
+            tick = step
+            shown = buildString {
+                target.forEachIndexed { i, c ->
+                    append(
+                        when {
+                            c == ' ' -> ' '
+                            step > i + 7 -> c
+                            else -> charset[(step * 3 + i * 5) % charset.length]
+                        },
+                    )
+                }
+            }
+            delay(46)
+        }
+        shown = target
+    }
+    val len = max(target.length, 1)
+    // Suitable size: fit one line in the left column, readable at a glance.
+    val tileW = min(23f, (maxWidthDp - 2f * (len - 1)) / len).coerceAtLeast(9f)
+    val tileH = tileW * 1.42f
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        shown.forEachIndexed { i, c ->
+            val settled = shown == target
+            Box(
+                Modifier.size(width = tileW.dp, height = tileH.dp)
+                    .graphicsLayer {
+                        // Mechanical flip pulse while this tile is clacking.
+                        rotationX = if (!settled && c != ' ') {
+                            if ((tick + i) % 2 == 0) 14f else -14f
+                        } else 0f
+                        cameraDistance = 8f * density
+                    }
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            if (palette.isDark) {
+                                listOf(Color(0xFF1C2836), Color(0xFF0D1622), Color(0xFF16222F))
+                            } else {
+                                listOf(Color(0xFF2B3A4D), Color(0xFF16222F), Color(0xFF223146))
+                            },
+                        ),
+                    )
+                    .border(0.7.dp, palette.hairline, RoundedCornerShape(3.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    c.toString(), color = Color(0xFFD6EEFF),
+                    fontSize = (tileW * 0.74f).coerceAtLeast(8f).sp,
+                    fontWeight = FontWeight.Bold, fontFamily = FontFamily.Default,
+                    maxLines = 1, softWrap = false,
+                )
+                // Split line across the tile middle.
+                Box(
+                    Modifier.fillMaxWidth().height(0.8.dp)
+                        .background(Color.Black.copy(alpha = 0.55f)),
+                )
             }
         }
     }
@@ -598,198 +747,227 @@ private fun ShellMap(
 }
 
 // ---------------------------------------------------------------------------
-// Glossy nautilus shell: one logarithmic spiral band of curved chambers,
-// each filled with a radial gradient + inset highlight, dark septa, tick
-// marks on the outer rim, wing sweeping up-left under the card.
-// Hub centre = (0.52w, 0.62h), matching the power button position.
+// Orb ring background + Signal Orb button, adapted in Canvas from the
+// React Bits visual ideas (owner request 2026-12-29; no React/GLSL copied):
+//  - Orb: glowing ring of swirling blue/violet colour that breathes and
+//    trails an orbiting light around the ring.
+//  - Signal Orb: glowing sphere; idle glows softly, Thinking rolls a wave
+//    through its centre, connected ripples calmly, error tints red.
 // ---------------------------------------------------------------------------
 
-private fun DrawScope.drawDottedArc(blue: Color, pulse: Float, isDark: Boolean) {
-    // Dark band + glowing dots + ticks curving under the card, over the wing.
-    val cx = size.width * 0.54f
-    // Lower than before: on device the arc overlapped the Ping value.
-    val cy = -size.height * 0.46f
-    val r = size.height * 0.66f
-    val band = Path()
-    val steps = 48
-    for (i in 0..steps) {
-        val a = PI * (0.18 + 0.64 * i / steps)
-        val x = cx + (r * cos(a)).toFloat()
-        val y = cy + (r * sin(a)).toFloat()
-        if (i == 0) band.moveTo(x, y) else band.lineTo(x, y)
-    }
-    drawPath(
-        band, if (isDark) Color(0xFF1A242F) else Color(0xFFB9D2F0),
-        style = Stroke(width = size.height * 0.058f, cap = StrokeCap.Round),
-    )
-    for (i in 0..36) {
-        val a = PI * (0.20 + 0.60 * i / 36.0)
-        val x = cx + (r * cos(a)).toFloat()
-        val y = cy + (r * sin(a)).toFloat()
-        val glow = 0.45f + 0.55f * (0.5f + 0.5f * sin(pulse * PI * 2 + i * 0.55))
-        drawCircle(blue.copy(alpha = 0.30f * glow.toFloat()), size.width * 0.016f, Offset(x, y))
-        drawCircle(Color(0xFF9FD2FF).copy(alpha = glow.toFloat()), size.width * 0.0075f, Offset(x, y))
-        // Tick marks just inside the band.
-        val r2 = r - size.height * 0.045f
-        drawLine(
-            Color(0xFF7CC0FF).copy(alpha = 0.55f),
-            Offset(cx + (r2 * cos(a)).toFloat(), cy + (r2 * sin(a)).toFloat()),
-            Offset(cx + ((r2 - size.height * 0.018f) * cos(a)).toFloat(), cy + ((r2 - size.height * 0.018f) * sin(a)).toFloat()),
-            strokeWidth = 1.6f,
+private fun DrawScope.drawOrbRing(
+    centre: Offset,
+    ringRadius: Float,
+    phase: Float,
+    active: Boolean,
+    error: Boolean,
+    isDark: Boolean,
+) {
+    val breathe = 0.5f + 0.5f * sin(phase * PI * 2).toFloat()
+    val r = ringRadius * (0.985f + 0.015f * breathe)
+    val swirl = if (error) {
+        listOf(
+            Color(0xFFFF7A6B), Color(0xFFE5484D), Color(0xFF7A1F2B),
+            Color(0xFFFFB3A7), Color(0xFFE5484D), Color(0xFFFF7A6B),
         )
+    } else {
+        listOf(
+            Color(0xFF38BDF8), Color(0xFF2B8BF5), Color(0xFF7C5CFF),
+            Color(0xFFB26BFF), Color(0xFF38E1FF), Color(0xFF38BDF8),
+        )
+    }
+    val glowAlpha = (if (active) 0.34f else 0.22f) + 0.10f * breathe
+    // Soft halo behind the ring.
+    drawCircle(
+        Brush.radialGradient(
+            colors = listOf(
+                swirl[2].copy(alpha = glowAlpha * 0.55f),
+                swirl[1].copy(alpha = glowAlpha * 0.22f),
+                Color.Transparent,
+            ),
+            center = centre, radius = r * 1.18f,
+        ),
+        r * 1.18f, centre,
+    )
+    // Swirling ring: layered sweep-gradient arcs rotating at different
+    // speeds/directions, thick translucent glow under a bright core.
+    val topLeft = Offset(centre.x - r, centre.y - r)
+    val arcSize = Size(r * 2, r * 2)
+    rotate(degrees = phase * 360f, pivot = centre) {
+        drawArc(
+            Brush.sweepGradient(swirl, centre), startAngle = 0f, sweepAngle = 360f,
+            useCenter = false, topLeft = topLeft, size = arcSize,
+            style = Stroke(width = r * 0.16f, cap = StrokeCap.Round),
+            alpha = glowAlpha,
+        )
+        drawArc(
+            Brush.sweepGradient(swirl.reversed(), centre), startAngle = 40f, sweepAngle = 300f,
+            useCenter = false, topLeft = topLeft, size = arcSize,
+            style = Stroke(width = r * 0.075f, cap = StrokeCap.Round),
+            alpha = 0.85f,
+        )
+    }
+    rotate(degrees = -phase * 240f, pivot = centre) {
+        drawArc(
+            Brush.sweepGradient(
+                listOf(Color.Transparent, swirl[4], swirl[3], Color.Transparent), centre,
+            ),
+            startAngle = 0f, sweepAngle = 360f, useCenter = false,
+            topLeft = Offset(centre.x - r * 0.94f, centre.y - r * 0.94f),
+            size = Size(r * 1.88f, r * 1.88f),
+            style = Stroke(width = r * 0.035f, cap = StrokeCap.Round),
+            alpha = 0.8f,
+        )
+    }
+    // Bright core line of the ring.
+    drawCircle(
+        if (isDark) Color(0xFFD6EEFF) else Color(0xFF7CC0FF),
+        r, centre, style = Stroke(width = r * 0.012f + 1f),
+        alpha = 0.55f + 0.30f * breathe,
+    )
+    // Orbiting light with a fading trail.
+    for (i in 0..14) {
+        val a = (phase - i * 0.012f) * PI * 2
+        val pos = Offset(centre.x + (r * cos(a)).toFloat(), centre.y + (r * sin(a)).toFloat())
+        val f = 1f - i / 15f
+        drawCircle(swirl[4].copy(alpha = 0.16f * f), r * 0.055f * f + 2f, pos)
+        if (i == 0) {
+            drawCircle(Color.White.copy(alpha = 0.95f), r * 0.020f + 2f, pos)
+        }
     }
 }
 
-private fun DrawScope.drawNautilus(active: Boolean, pulse: Float) {
-    val hub = Offset(size.width * 0.52f, size.height * 0.62f)
-    val r0 = min(size.width * 0.47f, size.height * 0.64f)
-    val thetaStart = PI * 212.0 / 180.0 // wing tip sweeping up-left under the card
-    val k = 0.115 // spiral decay; one turn shrinks to ~48%, chambers grow along the spiral
-    fun radiusAt(theta: Double): Float = (r0 * exp(-k * (theta - thetaStart))).toFloat()
-    fun pointAt(theta: Double, r: Float): Offset =
-        Offset(hub.x + (r * cos(theta)).toFloat(), hub.y + (r * sin(theta)).toFloat())
-
-    // Soft shadow under the shell.
-    drawCircle(Color.Black.copy(alpha = 0.35f), r0 * 0.92f, Offset(hub.x + r0 * 0.06f, hub.y + r0 * 0.14f))
-    if (active) {
+private fun DrawScope.drawSignalOrb(phase: Float, state: ConnectionState, isDark: Boolean) {
+    val centre = Offset(size.width / 2f, size.height / 2f)
+    val r = size.minDimension / 2f
+    val busy = state == ConnectionState.Connecting || state == ConnectionState.Reconnecting
+    val connected = state == ConnectionState.Connected
+    val error = state == ConnectionState.Error
+    val breathe = 0.5f + 0.5f * sin(phase * PI * 2).toFloat()
+    val core = when {
+        error -> listOf(Color(0xFFFFB3A7), Color(0xFFE5484D), Color(0xFF7A1F2B))
+        connected -> listOf(Color(0xFFB9F2FF), Color(0xFF2B9BF5), Color(0xFF0B4E9E))
+        busy -> listOf(Color(0xFFC9E9FF), Color(0xFF3B9BFF), Color(0xFF4B2FBF))
+        else -> listOf(Color(0xFF9FD2FF), Color(0xFF2B7FE8), Color(0xFF123A7A))
+    }
+    // Outer glow (idle breathes softly, active glows stronger).
+    drawCircle(
+        Brush.radialGradient(
+            colors = listOf(
+                core[1].copy(alpha = if (connected || busy) 0.42f else 0.26f + 0.10f * breathe),
+                Color.Transparent,
+            ),
+            center = centre, radius = r * 1.22f,
+        ),
+        r * 1.22f, centre,
+    )
+    // Sphere body.
+    drawCircle(
+        Brush.radialGradient(
+            colors = core,
+            center = Offset(centre.x - r * 0.32f, centre.y - r * 0.38f),
+            radius = r * 1.35f,
+        ),
+        r * 0.94f, centre,
+    )
+    // Wave rolling through the centre, clipped to the sphere. Thinking:
+    // taller, brighter, three bands + particles flowing across. Idle: one
+    // soft slow band. Connected: two calm bands.
+    val clip = Path().apply { addOval(androidx.compose.ui.geometry.Rect(centre.x - r * 0.94f, centre.y - r * 0.94f, centre.x + r * 0.94f, centre.y + r * 0.94f)) }
+    clipPath(clip) {
+        val bands = when {
+            busy -> 3
+            connected -> 2
+            else -> 1
+        }
+        for (band in 0 until bands) {
+            val amp = r * when {
+                busy -> 0.20f - band * 0.045f
+                connected -> 0.10f - band * 0.03f
+                else -> 0.07f
+            }
+            val yOff = (band - (bands - 1) / 2f) * r * 0.20f
+            val wave = Path()
+            val steps = 56
+            for (i in 0..steps) {
+                val x = centre.x - r + (2f * r) * i / steps
+                val nx = (x - centre.x) / r
+                val envelope = max(0f, 1f - nx * nx)
+                val y = centre.y + yOff + amp * envelope *
+                    sin(nx * 4.2f - phase * PI.toFloat() * 4f + band * 1.15f)
+                if (i == 0) wave.moveTo(x, y) else wave.lineTo(x, y)
+            }
+            drawPath(
+                wave,
+                Brush.horizontalGradient(
+                    listOf(Color.Transparent, Color.White, core[0], Color.Transparent),
+                ),
+                style = Stroke(width = r * if (busy) 0.045f else 0.032f, cap = StrokeCap.Round),
+                alpha = when {
+                    busy -> 0.95f - band * 0.22f
+                    connected -> 0.75f - band * 0.25f
+                    else -> 0.45f + 0.20f * breathe
+                },
+            )
+            // Particles riding the Thinking wave.
+            if (busy) {
+                for (k in 0..7) {
+                    val nx = -0.85f + ((k / 8f + phase * 1.6f) % 1f) * 1.7f
+                    val envelope = max(0f, 1f - nx * nx)
+                    val y = centre.y + yOff + amp * envelope *
+                        sin(nx * 4.2f - phase * PI.toFloat() * 4f + band * 1.15f)
+                    drawCircle(
+                        Color.White.copy(alpha = 0.85f * envelope),
+                        r * 0.022f + 1f, Offset(centre.x + nx * r, y),
+                    )
+                }
+            }
+        }
+        // Top-left specular highlight.
         drawCircle(
-            Color(0xFF3B9BFF).copy(alpha = 0.10f + 0.08f * pulse),
-            r0 * 1.08f, hub,
+            Brush.radialGradient(
+                colors = listOf(Color.White.copy(alpha = 0.55f), Color.Transparent),
+                center = Offset(centre.x - r * 0.36f, centre.y - r * 0.42f),
+                radius = r * 0.55f,
+            ),
+            r * 0.55f, Offset(centre.x - r * 0.36f, centre.y - r * 0.42f),
         )
     }
-
-    // Deep saturated blues like the reference (device build read pale/
-    // washed-out with the previous light bases).
-    val bases = listOf(
-        Color(0xFF2E8CF0), Color(0xFF1B74DC), Color(0xFF0E5FB8), Color(0xFF2B84E8),
-        Color(0xFF4AA3F5), Color(0xFF1668C8), Color(0xFF0A4E9E),
+    // Rim light.
+    drawCircle(
+        if (isDark) Color(0xFFD6EEFF) else Color(0xFF7CC0FF),
+        r * 0.94f, centre, style = Stroke(width = 2f), alpha = 0.75f,
     )
-    val total = PI * 2 * 3.15
-    var theta = thetaStart
-    var index = 0
-    while (theta < thetaStart + total) {
-        // Wing chambers are wider; inner chambers tighten.
-        val step = when {
-            index == 0 -> PI * 68.0 / 180.0
-            index == 1 -> PI * 52.0 / 180.0
-            index == 2 -> PI * 42.0 / 180.0
-            else -> PI * 32.0 / 180.0
-        }
-        val theta2 = min(theta + step, thetaStart + total)
-        // Chamber polygon: outer spiral edge, curved septum, inner spiral
-        // edge (one turn later), curved septum back.
-        val outerPts = (0..12).map { j ->
-            val t = theta + (theta2 - theta) * j / 12.0
-            pointAt(t, radiusAt(t))
-        }
-        val innerPts = (12 downTo 0).map { j ->
-            val t = theta + (theta2 - theta) * j / 12.0
-            pointAt(t, radiusAt(t + PI * 2))
-        }
-        fun septum(from: Offset, to: Offset, angle: Double): List<Offset> =
-            (1..5).map { j ->
-                val f = j / 6.0
-                // Bow the septum toward the hub, concave like the reference.
-                val bow = sin(f * PI) * r0 * 0.075f
-                Offset(
-                    (from.x + (to.x - from.x) * f - cos(angle) * bow).toFloat(),
-                    (from.y + (to.y - from.y) * f - sin(angle) * bow).toFloat(),
-                )
-            }
-        val pts = outerPts + septum(outerPts.last(), innerPts.first(), theta2) +
-            innerPts + septum(innerPts.last(), outerPts.first(), theta)
-        val path = Path().apply {
-            moveTo(pts.first().x, pts.first().y)
-            for (p in pts.drop(1)) lineTo(p.x, p.y)
-            close()
-        }
-        val centroid = Offset(pts.map { it.x }.average().toFloat(), pts.map { it.y }.average().toFloat())
-        val chamberR = max(
-            pts.maxOf { kotlin.math.hypot(it.x - centroid.x, it.y - centroid.y) },
-            6f,
-        )
-        val base = bases[index % bases.size]
-        // Glossy volume: bright core offset toward top-left, deep edges.
-        drawPath(
-            path,
-            Brush.radialGradient(
-                colors = listOf(Color(0xFF9FD2FF), base, Color(0xFF062F63)),
-                center = Offset(centroid.x - chamberR * 0.25f, centroid.y - chamberR * 0.30f),
-                radius = chamberR * 1.25f,
-            ),
-        )
-        // Inset highlight, scaled toward centroid.
-        val hl = Path().apply {
-            val scaled = pts.map {
-                Offset(
-                    centroid.x + (it.x - centroid.x) * 0.68f,
-                    centroid.y + (it.y - centroid.y) * 0.68f - chamberR * 0.08f,
-                )
-            }
-            moveTo(scaled.first().x, scaled.first().y)
-            for (p in scaled.drop(1)) lineTo(p.x, p.y)
-            close()
-        }
-        clipPath(path) {
-            drawPath(
-                hl,
-                Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0f)),
-                    center = Offset(centroid.x, centroid.y - chamberR * 0.2f),
-                    radius = chamberR * 0.85f,
-                ),
+    // Connected: calm ripple rings expanding from the orb.
+    if (connected) {
+        for (i in 0..1) {
+            val f = (phase + i * 0.5f) % 1f
+            drawCircle(
+                core[1].copy(alpha = 0.30f * (1f - f)),
+                r * (0.98f + 0.30f * f), centre, style = Stroke(width = 2.5f),
             )
         }
-        // Dark septum outline.
-        drawPath(path, Color(0xFF04294F).copy(alpha = 0.92f), style = Stroke(width = 2.6f))
-        theta = theta2
-        index++
     }
-
-    // Outer rim light + tick marks along the spiral's outer edge.
-    var rimTheta = thetaStart
-    while (rimTheta < thetaStart + PI * 2 * 1.15) {
-        val r = radiusAt(rimTheta)
-        val p1 = pointAt(rimTheta, r * 0.985f)
-        val p2 = pointAt(rimTheta, r * 0.945f)
-        drawLine(Color(0xFFD6EEFF).copy(alpha = 0.7f), p1, p2, strokeWidth = 1.8f)
-        rimTheta += PI / 60.0
-    }
-    // Hub ring under the power button.
-    drawCircle(
-        Brush.radialGradient(listOf(Color(0xFF7CC0FF), Color(0xFF1479E6), Color(0xFF083A6E))),
-        r0 * 0.155f, hub,
-    )
-    drawCircle(Color(0xFF083A6E).copy(alpha = 0.8f), r0 * 0.155f, hub, style = Stroke(width = 2.5f))
 }
 
-/** Small blue shell logo mark for the header. */
-private fun DrawScope.drawMiniShell() {
-    val hub = Offset(size.width * 0.55f, size.height * 0.62f)
-    val r0 = size.width * 0.46f
-    val thetaStart = PI * 198.0 / 180.0
-    fun radiusAt(theta: Double): Float = (r0 * exp(-0.085 * (theta - thetaStart))).toFloat()
-    var theta = thetaStart
-    var index = 0
-    val bases = listOf(Color(0xFF6FB7FF), Color(0xFF2B8BF5), Color(0xFF8CC8FF), Color(0xFF1F7FE8))
-    while (theta < thetaStart + PI * 2 * 2.2) {
-        val theta2 = theta + PI * 36.0 / 180.0
-        val path = Path()
-        for (j in 0..8) {
-            val t = theta + (theta2 - theta) * j / 8.0
-            val r = radiusAt(t)
-            val x = hub.x + (r * cos(t)).toFloat()
-            val y = hub.y + (r * sin(t)).toFloat()
-            if (j == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        for (j in 8 downTo 0) {
-            val t = theta + (theta2 - theta) * j / 8.0
-            val r = radiusAt(t + PI * 2)
-            path.lineTo(hub.x + (r * cos(t)).toFloat(), hub.y + (r * sin(t)).toFloat())
-        }
-        path.close()
-        drawPath(path, bases[index % bases.size])
-        theta = theta2
-        index++
-    }
+/** Small orb logo mark for the header: ring + glowing core. */
+private fun DrawScope.drawMiniOrb(phase: Float) {
+    val centre = Offset(size.width / 2f, size.height / 2f)
+    val r = size.minDimension * 0.42f
+    drawArc(
+        Brush.sweepGradient(
+            listOf(Color(0xFF38BDF8), Color(0xFF7C5CFF), Color(0xFF38E1FF), Color(0xFF38BDF8)),
+            centre,
+        ),
+        startAngle = phase * 360f, sweepAngle = 320f, useCenter = false,
+        topLeft = Offset(centre.x - r, centre.y - r), size = Size(r * 2, r * 2),
+        style = Stroke(width = r * 0.22f, cap = StrokeCap.Round),
+    )
+    drawCircle(
+        Brush.radialGradient(
+            listOf(Color(0xFFB9E6FF), Color(0xFF2B8BF5), Color(0xFF0B4E9E)),
+            center = Offset(centre.x - r * 0.2f, centre.y - r * 0.25f), radius = r * 0.9f,
+        ),
+        r * 0.52f, centre,
+    )
 }
