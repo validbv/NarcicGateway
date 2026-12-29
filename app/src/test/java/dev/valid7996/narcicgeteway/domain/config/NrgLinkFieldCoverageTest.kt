@@ -77,6 +77,16 @@ class NrgLinkFieldCoverageTest {
         assertAllFieldsPresent("PsiphonProfile.kt", "PsiphonProfile", ProfileSource.Psiphon(PsiphonProfile()))
 
     @Test
+    fun `lantern carries every field`() =
+        assertAllFieldsPresent(
+            "LanternProfile.kt",
+            "LanternProfile",
+            ProfileSource.Lantern(
+                LanternProfile(serverTag = "nl-ams-01", country = "NL", smartRouting = true, blockAds = true),
+            ),
+        )
+
+    @Test
     fun `narcissus carries every field`() =
         assertAllFieldsPresent("NarcissusProfile.kt", "NarcissusProfile", ProfileSource.Narcissus(NarcissusProfile()))
 

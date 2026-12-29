@@ -42,6 +42,15 @@
 -keep class ca.psiphon.** { *; }
 -keep class psi.** { *; }
 
+# Lantern (Radiance) gomobile packages, bound into nrgcore.aar alongside Psiphon.
+# TODO: confirm these package names after the first gomobile bind that includes
+# github.com/getlantern/lantern/lantern-core/mobile (and its utils dependency);
+# gomobile derives the Java package from the Go package name, so `mobile` and
+# `utils` are the expected names, but they are generic enough that the bind may
+# need -javapkg to namespace them. Keep in sync with LanternCoreBridge imports.
+-keep class mobile.** { *; }
+-keep class utils.** { *; }
+
 -keep class zeddns.** { *; }
 
 -keep class libbox.** { *; }

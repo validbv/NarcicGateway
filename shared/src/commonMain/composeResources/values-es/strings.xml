@@ -550,6 +550,17 @@
     <string name="logs_empty">Aún no hay registros.</string>
     <string name="logs_copied">Registros copiados</string>
     <string name="psiphon_add_title">Añadir Psiphon</string>
+    <string name="lantern_add_title">Añadir Lantern</string>
+    <string name="lantern_add_title_sub">Añade un servidor Lantern a la app</string>
+    <string name="lantern_server_tag">Etiqueta del servidor (opcional)</string>
+    <string name="lantern_server_tag_hint">Déjalo vacío para la selección automática. Una etiqueta fija un servidor Lantern concreto.</string>
+    <string name="lantern_smart_routing_title">Enrutamiento inteligente</string>
+    <string name="lantern_smart_routing_summary">Permite que Lantern envíe directamente el tráfico que no necesita el túnel, para más velocidad.</string>
+    <string name="lantern_block_ads_title">Bloquear anuncios</string>
+    <string name="lantern_block_ads_summary">Bloquea anuncios y rastreadores dentro del túnel de Lantern.</string>
+    <string name="lantern_location_title">Ubicación</string>
+    <string name="lantern_location_auto">Automático (más rápido)</string>
+    <string name="lantern_location_empty_hint">Conéctate a Lantern una vez y las ubicaciones disponibles aparecerán aquí.</string>
     <string name="psiphon_country">País de salida</string>
     <string name="psiphon_country_auto">Auto (el más rápido)</string>
     <string name="psiphon_country_pick">Elegir país de salida</string>

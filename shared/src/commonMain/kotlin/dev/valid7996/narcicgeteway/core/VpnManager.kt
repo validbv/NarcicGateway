@@ -56,6 +56,8 @@ object VpnManager {
     const val KIND_XRAY = "xray"
     const val KIND_PSIPHON = "psiphon"
 
+    const val KIND_LANTERN = "lantern"
+
     const val KIND_DNS_TUNNEL = "dns_tunnel"
 
     const val KIND_MASTERDNS = "master_dns"

@@ -111,6 +111,8 @@ private val OUTLINE_ACCENT = Color(0xFF10B981)
 
 private val GOLE_NARGES_ACCENT = Color(0xFFE4573D)
 
+private val LANTERN_ACCENT = Color(0xFFF59E0B)
+
 enum class BuiltInEngineKind(
     val title: String,
     val subtitle: String,
@@ -118,6 +120,7 @@ enum class BuiltInEngineKind(
 ) {
     Windscribe("Windscribe", "WireGuard · Iran Junk · .conf", WINDSCRIBE_ACCENT),
     Geph("Geph", "Free · No Email · Anti-Filter", GEPH_ACCENT),
+    Lantern("Lantern", "Free · No Config · Official Network", LANTERN_ACCENT),
     Warp("Cloudflare WARP", "MASQUE · HTTP/2 · H3 · WoW", WARP_ACCENT),
     Firefox("Firefox VPN", "HTTP/3 · Fastly MASQUE", NARCISSUS_ACCENT),
     Urnetwork("URnetwork", "30 GB Daily Free", URNETWORK_ACCENT),
@@ -132,6 +135,7 @@ fun engineKindForProfile(profile: VpnProfile?): BuiltInEngineKind? = when {
     profile == null -> null
     profile.isWindscribe || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_WINDSCRIBE -> BuiltInEngineKind.Windscribe
     profile.isGeph || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_GEPH -> BuiltInEngineKind.Geph
+    profile.isLantern || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_LANTERN -> BuiltInEngineKind.Lantern
     profile.isWarp || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_WARP -> BuiltInEngineKind.Warp
     profile.isNarcissus || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_FIREFOX_VPN -> BuiltInEngineKind.Firefox
     profile.isUrnetwork || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_URNW -> BuiltInEngineKind.Urnetwork
@@ -148,6 +152,7 @@ private fun EngineChoiceKind.icon(): ImageVector = when (this) {
     EngineChoiceKind.Warp -> EngineIcons.WbSunny
     EngineChoiceKind.Firefox -> EngineIcons.Pets
     EngineChoiceKind.Psiphon -> EngineIcons.Cloud
+    EngineChoiceKind.Lantern -> EngineIcons.WbSunny
     EngineChoiceKind.Geph -> EngineIcons.Hub
     EngineChoiceKind.Tor -> EngineIcons.Layers
     EngineChoiceKind.Windscribe -> EngineIcons.VpnKey
@@ -164,6 +169,7 @@ private fun EngineChoiceKind.accentFor(palette: NaturalPalette): Color = when (t
     EngineChoiceKind.Warp -> WARP_ACCENT
     EngineChoiceKind.Windscribe -> WINDSCRIBE_ACCENT
     EngineChoiceKind.Geph -> GEPH_ACCENT
+    EngineChoiceKind.Lantern -> LANTERN_ACCENT
     EngineChoiceKind.Firefox -> NARCISSUS_ACCENT
     EngineChoiceKind.Urnetwork -> URNETWORK_ACCENT
     EngineChoiceKind.TunnelBear -> TUNNELBEAR_ACCENT
@@ -1084,6 +1090,20 @@ private fun EngineDetailSubPage(
     val fxActions = LocalNarcissusActions.current
     val urnActions = LocalUrnetworkActions.current
 
+    // Lantern locations live in the core, not in a subscription: once the
+    // core has reported them (after a connect), materialize them as real
+    // entries in this list so they are selectable here, not only in the
+    // edit sheet. Sync is idempotent and preserves the selection.
+    if (choice == EngineChoiceKind.Lantern) {
+        val lanternLocations by dev.valid7996.narcicgeteway.domain.config.LanternLocationStore.locations
+            .collectAsStateWithLifecycle()
+        LaunchedEffect(lanternLocations) {
+            if (lanternLocations.isNotEmpty()) {
+                repository.syncBuiltInLanternServers(lanternLocations)
+            }
+        }
+    }
+
     val engineServers = remember(profiles, choice) { profilesForChoice(choice, profiles) }
     var searchQuery by rememberSaveable(choice.id) { mutableStateOf("") }
     val filteredServers = remember(engineServers, searchQuery) {
@@ -1713,7 +1733,7 @@ private fun EngineDetailSubPage(
                                 }
                             }
                         }
-                        EngineChoiceKind.Xray, EngineChoiceKind.Psiphon -> {
+                        EngineChoiceKind.Xray, EngineChoiceKind.Psiphon, EngineChoiceKind.Lantern -> {
                             Surface(
                                 color = palette.cardSurface,
                                 shape = RoundedCornerShape(14.dp),
@@ -1728,8 +1748,8 @@ private fun EngineDetailSubPage(
                                 ) {
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
-                                            text = if (choice == EngineChoiceKind.Xray) {
-                                                tr(
+                                            text = when (choice) {
+                                                EngineChoiceKind.Xray -> tr(
                                                     "Xray configs & subscriptions",
                                                     "کانفیگ‌ها و اشتراک‌های Xray",
                                                     "إعدادات واشتراكات Xray",
@@ -1737,8 +1757,15 @@ private fun EngineDetailSubPage(
                                                     "Конфиги и подписки Xray",
                                                     "Xray 配置与订阅",
                                                 )
-                                            } else {
-                                                tr(
+                                                EngineChoiceKind.Lantern -> tr(
+                                                    "Automatic Lantern tunnel",
+                                                    "تونل خودکار Lantern",
+                                                    "نفق Lantern التلقائي",
+                                                    "Túnel automático de Lantern",
+                                                    "Автоматический туннель Lantern",
+                                                    "Lantern 自动隧道",
+                                                )
+                                                else -> tr(
                                                     "Automatic Psiphon tunnel",
                                                     "تونل خودکار Psiphon",
                                                     "نفق Psiphon التلقائي",
@@ -1752,8 +1779,8 @@ private fun EngineDetailSubPage(
                                             color = palette.textPrimary,
                                         )
                                         Text(
-                                            text = if (choice == EngineChoiceKind.Xray) {
-                                                tr(
+                                            text = when (choice) {
+                                                EngineChoiceKind.Xray -> tr(
                                                     "Ping or pick any Xray server below.",
                                                     "از لیست زیر می‌توانید سرور Xray را پینگ بگیرید یا مستقیماً فعال کنید.",
                                                     "يمكنك فحص بينغ أي خادم Xray أو تفعيله مباشرة من القائمة أدناه.",
@@ -1761,8 +1788,15 @@ private fun EngineDetailSubPage(
                                                     "Проверьте пинг или выберите сервер Xray ниже.",
                                                     "可从下方测速并直接选择任意 Xray 服务器。",
                                                 )
-                                            } else {
-                                                tr(
+                                                EngineChoiceKind.Lantern -> tr(
+                                                    "Ready out of the box on the official Lantern network (free).",
+                                                    "بدون نیاز به کانفیگ، روی شبکه رسمی Lantern (رایگان) آماده است.",
+                                                    "جاهز للاستخدام على شبكة Lantern الرسمية (مجانية) دون إعدادات.",
+                                                    "Listo para usar en la red oficial de Lantern (gratis).",
+                                                    "Готов к работе в официальной сети Lantern (бесплатно).",
+                                                    "无需配置即可使用 Lantern 官方网络（免费）。",
+                                                )
+                                                else -> tr(
                                                     "Ready out of the box without configs.",
                                                     "بدون نیاز به کانفیگ؛ تنظیمات پیشرفته‌ی Psiphon از کارت زیر قابل انتخاب است.",
                                                     "جاهز للاستخدام دون إعدادات مسبقة.",
@@ -1848,6 +1882,26 @@ private fun EngineDetailSubPage(
                             EngineChoiceKind.Geph -> filteredServers.filter { it.gephSettings()?.isAuto != true }.take(8)
                                 .ifEmpty { filteredServers.take(8) }
                             EngineChoiceKind.Warp -> filteredServers.take(4)
+                            // Lantern locations carry the core's own probe
+                            // RTT (synced from selection_history), so they
+                            // already show a real ping; ping-all additionally
+                            // measures the active entry through the tunnel.
+                            // Never overwrite a probe ping with the
+                            // "needs connection" placeholder.
+                            EngineChoiceKind.Lantern -> {
+                                filteredServers.filter {
+                                    it.id != activeId &&
+                                        (it.lastPingMs == null || it.lastPingMs <= 0)
+                                }.forEach {
+                                    repository.setPing(
+                                        it.id,
+                                        PingService.NEEDS_CONNECTION_PING,
+                                        it.countryCode,
+                                        persist = false,
+                                    )
+                                }
+                                filteredServers.filter { it.id == activeId }
+                            }
                             else -> filteredServers
                         }
                         pingingAll = true
@@ -1884,12 +1938,50 @@ private fun EngineDetailSubPage(
                     )
                     if (blockMsg != null) {
                         onToast(blockMsg); platform.toast(blockMsg)
+                    } else if (profile.isLantern && profile.id != activeId) {
+                        // A non-active location's ping is the core's own
+                        // probe RTT, refreshed while Lantern is connected;
+                        // measuring through the tunnel here would store the
+                        // active location's ping on this row.
+                        if (profile.lastPingMs == null || profile.lastPingMs <= 0) {
+                            repository.setPing(
+                                profile.id,
+                                PingService.NEEDS_CONNECTION_PING,
+                                profile.countryCode,
+                                persist = true,
+                            )
+                        }
+                        val msg = if ((profile.lastPingMs ?: 0) > 0) {
+                            trRuntime(
+                                "Ping measured by the Lantern core probe",
+                                "پینگ اندازه‌گرفته‌شده توسط پروب هسته لنترنت",
+                                "بينغ مقاس بواسطة فحص نواة Lantern",
+                                "Ping medido por la sonda del núcleo Lantern",
+                                "Пинг измерен пробой ядра Lantern",
+                                "由 Lantern 核心探测测量的延迟",
+                            )
+                        } else {
+                            trRuntime(
+                                "Connect to Lantern first; location pings come from the core probe",
+                                "اول به لنترنت وصل شو؛ پینگ لوکیشن‌ها از پروب هسته میاد",
+                                "اتصل بـ Lantern أولاً؛ بينغ المواقع يأتي من فحص النواة",
+                                "Conéctate primero a Lantern; los pings vienen de la sonda del núcleo",
+                                "Сначала подключитесь к Lantern; пинги даёт проба ядра",
+                                "先连接 Lantern；位置延迟来自核心探测",
+                            )
+                        }
+                        onToast(msg); platform.toast(msg)
                     } else if (pingingSingleId == null) {
                         pingingSingleId = profile.id
                         scope.launch(Dispatchers.Default) {
                             try {
                                 val ms = PingService.realDelay(profile, chainConfig = repository::chainProbeConfig)
-                                val msInt = if (ms > 0L) ms.toInt() else PingService.FAILED_PING
+                                val msInt = when {
+                                    ms > 0L -> ms.toInt()
+                                    ms == PingService.NEEDS_CONNECTION_PING.toLong() ->
+                                        PingService.NEEDS_CONNECTION_PING
+                                    else -> PingService.FAILED_PING
+                                }
                                 repository.setPing(profile.id, msInt, profile.countryCode, persist = true)
                             } finally {
                                 pingingSingleId = null

@@ -130,6 +130,14 @@ object PingService {
 
     const val FAILED_PING = -1
 
+    /**
+     * Stored ping for engines that can only be measured through their own
+     * live tunnel (Lantern): not a failure, so the UI must not call it a
+     * timeout — it shows "connect first" until that entry is the active
+     * connection and a real through-tunnel measurement exists.
+     */
+    const val NEEDS_CONNECTION_PING = -2
+
     private const val PRECHECK_TIMEOUT_MS = 2_200
 
     private const val PROBE_TIMEOUT_MS = 5_500L
@@ -279,6 +287,7 @@ object PingService {
         val protonTargets = profiles.filter { it.isProton }
         val argoTargets = profiles.filter { it.isArgo }
         val softEtherTargets = profiles.filter { it.isSoftEther }
+        val lanternTargets = profiles.filter { it.isLantern }
         val aetherPermits = Semaphore(1)
         val tunnelBearPermits = Semaphore(TUNNELBEAR_PROBE_CONCURRENCY)
         val windscribePermits = Semaphore(3)
@@ -288,7 +297,7 @@ object PingService {
         val protonPermits = Semaphore(minOf(realPermits, 3))
         val argoPermits = Semaphore(minOf(realPermits, 4))
         val softEtherPermits = Semaphore(16)
-        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size + gephTargets.size + warpTargets.size + goleNargesTargets.size + protonTargets.size + argoTargets.size + softEtherTargets.size
+        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size + gephTargets.size + warpTargets.size + goleNargesTargets.size + protonTargets.size + argoTargets.size + softEtherTargets.size + lanternTargets.size
         var done = 0
         val doneLock = Semaphore(1)
         onProgress(0, total)
@@ -322,6 +331,25 @@ object PingService {
                     launch(Dispatchers.IO) {
                         val ms = gephPermits.withPermit { gephDelay(profile, url) }
                         onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
+                    }
+                }
+                // One live tunnel, one measurement: lanternDelay returns
+                // NEEDS_CONNECTION_PING unless Lantern is the active engine,
+                // and the caller narrows ping-all to the active entry so a
+                // location never inherits another location's ping.
+                val lanternJobs = lanternTargets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        val ms = lanternDelay(url)
+                        onResult(
+                            profile.id,
+                            when {
+                                ms > 0 -> ms.toInt()
+                                ms == NEEDS_CONNECTION_PING.toLong() -> NEEDS_CONNECTION_PING
+                                else -> FAILED_PING
+                            },
+                            profile.countryCode,
+                        )
                         doneLock.withPermit { onProgress(++done, total) }
                     }
                 }
@@ -711,6 +739,7 @@ object PingService {
         if (effective.isProton) return protonDelay(effective, url)
         if (effective.isArgo) return argoDelay(effective)
         if (effective.isTor) return -1L
+        if (effective.isLantern) return lanternDelay(url)
         if (effective.isOpenVpn) {
             val config = runCatching { effective.toXrayConfigJson(forSpeedtest = true) }.getOrNull()
             // A request through the real core is the answer; a port that happens to be open is not.
@@ -766,6 +795,7 @@ object PingService {
         if (effective.isNarcissus) return false
         if (effective.isUrnetwork) return false
         if (effective.isGeph) return false
+        if (effective.isLantern) return false
         if (effective.isWarp) return false
         if (effective.isOutline) return false
         if (effective.isProton) return false
@@ -964,6 +994,47 @@ object PingService {
                     -1L
                 }
             } ?: -1L
+            if (ms > 0) return ms
+        }
+        return -1L
+    }
+
+    /**
+     * Real Lantern ping: an HTTP request timed through the core's mixed
+     * SOCKS inbound (127.0.0.1:10970), the same path traffic takes — this
+     * is the number the home screen shows. There is no standalone probe:
+     * the core owns server selection, so a location can only be measured
+     * while it is the connected entry. When Lantern is not the active
+     * engine this returns [NEEDS_CONNECTION_PING] instead of a fake
+     * timeout; when it is active but the SOCKS path fails, -1 (a real
+     * failure).
+     */
+    private suspend fun lanternDelay(url: String): Long {
+        if (VpnManager.activeKind.value != VpnManager.KIND_LANTERN) {
+            return NEEDS_CONNECTION_PING.toLong()
+        }
+        val urls = listOf(
+            url,
+            NetworkInfoRepository.DELAY_TEST_URL3,
+            NetworkInfoRepository.DELAY_TEST_URL2,
+        ).distinct()
+        for (candidate in urls) {
+            val ms = try {
+                val timing = httpTimedTransfer(
+                    candidate,
+                    socksPort = dev.valid7996.narcicgeteway.domain.config.LanternDefaults.SOCKS_PORT,
+                    upload = false,
+                    uploadBytes = 0,
+                    connectTimeoutMs = 4_000,
+                    readTimeoutMs = 4_000,
+                )
+                (timing.ttfbNanos / 1_000_000).coerceAtLeast(1)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                currentCoroutineContext().ensureActive()
+                -1L
+            }
             if (ms > 0) return ms
         }
         return -1L

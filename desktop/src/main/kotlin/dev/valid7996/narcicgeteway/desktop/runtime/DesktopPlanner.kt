@@ -203,6 +203,7 @@ class DesktopPlanner(
         profile.sstpSettings()?.let { return Plan.Sstp(displayName, it) }
         profile.sshSettings()?.let { return Plan.Ssh(displayName, it, socksPort) }
         profile.psiphonSettings()?.let { return Plan.Psiphon(displayName, it, socksPort, httpPort) }
+        if (profile.isLantern) return Plan.Failure("Lantern is Android-only for now")
         if (profile.isTor) return Plan.Tor(displayName, settings, socksPort)
 
         profile.masterDnsSettings()?.let { master ->

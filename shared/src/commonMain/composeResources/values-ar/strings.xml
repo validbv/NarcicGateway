@@ -533,6 +533,17 @@
     <string name="logs_empty">لا توجد سجلات حتى الآن.</string>
     <string name="logs_copied">تم نسخ السجلات</string>
     <string name="psiphon_add_title">إضافة سايفون</string>
+    <string name="lantern_add_title">إضافة Lantern</string>
+    <string name="lantern_add_title_sub">إضافة خادم Lantern إلى التطبيق</string>
+    <string name="lantern_server_tag">وسم الخادم (اختياري)</string>
+    <string name="lantern_server_tag_hint">اتركه فارغًا لاختيار الخادم تلقائيًا. الوسم يثبّت خادم Lantern محددًا.</string>
+    <string name="lantern_smart_routing_title">التوجيه الذكي</string>
+    <string name="lantern_smart_routing_summary">يسمح لـ Lantern بتمرير حركة المرور التي لا تحتاج إلى النفق مباشرة لزيادة السرعة.</string>
+    <string name="lantern_block_ads_title">حظر الإعلانات</string>
+    <string name="lantern_block_ads_summary">يحظر الإعلانات وأدوات التتبع داخل نفق Lantern.</string>
+    <string name="lantern_location_title">الموقع</string>
+    <string name="lantern_location_auto">تلقائي (الأسرع)</string>
+    <string name="lantern_location_empty_hint">اتصل بـ Lantern مرة واحدة وستظهر المواقع المتاحة هنا.</string>
     <string name="psiphon_country">بلد الخروج</string>
     <string name="psiphon_country_auto">تلقائي (الأسرع)</string>
     <string name="psiphon_country_pick">اختر بلد الخروج</string>

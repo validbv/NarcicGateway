@@ -18,8 +18,6 @@ import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicBoolean
-import libbox.AutoRedirectHandler
-import libbox.AutoRedirectSession
 import libbox.BridgeOptions
 import libbox.BridgeSession
 import libbox.CommandClient
@@ -213,9 +211,11 @@ class SingBoxEngine(
         override fun createBridge(options: BridgeOptions?): BridgeSession =
             throw UnsupportedOperationException("bridges need root")
 
-        override fun usePlatformAutoRedirect(): Boolean = false
-        override fun createAutoRedirect(options: ByteArray?, handler: AutoRedirectHandler?): AutoRedirectSession =
-            throw UnsupportedOperationException("auto-redirect needs root")
+        // libbox now comes from getlantern/sing-box-minimal (Lantern replaces),
+        // whose PlatformInterface dropped AutoRedirect and requires useProcFS:
+        // /proc/net is readable only before Android 10 (upstream Lantern and
+        // sing-box-android use the same check).
+        override fun useProcFS(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
     }
 
     private fun openTunInterface(options: TunOptions): Int {

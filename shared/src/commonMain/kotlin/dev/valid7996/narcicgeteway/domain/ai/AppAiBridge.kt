@@ -299,6 +299,7 @@ class AppAiBridge(
         is ProfileSource.Urnetwork -> "urnetwork"
         is ProfileSource.Windscribe -> "windscribe"
         is ProfileSource.Geph -> "geph"
+        is ProfileSource.Lantern -> "lantern"
         is ProfileSource.Warp -> "warp"
         is ProfileSource.Outline -> "outline"
         is ProfileSource.Proton -> "proton"

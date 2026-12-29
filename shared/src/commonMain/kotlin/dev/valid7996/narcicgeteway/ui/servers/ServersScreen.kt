@@ -486,6 +486,7 @@ fun ServersScreen(
     var subToDelete by remember { mutableStateOf<dev.valid7996.narcicgeteway.domain.config.Subscription?>(null) }
     var showCustomJson by remember { mutableStateOf(false) }
     var showPsiphon by remember { mutableStateOf(false) }
+    var showLantern by remember { mutableStateOf(false) }
     var showDnsTunnel by remember { mutableStateOf(false) }
     var showMasterDns by remember { mutableStateOf(false) }
     var showWhiteDns by remember { mutableStateOf(false) }
@@ -2023,6 +2024,10 @@ fun ServersScreen(
                 showAddSheet = false
                 showPsiphon = true
             },
+            onLantern = {
+                showAddSheet = false
+                showLantern = true
+            },
             onDnsTunnel = {
                 showAddSheet = false
                 showDnsTunnel = true
@@ -2432,6 +2437,17 @@ fun ServersScreen(
             onSave = { name, settings ->
                 showPsiphon = false
                 repository.addPsiphon(settings, name)
+                onServerActivated()
+            },
+        )
+    }
+
+    if (showLantern) {
+        LanternSheet(
+            onDismiss = { showLantern = false },
+            onSave = { name, settings ->
+                showLantern = false
+                repository.addLantern(settings, name)
                 onServerActivated()
             },
         )
@@ -2946,6 +2962,7 @@ internal fun AddServerSheet(
     onManual: () -> Unit,
     onCustom: () -> Unit,
     onPsiphon: () -> Unit,
+    onLantern: () -> Unit,
     onDnsTunnel: () -> Unit,
     onMasterDns: () -> Unit,
     onWhiteDns: () -> Unit,
@@ -3073,6 +3090,16 @@ internal fun AddServerSheet(
                     gradientStart = Color(0xFF271348).copy(alpha = 0.90f),
                     gradientEnd = Color(0xFF130E28).copy(alpha = 0.75f),
                     onClick = onPsiphon,
+                )
+                GlassOptionCard(
+                    title = stringResource(Res.string.lantern_add_title),
+                    subtitle = stringResource(Res.string.lantern_add_title_sub),
+                    icon = Res.drawable.ic_bolt,
+                    accentColor = Color(0xFFF59E0B),
+                    iconTint = Color(0xFFFCD34D),
+                    gradientStart = Color(0xFF33240A).copy(alpha = 0.90f),
+                    gradientEnd = Color(0xFF1F1808).copy(alpha = 0.75f),
+                    onClick = onLantern,
                 )
                 GlassOptionCard(
                     title = stringResource(Res.string.tor_add_title),
@@ -3219,7 +3246,7 @@ internal fun AddServerSheet(
                     onClick = onCrossChain,
                 )
             } else {
-                if (ServersUiConfig.SHOW_PSIPHON || ServersUiConfig.SHOW_TOR || ServersUiConfig.SHOW_SNI_SPOOF_NO_ROOT) {
+                if (ServersUiConfig.SHOW_PSIPHON || ServersUiConfig.SHOW_LANTERN || ServersUiConfig.SHOW_TOR || ServersUiConfig.SHOW_SNI_SPOOF_NO_ROOT) {
                     OptionGroup(Res.string.add_group_tunnels)
                     if (ServersUiConfig.SHOW_PSIPHON) {
                         GlassOptionCard(
@@ -3231,6 +3258,18 @@ internal fun AddServerSheet(
                             gradientStart = Color(0xFF271348).copy(alpha = 0.90f),
                             gradientEnd = Color(0xFF130E28).copy(alpha = 0.75f),
                             onClick = onPsiphon,
+                        )
+                    }
+                    if (ServersUiConfig.SHOW_LANTERN) {
+                        GlassOptionCard(
+                            title = stringResource(Res.string.lantern_add_title),
+                            subtitle = stringResource(Res.string.lantern_add_title_sub),
+                            icon = Res.drawable.ic_bolt,
+                            accentColor = Color(0xFFF59E0B),
+                            iconTint = Color(0xFFFCD34D),
+                            gradientStart = Color(0xFF33240A).copy(alpha = 0.90f),
+                            gradientEnd = Color(0xFF1F1808).copy(alpha = 0.75f),
+                            onClick = onLantern,
                         )
                     }
                     if (ServersUiConfig.SHOW_SNI_SPOOF_NO_ROOT) {

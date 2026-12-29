@@ -75,6 +75,7 @@ private enum class LogCategory(val tags: Set<String>) {
     WhiteDns(setOf("WhiteDns", "WhiteDnsController", "StormDns", "CottenDns")),
     Mhrv(setOf("mhrv_rs", "MhrvRelay", "MhrvRelayController", "mhrv")),
     Psiphon(setOf("Psiphon")),
+    Lantern(setOf("Lantern", "LANTERN")),
     Ssh(setOf("Ssh", "SshController", "JSch")),
     Adb(setOf(
         "AndroidRuntime", "FATAL", "CRASH", "DEBUG", "libc", "System.err", "CrashHandler",
@@ -85,6 +86,7 @@ private enum class LogCategory(val tags: Set<String>) {
 private fun categoriesFor(kind: String?): Set<LogCategory> = when (kind) {
     VpnManager.KIND_XRAY, VpnManager.KIND_SNISPOOF, VpnManager.KIND_SINGBOX, VpnManager.KIND_AETHER, VpnManager.KIND_NARCISSUS, VpnManager.KIND_GEPH, VpnManager.KIND_WARP -> setOf(LogCategory.Xray)
     VpnManager.KIND_PSIPHON -> setOf(LogCategory.Psiphon)
+    VpnManager.KIND_LANTERN -> setOf(LogCategory.Lantern)
     VpnManager.KIND_TOR -> setOf(LogCategory.Tor)
     VpnManager.KIND_DNS_TUNNEL -> setOf(LogCategory.Dns)
     VpnManager.KIND_MASTERDNS -> setOf(LogCategory.MasterDns)
@@ -135,6 +137,7 @@ private fun categoryLabel(category: LogCategory): String = when (category) {
     LogCategory.WhiteDns -> "WhiteDNS"
     LogCategory.Mhrv -> "MHRV Relay"
     LogCategory.Psiphon -> "Psiphon"
+    LogCategory.Lantern -> "Lantern"
     LogCategory.Ssh -> "SSH"
     LogCategory.Adb -> "ADB"
 }

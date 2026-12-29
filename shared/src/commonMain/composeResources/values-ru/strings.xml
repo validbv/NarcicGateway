@@ -562,6 +562,17 @@
     <string name="logs_empty">Записей пока нет.</string>
     <string name="logs_copied">Журнал скопирован</string>
     <string name="psiphon_add_title">Добавить Psiphon</string>
+    <string name="lantern_add_title">Добавить Lantern</string>
+    <string name="lantern_add_title_sub">Добавить сервер Lantern в приложение</string>
+    <string name="lantern_server_tag">Тег сервера (необязательно)</string>
+    <string name="lantern_server_tag_hint">Оставьте пустым для автоматического выбора сервера. Тег закрепляет один сервер Lantern.</string>
+    <string name="lantern_smart_routing_title">Умная маршрутизация</string>
+    <string name="lantern_smart_routing_summary">Позволяет Lantern направлять трафик, которому не нужен туннель, напрямую для скорости.</string>
+    <string name="lantern_block_ads_title">Блокировать рекламу</string>
+    <string name="lantern_block_ads_summary">Блокирует рекламу и трекеры внутри туннеля Lantern.</string>
+    <string name="lantern_location_title">Локация</string>
+    <string name="lantern_location_auto">Авто (самый быстрый)</string>
+    <string name="lantern_location_empty_hint">Подключитесь к Lantern один раз, и доступные локации появятся здесь.</string>
     <string name="psiphon_country">Страна выхода</string>
     <string name="psiphon_country_auto">Авто (самая быстрая)</string>
     <string name="psiphon_country_pick">Выбрать страну выхода</string>

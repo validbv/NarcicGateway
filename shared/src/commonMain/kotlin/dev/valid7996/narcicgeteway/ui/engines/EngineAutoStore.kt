@@ -41,6 +41,11 @@ internal enum class EngineChoiceKind(
         id = "psiphon",
         title = "Psiphon",
     ),
+    Lantern(
+        id = "lantern",
+        title = "Lantern",
+        builtIn = BuiltInEngineKind.Lantern,
+    ),
     Geph(
         id = "geph",
         title = "Geph",
@@ -117,6 +122,14 @@ internal enum class EngineChoiceKind(
             ru = "SoftEther · VPN Gate",
             zh = "SoftEther · VPN Gate",
         )
+        Lantern -> dev.valid7996.narcicgeteway.domain.i18n.tr(
+            en = "Lantern",
+            fa = "Lantern",
+            ar = "Lantern",
+            es = "Lantern",
+            ru = "Lantern",
+            zh = "Lantern",
+        )
         else -> title
     }
 
@@ -152,6 +165,14 @@ internal enum class EngineChoiceKind(
             es = "Sin configuración, resistente a bloqueos fuertes",
             ru = "Без настроек, устойчив к сильной блокировке",
             zh = "无需配置，强抗封锁",
+        )
+        Lantern -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "No config needed, official Lantern network (free)",
+            fa = "بدون کانفیگ، شبکه رسمی Lantern (رایگان)",
+            ar = "بدون إعداد، شبكة Lantern الرسمية (مجانية)",
+            es = "Sin configuración, red oficial de Lantern (gratis)",
+            ru = "Без настроек, официальная сеть Lantern (бесплатно)",
+            zh = "无需配置，Lantern 官方网络（免费）",
         )
         Geph -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
             en = "Free anonymous account inside the app, no email required",
@@ -265,7 +286,9 @@ internal data class PersistedAutoEngines(
 internal data class EngineAutoState(
     val enabled: Boolean = false,
     val order: List<EngineChoiceKind> = PersistedAutoEngines.DEFAULT_ORDER_IDS.mapNotNull(::byId),
-    val included: Set<EngineChoiceKind> = EngineChoiceKind.entries.filterNot { it == EngineChoiceKind.Warp }.toSet(),
+    // Lantern is manual-only in v1: not in DEFAULT_ORDER_IDS and not pre-included in Auto.
+    val included: Set<EngineChoiceKind> = EngineChoiceKind.entries
+        .filterNot { it == EngineChoiceKind.Warp || it == EngineChoiceKind.Lantern }.toSet(),
     val preferFastestPing: Boolean = true,
 ) {
     fun formattedChain(): String = order.filter { it in included }.joinToString("  →  ") { it.title }
@@ -321,6 +344,7 @@ internal fun choiceKindForProfile(profile: VpnProfile?): EngineChoiceKind? = whe
     profile.isArgo || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_ARGO -> EngineChoiceKind.Argo
     profile.isGoleNarges || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_GOLE_NARGES -> EngineChoiceKind.GoleNarges
     profile.isSoftEther || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_SOFTETHER -> EngineChoiceKind.SoftEther
+    profile.isLantern || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_LANTERN -> EngineChoiceKind.Lantern
     profile.isPsiphon -> EngineChoiceKind.Psiphon
     profile.isTor -> EngineChoiceKind.Tor
     else -> EngineChoiceKind.Xray
@@ -331,6 +355,7 @@ internal fun profilesForChoice(kind: EngineChoiceKind, profiles: List<VpnProfile
     EngineChoiceKind.Warp -> profiles.filter { it.isWarp || it.subscriptionId == ConfigRepository.DEFAULT_SUB_WARP }
     EngineChoiceKind.Firefox -> profiles.filter { it.isNarcissus || it.subscriptionId == ConfigRepository.DEFAULT_SUB_FIREFOX_VPN }
     EngineChoiceKind.Psiphon -> profiles.filter { it.isPsiphon }
+    EngineChoiceKind.Lantern -> profiles.filter { it.isLantern || it.subscriptionId == ConfigRepository.DEFAULT_SUB_LANTERN }
     EngineChoiceKind.Geph -> profiles.filter { it.isGeph || it.subscriptionId == ConfigRepository.DEFAULT_SUB_GEPH }
     EngineChoiceKind.Tor -> profiles.filter { it.isTor }
     EngineChoiceKind.Windscribe -> profiles.filter { it.isWindscribe || it.subscriptionId == ConfigRepository.DEFAULT_SUB_WINDSCRIBE }
@@ -362,6 +387,7 @@ internal data class EngineReadiness(
         EngineChoiceKind.Warp -> warpReady
         EngineChoiceKind.Firefox -> firefoxReady
         EngineChoiceKind.Psiphon -> true
+        EngineChoiceKind.Lantern -> true
         EngineChoiceKind.Geph -> gephReady
         EngineChoiceKind.Tor -> true
         EngineChoiceKind.Windscribe ->
@@ -468,6 +494,7 @@ internal fun activateChoiceProfile(
         EngineChoiceKind.Psiphon -> if (createOnDemand && profilesForChoice(kind, repository.profiles.value).isEmpty()) {
             repository.addPsiphon(PsiphonProfile(), "Psiphon")
         }
+        EngineChoiceKind.Lantern -> repository.ensureBuiltInLanternServers()
         EngineChoiceKind.Tor -> repository.ensureBuiltInTorServers()
         EngineChoiceKind.GoleNarges ->
             if (dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRuntime.isCoreAvailable()) {

@@ -74,4 +74,24 @@ class GroupsAndBulkActionsTest {
         val updated = repo.updateSubscription(group.id)
         assertEquals(0, updated.getOrThrow())
     }
+
+    @Test
+    fun `multiple manual groups, deleting one returns configs to manual`() {
+        val repo = repo()
+        val fav = repo.addGroup("Favorites")
+        val work = repo.addGroup("Work")
+        repo.importText(good).getOrThrow()
+        repo.importText(good.replace("a.example", "b.example").replace("#Good", "#Second")).getOrThrow()
+        val ids = repo.profiles.value.map { it.id }
+        repo.moveToGroup(ids[0], fav.id)
+        repo.moveToGroup(ids[1], work.id)
+        assertEquals(1, repo.subscriptions.value.first { it.id == fav.id }.serverCount)
+        assertEquals(1, repo.subscriptions.value.first { it.id == work.id }.serverCount)
+
+        repo.removeSubscription(fav.id)
+        assertTrue(repo.subscriptions.value.none { it.id == fav.id })
+        assertEquals("config survives group deletion, back in Manual", 2, repo.profiles.value.size)
+        assertEquals("", repo.profiles.value.first { it.id == ids[0] }.subscriptionId)
+        assertEquals(work.id, repo.profiles.value.first { it.id == ids[1] }.subscriptionId)
+    }
 }

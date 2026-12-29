@@ -129,6 +129,9 @@ fun formatProfileProtocol(profile: VpnProfile): String {
     if (profile.isGeph) {
         return profile.transportLabel.trim().ifBlank { "Geph5" }
     }
+    if (profile.isLantern) {
+        return profile.transportLabel.trim().ifBlank { "Lantern" }
+    }
     if (profile.isWarp) {
         return profile.transportLabel.trim().ifBlank { "Cloudflare WARP" }
     }
@@ -151,6 +154,7 @@ fun formatProfileProtocol(profile: VpnProfile): String {
         "OPENCONNECT" -> "OpenConnect"
         "IKEV2" -> "IKEv2"
         "PSIPHON" -> "Psiphon"
+        "LANTERN" -> "Lantern"
         "TOR" -> "Tor · WebTunnel"
         "MHRV", "MHRV-RELAY" -> "MHRV"
         "MASQUE" -> "MASQUE"

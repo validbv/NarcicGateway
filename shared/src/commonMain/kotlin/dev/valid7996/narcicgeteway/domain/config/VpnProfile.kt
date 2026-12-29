@@ -110,6 +110,10 @@ sealed interface ProfileSource {
     data class Geph(val settings: GephProfile) : ProfileSource
 
     @Serializable
+    @SerialName("lantern")
+    data class Lantern(val settings: LanternProfile) : ProfileSource
+
+    @Serializable
     @SerialName("warp")
     data class Warp(val settings: WarpProfile) : ProfileSource
 
@@ -213,6 +217,8 @@ data class VpnProfile(
 
     val isGeph: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Geph)
 
+    val isLantern: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Lantern)
+
     val isWarp: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Warp)
 
     val isOutline: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Outline)
@@ -280,7 +286,7 @@ data class VpnProfile(
 
     val isManagedTunnel: Boolean
         get() = isPsiphon || isDnsTunnel || isMasterDns || isWhiteDns || isMhrvRelay || isTor || isSsh || isSniSpoof ||
-            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork || isWindscribe || isGeph || isWarp || isProton || isArgo || isSoftEther
+            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork || isWindscribe || isGeph || isLantern || isWarp || isProton || isArgo || isSoftEther
 
     val isDnsBasedTunnel: Boolean get() = isDnsTunnel || isMasterDns || isWhiteDns
 
@@ -310,6 +316,8 @@ data class VpnProfile(
 
     fun gephSettings(): GephProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Geph)?.settings
 
+    fun lanternSettings(): LanternProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Lantern)?.settings
+
     fun warpSettings(): WarpProfile? = ((resolveUnsealed() ?: this).source as? ProfileSource.Warp)?.settings
 
     fun outlineSettings(): dev.valid7996.narcicgeteway.domain.outline.OutlineProfile? =
@@ -337,6 +345,7 @@ data class VpnProfile(
             is ProfileSource.ProxyChain, is ProfileSource.SingBox,
             is ProfileSource.Psiphon, is ProfileSource.Tor,
             is ProfileSource.Aether, is ProfileSource.Narcissus,
+            is ProfileSource.Lantern,
             is ProfileSource.Outline -> true
             else -> false
         }
@@ -357,6 +366,7 @@ data class VpnProfile(
             is ProfileSource.Link, is ProfileSource.RawJson, is ProfileSource.Sealed,
             is ProfileSource.ProxyChain, is ProfileSource.SingBox, is ProfileSource.Psiphon,
             is ProfileSource.Aether, is ProfileSource.Narcissus,
+            is ProfileSource.Lantern,
             is ProfileSource.Outline -> true
             else -> false
         }
@@ -603,6 +613,7 @@ data class VpnProfile(
         is ProfileSource.Urnetwork -> NrgLink.build(name, src)
         is ProfileSource.Windscribe -> NrgLink.build(name, src)
         is ProfileSource.Geph -> NrgLink.build(name, src)
+        is ProfileSource.Lantern -> NrgLink.build(name, src)
         is ProfileSource.Warp -> NrgLink.build(name, src)
         is ProfileSource.Outline -> src.settings.uri
         is ProfileSource.Proton -> NrgLink.build(name, src)
@@ -721,6 +732,7 @@ data class VpnProfile(
         is ProfileSource.Urnetwork -> throw IllegalStateException("URnetwork profiles do not build Xray config")
         is ProfileSource.Windscribe -> throw IllegalStateException("Windscribe profiles require active account session preparation")
         is ProfileSource.Geph -> throw IllegalStateException("Geph profiles do not build Xray config")
+        is ProfileSource.Lantern -> throw IllegalStateException("Lantern profiles do not build Xray config")
         is ProfileSource.Warp -> throw IllegalStateException("Cloudflare WARP profiles do not build Xray config")
         is ProfileSource.Outline -> dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime.buildXrayConfigJson(
             outline = src.settings,
@@ -832,6 +844,7 @@ data class VpnProfile(
             is ProfileSource.Urnetwork -> "URnetwork"
             is ProfileSource.Windscribe -> "Windscribe"
             is ProfileSource.Geph -> "Geph"
+            is ProfileSource.Lantern -> "Lantern"
             is ProfileSource.Warp -> "Cloudflare WARP"
             is ProfileSource.Outline -> "Outline"
             is ProfileSource.Proton -> "Proton VPN"
@@ -942,6 +955,25 @@ data class VpnProfile(
             transportLabel = "Psiphon",
             source = ProfileSource.Psiphon(settings),
             addedAt = addedAt,
+            countryCode = settings.country.takeIf { it.isNotBlank() }?.uppercase(),
+        )
+
+        fun fromLantern(
+            settings: LanternProfile,
+            id: String,
+            addedAt: Long,
+            name: String = "",
+            subscriptionId: String = "",
+        ): VpnProfile = VpnProfile(
+            id = id,
+            name = name.ifBlank { "Lantern" },
+            protocol = "LANTERN",
+            address = "lantern",
+            port = 0,
+            transportLabel = "Lantern",
+            source = ProfileSource.Lantern(settings),
+            addedAt = addedAt,
+            subscriptionId = subscriptionId,
             countryCode = settings.country.takeIf { it.isNotBlank() }?.uppercase(),
         )
 
