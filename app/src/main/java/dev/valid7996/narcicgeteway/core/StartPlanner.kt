@@ -293,6 +293,17 @@ class StartPlanner(context: Context) {
         carrier: Boolean = false,
         resolveServers: Boolean = false,
     ): String {
+        // Narcic TG first, before the SNI-spoof branch below: its gateway
+        // profile points at 127.0.0.1, which the spoof heuristic also
+        // matches, and that branch builds an Xray config -- which Narcic TG
+        // profiles must never do. The serialized NarcicTgProfile is the
+        // whole config; plan() marks it KIND_NARCIC_TG + proxyOnly, and
+        // NrgVpnService.startNarcicTg runs the gateway with real stages.
+        profile.narcicTgSettings()?.let {
+            return kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile.serializer(), it,
+            )
+        }
         profile.sniSpoofSettings()?.let { sniSpoof ->
             val geoReady = GeoAssetsRepository(appContext).allPresent()
             val xray = profile.toXrayConfigJson(
@@ -403,11 +414,6 @@ class StartPlanner(context: Context) {
         profile.gephSettings()?.let {
             return kotlinx.serialization.json.Json.encodeToString(
                 dev.valid7996.narcicgeteway.domain.config.GephProfile.serializer(), it,
-            )
-        }
-        profile.narcicTgSettings()?.let {
-            return kotlinx.serialization.json.Json.encodeToString(
-                dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile.serializer(), it,
             )
         }
         profile.lanternSettings()?.let {
