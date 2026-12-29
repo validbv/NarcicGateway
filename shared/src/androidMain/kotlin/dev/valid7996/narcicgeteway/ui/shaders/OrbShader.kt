@@ -333,11 +333,12 @@ private fun OrbAgslCanvas(
 
     var frameTick by remember { mutableLongStateOf(0L) }
 
-    // External tap (connect button) pulses the ring at the same moment.
+    // External tap (connect button) pulses the ring cleanly without racing `paused`.
     LaunchedEffect(externalPulseKey) {
-        if (externalPulseKey > 0 && !paused) {
-            sim.pulseSpeed += 0.9f
-            sim.kick = 2.2f
+        if (externalPulseKey > 0 && externalPulseKey != sim.lastPulseKey) {
+            sim.lastPulseKey = externalPulseKey
+            sim.pulseSpeed += 1.05f
+            sim.kick = 2.4f
             sim.echo = 0f
         }
     }
@@ -381,6 +382,16 @@ private fun OrbAgslCanvas(
 
                 if (p.paused) {
                     sim.reveal = 1f
+                    sim.pulse = 0f
+                    sim.pulseSpeed = 0f
+                    sim.echo = 1f
+                    sim.kick = 0f
+                    sim.hover = 0f
+                    sim.near = 0f
+                    sim.reachX = 0f
+                    sim.reachY = 0f
+                    sim.reachVx = 0f
+                    sim.reachVy = 0f
                     frameTick = nanos
                     return@withFrameNanos
                 }
@@ -433,6 +444,7 @@ private fun OrbAgslCanvas(
 
     Canvas(
         modifier = modifier.pointerInput(clickPulse, followCursor, paused) {
+            if (!clickPulse && !followCursor) return@pointerInput
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 sim.viewW = size.width.toFloat().coerceAtLeast(1f)
@@ -550,6 +562,7 @@ private class OrbSimState(runIntro: Boolean) {
     var pointerInside = false
     var viewW = 1f
     var viewH = 1f
+    var lastPulseKey = 0
 }
 
 private data class OrbParams(

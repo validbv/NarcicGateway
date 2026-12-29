@@ -1,5 +1,6 @@
 package dev.valid7996.narcicgeteway.ui.home
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -21,8 +22,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -41,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -53,13 +55,19 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
 import dev.valid7996.narcicgeteway.data.net.NetworkInfo
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.shared.resources.Res
@@ -80,14 +88,11 @@ import dev.valid7996.narcicgeteway.ui.servers.cleanProfileName
 import dev.valid7996.narcicgeteway.ui.theme.MotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.NaturalPalette
 import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
-import kotlinx.coroutines.delay
 
 /**
  * Orb (گوی) home theme, third beside Classic and Lotus. Owner replaced the
@@ -132,22 +137,59 @@ fun ShellHome(
     val connected = ui.state == ConnectionState.Connected
     val busy = ui.state == ConnectionState.Connecting || ui.state == ConnectionState.Reconnecting
     val blue = Color(0xFF3B82F6)
+    val statusColor = when (ui.state) {
+        ConnectionState.Connected -> Color(0xFF38BDF8)
+        ConnectionState.Connecting, ConnectionState.Reconnecting -> Color(0xFF6FD6F7)
+        ConnectionState.Disconnecting -> Color(0xFFF59E0B)
+        ConnectionState.Error -> Color(0xFFEF4444)
+        else -> palette.textTertiary
+    }
     val serverName = configName?.takeIf { it.isNotBlank() }?.let(::cleanProfileName)
         ?: stringResource(Res.string.home_server_placeholder)
-    val badgeCode = (netInfo.countryCode ?: countryCode)?.uppercase()
+    // Stabilize country code so disconnecting/reconnecting never clears the flag
+    // or jumps the map back and forth like a refreshing webpage.
+    val rawCode = if (connected) {
+        (netInfo.countryCode ?: countryCode)?.uppercase()
+    } else {
+        (countryCode ?: netInfo.countryCode)?.uppercase()
+    }
+    var stableBadgeCode by remember { mutableStateOf(rawCode) }
+    LaunchedEffect(rawCode) {
+        if (!rawCode.isNullOrBlank()) {
+            stableBadgeCode = rawCode
+        }
+    }
+    val badgeCode = rawCode?.takeIf { it.isNotBlank() } ?: stableBadgeCode
     val ipText = netInfo.ipv4?.takeIf { it.isNotBlank() }
-    // Split-flap country name (owner 2026-12-29): real selected location,
-    // ASCII uppercase; disconnected shows READY. Parsed from the real
-    // server name "Amsterdam, Netherlands · Hysteria2" -> NETHERLANDS.
-    val flapText = if (connected || busy) {
-        val raw = serverName.substringAfter(',', "").substringBefore('·').trim()
-            .ifBlank { serverName.substringBefore('·').trim() }
-        raw.uppercase().filter { it in 'A'..'Z' || it == ' ' }.trim()
-            .ifBlank { badgeCode ?: "READY" }
-    } else "READY"
-    // Touch observed in Initial pass (non-consuming): tap on the
-    // connect button also bursts glyphs + pulses the ring.
+    // Display the selected server's country name stably across Idle/Connecting/Connected
+    // (no jarring READY <-> GERMANY resize/scramble flash on power toggle).
+    val flapText = remember(serverName, badgeCode, configName) {
+        if (configName.isNullOrBlank()) {
+            badgeCode ?: "READY"
+        } else {
+            val raw = serverName.substringAfter(',', "").substringBefore('·').trim()
+                .ifBlank { serverName.substringBefore('·').trim() }
+            raw.uppercase().filter { it in 'A'..'Z' || it == ' ' }.trim()
+                .ifBlank { badgeCode ?: "READY" }
+        }
+    }
+    // Touch observed in Initial pass (non-consuming): ONLY lights up background
+    // Neon Glyphs. The Orb ring NEVER pulses on arbitrary screen taps.
     val orbTouch = remember { OrbTouchState() }
+    var ringPulseActive by remember { mutableStateOf(false) }
+    LaunchedEffect(orbTouch.ringPulseKey) {
+        if (orbTouch.ringPulseKey > 0) {
+            ringPulseActive = true
+            delay(1350L)
+            ringPulseActive = false
+        }
+    }
+    val onPowerButtonTap: () -> Unit = {
+        orbTouch.ringPulseKey++
+        ringPulseActive = true
+        onToggleConnection()
+    }
+    val activeMotion = !motion.isOff
     val dl = formatRate(ui.downloadBps)
     val ul = formatRate(ui.uploadBps)
 
@@ -158,9 +200,11 @@ fun ShellHome(
             parseShellCountries(Res.readBytes("files/world_countries.txt").decodeToString())
         }.getOrDefault(emptyList())
     }
-    val selected = countries.firstOrNull { it.code == badgeCode }
-        ?: countries.firstOrNull { badgeCode == "UK" && it.code == "GB" }
-    val origin = countries.firstOrNull { it.code == "IR" }
+    val selected = remember(countries, badgeCode) {
+        countries.firstOrNull { it.code == badgeCode }
+            ?: countries.firstOrNull { badgeCode == "UK" && it.code == "GB" }
+    }
+    val origin = remember(countries) { countries.firstOrNull { it.code == "IR" } }
 
     val pulse = if (motion.allowLoops && (connected || busy)) {
         val t = rememberInfiniteTransition(label = "shell-pulse")
@@ -171,11 +215,8 @@ fun ShellHome(
         )
         v
     } else 0.5f
-    // Phase drives ONLY the connecting motion (orb Thinking wave + ring
-    // lighting). Idle/disconnected and connected are completely still:
-    // no breathing, no wave, no orbit (owner 2026-12-29). Reduced motion
-    // also freezes at the same calm frame.
-    val phase = if (motion.allowLoops && busy) {
+    // Phase drives mini-orb logo only while connecting.
+    val phase = if (activeMotion && busy) {
         val t = rememberInfiniteTransition(label = "orb-phase")
         val v by t.animateFloat(
             initialValue = 0.25f, targetValue = 1.25f,
@@ -186,9 +227,27 @@ fun ShellHome(
         )
         v
     } else 0.25f
-    // Map centre glides to the selected country on location change.
-    val mapCx by animateFloatAsState(selected?.centroid?.x ?: 540f, tween(1000), label = "map-cx")
-    val mapCy by animateFloatAsState(selected?.centroid?.y ?: 120f, tween(1000), label = "map-cy")
+    // Map centre glides smoothly only when the selected country changes.
+    val mapCx by animateFloatAsState(
+        targetValue = selected?.centroid?.x ?: 540f,
+        animationSpec = tween(if (activeMotion) 800 else 0),
+        label = "map-cx",
+    )
+    val mapCy by animateFloatAsState(
+        targetValue = selected?.centroid?.y ?: 120f,
+        animationSpec = tween(if (activeMotion) 800 else 0),
+        label = "map-cy",
+    )
+
+    val hostDensity = LocalDensity.current
+    // Cap fontScale ONLY on the giant timer and fixed-size tiles/orb percent so
+    // labels, server name, and metrics respect the app's UiFontScale cleanly.
+    val timerDensity = remember(hostDensity) {
+        Density(hostDensity.density, hostDensity.fontScale.coerceAtMost(1.16f))
+    }
+    val fixedTileDensity = remember(hostDensity) {
+        Density(hostDensity.density, hostDensity.fontScale.coerceIn(0.85f, 1.0f))
+    }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
       Box(
@@ -198,7 +257,7 @@ fun ShellHome(
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull() ?: continue
                     if (change.pressed) {
-                        if (!orbTouch.down) orbTouch.pulseKey++
+                        if (!orbTouch.down) orbTouch.glyphPulseKey++
                         orbTouch.x = (change.position.x / size.width.coerceAtLeast(1))
                             .coerceIn(0f, 1f)
                         orbTouch.y = (change.position.y / size.height.coerceAtLeast(1))
@@ -211,8 +270,7 @@ fun ShellHome(
             }
         },
       ) {
-        // Neon Glyphs full background behind everything (owner 2026-12-29):
-        // real AGSL raymarched letters on Android 13+.
+        // Neon Glyphs full background behind everything: direct AGSL on Android 13+.
         NeonGlyphBackgroundLayer(
             isDark = palette.isDark,
             animate = motion.allowLoops,
@@ -224,53 +282,56 @@ fun ShellHome(
                 .statusBarsPadding().padding(horizontal = 16.dp)
                 .padding(bottom = contentPadding.calculateBottomPadding() + 8.dp),
         ) {
-            // Header like reference: round menu circle LEFT, logo + name next.
+            // Header: round menu circle LEFT, logo + name next.
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
+                modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
             ) {
                 Box(
-                    Modifier.size(48.dp).clip(CircleShape)
+                    Modifier.size(46.dp).clip(CircleShape)
                         .background(Brush.radialGradient(listOf(palette.cardPressed, palette.cardSecondary)))
                         .border(1.dp, palette.hairline, CircleShape).clickable(onClick = onOpenLogs),
                     contentAlignment = Alignment.Center,
                 ) { Text("☰", color = palette.textPrimary, fontSize = 18.sp) }
-                Spacer(Modifier.size(16.dp))
-                Canvas(Modifier.size(34.dp)) { drawMiniOrb(phase) }
+                Spacer(Modifier.size(14.dp))
+                Canvas(Modifier.size(32.dp)) { drawMiniOrb(phase) }
                 Spacer(Modifier.size(10.dp))
-                Text("Narcic", color = palette.textPrimary, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Text("Narcic", color = palette.textPrimary, fontSize = 23.sp, fontWeight = FontWeight.Bold)
             }
 
-            // Thick-framed timer card, live map on the right inside it.
-            // Compact height (owner 2026-12-29): width kept, bottom raised;
-            // freed vertical space goes to the Orb ring centrepiece.
+            // Adaptive dashboard card: hugs content height so Ping, Download, and
+            // Upload NEVER clip or go underneath the frame at any font scale.
             BoxWithConstraints(
-                Modifier.fillMaxWidth().height(204.dp).clip(RoundedCornerShape(34.dp))
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
                     .background(
                         Brush.linearGradient(
                             listOf(
-                                if (palette.isDark) Color(0xFF33414F) else Color(0xFFB9D2F0),
-                                if (palette.isDark) Color(0xFF141C26) else Color(0xFF8FB6E4),
-                                if (palette.isDark) Color(0xFF232F3D) else Color(0xFFD3E7FD),
+                                if (palette.isDark) Color(0xFF2E3E50) else Color(0xFFB9D2F0),
+                                if (palette.isDark) Color(0xFF141E2B) else Color(0xFF8FB6E4),
+                                if (palette.isDark) Color(0xFF233244) else Color(0xFFD3E7FD),
                             ),
                         ),
+                    )
+                    .border(
+                        1.dp,
+                        if (palette.isDark) Color(0xFF6FD6F7).copy(alpha = 0.20f) else Color.White.copy(alpha = 0.65f),
+                        RoundedCornerShape(30.dp),
                     ),
             ) {
                 val cardW = maxWidth
-                val timerSp = (cardW.value * 0.165f).coerceIn(48f, 68f).sp
+                val timerSp = (cardW.value * 0.138f).coerceIn(38f, 54f).sp
                 Box(
-                    Modifier.fillMaxSize().padding(7.dp).clip(RoundedCornerShape(28.dp))
+                    Modifier.fillMaxWidth().padding(5.dp).heightIn(min = 186.dp).clip(RoundedCornerShape(25.dp))
                         .background(
                             Brush.linearGradient(
                                 listOf(
-                                    if (palette.isDark) Color(0xFF0A0F16) else Color(0xFFF4F9FF),
-                                    if (palette.isDark) Color(0xFF0D1622) else Color(0xFFE1EDFB),
+                                    if (palette.isDark) Color(0xFF0A1019) else Color(0xFFF4F9FF),
+                                    if (palette.isDark) Color(0xFF0E1A2A) else Color(0xFFE1EDFB),
                                 ),
                             ),
                         ),
                 ) {
-                    // World map: right side, all country outlines, selected
-                    // country filled with its flag, animated route + pulse.
+                    // World map fills the exact measured height of the card content.
                     ShellMap(
                         countries = countries,
                         selected = selected,
@@ -281,26 +342,38 @@ fun ShellHome(
                         pulse = pulse,
                         animate = motion.allowLoops && (connected || busy),
                         palette = palette,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.matchParentSize(),
                     )
-                    // Glass sheen diagonal like reference.
-                    Canvas(Modifier.fillMaxSize()) {
+                    // Subtle glass sheen diagonal.
+                    Canvas(Modifier.matchParentSize()) {
                         val sheen = Path().apply {
                             moveTo(size.width * 0.38f, 0f)
-                            lineTo(size.width * 0.58f, 0f)
-                            lineTo(size.width * 0.40f, size.height)
+                            lineTo(size.width * 0.56f, 0f)
+                            lineTo(size.width * 0.38f, size.height)
                             lineTo(size.width * 0.22f, size.height)
                             close()
                         }
-                        drawPath(sheen, Color.White.copy(alpha = if (palette.isDark) 0.045f else 0.20f))
+                        drawPath(sheen, Color.White.copy(alpha = if (palette.isDark) 0.04f else 0.18f))
                     }
-                    Column(Modifier.padding(horizontal = 22.dp, vertical = 14.dp)) {
+                    // Soft left-side readability scrim so text never clashes with map lines.
+                    Box(
+                        Modifier.matchParentSize().background(
+                            Brush.horizontalGradient(
+                                0.0f to (if (palette.isDark) Color(0xCC0A1019) else Color(0xCCF4F9FF)),
+                                0.50f to (if (palette.isDark) Color(0x880A1019) else Color(0x77F4F9FF)),
+                                0.78f to Color.Transparent,
+                            ),
+                        ),
+                    )
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
-                                Modifier.size(11.dp).clip(CircleShape)
-                                    .background(if (connected || busy) blue else palette.textTertiary),
+                                Modifier.size(9.dp).clip(CircleShape)
+                                    .background(statusColor),
                             )
-                            Spacer(Modifier.size(10.dp))
+                            Spacer(Modifier.size(8.dp))
                             Text(
                                 when (ui.state) {
                                     ConnectionState.Connected -> "CONNECTED"
@@ -309,136 +382,170 @@ fun ShellHome(
                                         stringResource(Res.string.home_status_stopping).uppercase()
                                     else -> stringResource(Res.string.home_status_ready).uppercase()
                                 },
-                                color = blue, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
+                                color = if (connected || busy) Color(0xFF6FD6F7) else statusColor,
+                                fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.4.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Spacer(Modifier.height(4.dp))
+                        CompositionLocalProvider(LocalDensity provides timerDensity) {
+                            Text(
+                                shellTimerText(ui.elapsedSeconds),
+                                color = palette.textPrimary,
+                                fontSize = timerSp, fontWeight = FontWeight.SemiBold,
+                                fontFamily = FontFamily.Default,
+                                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                                maxLines = 1, softWrap = false,
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        CompositionLocalProvider(LocalDensity provides fixedTileDensity) {
+                            SplitFlapText(
+                                target = flapText,
+                                maxWidthDp = (cardW.value * 0.58f - 36f).coerceAtLeast(116f),
+                                palette = palette,
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            shellTimerText(ui.elapsedSeconds), color = palette.textPrimary,
-                            fontSize = timerSp, fontWeight = FontWeight.SemiBold,
-                            fontFamily = FontFamily.Default, maxLines = 1, softWrap = false,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        SplitFlapText(
-                            target = flapText,
-                            maxWidthDp = (cardW.value * 0.58f - 44f).coerceAtLeast(120f),
-                            palette = palette,
-                            animate = motion.allowLoops,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            serverName, color = palette.textSecondary, fontSize = 14.sp,
+                            serverName, color = palette.textSecondary, fontSize = 13.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth(0.62f),
                         )
-                        Spacer(Modifier.weight(1f))
-                        // Real metrics, ASCII always.
+                        Spacer(Modifier.height(10.dp))
+                        HorizontalDivider(
+                            color = if (palette.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        // Real metrics, always comfortably inside the card at every font scale.
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            modifier = Modifier.padding(bottom = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Box(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onRefreshPing)) {
-                                ShellMetric("Ping", when {
-                                    pingLoading -> "…"
-                                    pingMs != null && pingMs > 0 -> "$pingMs ms"
-                                    else -> "—"
-                                }, palette.textSecondary, blue)
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClick = onRefreshPing),
+                            ) {
+                                ShellMetric(
+                                    label = "Ping",
+                                    value = when {
+                                        pingLoading -> "…"
+                                        pingMs != null && pingMs > 0 -> "$pingMs ms"
+                                        else -> "—"
+                                    },
+                                    labelColor = palette.textSecondary,
+                                    valueColor = if (connected || (pingMs != null && pingMs > 0)) Color(0xFF6FD6F7) else blue,
+                                )
                             }
-                            ShellMetric(stringResource(Res.string.home_download_label), "${dl.first} ${dl.second}", palette.textSecondary, palette.textPrimary)
-                            ShellMetric(stringResource(Res.string.home_upload_label), "${ul.first} ${ul.second}", palette.textSecondary, palette.textPrimary)
+                            Box(Modifier.weight(1f)) {
+                                ShellMetric(
+                                    label = stringResource(Res.string.home_download_label),
+                                    value = "${dl.first} ${dl.second}",
+                                    labelColor = palette.textSecondary,
+                                    valueColor = palette.textPrimary,
+                                )
+                            }
+                            Box(Modifier.weight(1f)) {
+                                ShellMetric(
+                                    label = stringResource(Res.string.home_upload_label),
+                                    value = "${ul.first} ${ul.second}",
+                                    labelColor = palette.textSecondary,
+                                    valueColor = palette.textPrimary,
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // Centrepiece: Orb ring behind the Signal Orb connect button,
-            // harmonised as one unit, same centre, ring like its halo and
-            // never detached (owner 2026-12-29). Visible ring diameter =
-            // 80% of width capped by height; orb blob = 53% of ring.
-            // AGSL geometry: Orb shader ring sits at 72% of its box
-            // (size=0.90), SignalOrb blob at 84% of its box, so boxes are
-            // sized up accordingly and NOT clipped (bloom/echo room).
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                val ringD = minOf(maxWidth * 0.80f, maxHeight * 0.92f, 360.dp)
+            // Centrepiece: Orb ring behind the Signal Orb connect button.
+            // Both use Alignment.Center + requiredSize so Compose NEVER clamps
+            // the larger ring box off-center relative to the orb button.
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                val ringD = minOf(maxWidth * 0.78f, maxHeight * 0.88f, 320.dp)
                     .coerceAtLeast(150.dp)
-                val orbD = ringD * 0.53f
+                val orbD = ringD * 0.56f
                 val ringBox = ringD / 0.72f
                 val orbBox = orbD / 0.84f
-                val centreX = maxWidth / 2
-                val centreY = maxHeight * 0.53f
                 OrbRingLayer(
                     busy = busy,
                     connected = connected,
                     error = ui.state == ConnectionState.Error,
-                    animate = motion.allowLoops,
+                    animate = activeMotion,
+                    pulsing = ringPulseActive,
                     touch = orbTouch,
-                    modifier = Modifier.align(Alignment.TopStart)
-                        .offset(x = centreX - ringBox / 2, y = centreY - ringBox / 2)
-                        .size(ringBox),
+                    modifier = Modifier.align(Alignment.Center).requiredSize(ringBox),
                 )
-                // Signal Orb button: whole orb is the tap target; wrapper
-                // press scale 0.97. Percent/power overlay on top.
                 Box(
-                    Modifier.align(Alignment.TopStart)
-                        .offset(x = centreX - orbBox / 2, y = centreY - orbBox / 2)
-                        .size(orbBox),
+                    Modifier.align(Alignment.Center).requiredSize(orbBox),
                     contentAlignment = Alignment.Center,
                 ) {
                     SignalOrbButtonLayer(
                         busy = busy,
                         connected = connected,
                         error = ui.state == ConnectionState.Error,
-                        animate = motion.allowLoops,
+                        animate = activeMotion,
                         size = orbBox,
-                        onClick = onToggleConnection,
+                        onClick = onPowerButtonTap,
                     )
                     if (percent != null) {
-                        Text(
-                            "$percent%", color = Color.White, fontWeight = FontWeight.Bold,
-                            fontSize = (orbD.value * 0.17f).coerceIn(15f, 24f).sp,
-                            fontFamily = FontFamily.Default,
-                        )
+                        CompositionLocalProvider(LocalDensity provides fixedTileDensity) {
+                            Text(
+                                "$percent%", color = Color.White, fontWeight = FontWeight.Bold,
+                                fontSize = (orbD.value * 0.17f).coerceIn(15f, 24f).sp,
+                                fontFamily = FontFamily.Default,
+                                maxLines = 1, softWrap = false,
+                            )
+                        }
                     } else {
                         Icon(
                             painterResource(Res.drawable.ic_power), null,
-                            tint = Color.White.copy(alpha = 0.88f),
+                            tint = Color.White.copy(alpha = 0.90f),
                             modifier = Modifier.size(orbD * 0.30f),
                         )
                     }
                 }
             }
 
-            // Real engine stage line (never fake), left like reference.
-            Text(
-                when {
-                    busy -> ui.stageLabel?.takeIf { it.isNotBlank() }
-                        ?: stringResource(Res.string.home_status_connecting)
-                    ui.state == ConnectionState.Error -> ui.error?.takeIf { it.isNotBlank() }
-                        ?: stringResource(Res.string.home_status_ready)
-                    else -> ""
-                },
-                color = palette.textSecondary, fontSize = 14.sp, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.height(20.dp),
-            )
-            if (busy) {
+            // Reserved fixed slot for stage + elapsed line so tapping Connect never
+            // shifts the Orb ring or button vertically.
+            Column(modifier = Modifier.fillMaxWidth().height(38.dp), verticalArrangement = Arrangement.Center) {
                 Text(
-                    stringResource(
-                        Res.string.home_connect_elapsed,
-                        ui.engineLabel?.takeIf { it.isNotBlank() } ?: "VPN",
-                        connectElapsedSeconds,
-                    ),
-                    color = palette.textTertiary, fontSize = 13.sp,
+                    when {
+                        busy -> ui.stageLabel?.takeIf { it.isNotBlank() }
+                            ?: stringResource(Res.string.home_status_connecting)
+                        ui.state == ConnectionState.Error -> ui.error?.takeIf { it.isNotBlank() }
+                            ?: stringResource(Res.string.home_status_ready)
+                        else -> ""
+                    },
+                    color = palette.textSecondary, fontSize = 13.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    if (busy) {
+                        stringResource(
+                            Res.string.home_connect_elapsed,
+                            ui.engineLabel?.takeIf { it.isNotBlank() } ?: "VPN",
+                            connectElapsedSeconds,
+                        )
+                    } else "",
+                    color = palette.textTertiary, fontSize = 12.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(
                 if (connected || busy) "Tap To Disconnect" else "Tap To Connect",
-                color = palette.textSecondary, fontSize = 17.sp,
-                modifier = Modifier.padding(vertical = 6.dp).clickable(onClick = onToggleConnection),
+                color = palette.textSecondary, fontSize = 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(vertical = 4.dp).clickable(onClick = onPowerButtonTap),
             )
             HorizontalDivider(color = palette.hairline)
-            // Server row bottom-left: round flag + name/IP + switch circle.
+            // Server row bottom: round flag + name/IP + switch circle.
             Row(
-                Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                Modifier.fillMaxWidth().padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -450,23 +557,24 @@ fun ShellHome(
                 }
                 Spacer(Modifier.size(14.dp))
                 Column(
-                    Modifier.weight(1f, fill = false)
+                    Modifier.weight(1f)
                         .clickable { if (ipText != null) onCopyIp(ipText) else onRefreshIp() },
                 ) {
                     Text(
-                        serverName, color = palette.textPrimary, fontSize = 17.sp,
+                        serverName, color = palette.textPrimary, fontSize = 16.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         ipText ?: if (connected && netInfo.loading) stringResource(Res.string.home_ip_loading)
                         else stringResource(Res.string.home_ip_disconnected),
-                        color = palette.textTertiary, fontSize = 13.sp,
+                        color = palette.textTertiary, fontSize = 12.sp,
                         fontFamily = FontFamily.Default, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.size(16.dp))
+                Spacer(Modifier.size(12.dp))
                 Box(
-                    Modifier.size(52.dp).clip(CircleShape)
+                    Modifier.size(50.dp).clip(CircleShape)
                         .background(Brush.radialGradient(listOf(palette.cardPressed, palette.cardSecondary)))
                         .border(1.dp, palette.hairline, CircleShape).clickable(onClick = onBrowseConfigs),
                     contentAlignment = Alignment.Center,
@@ -479,86 +587,55 @@ fun ShellHome(
 
 
 /**
- * Split-flap country name: mechanical departure-board tiles. On location
- * change each character clacks through intermediate glyphs, staggered
- * left-to-right, settling on the real country name. Tile size shrinks
- * with name length so long names (NETHERLANDS) fit the card's left
- * column on one line without touching timer or map. Reduced motion:
- * instant text.
+ * Departure-board style country tiles: stable native Compose tiles with a crisp
+ * crossfade when the selected server country changes (no jarring scramble or
+ * resize flicker when toggling connect/disconnect).
  */
 @Composable
 private fun SplitFlapText(
     target: String,
     maxWidthDp: Float,
     palette: NaturalPalette,
-    animate: Boolean,
 ) {
-    var shown by remember { mutableStateOf(target) }
-    var tick by remember { mutableStateOf(0) }
-    LaunchedEffect(target, animate) {
-        if (!animate) {
-            shown = target
-            return@LaunchedEffect
-        }
-        val charset = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        val steps = target.length + 9
-        for (step in 0 until steps) {
-            tick = step
-            shown = buildString {
-                target.forEachIndexed { i, c ->
-                    append(
-                        when {
-                            c == ' ' -> ' '
-                            step > i + 7 -> c
-                            else -> charset[(step * 3 + i * 5) % charset.length]
-                        },
+    Crossfade(
+        targetState = target,
+        animationSpec = tween(220),
+        label = "split-flap-crossfade",
+    ) { label ->
+        val len = max(label.length, 1)
+        val tileW = min(22f, (maxWidthDp - 2f * (len - 1)) / len).coerceAtLeast(10f)
+        val tileH = tileW * 1.38f
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            label.forEach { c ->
+                Box(
+                    Modifier.size(width = tileW.dp, height = tileH.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                if (palette.isDark) {
+                                    listOf(Color(0xFF1F2F42), Color(0xFF0E1926), Color(0xFF182636))
+                                } else {
+                                    listOf(Color(0xFF2B3A4D), Color(0xFF16222F), Color(0xFF223146))
+                                },
+                            ),
+                        )
+                        .border(0.8.dp, Color(0xFF6FD6F7).copy(alpha = if (palette.isDark) 0.25f else 0.18f), RoundedCornerShape(4.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        c.toString(),
+                        color = Color(0xFFA6F3FA),
+                        fontSize = (tileW * 0.68f).coerceAtLeast(8f).sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Default,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Box(
+                        Modifier.fillMaxWidth().height(0.8.dp)
+                            .background(Color.Black.copy(alpha = 0.45f)),
                     )
                 }
-            }
-            delay(46)
-        }
-        shown = target
-    }
-    val len = max(target.length, 1)
-    // Suitable size: fit one line in the left column, readable at a glance.
-    val tileW = min(23f, (maxWidthDp - 2f * (len - 1)) / len).coerceAtLeast(9f)
-    val tileH = tileW * 1.42f
-    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        shown.forEachIndexed { i, c ->
-            val settled = shown == target
-            Box(
-                Modifier.size(width = tileW.dp, height = tileH.dp)
-                    .graphicsLayer {
-                        // Mechanical flip pulse while this tile is clacking.
-                        rotationX = if (!settled && c != ' ') {
-                            if ((tick + i) % 2 == 0) 14f else -14f
-                        } else 0f
-                        cameraDistance = 8f * density
-                    }
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            if (palette.isDark) {
-                                listOf(Color(0xFF1C2836), Color(0xFF0D1622), Color(0xFF16222F))
-                            } else {
-                                listOf(Color(0xFF2B3A4D), Color(0xFF16222F), Color(0xFF223146))
-                            },
-                        ),
-                    )
-                    .border(0.7.dp, palette.hairline, RoundedCornerShape(3.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    c.toString(), color = Color(0xFFA6F3FA),
-                    fontSize = (tileW * 0.74f).coerceAtLeast(8f).sp,
-                    fontWeight = FontWeight.Bold, fontFamily = FontFamily.Default,
-                    maxLines = 1, softWrap = false,
-                )
-                // Split line across the tile middle.
-                Box(
-                    Modifier.fillMaxWidth().height(0.8.dp)
-                        .background(Color.Black.copy(alpha = 0.55f)),
-                )
             }
         }
     }
@@ -567,10 +644,22 @@ private fun SplitFlapText(
 @Composable
 private fun ShellMetric(label: String, value: String, labelColor: Color, valueColor: Color) {
     Column {
-        Text(label, color = labelColor, fontSize = 11.sp, maxLines = 1)
         Text(
-            value, color = valueColor, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Default, maxLines = 1,
+            label,
+            color = labelColor,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            value,
+            color = valueColor,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Default,
+            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -621,90 +710,99 @@ private fun ShellMap(
     palette: NaturalPalette,
     modifier: Modifier = Modifier,
 ) {
+    // Keep loaded flag SVG bytes cached so toggling VPN state never flashes a placeholder.
+    val flagCache = remember { mutableMapOf<String, ByteArray>() }
+    val assetKey = badgeCode?.lowercase()
+    var activeFlagBytes by remember { mutableStateOf<ByteArray?>(assetKey?.let { flagCache[it] }) }
+    LaunchedEffect(assetKey) {
+        if (assetKey == null) return@LaunchedEffect
+        val cached = flagCache[assetKey]
+        if (cached != null) {
+            activeFlagBytes = cached
+            return@LaunchedEffect
+        }
+        val loaded = runCatching { Res.readBytes("files/flags/$assetKey.svg") }.getOrNull()
+        if (loaded != null) {
+            flagCache[assetKey] = loaded
+            activeFlagBytes = loaded
+        }
+    }
+    val platformContext = LocalPlatformContext.current
+
     BoxWithConstraints(modifier) {
         val w = maxWidth
         val h = maxHeight
-        // Map window: right ~58% of the card, ~120 world units wide, so the
-        // selected country shape is large and clear like the reference
-        // (Finland fills the right side); neighbours stay visible around it.
+        val density = LocalDensity.current.density
+        // Map window: right ~58% of the card.
         val mapLeft = w * 0.42f
-        // Tighter zoom (was /120): small selected countries (Netherlands
-        // on device) were tiny; /78 makes shape+flag readable like the
-        // reference Finland while neighbours stay visible.
         val scale = (w * 0.58f).value / 78f // dp per world unit
         fun project(p: Offset): Offset = Offset(
             mapLeft.value + (w * 0.29f).value + (p.x - centerX) * scale,
             h.value * 0.46f + (p.y - centerY) * scale,
         )
 
-        Canvas(Modifier.fillMaxSize()) {
-            val s = scale * density
-            fun px(p: Offset): Offset {
-                val d = project(p)
-                return Offset(d.x * density, d.y * density)
-            }
-            // Dotted texture over the map area.
-            var gx = size.width * 0.44f
-            while (gx < size.width) {
-                var gy = 6f
-                while (gy < size.height) {
-                    drawCircle(palette.textTertiary.copy(alpha = 0.16f), 1.6f, Offset(gx, gy))
-                    gy += 14f
-                }
-                gx += 14f
-            }
-            // Every country outline, faint; land fill slightly lighter.
+        // Pre-build projected paths once per camera/size change instead of per animation frame.
+        val cachedPaths = remember(countries, selected?.code, centerX, centerY, w, h, density) {
+            val others = ArrayList<Path>()
+            val sel = ArrayList<Path>()
             for (country in countries) {
                 val isSel = country.code == selected?.code
                 for (poly in country.polygons) {
                     if (poly.size < 3) continue
                     val path = Path().apply {
-                        val first = px(poly.first())
-                        moveTo(first.x, first.y)
-                        for (pt in poly.drop(1)) {
-                            val o = px(pt)
-                            lineTo(o.x, o.y)
+                        val first = project(poly.first())
+                        moveTo(first.x * density, first.y * density)
+                        for (i in 1 until poly.size) {
+                            val o = project(poly[i])
+                            lineTo(o.x * density, o.y * density)
                         }
                         close()
                     }
-                    if (!isSel) {
-                        drawPath(path, palette.textTertiary.copy(alpha = if (palette.isDark) 0.10f else 0.14f))
-                        drawPath(
-                            path, palette.textSecondary.copy(alpha = 0.38f),
-                            style = Stroke(width = 1.1f),
-                        )
-                    }
+                    if (isSel) sel.add(path) else others.add(path)
                 }
             }
-            // Selected country: blue under-fill + bright outline (flag asset
-            // is clipped over the largest polygon below).
+            others to sel
+        }
+
+        Canvas(Modifier.matchParentSize()) {
+            // Subtle dotted texture over the map area.
+            var gx = size.width * 0.44f
+            while (gx < size.width) {
+                var gy = 6f
+                while (gy < size.height) {
+                    drawCircle(palette.textTertiary.copy(alpha = 0.14f), 1.5f, Offset(gx, gy))
+                    gy += 14f
+                }
+                gx += 14f
+            }
+            val (otherPaths, selectedPaths) = cachedPaths
+            val landFill = palette.textTertiary.copy(alpha = if (palette.isDark) 0.10f else 0.14f)
+            val landStroke = palette.textSecondary.copy(alpha = 0.36f)
+            for (path in otherPaths) {
+                drawPath(path, landFill)
+                drawPath(path, landStroke, style = Stroke(width = 1.1f))
+            }
+            // Selected country: bright icy-blue under-fill + crisp outline.
             if (selected != null) {
-                for (poly in selected.polygons) {
-                    if (poly.size < 3) continue
-                    val path = Path().apply {
-                        val first = px(poly.first())
-                        moveTo(first.x, first.y)
-                        for (pt in poly.drop(1)) {
-                            val o = px(pt)
-                            lineTo(o.x, o.y)
-                        }
-                        close()
-                    }
-                    drawPath(path, Color(0xFF1B5D92).copy(alpha = 0.72f + 0.20f * pulse))
-                    drawPath(path, Color(0xFFA6F3FA), style = Stroke(width = 3.2f))
+                val fillCol = Color(0xFF1B5D92).copy(alpha = 0.72f + 0.18f * pulse)
+                for (path in selectedPaths) {
+                    drawPath(path, fillCol)
+                    drawPath(path, Color(0xFFA6F3FA), style = Stroke(width = 2.8f))
                 }
-                // Pulse rings at the selected country.
-                val c = px(selected.centroid)
-                val base = 14f + 26f * pulse
-                drawCircle(Color(0xFF3B82F6).copy(alpha = 0.35f * (1f - pulse)), base, c, style = Stroke(2.5f))
-                drawCircle(Color(0xFF3B82F6).copy(alpha = 0.22f * (1f - pulse)), base * 1.7f, c, style = Stroke(2f))
-                drawCircle(Color.White, 4.5f, c)
-                drawCircle(Color(0xFF3B82F6), 3.2f, c)
+                val cd = project(selected.centroid)
+                val c = Offset(cd.x * density, cd.y * density)
+                val base = 14f + 24f * pulse
+                drawCircle(Color(0xFF3B82F6).copy(alpha = 0.35f * (1f - pulse)), base, c, style = Stroke(2.2f))
+                drawCircle(Color(0xFF3B82F6).copy(alpha = 0.22f * (1f - pulse)), base * 1.65f, c, style = Stroke(1.8f))
+                drawCircle(Color.White, 4.2f, c)
+                drawCircle(Color(0xFF3B82F6), 3.0f, c)
             }
-            // Animated dashed route Iran -> selected country, moving dot.
+            // Animated dashed route Iran -> selected country.
             if (origin != null && selected != null && origin.code != selected.code) {
-                val a = px(origin.centroid)
-                val b = px(selected.centroid)
+                val ad = project(origin.centroid)
+                val bd = project(selected.centroid)
+                val a = Offset(ad.x * density, ad.y * density)
+                val b = Offset(bd.x * density, bd.y * density)
                 val ctrl = Offset((a.x + b.x) / 2f, min(a.y, b.y) - size.height * 0.22f)
                 val route = Path().apply {
                     moveTo(a.x, a.y)
@@ -713,7 +811,7 @@ private fun ShellMap(
                 drawPath(
                     route, Color(0xFF6FD6F7).copy(alpha = 0.75f),
                     style = Stroke(
-                        width = 2.4f, cap = StrokeCap.Round,
+                        width = 2.2f, cap = StrokeCap.Round,
                         pathEffect = PathEffect.dashPathEffect(
                             floatArrayOf(10f, 9f), if (animate) -pulse * 38f else 0f,
                         ),
@@ -726,19 +824,17 @@ private fun ShellMap(
                         mt * mt * a.x + 2f * mt * t * ctrl.x + t * t * b.x,
                         mt * mt * a.y + 2f * mt * t * ctrl.y + t * t * b.y,
                     )
-                    drawCircle(Color(0xFFA6F3FA).copy(alpha = 0.35f), 9f, dot)
-                    drawCircle(Color.White, 4f, dot)
+                    drawCircle(Color(0xFFA6F3FA).copy(alpha = 0.35f), 8.5f, dot)
+                    drawCircle(Color.White, 3.8f, dot)
                 }
-                drawCircle(Color(0xFF6FD6F7), 3.5f, a)
+                drawCircle(Color(0xFF6FD6F7), 3.4f, a)
             }
-            // Scale hint so `s` is not unused on tiny maps.
-            if (s <= 0f) drawCircle(Color.Transparent, 0f, Offset.Zero)
         }
 
-        // Flag fill: real flag asset clipped to the selected country's
-        // largest polygon shape, exactly like Finland in the reference.
+        // Flag fill clipped to the selected country's largest polygon shape (cached, no flash).
         val largest = selected?.polygons?.maxByOrNull { it.size }
-        if (selected != null && largest != null && !badgeCode.isNullOrBlank()) {
+        val bytes = activeFlagBytes
+        if (selected != null && largest != null && bytes != null) {
             val pts = largest.map { project(it) }
             val minX = pts.minOf { it.x }
             val maxX = pts.maxOf { it.x }
@@ -746,17 +842,17 @@ private fun ShellMap(
             val maxY = pts.maxOf { it.y }
             val rawBw = max(maxX - minX, 8f)
             val rawBh = max(maxY - minY, 8f)
-            // Minimum flag-fill size so small countries stay readable;
-            // shape normalizes by the raw bounds, so it stretches to fit.
             val bw = max(rawBw, 36f)
             val bh = max(rawBh, 36f)
-            val shape = GenericShape { size, _ ->
-                pts.forEachIndexed { i, p ->
-                    val x = (p.x - minX) / rawBw * size.width
-                    val y = (p.y - minY) / rawBh * size.height
-                    if (i == 0) moveTo(x, y) else lineTo(x, y)
+            val shape = remember(pts, rawBw, rawBh, minX, minY) {
+                GenericShape { size, _ ->
+                    pts.forEachIndexed { i, p ->
+                        val x = (p.x - minX) / rawBw * size.width
+                        val y = (p.y - minY) / rawBh * size.height
+                        if (i == 0) moveTo(x, y) else lineTo(x, y)
+                    }
+                    close()
                 }
-                close()
             }
             Box(
                 Modifier.offset(x = (minX - (bw - rawBw) / 2f).dp, y = (minY - (bh - rawBh) / 2f).dp)
@@ -764,9 +860,13 @@ private fun ShellMap(
                     .clip(shape),
                 contentAlignment = Alignment.Center,
             ) {
-                FlagBadge(
-                    countryCode = badgeCode,
-                    size = max(bw / 1.4f, bh).dp,
+                AsyncImage(
+                    model = remember(bytes) {
+                        ImageRequest.Builder(platformContext).data(bytes).build()
+                    },
+                    contentDescription = badgeCode,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }

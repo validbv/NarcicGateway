@@ -1,5 +1,6 @@
 package dev.valid7996.narcicgeteway.ui.home
 
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -11,9 +12,8 @@ import dev.valid7996.narcicgeteway.ui.shaders.SignalOrbAgsl
 import dev.valid7996.narcicgeteway.ui.shaders.SignalOrbState
 
 /**
- * Android actuals: real AGSL shaders (API 33+ RuntimeShader, gradient
- * fallbacks below that inside the wrappers). Shader code lives in
- * ui/shaders (Antigravity port of React Bits, owner-chosen).
+ * Android actuals: real AGSL shaders (API 33+ RuntimeShader, Canvas
+ * fallbacks below that). Shader code lives in ui/shaders.
  */
 
 @Composable
@@ -23,16 +23,26 @@ actual fun NeonGlyphBackgroundLayer(
     touch: OrbTouchState,
     modifier: Modifier,
 ) {
-    NeonGlyphsAgsl(
-        modifier = modifier,
-        colors = DefaultNeonGlyphsColors,
-        lightMode = !isDark,
-        paused = !animate,
-        externalTouchX = touch.x,
-        externalTouchY = touch.y,
-        externalTouchDown = touch.down,
-        externalPulseKey = touch.pulseKey,
-    )
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        NeonGlyphsAgsl(
+            modifier = modifier,
+            colors = DefaultNeonGlyphsColors,
+            lightMode = !isDark,
+            paused = !animate,
+            intro = false,
+            externalTouchX = touch.x,
+            externalTouchY = touch.y,
+            externalTouchDown = touch.down,
+            externalPulseKey = touch.glyphPulseKey,
+        )
+    } else {
+        NeonGlyphBackgroundFallback(
+            isDark = isDark,
+            animate = animate,
+            touch = touch,
+            modifier = modifier,
+        )
+    }
 }
 
 @Composable
@@ -41,6 +51,7 @@ actual fun OrbRingLayer(
     connected: Boolean,
     error: Boolean,
     animate: Boolean,
+    pulsing: Boolean,
     touch: OrbTouchState,
     modifier: Modifier,
 ) {
@@ -55,13 +66,18 @@ actual fun OrbRingLayer(
         // Black background: shader alpha = brightness, so the ring
         // composites over the glyphs with no black box.
         backgroundColor = Color.Black,
-        // Checklist: bleed=0 (no extra halo), size=0.90 here so the
-        // visible ring is 72% of the box and bloom/echo have room;
-        // host sizes the box from the wanted ring diameter. No clip.
+        // bleed=0 (no extra halo), size=0.90 so visible ring is 72% of box.
         bleed = 0f,
         size = 0.90f,
-        paused = !animate,
-        externalPulseKey = touch.pulseKey,
+        // Ring ONLY pulses when pressing the Connect/Disconnect button
+        // and only orbits/lights while connecting. Never reacts to random taps.
+        clickPulse = false,
+        followCursor = false,
+        rotateOnHover = false,
+        intro = false,
+        forceHoverState = busy || pulsing,
+        paused = !animate || (!busy && !pulsing),
+        externalPulseKey = touch.ringPulseKey,
     )
 }
 
@@ -77,19 +93,16 @@ actual fun SignalOrbButtonLayer(
 ) {
     SignalOrbAgsl(
         modifier = modifier,
-        state = when {
-            busy -> SignalOrbState.THINKING
-            connected -> SignalOrbState.IDLE
-            else -> SignalOrbState.IDLE
-        },
+        state = if (busy) SignalOrbState.THINKING else SignalOrbState.IDLE,
         size = size,
         color = if (error) Color(0xFFE53935) else OrbPalette[1],
         highlight = if (error) Color(0xFFFF8A80) else OrbPalette[0],
-        // Owner motion rule: still when disconnected, Thinking only
-        // while connecting, calm slow drift when connected.
-        speed = if (connected && !busy) 0.35f else 1f,
-        paused = !animate || (!busy && !connected),
+        // Owner motion rule: completely still when idle/disconnected or connected;
+        // crisp Thinking wave while connecting.
+        speed = if (busy) 1.15f else 1f,
+        paused = !animate || !busy,
         onClick = onClick,
         contentDescription = "Connect",
     )
 }
+
