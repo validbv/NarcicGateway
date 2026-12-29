@@ -45,7 +45,10 @@ class OrbTouchState {
     var x by mutableFloatStateOf(-1f)
     var y by mutableFloatStateOf(-1f)
     var down by mutableStateOf(false)
-    var pulseKey by mutableIntStateOf(0)
+    /** Background glyph burst on screen tap. */
+    var glyphPulseKey by mutableIntStateOf(0)
+    /** Orb ring pulse: incremented ONLY when pressing the Connect/Disconnect button. */
+    var ringPulseKey by mutableIntStateOf(0)
 }
 
 /** Owner palette (React Bits Neon Glyphs URL): a6f3fa,3b82f6,6fd6f7,3b82f6,1b5d92. */
@@ -73,7 +76,7 @@ expect fun NeonGlyphBackgroundLayer(
 /**
  * Glowing Orb ring behind the connect button, same centre, one
  * harmonised unit. Android API 33+ runs the real AGSL Orb shader;
- * [touch] pulseKey pulses the ring on connect-button taps.
+ * [touch] ringPulseKey pulses the ring ONLY on connect-button taps.
  */
 @Composable
 expect fun OrbRingLayer(
@@ -81,6 +84,7 @@ expect fun OrbRingLayer(
     connected: Boolean,
     error: Boolean,
     animate: Boolean,
+    pulsing: Boolean,
     touch: OrbTouchState,
     modifier: Modifier = Modifier,
 )
@@ -136,8 +140,8 @@ internal fun NeonGlyphBackgroundFallback(
     Box(
         modifier.background(
             Brush.verticalGradient(
-                if (isDark) listOf(Color(0xFF020814), Color(0xFF04122B), Color(0xFF02060F))
-                else listOf(Color(0xFFDCEBF8), Color(0xFFC7DFF5), Color(0xFFE8F2FC)),
+                if (isDark) listOf(Color(0xFF020814), Color(0xFF051833), Color(0xFF030B18))
+                else listOf(Color(0xFFDCEBF8), Color(0xFFC5DFF5), Color(0xFFE6F1FC)),
             ),
         ),
     ) {
@@ -173,14 +177,16 @@ internal fun OrbRingFallback(
     connected: Boolean,
     error: Boolean,
     animate: Boolean,
+    pulsing: Boolean,
     touch: OrbTouchState,
     modifier: Modifier = Modifier,
 ) {
-    val phase = if (animate) {
+    val active = animate && (busy || pulsing)
+    val phase = if (active) {
         val t = rememberInfiniteTransition(label = "ring-fallback")
         val v by t.animateFloat(
             0f, 1f,
-            infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart),
+            infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
             label = "ring-fallback-v",
         )
         v
@@ -195,13 +201,15 @@ internal fun OrbRingFallback(
             listOf(OrbPalette[0], OrbPalette[2], OrbPalette[1], OrbPalette[4], OrbPalette[0])
         }
         val brush = Brush.sweepGradient(colors, centre)
-        drawCircle(brush, r, centre, style = Stroke(r * 0.16f, cap = StrokeCap.Round), alpha = 0.25f)
+        val glowAlpha = if (connected || busy || pulsing) 0.34f else 0.22f
+        drawCircle(brush, r, centre, style = Stroke(r * 0.16f, cap = StrokeCap.Round), alpha = glowAlpha)
         drawCircle(brush, r, centre, style = Stroke(r * 0.07f, cap = StrokeCap.Round), alpha = 0.95f)
-        // Orbiting light.
-        val ang = phase * 2f * PI.toFloat()
-        val head = Offset(centre.x + cos(ang) * r, centre.y + sin(ang) * r)
-        drawCircle(Color.White.copy(alpha = 0.9f), r * 0.045f, head)
-        drawCircle(OrbPalette[0].copy(alpha = 0.35f), r * 0.11f, head)
+        if (busy || pulsing) {
+            val ang = phase * 2f * PI.toFloat()
+            val head = Offset(centre.x + cos(ang) * r, centre.y + sin(ang) * r)
+            drawCircle(Color.White.copy(alpha = 0.9f), r * 0.045f, head)
+            drawCircle(OrbPalette[0].copy(alpha = 0.35f), r * 0.11f, head)
+        }
     }
 }
 

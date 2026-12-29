@@ -374,10 +374,15 @@ private fun SignalOrbAgslCanvas(
                 val dt = if (prevNanos == 0L) 0.016f else ((nanos - prevNanos) / 1_000_000_000f).coerceAtMost(0.05f)
                 prevNanos = nanos
 
-                val k = if (opts.paused) 1f else 1f - exp(-dt * 7.5f)
+                val isThinking = opts.state == SignalOrbState.THINKING
+                val k = if (opts.paused) 1f else 1f - exp(-dt * if (isThinking) 12f else 7.5f)
+                if (!opts.paused && isThinking && animState.thinking < 0.35f) {
+                    animState.thinking = 0.65f
+                    animState.velocity = opts.state.rate
+                }
                 animState.velocity += (opts.state.rate - animState.velocity) * k
                 animState.listening += ((if (opts.state == SignalOrbState.LISTENING) 1f else 0f) - animState.listening) * k
-                animState.thinking += ((if (opts.state == SignalOrbState.THINKING) 1f else 0f) - animState.thinking) * k
+                animState.thinking += ((if (isThinking) 1f else 0f) - animState.thinking) * k
                 animState.speaking += ((if (opts.state == SignalOrbState.SPEAKING) 1f else 0f) - animState.speaking) * k
 
                 val t = animState.time

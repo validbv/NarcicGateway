@@ -20,9 +20,10 @@ actual fun OrbRingLayer(
     connected: Boolean,
     error: Boolean,
     animate: Boolean,
+    pulsing: Boolean,
     touch: OrbTouchState,
     modifier: Modifier,
-) = OrbRingFallback(busy, connected, error, animate, touch, modifier)
+) = OrbRingFallback(busy, connected, error, animate, pulsing, touch, modifier)
 
 @Composable
 actual fun SignalOrbButtonLayer(
