@@ -89,6 +89,7 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.random.Random
 import kotlinx.coroutines.delay
 
 /**
@@ -105,6 +106,8 @@ import kotlinx.coroutines.delay
  * Layout is forced LTR; Persian strings stay Persian. All numbers are real
  * state and always ASCII digits. Enum value stays HomeTheme.Shell so saved
  * settings migrate untouched; only the label changed صدف -> گوی.
+ * Full background: Neon Glyphs field (glowing glyphs in depth, icy
+ * cyan/blue palette a6f3fa/3b82f6/6fd6f7/1b5d92) behind everything.
  */
 @Composable
 fun ShellHome(
@@ -128,7 +131,7 @@ fun ShellHome(
     val palette = rememberNaturalPalette()
     val connected = ui.state == ConnectionState.Connected
     val busy = ui.state == ConnectionState.Connecting || ui.state == ConnectionState.Reconnecting
-    val blue = Color(0xFF3B9BFF)
+    val blue = Color(0xFF3B82F6)
     val serverName = configName?.takeIf { it.isNotBlank() }?.let(::cleanProfileName)
         ?: stringResource(Res.string.home_server_placeholder)
     val badgeCode = (netInfo.countryCode ?: countryCode)?.uppercase()
@@ -183,13 +186,15 @@ fun ShellHome(
     val mapCy by animateFloatAsState(selected?.centroid?.y ?: 120f, tween(1000), label = "map-cy")
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+      Box(Modifier.fillMaxSize()) {
+        // Neon Glyphs full background behind everything (owner 2026-12-29).
+        NeonGlyphsBackground(
+            isDark = palette.isDark,
+            animate = motion.allowLoops,
+            modifier = Modifier.fillMaxSize(),
+        )
         Column(
             modifier = Modifier.fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(palette.bgCanvas, palette.headerTint, palette.bgCanvas),
-                    ),
-                )
                 .statusBarsPadding().padding(horizontal = 16.dp)
                 .padding(bottom = contentPadding.calculateBottomPadding() + 8.dp),
         ) {
@@ -211,8 +216,10 @@ fun ShellHome(
             }
 
             // Thick-framed timer card, live map on the right inside it.
+            // Compact height (owner 2026-12-29): width kept, bottom raised;
+            // freed vertical space goes to the Orb ring centrepiece.
             BoxWithConstraints(
-                Modifier.fillMaxWidth().height(252.dp).clip(RoundedCornerShape(34.dp))
+                Modifier.fillMaxWidth().height(204.dp).clip(RoundedCornerShape(34.dp))
                     .background(
                         Brush.linearGradient(
                             listOf(
@@ -224,7 +231,7 @@ fun ShellHome(
                     ),
             ) {
                 val cardW = maxWidth
-                val timerSp = (cardW.value * 0.185f).coerceIn(54f, 78f).sp
+                val timerSp = (cardW.value * 0.165f).coerceIn(48f, 68f).sp
                 Box(
                     Modifier.fillMaxSize().padding(7.dp).clip(RoundedCornerShape(28.dp))
                         .background(
@@ -261,7 +268,7 @@ fun ShellHome(
                         }
                         drawPath(sheen, Color.White.copy(alpha = if (palette.isDark) 0.045f else 0.20f))
                     }
-                    Column(Modifier.padding(horizontal = 22.dp, vertical = 20.dp)) {
+                    Column(Modifier.padding(horizontal = 22.dp, vertical = 14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 Modifier.size(11.dp).clip(CircleShape)
@@ -279,20 +286,20 @@ fun ShellHome(
                                 color = blue, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             shellTimerText(ui.elapsedSeconds), color = palette.textPrimary,
                             fontSize = timerSp, fontWeight = FontWeight.SemiBold,
                             fontFamily = FontFamily.Default, maxLines = 1, softWrap = false,
                         )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(4.dp))
                         SplitFlapText(
                             target = flapText,
                             maxWidthDp = (cardW.value * 0.58f - 44f).coerceAtLeast(120f),
                             palette = palette,
                             animate = motion.allowLoops,
                         )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             serverName, color = palette.textSecondary, fontSize = 14.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -302,7 +309,7 @@ fun ShellHome(
                         // Real metrics, ASCII always.
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            modifier = Modifier.padding(bottom = 8.dp),
+                            modifier = Modifier.padding(bottom = 2.dp),
                         ) {
                             Box(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onRefreshPing)) {
                                 ShellMetric("Ping", when {
@@ -325,7 +332,7 @@ fun ShellHome(
             // never touches the card metrics above or Tap/server row below;
             // orb = 42% of the ring diameter.
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                val ringD = minOf(maxWidth * 0.84f, maxHeight * 0.94f, 368.dp)
+                val ringD = minOf(maxWidth * 0.86f, maxHeight * 0.96f, 392.dp)
                     .coerceAtLeast(150.dp)
                 val orbD = ringD * 0.42f
                 val centreX = maxWidth / 2
@@ -447,6 +454,7 @@ fun ShellHome(
                 ) { Text("⇄", color = palette.textPrimary, fontSize = 20.sp) }
             }
         }
+      }
     }
 }
 
@@ -522,7 +530,7 @@ private fun SplitFlapText(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    c.toString(), color = Color(0xFFD6EEFF),
+                    c.toString(), color = Color(0xFFA6F3FA),
                     fontSize = (tileW * 0.74f).coerceAtLeast(8f).sp,
                     fontWeight = FontWeight.Bold, fontFamily = FontFamily.Default,
                     maxLines = 1, softWrap = false,
@@ -663,16 +671,16 @@ private fun ShellMap(
                         }
                         close()
                     }
-                    drawPath(path, Color(0xFF1B74DC).copy(alpha = 0.72f + 0.20f * pulse))
-                    drawPath(path, Color(0xFFD6EEFF), style = Stroke(width = 3.2f))
+                    drawPath(path, Color(0xFF1B5D92).copy(alpha = 0.72f + 0.20f * pulse))
+                    drawPath(path, Color(0xFFA6F3FA), style = Stroke(width = 3.2f))
                 }
                 // Pulse rings at the selected country.
                 val c = px(selected.centroid)
                 val base = 14f + 26f * pulse
-                drawCircle(Color(0xFF3B9BFF).copy(alpha = 0.35f * (1f - pulse)), base, c, style = Stroke(2.5f))
-                drawCircle(Color(0xFF3B9BFF).copy(alpha = 0.22f * (1f - pulse)), base * 1.7f, c, style = Stroke(2f))
+                drawCircle(Color(0xFF3B82F6).copy(alpha = 0.35f * (1f - pulse)), base, c, style = Stroke(2.5f))
+                drawCircle(Color(0xFF3B82F6).copy(alpha = 0.22f * (1f - pulse)), base * 1.7f, c, style = Stroke(2f))
                 drawCircle(Color.White, 4.5f, c)
-                drawCircle(Color(0xFF2B8BF5), 3.2f, c)
+                drawCircle(Color(0xFF3B82F6), 3.2f, c)
             }
             // Animated dashed route Iran -> selected country, moving dot.
             if (origin != null && selected != null && origin.code != selected.code) {
@@ -684,7 +692,7 @@ private fun ShellMap(
                     quadraticTo(ctrl.x, ctrl.y, b.x, b.y)
                 }
                 drawPath(
-                    route, Color(0xFF7CC0FF).copy(alpha = 0.75f),
+                    route, Color(0xFF6FD6F7).copy(alpha = 0.75f),
                     style = Stroke(
                         width = 2.4f, cap = StrokeCap.Round,
                         pathEffect = PathEffect.dashPathEffect(
@@ -699,10 +707,10 @@ private fun ShellMap(
                         mt * mt * a.x + 2f * mt * t * ctrl.x + t * t * b.x,
                         mt * mt * a.y + 2f * mt * t * ctrl.y + t * t * b.y,
                     )
-                    drawCircle(Color(0xFFB9DEFF).copy(alpha = 0.35f), 9f, dot)
+                    drawCircle(Color(0xFFA6F3FA).copy(alpha = 0.35f), 9f, dot)
                     drawCircle(Color.White, 4f, dot)
                 }
-                drawCircle(Color(0xFF7CC0FF), 3.5f, a)
+                drawCircle(Color(0xFF6FD6F7), 3.5f, a)
             }
             // Scale hint so `s` is not unused on tiny maps.
             if (s <= 0f) drawCircle(Color.Transparent, 0f, Offset.Zero)
@@ -772,8 +780,8 @@ private fun DrawScope.drawOrbRing(
         )
     } else {
         listOf(
-            Color(0xFF38BDF8), Color(0xFF2B8BF5), Color(0xFF7C5CFF),
-            Color(0xFFB26BFF), Color(0xFF38E1FF), Color(0xFF38BDF8),
+            Color(0xFF6FD6F7), Color(0xFF3B82F6), Color(0xFF1B5D92),
+            Color(0xFFA6F3FA), Color(0xFF6FD6F7), Color(0xFF3B82F6),
         )
     }
     val glowAlpha = (if (active) 0.34f else 0.22f) + 0.10f * breathe
@@ -821,7 +829,7 @@ private fun DrawScope.drawOrbRing(
     }
     // Bright core line of the ring.
     drawCircle(
-        if (isDark) Color(0xFFD6EEFF) else Color(0xFF7CC0FF),
+        if (isDark) Color(0xFFA6F3FA) else Color(0xFF6FD6F7),
         r, centre, style = Stroke(width = r * 0.012f + 1f),
         alpha = 0.55f + 0.30f * breathe,
     )
@@ -846,9 +854,9 @@ private fun DrawScope.drawSignalOrb(phase: Float, state: ConnectionState, isDark
     val breathe = 0.5f + 0.5f * sin(phase * PI * 2).toFloat()
     val core = when {
         error -> listOf(Color(0xFFFFB3A7), Color(0xFFE5484D), Color(0xFF7A1F2B))
-        connected -> listOf(Color(0xFFB9F2FF), Color(0xFF2B9BF5), Color(0xFF0B4E9E))
-        busy -> listOf(Color(0xFFC9E9FF), Color(0xFF3B9BFF), Color(0xFF4B2FBF))
-        else -> listOf(Color(0xFF9FD2FF), Color(0xFF2B7FE8), Color(0xFF123A7A))
+        connected -> listOf(Color(0xFFA6F3FA), Color(0xFF3B82F6), Color(0xFF1B5D92))
+        busy -> listOf(Color(0xFFA6F3FA), Color(0xFF6FD6F7), Color(0xFF1B5D92))
+        else -> listOf(Color(0xFFA6F3FA), Color(0xFF3B82F6), Color(0xFF1B5D92))
     }
     // Outer glow (idle breathes softly, active glows stronger).
     drawCircle(
@@ -935,7 +943,7 @@ private fun DrawScope.drawSignalOrb(phase: Float, state: ConnectionState, isDark
     }
     // Rim light.
     drawCircle(
-        if (isDark) Color(0xFFD6EEFF) else Color(0xFF7CC0FF),
+        if (isDark) Color(0xFFA6F3FA) else Color(0xFF6FD6F7),
         r * 0.94f, centre, style = Stroke(width = 2f), alpha = 0.75f,
     )
     // Connected: calm ripple rings expanding from the orb.
@@ -956,7 +964,7 @@ private fun DrawScope.drawMiniOrb(phase: Float) {
     val r = size.minDimension * 0.42f
     drawArc(
         Brush.sweepGradient(
-            listOf(Color(0xFF38BDF8), Color(0xFF7C5CFF), Color(0xFF38E1FF), Color(0xFF38BDF8)),
+            listOf(Color(0xFF6FD6F7), Color(0xFF3B82F6), Color(0xFFA6F3FA), Color(0xFF6FD6F7)),
             centre,
         ),
         startAngle = phase * 360f, sweepAngle = 320f, useCenter = false,
@@ -965,9 +973,156 @@ private fun DrawScope.drawMiniOrb(phase: Float) {
     )
     drawCircle(
         Brush.radialGradient(
-            listOf(Color(0xFFB9E6FF), Color(0xFF2B8BF5), Color(0xFF0B4E9E)),
+            listOf(Color(0xFFA6F3FA), Color(0xFF3B82F6), Color(0xFF1B5D92)),
             center = Offset(centre.x - r * 0.2f, centre.y - r * 0.25f), radius = r * 0.9f,
         ),
         r * 0.52f, centre,
     )
+}
+
+/**
+ * Neon Glyphs full background (owner 2026-12-29, React Bits idea adapted
+ * in Canvas, no React/GLSL copied): deep field of glowing glyphs floating
+ * at varying depth over a dark navy base, bloom via layered alpha strokes,
+ * slow upward drift + sway + twinkle, parallax by depth, vignette edge
+ * fade so card/text stay readable. Palette exactly from the owner's URL:
+ * a6f3fa, 3b82f6, 6fd6f7, 3b82f6, 1b5d92. Light mode: pale blue-grey base,
+ * soft low-alpha glyphs. Field precomputed once (seeded); reduced motion
+ * renders it static. Draw uses only line/circle primitives, no per-frame
+ * Path allocations.
+ */
+private data class NeonGlyph(
+    val x: Float,          // 0..1 of width
+    val y: Float,          // 0..1 of height
+    val depth: Float,      // 0 far .. 1 near
+    val kind: Int,         // glyph shape 0..7
+    val colorIndex: Int,   // into neon palette
+    val phase: Float,      // twinkle/sway phase 0..1
+    val drift: Float,      // upward drift speed factor
+    val spin: Float,       // slow rotation factor (signed)
+)
+
+private val neonGlyphPalette = listOf(
+    Color(0xFFA6F3FA), Color(0xFF3B82F6), Color(0xFF6FD6F7),
+    Color(0xFF3B82F6), Color(0xFF1B5D92),
+)
+
+@Composable
+private fun NeonGlyphsBackground(isDark: Boolean, animate: Boolean, modifier: Modifier = Modifier) {
+    val glyphs = remember {
+        val rnd = Random(20261229)
+        List(120) {
+            val depth = rnd.nextFloat().let { it * it * 0.7f + it * 0.3f }
+            NeonGlyph(
+                x = rnd.nextFloat(),
+                y = rnd.nextFloat(),
+                depth = depth,
+                kind = rnd.nextInt(8),
+                colorIndex = rnd.nextInt(neonGlyphPalette.size),
+                phase = rnd.nextFloat(),
+                drift = 0.25f + rnd.nextFloat() * 0.75f,
+                spin = (rnd.nextFloat() - 0.5f) * 2f,
+            )
+        }.sortedBy { it.depth }
+    }
+    val phase = if (animate) {
+        val t = rememberInfiniteTransition(label = "neon-glyphs")
+        val v by t.animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(36000, easing = LinearEasing), RepeatMode.Restart),
+            label = "neon-glyphs-v",
+        )
+        v
+    } else 0f
+    Canvas(modifier) {
+        // Deep navy base (pale coordinated base in light mode).
+        drawRect(
+            Brush.verticalGradient(
+                if (isDark) listOf(Color(0xFF020814), Color(0xFF04122B), Color(0xFF02060F))
+                else listOf(Color(0xFFEDF4FC), Color(0xFFDCEBFA), Color(0xFFF4F9FF)),
+            ),
+        )
+        val w = size.width
+        val h = size.height
+        val unit = size.minDimension
+        for (g in glyphs) {
+            // Slow upward drift, faster for near glyphs (parallax), wraps.
+            val yy = ((g.y - phase * 0.05f * g.drift * (0.3f + g.depth)) % 1f + 1f) % 1f
+            val sway = sin((phase + g.phase) * 2f * PI.toFloat()) * 0.012f * (0.4f + g.depth)
+            val cx = (g.x + sway) * w
+            val cy = yy * h
+            val r = unit * (0.006f + g.depth * 0.020f)
+            val twinkle = 0.72f + 0.28f * sin((phase * 3f + g.phase) * 2f * PI.toFloat())
+            val baseAlpha = (if (isDark) 0.10f + g.depth * 0.52f else 0.05f + g.depth * 0.26f) * twinkle
+            val color = neonGlyphPalette[g.colorIndex]
+            val rot = g.phase * 360f + phase * 40f * g.spin
+            // Bloom: wide faint halo stroke, mid glow, bright core; plus a
+            // slight cyan/blue color-split offset copy for the neon edge.
+            drawNeonGlyph(g.kind, cx + r * 0.16f, cy, r, rot,
+                Color(0xFF6FD6F7), baseAlpha * 0.20f, r * 0.34f)
+            drawNeonGlyph(g.kind, cx - r * 0.16f, cy, r, rot,
+                Color(0xFF3B82F6), baseAlpha * 0.20f, r * 0.34f)
+            drawNeonGlyph(g.kind, cx, cy, r, rot, color, baseAlpha * 0.30f, r * 0.52f)
+            drawNeonGlyph(g.kind, cx, cy, r, rot, color, baseAlpha * 0.55f, r * 0.28f)
+            drawNeonGlyph(g.kind, cx, cy, r, rot,
+                if (isDark) Color(0xFFA6F3FA) else color, baseAlpha, r * 0.14f)
+        }
+        // Vignette / edge fade: keeps centre content focal and readable.
+        drawRect(
+            Brush.radialGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    (if (isDark) Color(0xFF01040C) else Color(0xFFC9DEF5)).copy(alpha = 0.55f),
+                ),
+                center = Offset(w / 2f, h * 0.46f),
+                radius = max(w, h) * 0.72f,
+            ),
+        )
+    }
+}
+
+/** One neon glyph drawn with line/circle primitives only. */
+private fun DrawScope.drawNeonGlyph(
+    kind: Int, cx: Float, cy: Float, r: Float, rotDeg: Float,
+    color: Color, alpha: Float, stroke: Float,
+) {
+    if (alpha <= 0.003f) return
+    val c = color.copy(alpha = alpha.coerceIn(0f, 1f))
+    val wdt = max(stroke, 1f)
+    rotate(rotDeg, Offset(cx, cy)) {
+        when (kind) {
+            0 -> { // plus
+                drawLine(c, Offset(cx - r, cy), Offset(cx + r, cy), wdt, StrokeCap.Round)
+                drawLine(c, Offset(cx, cy - r), Offset(cx, cy + r), wdt, StrokeCap.Round)
+            }
+            1 -> { // diamond
+                drawLine(c, Offset(cx, cy - r), Offset(cx + r * 0.7f, cy), wdt, StrokeCap.Round)
+                drawLine(c, Offset(cx + r * 0.7f, cy), Offset(cx, cy + r), wdt, StrokeCap.Round)
+                drawLine(c, Offset(cx, cy + r), Offset(cx - r * 0.7f, cy), wdt, StrokeCap.Round)
+                drawLine(c, Offset(cx - r * 0.7f, cy), Offset(cx, cy - r), wdt, StrokeCap.Round)
+            }
+            2 -> // ring
+                drawCircle(c, r * 0.72f, Offset(cx, cy), style = Stroke(width = wdt))
+            3 -> { // triangle
+                drawLine(c, Offset(cx, cy - r), Offset(cx + r * 0.85f, cy + r * 0.7f), wdt, StrokeCap.Round)
+                drawLine(c, Offset(cx + r * 0.85f, cy + r * 0.7f), Offset(cx - r * 0.85f, cy + r * 0.7f), wdt, StrokeCap.Round)
+                drawLine(c, Offset(cx - r * 0.85f, cy + r * 0.7f), Offset(cx, cy - r), wdt, StrokeCap.Round)
+            }
+            4 -> { // X
+                drawLine(c, Offset(cx - r * 0.75f, cy - r * 0.75f), Offset(cx + r * 0.75f, cy + r * 0.75f), wdt, StrokeCap.Round)
+                drawLine(c, Offset(cx + r * 0.75f, cy - r * 0.75f), Offset(cx - r * 0.75f, cy + r * 0.75f), wdt, StrokeCap.Round)
+            }
+            5 -> { // rune: stem with two branches
+                drawLine(c, Offset(cx, cy - r), Offset(cx, cy + r), wdt, StrokeCap.Round)
+                drawLine(c, Offset(cx, cy - r * 0.55f), Offset(cx + r * 0.75f, cy - r * 0.95f), wdt, StrokeCap.Round)
+                drawLine(c, Offset(cx, cy + r * 0.05f), Offset(cx + r * 0.75f, cy - r * 0.35f), wdt, StrokeCap.Round)
+            }
+            6 -> // dot with halo ring
+                drawCircle(c, r * 0.30f, Offset(cx, cy))
+            else -> { // chevron
+                drawLine(c, Offset(cx - r * 0.8f, cy + r * 0.45f), Offset(cx, cy - r * 0.55f), wdt, StrokeCap.Round)
+                drawLine(c, Offset(cx, cy - r * 0.55f), Offset(cx + r * 0.8f, cy + r * 0.45f), wdt, StrokeCap.Round)
+            }
+        }
+    }
 }
