@@ -553,6 +553,14 @@ fun EnginesScreen(
                                         rtl = rtl,
                                         onSettings = { openSubPage("detail:${choice.id}") },
                                         onClick = { onPickManual(choice) },
+                                        needsSetup = choice in setOf(
+                                            EngineChoiceKind.Windscribe,
+                                            EngineChoiceKind.Firefox,
+                                            EngineChoiceKind.Geph,
+                                            EngineChoiceKind.Urnetwork,
+                                            EngineChoiceKind.TunnelBear,
+                                            EngineChoiceKind.Proton,
+                                        ) && !readiness.isReady(choice, profiles),
                                     )
                                 }
                             }
