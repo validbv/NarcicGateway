@@ -117,10 +117,36 @@ fun lotusPalette(): NaturalPalette = NaturalPalette(
     navActiveIndicator = Color(0xFF14532D),
 )
 
+
+/** Lotus light (day): coordinated mint-green surfaces, same family as dark lotus. */
+fun lotusLightPalette(): NaturalPalette = NaturalPalette(
+    isDark = false,
+    bgCanvas = Color(0xFFEAF6EF),
+    headerTint = Color(0xFFD9F0E2),
+    cardSurface = Color(0xFFFFFFFF),
+    cardSecondary = Color(0xFFE2F2E8),
+    cardPressed = Color(0xFFCFEAD9),
+    hairline = Color(0xFFBFE0CC),
+    textPrimary = Color(0xFF0B2E1F),
+    textSecondary = Color(0xFF3E6650),
+    textTertiary = Color(0xFF6E9180),
+    accent = Color(0xFF0E9F6E),
+    accentSoft = Color(0xFFCFF3DF),
+    onAccentSoft = Color(0xFF067647),
+    connectBeamGreen = Color(0xFF0E9F6E),
+    connectBeamWhite = Color(0xFFFFFFFF),
+    warning = Color(0xFFB54708),
+    warningSoft = Color(0xFFFEF0C7),
+    danger = Color(0xFFB42318),
+    dangerSoft = Color(0xFFFEE4E2),
+    navBg = Color(0xFAFFFFFF),
+    navActiveIndicator = Color(0xFFCFF3DF),
+)
+
 @Composable
 fun rememberNaturalPalette(amoled: Boolean = false): NaturalPalette {
-    if (LocalLotusTheme.current) return lotusPalette()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    if (LocalLotusTheme.current) return if (isDark) lotusPalette() else lotusLightPalette()
     return naturalPalette(dark = isDark, amoled = amoled)
 }
 

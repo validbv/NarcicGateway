@@ -66,6 +66,7 @@ import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
 import dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime
 import dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime
+import dev.valid7996.narcicgeteway.domain.tgproxy.TgWsProxy
 import dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearRuntime
 import dev.valid7996.narcicgeteway.domain.urnetwork.UrnetworkRuntime
 import dev.valid7996.narcicgeteway.domain.warp.LocalWarpActions
@@ -562,6 +563,58 @@ fun EnginesScreen(
                                             EngineChoiceKind.Proton,
                                         ) && !readiness.isReady(choice, profiles),
                                     )
+                                }
+                            }
+                        }
+
+
+                        item(key = "tgws", contentType = "tgws") {
+                            var tgState by remember { mutableStateOf(TgWsProxy.state()) }
+                            LaunchedEffect(tgState.running) {
+                                while (tgState.running) { kotlinx.coroutines.delay(2000); tgState = TgWsProxy.state() }
+                            }
+                            Column(
+                                modifier = Modifier.fillMaxWidth().blackdeyCard(palette).padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "Telegram · TG WS Proxy",
+                                    fontSize = 16.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary,
+                                )
+                                Text(
+                                    text = tr(
+                                        "Local MTProto proxy for Telegram only, via WebSocket to Telegram DCs. No account.",
+                                        "پروکسی محلی MTProto فقط برای تلگرام، با WebSocket به دیتاسنترهای تلگرام. بدون حساب.",
+                                        "وكيل MTProto محلي لتيليجرام فقط عبر WebSocket.", "Proxy MTProto local solo para Telegram vía WebSocket.",
+                                        "Локальный MTProto-прокси только для Telegram через WebSocket.", "仅 Telegram 的本地 MTProto 代理（WebSocket）。",
+                                    ),
+                                    fontSize = 13.sp, color = palette.textSecondary,
+                                )
+                                Text(
+                                    text = if (tgState.running)
+                                        "127.0.0.1:${tgState.port} · DC${tgState.lastDc ?: "-"} · ${tgState.lastRoute}" +
+                                            (tgState.pingMs?.let { " · $it ms" } ?: "")
+                                    else tr("Stopped", "خاموش", "متوقف", "Detenido", "Остановлен", "已停止"),
+                                    fontSize = 13.sp, color = if (tgState.running) palette.accent else palette.textTertiary,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = {
+                                        tgState = if (tgState.running) TgWsProxy.stop() else TgWsProxy.start()
+                                    }) {
+                                        Text(if (tgState.running) tr("Stop", "توقف", "إيقاف", "Detener", "Стоп", "停止")
+                                             else tr("Start", "شروع", "بدء", "Iniciar", "Запуск", "启动"))
+                                    }
+                                    OutlinedButton(
+                                        enabled = tgState.running,
+                                        onClick = { platform.copyToClipboard(tgState.link); platform.toast("tg://proxy") },
+                                    ) { Text(tr("Copy link", "کپی لینک", "نسخ الرابط", "Copiar enlace", "Копировать ссылку", "复制链接")) }
+                                    OutlinedButton(
+                                        enabled = tgState.running,
+                                        onClick = { platform.openUri(tgState.link) },
+                                    ) { Text(tr("Open in Telegram", "باز کردن در تلگرام", "فتح في تيليجرام", "Abrir en Telegram", "Открыть в Telegram", "在 Telegram 打开")) }
+                                }
+                                tgState.log.takeLast(3).forEach { line ->
+                                    Text(text = line, fontSize = 11.sp, color = palette.textTertiary)
                                 }
                             }
                         }
