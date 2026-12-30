@@ -2,6 +2,7 @@ package dev.valid7996.narcicgeteway.core
 
 import android.content.Context
 import android.os.Build
+import dev.valid7996.narcicgeteway.BuildConfig
 import dev.valid7996.narcicgeteway.domain.enginepack.EnginePackState
 import dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared
 import org.json.JSONObject
@@ -15,10 +16,14 @@ import kotlin.concurrent.thread
 /**
  * Android side of downloadable engine packs.
  *
- * A pack is a zip in the validbv/NarcicEngines releases:
+ * A pack is a zip in the private validbv/NarcicEngines releases:
  *   engine-<id>-<abi>.zip  containing  <abi>/<libName>
  * manifest.json in the same release lists every pack file with its
  * SHA-256 and size; the download is verified against it before install.
+ * The repo is private, so downloads go through the GitHub API release
+ * asset endpoint with the read-only token CI injected into BuildConfig
+ * (ENGINES_TOKEN secret). The token is only ever sent to api.github.com,
+ * never to the redirect target, and never logged.
  * Installed packs live in filesDir/engine-packs/<id>/<libName>.
  * Downloaded binaries cannot be exec'd directly from app storage on
  * modern Android (W^X), so [command] runs them through the system
@@ -100,14 +105,15 @@ object EnginePacks {
         thread(name = "engine-pack-$id", isDaemon = true) {
             try {
                 val abi = abi()
-                val manifest = JSONObject(fetchText(EnginePacksShared.MANIFEST_URL))
+                val assets = latestReleaseAssets()
+                val manifest = JSONObject(fetchText(assetUrl(assets, "manifest.json")))
                 val entry = manifest.getJSONObject("packs").getJSONObject(id)
                     .getJSONObject(abi)
-                val url = entry.getString("url")
+                val packName = entry.optString("name").ifBlank { "engine-$id-$abi.zip" }
                 val sha256 = entry.getString("sha256").lowercase()
                 val size = entry.optLong("size", -1L)
                 val zipFile = File(context.cacheDir, "engine-$id-$abi.zip")
-                downloadTo(url, zipFile, size) { percent ->
+                downloadTo(assetUrl(assets, packName), zipFile, size) { percent ->
                     EnginePacksShared.update(
                         id,
                         EnginePackState(downloading = true, progressPercent = percent),
@@ -150,14 +156,51 @@ object EnginePacks {
         }
     }
 
+    /** Asset name -> GitHub API asset URL of the latest NarcicEngines release. */
+    private fun latestReleaseAssets(): Map<String, String> {
+        val release = JSONObject(fetchText(EnginePacksShared.LATEST_RELEASE_API_URL))
+        val assets = release.getJSONArray("assets")
+        val byName = mutableMapOf<String, String>()
+        for (i in 0 until assets.length()) {
+            val asset = assets.getJSONObject(i)
+            byName[asset.getString("name")] = asset.getString("url")
+        }
+        require(byName.isNotEmpty()) { "no assets in latest NarcicEngines release" }
+        return byName
+    }
+
+    private fun assetUrl(assets: Map<String, String>, name: String): String =
+        assets[name] ?: error("$name not in latest NarcicEngines release")
+
     private fun open(url: String): HttpURLConnection {
         var current = url
         repeat(6) {
-            val conn = URL(current).openConnection() as HttpURLConnection
+            val parsed = URL(current)
+            val conn = parsed.openConnection() as HttpURLConnection
             conn.instanceFollowRedirects = false
             conn.connectTimeout = 20_000
             conn.readTimeout = 60_000
             conn.setRequestProperty("User-Agent", "NarcicGateway")
+            if (parsed.host == "api.github.com") {
+                // Private-repo access. Only to api.github.com: the asset
+                // endpoint redirects to signed storage, which must not
+                // receive the token.
+                conn.setRequestProperty(
+                    "Accept",
+                    if (parsed.path.contains("/releases/assets/")) {
+                        "application/octet-stream"
+                    } else {
+                        "application/vnd.github+json"
+                    },
+                )
+                conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                if (BuildConfig.ENGINES_TOKEN.isNotEmpty()) {
+                    conn.setRequestProperty(
+                        "Authorization",
+                        "Bearer ${BuildConfig.ENGINES_TOKEN}",
+                    )
+                }
+            }
             val code = conn.responseCode
             if (code in 300..399) {
                 val next = conn.getHeaderField("Location") ?: error("redirect without Location")

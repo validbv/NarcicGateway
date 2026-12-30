@@ -34,7 +34,7 @@ for pid, lib in PACKS.items():
             z.write(src, f"{abi}/{lib}")
         data = open(f"dist/{name}", "rb").read()
         manifest["packs"][pid][abi] = {
-            "url": f"https://github.com/validbv/NarcicEngines/releases/latest/download/{name}",
+            "name": name,
             "sha256": hashlib.sha256(data).hexdigest(),
             "size": len(data),
         }

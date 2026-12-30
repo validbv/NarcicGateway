@@ -247,6 +247,13 @@ android {
 
         buildConfigField("boolean", "INCLUDE_DEFAULT_SUBSCRIPTIONS", includeDefaultSubs.toString())
 
+        // Read-only token for the private validbv/NarcicEngines pack repo,
+        // injected by CI from the ENGINES_TOKEN secret. Never committed;
+        // empty in local builds (pack download then needs a public repo).
+        val enginesToken = (System.getenv("ENGINES_TOKEN") ?: "")
+            .replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "ENGINES_TOKEN", "\"$enginesToken\"")
+
         if (enableVaultNativeBuild) {
             externalNativeBuild {
                 cmake {
