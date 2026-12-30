@@ -101,6 +101,11 @@ import dev.valid7996.narcicgeteway.ui.theme.estedadFamily
 import dev.valid7996.narcicgeteway.ui.theme.interFamily
 import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import kotlinx.coroutines.launch
+import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -819,7 +824,7 @@ fun NarcicHome(
                     Spacer(Modifier.width(14.dp))
                     NarcicEngineBadge(
                         engineName = engineDisplay,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(30.dp),
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
@@ -1476,86 +1481,81 @@ private fun NarcicChevronRightIcon(color: Color, modifier: Modifier = Modifier) 
     }
 }
 
-/** Colorful recognizable badge for the active engine inside the bottom selector pill. */
+/** Floral engine icon for the bottom selector pill. Owner-supplied icons for
+ *  WARP/Lantern/Geph/Tor/Windscribe/TunnelBear/Outline/Firefox/URnetwork and
+ *  matching generated floral icons for the remaining engines are stored as
+ *  base64 JPEG resources (256x256, white margins trimmed, centre-square) and
+ *  shown circle-clipped with Crop so they are never stretched. */
+private val narcicEngineIconCache = mutableMapOf<String, ByteArray?>()
+
+private fun narcicEngineIconKey(engineName: String): String? {
+    val key = engineName.lowercase()
+    return when {
+        key.contains("firefox") || key.contains("narcissus") -> "firefox"
+        key.contains("warp") || key.contains("cloudflare") -> "warp"
+        key.contains("lantern") -> "lantern"
+        key.contains("geph") -> "geph"
+        key.contains("windscribe") -> "windscribe"
+        key.contains("tunnelbear") -> "tunnelbear"
+        key.contains("outline") -> "outline"
+        key.contains("urnetwork") -> "urnetwork"
+        key.contains("psiphon") -> "psiphon"
+        key.contains("proton") -> "proton"
+        key.contains("xray") -> "xray"
+        key.contains("sing") -> "singbox"
+        key.contains("aether") -> "aether"
+        key.contains("wireguard") || key.contains("amnezia") -> "wireguard"
+        key.contains("argo") -> "argo"
+        key.contains("opera") || engineName.contains("دافودیل") -> "opera"
+        key.contains("softether") || key.contains("vpngate") -> "softether"
+        key.contains("openvpn") -> "openvpn"
+        key.contains("tor") -> "tor"
+        else -> null
+    }
+}
+
+@OptIn(ExperimentalEncodingApi::class)
 @Composable
 private fun NarcicEngineBadge(engineName: String, modifier: Modifier = Modifier) {
-    val key = engineName.lowercase()
-    when {
-        key.contains("firefox") || key.contains("narcissus") -> {
-            // Vivid Firefox-style gradient swirl orb (matches the reference pill nicely).
-            Canvas(modifier) {
-                val c = Offset(size.width / 2f, size.height / 2f)
-                val r = size.minDimension * 0.48f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF4F46E5), Color(0xFF7C3AED), Color(0xFF312E81)),
-                        center = Offset(c.x + r * 0.12f, c.y - r * 0.08f),
-                        radius = r * 0.95f,
-                    ),
-                    radius = r * 0.86f,
-                    center = c,
-                )
-                drawArc(
-                    brush = Brush.sweepGradient(
-                        colors = listOf(
-                            Color(0xFFFFD43B),
-                            Color(0xFFFF7A18),
-                            Color(0xFFEF4444),
-                            Color(0xFFEC4899),
-                            Color(0xFF7C3AED),
-                            Color(0xFFFFD43B),
-                        ),
-                        center = c,
-                    ),
-                    startAngle = 115f,
-                    sweepAngle = 290f,
-                    useCenter = false,
-                    topLeft = Offset(c.x - r * 0.78f, c.y - r * 0.78f),
-                    size = Size(r * 1.56f, r * 1.56f),
-                    style = Stroke(width = r * 0.40f, cap = StrokeCap.Round),
-                )
-                drawCircle(
-                    color = Color(0xFF3B82F6),
-                    radius = r * 0.34f,
-                    center = Offset(c.x + r * 0.06f, c.y + r * 0.06f),
-                )
-                drawCircle(
-                    color = Color(0xFF93C5FD),
-                    radius = r * 0.15f,
-                    center = Offset(c.x + r * 0.02f, c.y - r * 0.02f),
-                )
-            }
+    val iconKey = narcicEngineIconKey(engineName)
+    var bytes by remember(iconKey) { mutableStateOf(iconKey?.let { narcicEngineIconCache[it] }) }
+    LaunchedEffect(iconKey) {
+        if (iconKey != null && !narcicEngineIconCache.containsKey(iconKey)) {
+            val loaded = runCatching {
+                Base64.decode(Res.readBytes("files/engine_icons/engine_$iconKey.b64").decodeToString().trim())
+            }.getOrNull()
+            narcicEngineIconCache[iconKey] = loaded
+            bytes = loaded
         }
-        else -> {
-            val badgeColors = when {
-                key.contains("proton") -> listOf(Color(0xFF6D4AFF), Color(0xFF4329B8))
-                key.contains("warp") || key.contains("cloudflare") -> listOf(Color(0xFFF97316), Color(0xFFEA580C))
-                key.contains("tor") -> listOf(Color(0xFF9333EA), Color(0xFF581C87))
-                key.contains("geph") -> listOf(Color(0xFF6366F1), Color(0xFF4338CA))
-                key.contains("psiphon") -> listOf(Color(0xFFE11D48), Color(0xFF9F1239))
-                key.contains("windscribe") -> listOf(Color(0xFF0EA5E9), Color(0xFF0369A1))
-                key.contains("outline") -> listOf(Color(0xFF10B981), Color(0xFF047857))
-                key.contains("tunnelbear") -> listOf(Color(0xFFF59E0B), Color(0xFFB45309))
-                key.contains("urnetwork") -> listOf(Color(0xFF14B8A6), Color(0xFF0F766E))
-                key.contains("sing") -> listOf(Color(0xFF38BDF8), Color(0xFF0284C7))
-                key.contains("narcic") -> listOf(NarcicGold, NarcicGoldDeep)
-                else -> listOf(Color(0xFFE5B457), Color(0xFF9C6D1F))
+    }
+    val data = bytes
+    if (iconKey != null && data != null) {
+        val platformContext = LocalPlatformContext.current
+        AsyncImage(
+            model = remember(data) { ImageRequest.Builder(platformContext).data(data).build() },
+            contentDescription = engineName,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.clip(CircleShape).border(1.dp, Color(0xFF3A3524), CircleShape),
+        )
+    } else {
+        // Floral-ring fallback (e.g. Narcic TG): gold disc, cream petals and
+        // green leaves around a paper-plane glyph, never a plain letter.
+        Canvas(modifier.clip(CircleShape).background(Color(0xFF123A5E))) {
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val r = size.minDimension / 2f
+            for (i in 0 until 12) {
+                val a = i * (Math.PI * 2.0 / 12.0)
+                val p = Offset(c.x + (kotlin.math.cos(a) * r * 0.82f).toFloat(), c.y + (kotlin.math.sin(a) * r * 0.82f).toFloat())
+                drawCircle(if (i % 2 == 0) Color(0xFFF6E7C8) else Color(0xFF8FAE7A), r * 0.11f, p)
             }
-            val letter = engineName.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "V"
-            Box(
-                modifier = modifier
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(badgeColors)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = letter,
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
+            val plane = Path().apply {
+                moveTo(c.x - r * 0.42f, c.y + r * 0.05f)
+                lineTo(c.x + r * 0.45f, c.y - r * 0.38f)
+                lineTo(c.x + r * 0.12f, c.y + r * 0.42f)
+                lineTo(c.x - r * 0.02f, c.y + r * 0.12f)
+                close()
             }
+            drawPath(plane, Color.White)
         }
     }
 }
