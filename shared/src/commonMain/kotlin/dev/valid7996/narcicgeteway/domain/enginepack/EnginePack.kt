@@ -30,8 +30,13 @@ data class EnginePackState(
 )
 
 object EnginePacksShared {
-    const val MANIFEST_URL =
-        "https://github.com/validbv/NarcicEngines/releases/latest/download/manifest.json"
+    /**
+     * NarcicEngines is private: the app lists the latest release through
+     * the GitHub API and downloads manifest.json + pack zips from the
+     * release asset endpoint with its read-only token (see EnginePacks).
+     */
+    const val LATEST_RELEASE_API_URL =
+        "https://api.github.com/repos/validbv/NarcicEngines/releases/latest"
 
     val catalog: List<EnginePackInfo> = listOf(
         EnginePackInfo("geph", "geph", "libgeph.so"),

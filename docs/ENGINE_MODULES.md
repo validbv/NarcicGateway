@@ -34,7 +34,7 @@ The app downloads a pack only when the user picks that engine, shows a
   `jniLibs` before assembling, and uploads packs + manifest with the
   release assets. Copy those assets to a validbv/NarcicEngines release
   (the app reads
-  `https://github.com/validbv/NarcicEngines/releases/latest/download/manifest.json`).
+  the GitHub API (private repo, see below)).
 - App: `EnginePacks` downloads with progress, verifies SHA-256,
   installs to `filesDir/engine-packs/<id>/`, deletes on request, and
   runs downloaded cores through the system linker (Android W^X blocks
@@ -67,3 +67,55 @@ and drop `libnarcissus liburnetwork libgeph` from the missing-lib
 warning list and the `libopera.so` hard-fail check. Until this patch
 lands and the first NarcicEngines release is published, the cores stay
 bundled and the app uses them as fallback, so nothing breaks.
+
+## Private NarcicEngines + ENGINES_TOKEN (2026-12-30)
+
+Owner made validbv/NarcicEngines **private** and created a fine-grained
+token (Contents: read-only, only NarcicEngines), stored as the
+`ENGINES_TOKEN` Actions secret in NarcicGateway. The app now:
+
+- lists the latest release via
+  `GET https://api.github.com/repos/validbv/NarcicEngines/releases/latest`
+- downloads `manifest.json` and each `engine-<id>-<abi>.zip` from the
+  release asset API endpoint (`Accept: application/octet-stream`),
+- sends `Authorization: Bearer <token>` only to `api.github.com`
+  (never to the signed-storage redirect target, never logged).
+
+The token reaches the app only at build time: `app/build.gradle.kts`
+reads env `ENGINES_TOKEN` into `BuildConfig.ENGINES_TOKEN` (empty when
+unset, e.g. local builds). It is never committed. Note the token is
+extractable from the APK; it is read-only and scoped to NarcicEngines
+only, so worst case is someone downloading the engine packs.
+
+### Workflow patch still needed (connector has no workflows permission)
+
+In `.github/workflows/android-release.yml`, give both gradle build
+steps the secret. Step `Test and build` becomes:
+
+```yaml
+      - name: Test and build
+        env:
+          ENGINES_TOKEN: ${{ secrets.ENGINES_TOKEN }}
+        run: bash tools/gradle-ci.sh :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=false
+```
+
+and step `Build with default subscriptions` gains one env line:
+
+```yaml
+        env:
+          ENGINES_TOKEN: ${{ secrets.ENGINES_TOKEN }}
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
+```
+
+Without this patch the APK is built with an empty token and pack
+download from the private repo fails with HTTP 404.
+
+### Publishing packs to NarcicEngines
+
+`ENGINES_TOKEN` is read-only, so CI cannot upload packs to
+NarcicEngines. The pack zips + `manifest.json` are produced in `dist/`
+and uploaded with the NarcicGateway release assets; copy them into a
+release in validbv/NarcicEngines (any tag; the app reads the latest
+release). A write-scoped token would be needed for CI to publish
+directly — deliberately not used, since that token would ship in the
+APK.
