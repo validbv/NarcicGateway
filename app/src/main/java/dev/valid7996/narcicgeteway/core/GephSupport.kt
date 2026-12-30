@@ -20,7 +20,7 @@ object GephSupport {
     const val BINARY_NAME = "libgeph.so"
 
     fun binary(context: Context): File =
-        File(context.applicationInfo.nativeLibraryDir.orEmpty(), BINARY_NAME)
+        EnginePacks.resolve(context, "geph", BINARY_NAME)
 
     fun isBinaryAvailable(context: Context): Boolean = binary(context).isFile
 
@@ -87,3 +87,4 @@ object GephSupport {
         return candidates.firstOrNull { File(it).canExecute() }
     }
 }
+

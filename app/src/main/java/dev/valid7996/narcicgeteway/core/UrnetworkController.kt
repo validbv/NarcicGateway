@@ -229,7 +229,6 @@ class UrnetworkController(
             val dnsList = UrnetworkSupport.systemDns(context).joinToString(",")
             val country = UrnetworkSupport.networkCountry(context)
             val args = arrayListOf(
-                UrnetworkSupport.binary(context).absolutePath,
                 "-state", roleDir.absolutePath,
                 "-account", accountFile.absolutePath,
                 "-socks", "127.0.0.1:$socksPort",
@@ -242,7 +241,7 @@ class UrnetworkController(
             profile.effectiveLocationJson().takeIf { it.isNotBlank() }?.let { args += listOf("-location", it) }
             if (blocker) args += "-blocker"
 
-            val spawned = ProcessBuilder(args).directory(roleDir).redirectErrorStream(true)
+            val spawned = ProcessBuilder(EnginePacks.command(context, UrnetworkSupport.binary(context), args)).directory(roleDir).redirectErrorStream(true)
                 .also { UrnetworkSupport.runEnv(it, context, roleDir) }.start()
             process = spawned
             stdinStream = spawned.outputStream
@@ -682,3 +681,4 @@ class UrnetworkController(
         }
     }
 }
+

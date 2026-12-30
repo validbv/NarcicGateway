@@ -35,9 +35,9 @@ object UrnetworkSupport {
     /** The core's exit codes for a refused session, as its own `-create`/`-restore` report them. */
     const val EXIT_LOGGED_OUT = 4
 
-    fun binary(context: Context): File = File(context.applicationInfo.nativeLibraryDir, BINARY_NAME)
+    fun binary(context: Context): File = EnginePacks.resolve(context, "urnetwork", BINARY_NAME)
 
-    fun isBinaryAvailable(context: Context): Boolean = binary(context).canExecute()
+    fun isBinaryAvailable(context: Context): Boolean = binary(context).isFile
 
     fun dataDir(context: Context): File = File(context.filesDir, "urnetwork").apply { mkdirs() }
 
@@ -228,13 +228,12 @@ object UrnetworkSupport {
         var error: String? = null
         return try {
             val process = ProcessBuilder(
-                listOf(
-                    binary(context).absolutePath,
+                EnginePacks.command(context, binary(context), listOf(
                     "-state", dir.absolutePath,
                     "-account", accountFile(context).absolutePath,
                     "-dns", systemDns(context).joinToString(","),
                     "-country", networkCountry(context),
-                ) + args,
+                ) + args),
             ).directory(dir).redirectErrorStream(true).also { runEnv(it, context, dir) }.start()
             process.outputStream.use { o ->
                 if (stdin != null) {
@@ -421,3 +420,4 @@ object UrnetworkSupport {
     fun setBestLocation(context: Context) =
         prefs(context).edit().remove("location").remove("location_name").remove("location_cc").apply()
 }
+

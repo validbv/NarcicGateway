@@ -309,6 +309,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Narcic TG panel Start/Stop uses the Home connect toggle path.
         dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgRuntime.toggleAction = ::toggleConnection
+        dev.valid7996.narcicgeteway.core.EnginePacks.install(this)
         dev.valid7996.narcicgeteway.core.Ikev2CertBridgeAndroid.install(this)
         dev.valid7996.narcicgeteway.core.CertImportAndroid.installer = ::installCredential
         dev.valid7996.narcicgeteway.core.CertImportAndroid.install()
@@ -579,3 +580,4 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 }
+

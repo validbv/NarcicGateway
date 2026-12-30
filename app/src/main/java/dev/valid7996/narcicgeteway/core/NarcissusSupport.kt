@@ -23,9 +23,9 @@ object NarcissusSupport {
         prettyPrint = true
     }
 
-    fun binary(context: Context): File = File(context.applicationInfo.nativeLibraryDir, "libnarcissus.so")
+    fun binary(context: Context): File = EnginePacks.resolve(context, "firefox", "libnarcissus.so")
 
-    fun isBinaryAvailable(context: Context): Boolean = binary(context).canExecute()
+    fun isBinaryAvailable(context: Context): Boolean = binary(context).isFile
 
     fun dataDir(context: Context): File = File(context.filesDir, "narcissus").apply { mkdirs() }
 
@@ -116,3 +116,4 @@ object NarcissusSupport {
         }
     }
 }
+
