@@ -69,7 +69,7 @@ class NarcissusControlHost(context: Context) {
                 null to NarcissusApiClient({ recheckBase }, { recheckToken })
             } else {
                 val bin = NarcissusSupport.binary(appContext)
-                require(bin.canExecute()) { "libnarcissus.so is missing or not executable" }
+                require(bin.isFile) { "libnarcissus.so is missing" }
 
                 releaseForVpn()
                 val socks = if (LocalPortPicker.isFree(LocalPorts.NARCISSUS_SOCKS)) LocalPorts.NARCISSUS_SOCKS else LocalPortPicker.pickPair(LocalPorts.NARCISSUS_SOCKS + 2)
@@ -81,10 +81,7 @@ class NarcissusControlHost(context: Context) {
                 runCatching { tokenFile.delete() }
 
                 val proc = ProcessBuilder(
-                    bin.absolutePath,
-                    "-app",
-                    "-data-dir",
-                    dataDir.absolutePath,
+                    EnginePacks.command(appContext, bin, listOf("-app", "-data-dir", dataDir.absolutePath)),
                 ).apply {
                     directory(dataDir)
                     redirectErrorStream(true)

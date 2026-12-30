@@ -71,7 +71,14 @@ object GephSupport {
                 secretStoreDelete = {
                     runCatching { secretFile(app).delete() }
                 },
-                linkerPath = { detectLinker() },
+                linkerPath = {
+                    // Downloaded pack cannot exec directly (W^X); bundled
+                    // nativeLibraryDir copy can, so only then use linker.
+                    val bin = binary(app)
+                    val nativeDir = app.applicationInfo.nativeLibraryDir.orEmpty()
+                    if (nativeDir.isNotEmpty() && bin.absolutePath.startsWith(nativeDir)) null
+                    else detectLinker()
+                },
                 tempDir = { app.cacheDir },
             ),
         )
@@ -84,7 +91,7 @@ object GephSupport {
         } else {
             listOf("/system/bin/linker", "/apex/com.android.runtime/bin/linker")
         }
-        return candidates.firstOrNull { File(it).canExecute() }
+        return candidates.firstOrNull { File(it).exists() }
     }
 }
 

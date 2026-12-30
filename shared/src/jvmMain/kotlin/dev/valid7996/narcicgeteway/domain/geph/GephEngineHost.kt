@@ -62,10 +62,12 @@ class GephChildProcess private constructor(
                 ?: throw IllegalStateException(GephEngineHost.MSG_MISSING_BINARY)
             val baseArgs = listOf(bin.absolutePath, "--config", configFile.absolutePath)
             val attempts = buildList {
-                add(baseArgs)
+                // Linker first when provided (downloaded pack, W^X denies
+                // direct exec); direct as fallback. Desktop passes null.
                 hooks.linkerPath()?.takeIf { it.isNotBlank() }?.let { linker ->
                     add(listOf(linker, bin.absolutePath, "--config", configFile.absolutePath))
                 }
+                add(baseArgs)
             }
             var started: Process? = null
             var lastError: Throwable? = null
