@@ -53,3 +53,17 @@ The app downloads a pack only when the user picks that engine, shows a
    (DexClassLoader + native lib), then remove it from the main bind.
 3. Device-verify each downloaded pack connects (linker exec) before
    calling the size drop done.
+
+## Workflow patch still needed (connector has no workflows permission)
+
+In `.github/workflows/android-release.yml`, after the native artifacts
+are copied into `app/src/main/jniLibs`, add:
+
+```yaml
+          python3 tools/package-engine-packs.py
+```
+
+and drop `libnarcissus liburnetwork libgeph` from the missing-lib
+warning list and the `libopera.so` hard-fail check. Until this patch
+lands and the first NarcicEngines release is published, the cores stay
+bundled and the app uses them as fallback, so nothing breaks.
