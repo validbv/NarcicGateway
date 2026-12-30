@@ -1,0 +1,441 @@
+name: android-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      signing_key:
+        description: "play = the key Google Play already knows; upload = the CA key"
+        type: choice
+        default: play
+        options: [play, upload]
+      release_tag:
+        description: "Optional GitHub release tag to upload APKs directly"
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      signing_key:
+        type: string
+        default: play
+      release_tag:
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  natives:
+    uses: ./.github/workflows/android-natives.yml
+
+  core:
+    name: nrgcore.aar
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Make room
+        timeout-minutes: 3
+        continue-on-error: true
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet "$AGENT_TOOLSDIRECTORY/CodeQL" /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost /usr/local/lib/android/sdk/system-images /usr/local/lib/android/sdk/extras 2>/dev/null || true
+          sudo swapoff -a 2>/dev/null || true
+          sudo rm -f /swapfile_extra
+          sudo fallocate -l 4G /swapfile_extra || sudo dd if=/dev/zero of=/swapfile_extra bs=1M count=4096
+          sudo chmod 600 /swapfile_extra
+          sudo mkswap /swapfile_extra
+          sudo swapon /swapfile_extra
+          free -m
+          df -h / | tail -1
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.27.3" }
+      - name: Install NDK 28 that can link cronet
+        run: |
+          set -e
+          TARGET_NDK="28.2.13676358"
+          echo "before: $(ls -1 "$ANDROID_HOME/ndk" | tr '\n' ' ')"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$TARGET_NDK"
+          echo "after:  $(ls -1 "$ANDROID_HOME/ndk" | tr '\n' ' ')"
+          [ -d "$ANDROID_HOME/ndk/$TARGET_NDK" ] || { echo "::error::failed to install NDK $TARGET_NDK"; exit 1; }
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$TARGET_NDK" >> "$GITHUB_ENV"
+          for other in $(ls -1 "$ANDROID_HOME/ndk" | grep -v "^$TARGET_NDK$"); do
+            sudo rm -rf "$ANDROID_HOME/ndk/$other"
+          done
+          echo "will build with NDK $TARGET_NDK"
+          df -h / | tail -1
+
+      - name: Clone every engine at its pinned revision
+        env:
+          GIT_TOKEN: ${{ secrets.CORE_TOKEN || github.token }}
+        run: |
+          grep -v '^reference/openconnect' tools/core-sources.txt > /tmp/core.txt
+          cp /tmp/core.txt tools/core-sources.txt
+          bash tools/fetch-cores.sh
+          git checkout -- tools/core-sources.txt
+
+      - name: gomobile
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261011034528-197770444867
+          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261011034528-197770444867
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+
+      - name: Build the combined core and reclaim temp space
+        env:
+          NRGCORE_TMPDIR: ${{ runner.temp }}/nrgcore
+          TARGETS: "android/arm64,android/arm,android/amd64"
+        run: |
+          set -e
+          df -h / | tail -1
+          mkdir -p "$NRGCORE_TMPDIR"
+          # Engine cloning and Go module downloads hit many upstream hosts; a single
+          # transient failure used to kill the whole release, so retry once cleanly.
+          if ! bash tools/build-nrgcore.sh; then
+            echo "::warning::nrgcore build failed; clearing caches and retrying once"
+            rm -rf "$NRGCORE_TMPDIR" "$HOME/.cache/go-build"
+            go clean -cache || true
+            mkdir -p "$NRGCORE_TMPDIR"
+            bash tools/build-nrgcore.sh
+          fi
+          ls -lh app/libs/nrgcore.aar
+          rm -rf "$NRGCORE_TMPDIR" reference vendor "$HOME/.cache/go-build"
+          go clean -modcache
+          df -h / | tail -1
+
+      - uses: actions/upload-artifact@v4
+        with: { name: nrgcore, path: app/libs/nrgcore.aar, retention-days: 5 }
+
+  apk:
+    needs: [core, natives]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Reclaim runner disk and add 4G swap
+        timeout-minutes: 3
+        continue-on-error: true
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet "$AGENT_TOOLSDIRECTORY/CodeQL" /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost /usr/local/lib/android/sdk/system-images /usr/local/lib/android/sdk/extras 2>/dev/null || true
+          sudo swapoff -a 2>/dev/null || true
+          sudo rm -f /swapfile_extra
+          sudo fallocate -l 4G /swapfile_extra || sudo dd if=/dev/zero of=/swapfile_extra bs=1M count=4096
+          sudo chmod 600 /swapfile_extra
+          sudo mkswap /swapfile_extra
+          sudo swapon /swapfile_extra
+          free -m
+          df -h / | tail -1
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Read the version
+        id: v
+        run: echo "name=$(grep '^narcicgeteway.versionName=' gradle.properties | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure NDK 28 and CMake for narcic_vault
+        run: |
+          set -e
+          TARGET_NDK="28.2.13676358"
+          TARGET_CMAKE="3.22.1"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$TARGET_NDK" "cmake;$TARGET_CMAKE"
+          [ -d "$ANDROID_HOME/ndk/$TARGET_NDK" ] || { echo "::error::failed to install NDK $TARGET_NDK"; exit 1; }
+          [ -d "$ANDROID_HOME/cmake/$TARGET_CMAKE" ] || { echo "::error::failed to install CMake $TARGET_CMAKE"; exit 1; }
+
+      - uses: actions/download-artifact@v4
+        with: { name: nrgcore, path: artifacts/nrgcore }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "native-*", path: artifacts }
+
+      - name: Put every engine where the build expects it
+        run: |
+          set -e
+          mkdir -p app/libs app/src/main/jniLibs
+          cp artifacts/nrgcore/nrgcore.aar app/libs/
+          for a in artifacts/native-*/; do cp -r "$a"* app/src/main/jniLibs/ 2>/dev/null || true; done
+          echo "engines in place:"; find app/src/main/jniLibs -name '*.so' | sort
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            for lib in libtor libwebtunnel libsnispoof libhev-socks5-tunnel libopenconnect libzeptun-jni libstormdns_client libcottendns_client libsoar_client libwarp; do
+              [ -f "app/src/main/jniLibs/$abi/$lib.so" ] || echo "::warning::$abi/$lib.so is missing; that protocol will not work"
+            done
+            for lib in libhev-socks5-tunnel libopenconnect libzeptun-jni; do
+              so="app/src/main/jniLibs/$abi/$lib.so"
+              [ -f "$so" ] || continue
+              readelf --dyn-syms -W "$so" | grep -qE ' (JNI_OnLoad|Java_)' || { echo "::error::$abi/$lib.so has no JNI entry points; the app would crash loading it"; exit 1; }
+            done
+            for so in app/src/main/jniLibs/$abi/*.so; do
+              case "$so" in */libzeptun*) continue ;; esac
+              if readelf -d "$so" | grep -qE '\(RELR\)|0x0*6fffe000 '; then echo "::error::$so uses RELR relocations, which Android 7 and 8 cannot load"; exit 1; fi
+            done
+          done
+
+      - name: Unlock signing
+        env:
+          USE_PLAY: ${{ inputs.signing_key != 'upload' }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          PLAY_KEYSTORE_BASE64: ${{ secrets.PLAY_KEYSTORE_BASE64 }}
+          PLAY_KEYSTORE_PASSWORD: ${{ secrets.PLAY_KEYSTORE_PASSWORD }}
+          PLAY_KEY_ALIAS: ${{ secrets.PLAY_KEY_ALIAS }}
+          PLAY_KEY_PASSWORD: ${{ secrets.PLAY_KEY_PASSWORD }}
+        run: |
+          umask 077
+          if [ "$USE_PLAY" = "true" ]; then
+            B64="$PLAY_KEYSTORE_BASE64"
+          else
+            B64="$KEYSTORE_BASE64"
+          fi
+          if [ -z "$B64" ]; then
+            echo "No signing secrets set; signing with the debug keystore committed in the repo"
+            exit 0
+          fi
+          if [ "$USE_PLAY" = "true" ]; then
+            printf '%s' "$B64" | base64 -d > release.keystore
+            STORE_PW="$PLAY_KEYSTORE_PASSWORD"; KEY_PW="$PLAY_KEY_PASSWORD"; ALIAS="$PLAY_KEY_ALIAS"
+          else
+            printf '%s' "$B64" | base64 -d > release.keystore
+            STORE_PW="$KEYSTORE_PASSWORD"; KEY_PW="$KEY_PASSWORD"; ALIAS="$KEY_ALIAS"
+          fi
+          { echo "storeFile=release.keystore"; echo "storePassword=$STORE_PW"
+            echo "keyPassword=$KEY_PW"; echo "keyAlias=$ALIAS"; } > keystore.properties
+
+      - name: Test and build
+        env:  
+          ENGINES_TOKEN: ${{ secrets.ENGINES_TOKEN }}        
+        run: bash tools/gradle-ci.sh :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=false
+
+      - name: Name them for people
+        run: |
+          set -e
+          mkdir -p dist
+          V='${{ steps.v.outputs.name }}'
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            src="app/build/outputs/apk/release/app-$abi-release.apk"
+            [ -f "$src" ] || { echo "::error::$src was not built"; exit 1; }
+            cp "$src" "dist/NarcicGetway-$V-$abi-clean.apk"
+          done
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          python3 tools/universal-apk.py "dist/NarcicGetway-$V-arm64-v8a-clean.apk" /tmp/universal.apk "dist/NarcicGetway-$V-armeabi-v7a-clean.apk"
+          "$BT/zipalign" -f -P 16 4 /tmp/universal.apk /tmp/universal-aligned.apk
+          if [ -f release.keystore ]; then
+            STORE_PW=$(grep '^storePassword=' keystore.properties | cut -d= -f2-) \
+            KEY_PW=$(grep '^keyPassword=' keystore.properties | cut -d= -f2-) \
+            "$BT/apksigner" sign --ks release.keystore \
+              --ks-key-alias "$(grep '^keyAlias=' keystore.properties | cut -d= -f2-)" \
+              --ks-pass env:STORE_PW --key-pass env:KEY_PW \
+              --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false \
+              --out "dist/NarcicGetway-$V-universal-clean.apk" /tmp/universal-aligned.apk
+          else
+            KS_FILE="$(grep '^storeFile=' keystore.properties | cut -d= -f2-)"
+            STORE_PW=$(grep '^storePassword=' keystore.properties | cut -d= -f2-) \
+            KEY_PW=$(grep '^keyPassword=' keystore.properties | cut -d= -f2-) \
+            "$BT/apksigner" sign --ks "$KS_FILE" --ks-type PKCS12 \
+              --ks-key-alias "$(grep '^keyAlias=' keystore.properties | cut -d= -f2-)" \
+              --ks-pass env:STORE_PW --key-pass env:KEY_PW \
+              --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false \
+              --out "dist/NarcicGetway-$V-universal-clean.apk" /tmp/universal-aligned.apk
+          fi
+          rm -f /tmp/universal.apk /tmp/universal-aligned.apk
+
+          for apk in dist/NarcicGetway-*-clean.apk; do
+            "$BT/apksigner" verify "$apk"
+            a=$("$BT/apksigner" verify --print-certs "$apk" | grep -m1 'SHA-256' | awk '{print $NF}')
+            b=$("$BT/apksigner" verify --print-certs "dist/NarcicGetway-$V-arm64-v8a-clean.apk" | grep -m1 'SHA-256' | awk '{print $NF}')
+            [ "$a" = "$b" ] || { echo "::error::$apk is signed with a different key"; exit 1; }
+          done
+          "$BT/aapt2" dump badging "dist/NarcicGetway-$V-universal-clean.apk" | grep -q "native-code: 'arm64-v8a' 'armeabi-v7a'" \
+            || { echo "::error::the universal clean APK does not carry both ARM ABIs"; exit 1; }
+          ( cd dist && sha256sum NarcicGetway-*.apk > SHA256SUMS-android.txt )
+          "$JAVA_HOME/bin/keytool" -printcert -jarfile "dist/NarcicGetway-$V-arm64-v8a-clean.apk" | grep -E 'Owner|SHA-256' | head -2
+          ls -l dist
+
+      - name: Verify clean APKs contain no shipped subscription markers
+        run: |
+          set -e
+          for apk in dist/NarcicGetway-*-clean.apk; do
+            if unzip -l "$apk" | grep -q 'libnarcic_vault\.so'; then
+              echo "::error::$apk must not package libnarcic_vault.so"
+              exit 1
+            fi
+            TMP_DEX=$(mktemp -d)
+            unzip -qq -o "$apk" 'classes*.dex' -d "$TMP_DEX"
+            if grep -aEiq 'nargesbv|Narcic_APK|windscribewg|windscribe_openvpn|windscribe_ikev2|surfshark_ikev2_locked|surfshark_openvpn|surfshark_wireguard|hamedvpns|hamedp-71|default-surfshark|default-windscribe|default-narcic' "$TMP_DEX"/classes*.dex; then
+              rm -rf "$TMP_DEX"
+              echo "::error::$apk carries default subscription markers in DEX"
+              exit 1
+            fi
+            rm -rf "$TMP_DEX"
+          done
+
+      - name: Bind the Vault to the certificate this run actually signs with
+        id: vaultcert
+        run: |
+          set -e
+          prop() { grep "^$1=" keystore.properties 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r'; }
+          KS_FILE="$(prop storeFile)"
+          STORE_PW="$(prop storePassword)"
+          ALIAS="$(prop keyAlias)"
+          STORE_TYPE="$(prop storeType)"
+          ARGS=(-list -v -keystore "$KS_FILE" -storepass "$STORE_PW")
+          [ -n "$STORE_TYPE" ] && ARGS+=(-storetype "$STORE_TYPE")
+          [ -n "$ALIAS" ] && ARGS+=(-alias "$ALIAS")
+          FP=$("$JAVA_HOME/bin/keytool" "${ARGS[@]}" \
+            | sed -n 's/.*SHA256: //p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+          if [ -z "$FP" ]; then echo "::error::could not read the signing certificate fingerprint"; exit 1; fi
+          echo "fingerprint=$FP" >> "$GITHUB_OUTPUT"
+          echo "signing certificate SHA-256: $FP"
+
+      - name: Drop any CMake output that was built against an older certificate table
+        run: |
+          set -e
+          # The bound-certificate header is regenerated on every run with fresh random salts.
+          # Gradle's CMake tasks have been seen to keep an object file that was compiled
+          # against a previous header, which ships a table bound to the previous build's
+          # certificate and makes the Vault reject its own signed APK with CERT.
+          rm -rf app/.cxx app/build/intermediates/cxx app/build/intermediates/cmake \
+                 app/build/generated/vaultNative
+          echo "removed stale CMake output"
+
+      - name: Build with default subscriptions
+        env:
+          ENGINES_TOKEN: ${{ secrets.ENGINES_TOKEN }}
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
+          VAULT_ALLOWED_SHA256S: ${{ secrets.VAULT_ALLOWED_SHA256S }},${{ steps.vaultcert.outputs.fingerprint }}
+        run: bash tools/gradle-ci.sh :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=true
+
+      - name: Name the with-config APKs
+        run: |
+          set -e
+          V='${{ steps.v.outputs.name }}'
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            src="app/build/outputs/apk/release/app-$abi-release.apk"
+            [ -f "$src" ] || { echo "::error::$src was not built"; exit 1; }
+            cp "$src" "dist/NarcicGetway-$V-$abi.apk"
+          done
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          python3 tools/universal-apk.py "dist/NarcicGetway-$V-arm64-v8a.apk" /tmp/universal-full.apk "dist/NarcicGetway-$V-armeabi-v7a.apk"
+          "$BT/zipalign" -f -P 16 4 /tmp/universal-full.apk /tmp/universal-full-aligned.apk
+          if [ -f release.keystore ]; then
+            STORE_PW=$(grep '^storePassword=' keystore.properties | cut -d= -f2-) \
+            KEY_PW=$(grep '^keyPassword=' keystore.properties | cut -d= -f2-) \
+            "$BT/apksigner" sign --ks release.keystore \
+              --ks-key-alias "$(grep '^keyAlias=' keystore.properties | cut -d= -f2-)" \
+              --ks-pass env:STORE_PW --key-pass env:KEY_PW \
+              --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false \
+              --out "dist/NarcicGetway-$V-universal.apk" /tmp/universal-full-aligned.apk
+          else
+            KS_FILE="$(grep '^storeFile=' keystore.properties | cut -d= -f2-)"
+            STORE_PW=$(grep '^storePassword=' keystore.properties | cut -d= -f2-) \
+            KEY_PW=$(grep '^keyPassword=' keystore.properties | cut -d= -f2-) \
+            "$BT/apksigner" sign --ks "$KS_FILE" --ks-type PKCS12 \
+              --ks-key-alias "$(grep '^keyAlias=' keystore.properties | cut -d= -f2-)" \
+              --ks-pass env:STORE_PW --key-pass env:KEY_PW \
+              --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false \
+              --out "dist/NarcicGetway-$V-universal.apk" /tmp/universal-full-aligned.apk
+          fi
+          rm -f /tmp/universal-full.apk /tmp/universal-full-aligned.apk
+          for apk in dist/NarcicGetway-*.apk; do
+            "$BT/apksigner" verify "$apk"
+            a=$("$BT/apksigner" verify --print-certs "$apk" | grep -m1 'SHA-256' | awk '{print $NF}')
+            b=$("$BT/apksigner" verify --print-certs "dist/NarcicGetway-$V-arm64-v8a-clean.apk" | grep -m1 'SHA-256' | awk '{print $NF}')
+            [ "$a" = "$b" ] || { echo "::error::$apk is signed with a different key"; exit 1; }
+          done
+          "$BT/aapt2" dump badging "dist/NarcicGetway-$V-universal.apk" | grep -q "native-code: 'arm64-v8a' 'armeabi-v7a'" \
+            || { echo "::error::the universal with-config APK does not carry both ARM ABIs"; exit 1; }
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            unzip -l "dist/NarcicGetway-$V-$abi.apk" | grep -q "lib/$abi/libnarcic_vault\.so" \
+              || { echo "::error::NarcicGetway-$V-$abi.apk is missing lib/$abi/libnarcic_vault.so"; exit 1; }
+          done
+          for abi in arm64-v8a armeabi-v7a; do
+            unzip -l "dist/NarcicGetway-$V-universal.apk" | grep -q "lib/$abi/libnarcic_vault\.so" \
+              || { echo "::error::NarcicGetway-$V-universal.apk is missing lib/$abi/libnarcic_vault.so"; exit 1; }
+          done
+          ( cd dist && sha256sum NarcicGetway-*.apk > SHA256SUMS-android.txt )
+          ls -l dist
+
+      - name: Verify the Vault accepts the certificate this build was signed with
+        run: |
+          set -e
+          V='${{ steps.v.outputs.name }}'
+          python3 tools/verify_vault_binding.py '${{ steps.vaultcert.outputs.fingerprint }}' \
+            "dist/NarcicGetway-$V-arm64-v8a.apk" \
+            "dist/NarcicGetway-$V-armeabi-v7a.apk" \
+            "dist/NarcicGetway-$V-x86_64.apk"
+
+      - name: Verify no plaintext worker host or GitHub subs leaked into binary
+        env:
+          VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
+        run: |
+          set -e
+          WORKER_HOST=""
+          if [ -n "$VAULT_WORKER_URL" ]; then
+            WORKER_HOST=$(printf '%s' "$VAULT_WORKER_URL" | sed -E 's#^https?://([^/:]+).*#\1#')
+          fi
+          V='${{ steps.v.outputs.name }}'
+          for apk in "dist/NarcicGetway-$V-arm64-v8a.apk" "dist/NarcicGetway-$V-armeabi-v7a.apk" "dist/NarcicGetway-$V-x86_64.apk"; do
+            TMP_CHK=$(mktemp -d)
+            unzip -qq -o "$apk" 'lib/*/libnarcic_vault.so' 'classes*.dex' -d "$TMP_CHK"
+            if [ -n "$WORKER_HOST" ] && grep -aFq "$WORKER_HOST" "$TMP_CHK"/lib/*/libnarcic_vault.so "$TMP_CHK"/classes*.dex; then
+              rm -rf "$TMP_CHK"
+              echo "::error::plaintext worker host leaked into $apk"
+              exit 1
+            fi
+            if grep -aEiq 'nargesbv|Narcic_APK|hamedp-71' "$TMP_CHK"/classes*.dex; then
+              rm -rf "$TMP_CHK"
+              echo "::error::GitHub subscription references leaked into $apk"
+              exit 1
+            fi
+            rm -rf "$TMP_CHK"
+          done
+
+      - name: Forget the key
+        if: always()
+        run: |
+          if [ -f release.keystore ]; then
+            shred -u release.keystore keystore.properties 2>/dev/null || rm -f release.keystore keystore.properties
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.release_tag == '' }}
+        with: { name: android-apks, path: dist/*, retention-days: 30 }
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: test-results, path: app/build/reports/tests/, retention-days: 7 }
+
+      - name: Publish Android APKs to GitHub Release
+        if: ${{ inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          V='${{ steps.v.outputs.name }}'
+          TAG='${{ inputs.release_tag }}'
+          for f in "NarcicGetway-$V-arm64-v8a.apk" "NarcicGetway-$V-armeabi-v7a.apk" \
+                   "NarcicGetway-$V-universal.apk" "NarcicGetway-$V-x86_64.apk" \
+                   "NarcicGetway-$V-arm64-v8a-clean.apk" "NarcicGetway-$V-armeabi-v7a-clean.apk" \
+                   "NarcicGetway-$V-universal-clean.apk" "NarcicGetway-$V-x86_64-clean.apk"; do
+            [ -f "dist/$f" ] || { echo "::error::$f is missing"; exit 1; }
+          done
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists, uploading assets..."
+            for i in 1 2 3; do
+              gh release upload "$TAG" $(ls dist/*.apk dist/*.aab 2>/dev/null) --repo "$GITHUB_REPOSITORY" --clobber && break || {
+                if [ "$i" -eq 3 ]; then exit 1; fi
+                sleep 5
+              }
+            done
+          else
+            gh release create "$TAG" $(ls dist/*.apk dist/*.aab 2>/dev/null) --repo "$GITHUB_REPOSITORY" \
+              --title "Narcic Getway $V" --notes "Release $V for Android."
+          fi
+
