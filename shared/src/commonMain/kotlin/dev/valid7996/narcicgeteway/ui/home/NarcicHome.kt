@@ -257,6 +257,7 @@ fun NarcicHome(
         if (mapCountryCode == null) null
         else countries.firstOrNull { it.code == mapCountryCode }
             ?: countries.firstOrNull { mapCountryCode == "UK" && it.code == "GB" }
+            ?: countries.firstOrNull { mapCountryCode == "TW" && it.code == "CN-TW" }
     }
     val originCountry = remember(countries) { countries.firstOrNull { it.code == "IR" } }
 
