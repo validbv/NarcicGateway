@@ -186,3 +186,22 @@ Remaining exact blockers:
    publish step) and stop warning/failing on removed libwarp/libtor/
    libwebtunnel in jniLibs checks (workflow edit via browser).
 4. Device-verify WARP and Tor downloaded packs connect.
+
+## Engine audit 2026-12-30 (main c176613)
+
+- Pack catalog now also includes config/catalog packs for Windscribe,
+  TunnelBear, Outline, Argo and SoftEther (catalog.json marker, same
+  download/badge/delete flow). Their Kotlin/config code stays in the
+  APK on shared cores (WireGuard/OpenVPN/Xray/sing-box/SoftEther
+  bridge), so APK size saving is negligible; separation is gating,
+  not code removal. Built-in catalogs are tiny (Windscribe ~9 KB,
+  Argo ~13 KB source); SoftEther/Outline/TunnelBear fetch servers
+  online. Real code removal needs dynamic feature/dex packs.
+- Fixed: Opera availability gate used canExecute(), false for
+  downloaded packs in app storage (linker exec only needs readable).
+- Fixed: Warp row was filtered out of the engines list, making its
+  download badge unreachable after WARP became a pack.
+- Broken/blocked: NarcicEngines pack script did not pack warp/tor and
+  its engine-natives has no opera/tor jobs, so opera/tor packs cannot
+  publish from there yet; Gateway natives still bundles libtor +
+  libwebtunnel into the APK. Lantern/Psiphon/DNS remain in nrgcore.
