@@ -36,7 +36,7 @@ object GoleNargesSupport {
     )
 
     fun binary(context: Context): File =
-        File(context.applicationInfo.nativeLibraryDir.orEmpty(), BINARY_NAME)
+        EnginePacks.resolve(context, "opera", BINARY_NAME)
 
     fun isBinaryAvailable(context: Context): Boolean {
         val f = binary(context)
@@ -76,8 +76,7 @@ object GoleNargesSupport {
         val bin = binary(context)
         val work = workDir(context)
         val caFile = ensureCaBundle(context)
-        val command = buildList {
-            add(bin.absolutePath)
+        val command = EnginePacks.command(context, bin, buildList {
             add("-country")
             add(profile.region.cliValue)
             add("-http-bind")
@@ -92,7 +91,7 @@ object GoleNargesSupport {
                 add("socks5://127.0.0.1:$upstream")
                 add("-upstream-tunnel")
             }
-        }
+        })
         return ProcessBuilder(command)
             .directory(work)
             .redirectErrorStream(true)
@@ -213,3 +212,4 @@ object GoleNargesSupport {
         return -1L
     }
 }
+

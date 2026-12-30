@@ -127,10 +127,7 @@ class NarcissusController(
                 lastErrorLine = null
                 runCatching { tokenFile.delete() }
                 val spawned = ProcessBuilder(
-                    bin.absolutePath,
-                    "-app",
-                    "-data-dir",
-                    dataDir.absolutePath,
+                    EnginePacks.command(context, bin, listOf("-app", "-data-dir", dataDir.absolutePath)),
                 ).apply {
                     directory(dataDir)
                     redirectErrorStream(true)
@@ -284,3 +281,4 @@ class NarcissusController(
         }
     }.getOrDefault(false)
 }
+

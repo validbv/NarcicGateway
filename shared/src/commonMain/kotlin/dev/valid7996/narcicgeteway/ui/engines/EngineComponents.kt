@@ -497,6 +497,8 @@ internal fun BlackdeyChoiceRow(
     onSettings: () -> Unit,
     onClick: () -> Unit,
     needsSetup: Boolean = false,
+    needsDownload: Boolean = false,
+    downloadProgress: Int? = null,
 ) {
     val rowBg by animateColorAsState(
         targetValue = if (selected) lerp(palette.cardSurface, palette.accent, 0.06f) else Color.Transparent,
@@ -538,7 +540,32 @@ internal fun BlackdeyChoiceRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (needsSetup && !running) {
+                if (needsDownload && !running) {
+                    Spacer(Modifier.width(8.dp))
+                    EngineTag(
+                        text = if (downloadProgress != null) {
+                            dev.valid7996.narcicgeteway.domain.i18n.tr(
+                                en = "Downloading $downloadProgress%",
+                                fa = "در حال دانلود $downloadProgress%",
+                                ar = "جارٍ التنزيل $downloadProgress%",
+                                es = "Descargando $downloadProgress%",
+                                ru = "Загрузка $downloadProgress%",
+                                zh = "下载中 $downloadProgress%",
+                            )
+                        } else {
+                            dev.valid7996.narcicgeteway.domain.i18n.tr(
+                                en = "Download needed",
+                                fa = "نیاز به دانلود",
+                                ar = "يلزم التنزيل",
+                                es = "Requiere descarga",
+                                ru = "Нужна загрузка",
+                                zh = "需要下载",
+                            )
+                        },
+                        color = palette.warning,
+                    )
+                }
+                if (needsSetup && !needsDownload && !running) {
                     Spacer(Modifier.width(8.dp))
                     EngineTag(
                         text = dev.valid7996.narcicgeteway.domain.i18n.tr(
@@ -836,3 +863,4 @@ internal fun BlackdeyToastBanner(
         }
     }
 }
+

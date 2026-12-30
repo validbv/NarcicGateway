@@ -597,6 +597,8 @@ fun EnginesScreen(
                                     .fillMaxWidth()
                                     .blackdeyCard(palette),
                             ) {
+                                val packStates by dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared.states
+                                    .collectAsStateWithLifecycle()
                                 EngineChoiceKind.entries
                                     .filterNot { it == EngineChoiceKind.Warp }
                                     .forEachIndexed { index, choice ->
@@ -612,7 +614,28 @@ fun EnginesScreen(
                                         motion = motion,
                                         rtl = rtl,
                                         onSettings = { openSubPage("detail:${choice.id}") },
-                                        onClick = { onPickManual(choice) },
+                                        onClick = {
+                                            val pack = dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared
+                                                .packForChoice(choice.id)
+                                            val packState = pack?.let { packStates[it.id] }
+                                            if (pack != null && packState != null && !packState.installed) {
+                                                if (!packState.downloading) {
+                                                    dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared
+                                                        .installer?.invoke(pack.id)
+                                                }
+                                            } else {
+                                                onPickManual(choice)
+                                            }
+                                        },
+                                        needsDownload = dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared
+                                            .packForChoice(choice.id)
+                                            ?.let { packStates[it.id] }
+                                            ?.let { !it.installed } == true,
+                                        downloadProgress = dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared
+                                            .packForChoice(choice.id)
+                                            ?.let { packStates[it.id] }
+                                            ?.takeIf { it.downloading }
+                                            ?.progressPercent,
                                         needsSetup = choice in setOf(
                                             EngineChoiceKind.Windscribe,
                                             EngineChoiceKind.Firefox,
@@ -2576,3 +2599,4 @@ private fun NarcicTgManagementPanel(
         }
     }
 }
+
