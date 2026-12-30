@@ -210,6 +210,8 @@ jobs:
             echo "keyPassword=$KEY_PW"; echo "keyAlias=$ALIAS"; } > keystore.properties
 
       - name: Test and build
+          env:  
+          ENGINES_TOKEN: ${{ secrets.ENGINES_TOKEN }}        
         run: bash tools/gradle-ci.sh :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=false
 
       - name: Name them for people
@@ -306,6 +308,7 @@ jobs:
 
       - name: Build with default subscriptions
         env:
+          ENGINES_TOKEN: ${{ secrets.ENGINES_TOKEN }}
           VAULT_WORKER_URL: ${{ secrets.VAULT_WORKER_URL }}
           VAULT_ALLOWED_SHA256S: ${{ secrets.VAULT_ALLOWED_SHA256S }},${{ steps.vaultcert.outputs.fingerprint }}
         run: bash tools/gradle-ci.sh :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=true
