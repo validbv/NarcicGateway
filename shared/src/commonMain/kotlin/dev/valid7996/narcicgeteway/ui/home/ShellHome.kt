@@ -22,18 +22,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -62,7 +63,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.compose.rememberAsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import dev.valid7996.narcicgeteway.data.net.NetworkInfo
@@ -211,6 +213,7 @@ fun ShellHome(
         if (locationBadgeCode == null) null
         else countries.firstOrNull { it.code == locationBadgeCode }
             ?: countries.firstOrNull { locationBadgeCode == "UK" && it.code == "GB" }
+            ?: countries.firstOrNull { locationBadgeCode == "TW" && it.code == "CN-TW" }
     }
     val origin = remember(countries) { countries.firstOrNull { it.code == "IR" } }
 
@@ -694,7 +697,36 @@ internal fun parseShellCountries(text: String): List<ShellCountry> =
             if (nums.size < 6) null
             else nums.chunked(2).filter { it.size == 2 }.map { Offset(it[0], it[1]) }
         }
-        if (polys.isEmpty()) null else ShellCountry(parts[0], Offset(cx, cy), polys)
+        // Tiny states (SG/BH/HK) ship without a polygon: synthesize a small
+        // octagon around the centroid so they still get a shape + flag fill.
+        // UK is excluded: it aliases to the real GB outline at lookup time.
+        val shapes = if (polys.isNotEmpty()) polys else if (parts[0] == "UK") emptyList() else {
+            val r = 2.2f
+            listOf(
+                listOf(
+                    Offset(cx + r, cy), Offset(cx + r * 0.71f, cy + r * 0.71f),
+                    Offset(cx, cy + r), Offset(cx - r * 0.71f, cy + r * 0.71f),
+                    Offset(cx - r, cy), Offset(cx - r * 0.71f, cy - r * 0.71f),
+                    Offset(cx, cy - r), Offset(cx + r * 0.71f, cy - r * 0.71f),
+                ),
+            )
+        }
+        if (shapes.isEmpty()) null else {
+            // Fiji straddles the dateline and ships a centroid at x=500, far
+            // from its polygons at x~994: fall back to the largest polygon's
+            // bbox centre so the camera/pin actually land on the country.
+            val largest = shapes.maxByOrNull { it.size }.orEmpty()
+            val minX = largest.minOfOrNull { it.x } ?: cx
+            val maxX = largest.maxOfOrNull { it.x } ?: cx
+            val minY = largest.minOfOrNull { it.y } ?: cy
+            val maxY = largest.maxOfOrNull { it.y } ?: cy
+            val centre = if (cx in (minX - 5f)..(maxX + 5f) && cy in (minY - 5f)..(maxY + 5f)) {
+                Offset(cx, cy)
+            } else {
+                Offset((minX + maxX) / 2f, (minY + maxY) / 2f)
+            }
+            ShellCountry(parts[0], centre, shapes)
+        }
     }.toList()
 
 internal data class ShellMapStyle(
@@ -747,7 +779,7 @@ internal fun ShellMap(
 ) {
     // Keep loaded flag SVG bytes cached so toggling VPN state never flashes a placeholder.
     val flagCache = remember { mutableMapOf<String, ByteArray>() }
-    val assetKey = badgeCode?.lowercase()
+    val assetKey = badgeCode?.lowercase()?.let { if (it == "uk") "gb" else it }
     var activeFlagBytes by remember { mutableStateOf<ByteArray?>(assetKey?.let { flagCache[it] }) }
     LaunchedEffect(assetKey) {
         if (assetKey == null) {
@@ -768,6 +800,20 @@ internal fun ShellMap(
         }
     }
     val platformContext = LocalPlatformContext.current
+    // Flag painter drawn inside the map Canvas with a real clipPath per
+    // country polygon (see below). The previous Box + GenericShape clip let
+    // the flag paint as a detached rectangle on device (US) or not at all
+    // (IR), so the flag now goes through the exact same projected Path the
+    // country outline is drawn with -- it cannot leave the shape.
+    val flagBytes = activeFlagBytes
+    val flagPainter = rememberAsyncImagePainter(
+        model = remember(flagBytes) {
+            flagBytes?.let { ImageRequest.Builder(platformContext).data(it).build() }
+        },
+        contentScale = ContentScale.Crop,
+    )
+    val flagState by flagPainter.state.collectAsState()
+    val flagReady = flagState is AsyncImagePainter.State.Success
 
     BoxWithConstraints(modifier) {
         val w = maxWidth
@@ -784,10 +830,15 @@ internal fun ShellMap(
         val cachedPaths = remember(countries, selected?.code, centerX, centerY, w, h, density, style.viewWidthWorldUnits, style.mapCenterFraction, style.mapCenterYFraction) {
             val others = ArrayList<Path>()
             val sel = ArrayList<Path>()
+            val selBounds = ArrayList<Rect>()
             for (country in countries) {
                 val isSel = country.code == selected?.code
                 for (poly in country.polygons) {
                     if (poly.size < 3) continue
+                    var minX = Float.MAX_VALUE
+                    var maxX = -Float.MAX_VALUE
+                    var minY = Float.MAX_VALUE
+                    var maxY = -Float.MAX_VALUE
                     val path = Path().apply {
                         val first = project(poly.first())
                         moveTo(first.x * density, first.y * density)
@@ -797,10 +848,27 @@ internal fun ShellMap(
                         }
                         close()
                     }
-                    if (isSel) sel.add(path) else others.add(path)
+                    if (isSel) {
+                        for (p in poly) {
+                            val o = project(p)
+                            if (o.x < minX) minX = o.x
+                            if (o.x > maxX) maxX = o.x
+                            if (o.y < minY) minY = o.y
+                            if (o.y > maxY) maxY = o.y
+                        }
+                        sel.add(path)
+                        selBounds.add(
+                            Rect(
+                                minX * density, minY * density,
+                                maxX * density, maxY * density,
+                            ),
+                        )
+                    } else {
+                        others.add(path)
+                    }
                 }
             }
-            others to sel
+            Triple(others, sel, selBounds)
         }
 
         Canvas(Modifier.matchParentSize()) {
@@ -816,16 +884,44 @@ internal fun ShellMap(
                     gx += 14f
                 }
             }
-            val (otherPaths, selectedPaths) = cachedPaths
+            val (otherPaths, selectedPaths, selectedBounds) = cachedPaths
             for (path in otherPaths) {
                 drawPath(path, style.landFill)
                 drawPath(path, style.landStroke, style = Stroke(width = style.landStrokeWidth))
             }
-            // Selected country under-fill + crisp outline.
+            // Selected country under-fill, flag fill clipped exactly inside
+            // every polygon of the country, then the crisp outline on top.
             if (selected != null) {
                 val fillCol = style.selectedFill.copy(alpha = 0.72f + 0.18f * pulse)
                 for (path in selectedPaths) {
                     drawPath(path, fillCol)
+                }
+                if (flagReady) {
+                    // Cover-fit the flag over each polygon's own bounding box
+                    // (mainland, islands, dateline parts alike) and clip with
+                    // the identical Path used for the outline, so no flag
+                    // pixel can ever land outside the country shape.
+                    val intrinsic = flagPainter.intrinsicSize
+                    val flagW = intrinsic.width.takeIf { it > 0f && it.isFinite() } ?: 640f
+                    val flagH = intrinsic.height.takeIf { it > 0f && it.isFinite() } ?: 480f
+                    for (i in selectedPaths.indices) {
+                        val bounds = selectedBounds.getOrNull(i) ?: continue
+                        if (bounds.width < 2f || bounds.height < 2f) continue
+                        val cover = max(bounds.width / flagW, bounds.height / flagH)
+                        val drawW = flagW * cover
+                        val drawH = flagH * cover
+                        withTransform({
+                            clipPath(selectedPaths[i])
+                            translate(
+                                bounds.center.x - drawW / 2f,
+                                bounds.center.y - drawH / 2f,
+                            )
+                        }) {
+                            with(flagPainter) { draw(Size(drawW, drawH), alpha = 0.96f) }
+                        }
+                    }
+                }
+                for (path in selectedPaths) {
                     drawPath(path, style.selectedStroke, style = Stroke(width = style.selectedStrokeWidth))
                 }
                 if (!style.showPinTeardrop) {
@@ -869,46 +965,6 @@ internal fun ShellMap(
                     drawCircle(Color.White, 3.8f, dot)
                 }
                 drawCircle(style.routeColor, 3.4f, a)
-            }
-        }
-
-        // Flag fill clipped to the selected country's largest polygon shape (cached, no flash).
-        val largest = selected?.polygons?.maxByOrNull { it.size }
-        val bytes = activeFlagBytes
-        if (selected != null && largest != null && bytes != null) {
-            val pts = largest.map { project(it) }
-            val minX = pts.minOf { it.x }
-            val maxX = pts.maxOf { it.x }
-            val minY = pts.minOf { it.y }
-            val maxY = pts.maxOf { it.y }
-            val rawBw = max(maxX - minX, 8f)
-            val rawBh = max(maxY - minY, 8f)
-            val bw = max(rawBw, 36f)
-            val bh = max(rawBh, 36f)
-            val shape = remember(pts, rawBw, rawBh, minX, minY) {
-                GenericShape { size, _ ->
-                    pts.forEachIndexed { i, p ->
-                        val x = (p.x - minX) / rawBw * size.width
-                        val y = (p.y - minY) / rawBh * size.height
-                        if (i == 0) moveTo(x, y) else lineTo(x, y)
-                    }
-                    close()
-                }
-            }
-            Box(
-                Modifier.absoluteOffset(x = (minX - (bw - rawBw) / 2f).dp, y = (minY - (bh - rawBh) / 2f).dp)
-                    .size(width = bw.dp, height = bh.dp)
-                    .clip(shape),
-                contentAlignment = Alignment.Center,
-            ) {
-                AsyncImage(
-                    model = remember(bytes) {
-                        ImageRequest.Builder(platformContext).data(bytes).build()
-                    },
-                    contentDescription = badgeCode,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
             }
         }
 
