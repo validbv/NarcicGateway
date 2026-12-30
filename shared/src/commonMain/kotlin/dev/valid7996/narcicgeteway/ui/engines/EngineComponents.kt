@@ -499,6 +499,7 @@ internal fun BlackdeyChoiceRow(
     needsSetup: Boolean = false,
     needsDownload: Boolean = false,
     downloadProgress: Int? = null,
+    downloadError: String? = null,
 ) {
     val rowBg by animateColorAsState(
         targetValue = if (selected) lerp(palette.cardSurface, palette.accent, 0.06f) else Color.Transparent,
@@ -543,7 +544,16 @@ internal fun BlackdeyChoiceRow(
                 if (needsDownload && !running) {
                     Spacer(Modifier.width(8.dp))
                     EngineTag(
-                        text = if (downloadProgress != null) {
+                        text = if (downloadError != null && downloadProgress == null) {
+                            dev.valid7996.narcicgeteway.domain.i18n.tr(
+                                en = "Download failed - tap to retry",
+                                fa = "دانلود نشد - بزن دوباره",
+                                ar = "فشل التنزيل - اضغط للمحاولة",
+                                es = "Descarga fallida - toca para reintentar",
+                                ru = "Ошибка загрузки - нажмите ещё раз",
+                                zh = "下载失败 - 点击重试",
+                            )
+                        } else if (downloadProgress != null) {
                             dev.valid7996.narcicgeteway.domain.i18n.tr(
                                 en = "Downloading $downloadProgress%",
                                 fa = "در حال دانلود $downloadProgress%",

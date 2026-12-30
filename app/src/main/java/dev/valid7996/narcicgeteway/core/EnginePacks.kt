@@ -86,9 +86,17 @@ object EnginePacks {
         for (pack in EnginePacksShared.catalog) {
             val current = EnginePacksShared.states.value[pack.id]
             if (current?.downloading == true) continue
+            val installed = isAvailable(context, pack.id, pack.libName)
             EnginePacksShared.update(
                 pack.id,
-                EnginePackState(installed = isAvailable(context, pack.id, pack.libName)),
+                EnginePackState(
+                    installed = installed,
+                    progressPercent = if (installed) 100 else 0,
+                    // Keep the last failure visible until a retry succeeds;
+                    // refresh must not silently clear it back to a plain
+                    // "download needed" badge (device log 2026-12-30).
+                    error = if (installed) null else current?.error,
+                ),
             )
         }
     }
@@ -98,7 +106,7 @@ object EnginePacks {
         refresh(context)
     }
 
-    private fun download(context: Context, id: String) {
+    private fun download(context: Context, id: String, attempt: Int = 1) {
         val pack = EnginePacksShared.catalog.firstOrNull { it.id == id } ?: return
         if (EnginePacksShared.states.value[id]?.downloading == true) return
         EnginePacksShared.update(id, EnginePackState(downloading = true, progressPercent = 0))
@@ -144,21 +152,58 @@ object EnginePacks {
                 LogBus.append("I/engine-pack $id installed (${target.length()} bytes)")
                 EnginePacksShared.update(id, EnginePackState(installed = true, progressPercent = 100))
             } catch (t: Throwable) {
-                LogBus.append("E/engine-pack $id download failed: ${t.message}")
+                val raw = t.message ?: t.javaClass.simpleName
+                LogBus.append("E/engine-pack $id download failed (attempt $attempt): $raw")
+                // One retry for transient network failures. A 404 means
+                // the pack release is not published yet (or the token
+                // cannot see it): retrying cannot fix that, so surface a
+                // clear, tappable-to-retry error instead of spinning.
+                val notPublished = raw.contains("HTTP 404") ||
+                    raw.contains("not in latest NarcicEngines release") ||
+                    raw.contains("no assets in latest NarcicEngines release")
+                if (!notPublished && attempt < 2) {
+                    EnginePacksShared.update(
+                        id,
+                        EnginePackState(downloading = false, error = null),
+                    )
+                    download(context, id, attempt + 1)
+                    return@thread
+                }
                 EnginePacksShared.update(
                     id,
                     EnginePackState(
                         installed = isAvailable(context, pack.id, pack.libName),
-                        error = t.message ?: t.javaClass.simpleName,
+                        downloading = false,
+                        progressPercent = 0,
+                        error = if (notPublished) {
+                            "pack not published yet (HTTP 404) - tap to retry"
+                        } else {
+                            "$raw - tap to retry"
+                        },
                     ),
                 )
             }
         }
     }
 
-    /** Asset name -> GitHub API asset URL of the latest NarcicEngines release. */
+    /**
+     * Asset name -> GitHub API asset URL of the latest NarcicEngines
+     * release. Falls back to the NarcicGateway release assets (CI uploads
+     * the same dist/ packs there) when NarcicEngines has no published
+     * release yet; that fallback only works if the token can also read
+     * NarcicGateway, so the real fix is CI publishing to NarcicEngines
+     * (see docs/ENGINE_MODULES.md, ENGINES_WRITE_TOKEN).
+     */
     private fun latestReleaseAssets(): Map<String, String> {
-        val release = JSONObject(fetchText(EnginePacksShared.LATEST_RELEASE_API_URL))
+        return runCatching { releaseAssets(EnginePacksShared.LATEST_RELEASE_API_URL) }
+            .getOrElse { primary ->
+                runCatching { releaseAssets(EnginePacksShared.FALLBACK_RELEASE_API_URL) }
+                    .getOrElse { throw primary }
+            }
+    }
+
+    private fun releaseAssets(apiUrl: String): Map<String, String> {
+        val release = JSONObject(fetchText(apiUrl))
         val assets = release.getJSONArray("assets")
         val byName = mutableMapOf<String, String>()
         for (i in 0 until assets.length()) {

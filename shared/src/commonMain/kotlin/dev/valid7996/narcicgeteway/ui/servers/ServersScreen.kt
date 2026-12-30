@@ -1717,8 +1717,13 @@ fun ServersScreen(
                 var order by remember { mutableStateOf(shown) }
                 LaunchedEffect(shown) { order = shown }
                 val reorderState = rememberReorderableLazyGridState(gridState) { from, to ->
-                    val fromIndex = order.indexOfFirst { it.id == from.key }
-                    val toIndex = order.indexOfFirst { it.id == to.key }
+                    // Keys are "server-<index>-<id>" (see gridKeys below);
+                    // the index is the position in the shown order.
+                    fun keyIndex(key: Any): Int =
+                        key.toString().removePrefix("server-").substringBefore('-')
+                            .toIntOrNull() ?: order.indexOfFirst { it.id == key }
+                    val fromIndex = keyIndex(from.key)
+                    val toIndex = keyIndex(to.key)
                     if (fromIndex >= 0 && toIndex >= 0) {
                         order = order.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
                     }
@@ -1729,12 +1734,10 @@ fun ServersScreen(
                 // proton-null sync); lazy keys must stay unique or the
                 // screen crashes. First occurrence keeps the plain id.
                 val gridKeys = remember(gridOrder) {
-                    val counts = HashMap<String, Int>()
-                    gridOrder.map { p ->
-                        val n = (counts[p.id] ?: 0) + 1
-                        counts[p.id] = n
-                        if (n == 1) p.id else "${p.id}#$n"
-                    }
+                    // Index + id: unique even with duplicate stored ids
+                    // (proton-null) and never collides with the fixed
+                    // "auto-select"/"servers-load-more" item keys.
+                    gridOrder.mapIndexed { index, p -> "server-$index-${p.id}" }
                 }
                 LazyVerticalGrid(
                     state = gridState,

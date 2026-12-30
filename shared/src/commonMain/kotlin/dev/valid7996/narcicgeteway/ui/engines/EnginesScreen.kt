@@ -636,6 +636,11 @@ fun EnginesScreen(
                                             ?.let { packStates[it.id] }
                                             ?.takeIf { it.downloading }
                                             ?.progressPercent,
+                                        downloadError = dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared
+                                            .packForChoice(choice.id)
+                                            ?.let { packStates[it.id] }
+                                            ?.takeIf { !it.downloading }
+                                            ?.error,
                                         needsSetup = choice in setOf(
                                             EngineChoiceKind.Windscribe,
                                             EngineChoiceKind.Firefox,

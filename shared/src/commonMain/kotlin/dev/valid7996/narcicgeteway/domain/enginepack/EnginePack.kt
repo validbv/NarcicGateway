@@ -38,6 +38,10 @@ object EnginePacksShared {
     const val LATEST_RELEASE_API_URL =
         "https://api.github.com/repos/validbv/NarcicEngines/releases/latest"
 
+    /** CI also uploads packs with the NarcicGateway release assets. */
+    const val FALLBACK_RELEASE_API_URL =
+        "https://api.github.com/repos/validbv/NarcicGateway/releases/latest"
+
     val catalog: List<EnginePackInfo> = listOf(
         EnginePackInfo("geph", "geph", "libgeph.so"),
         EnginePackInfo("urnetwork", "urnetwork", "liburnetwork.so"),
