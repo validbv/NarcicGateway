@@ -40,9 +40,14 @@ object ProtonBuiltInServers {
 
     /** True for stored profiles minted from a null entry host (build #74 crash). */
     fun isBrokenNullProfile(profile: VpnProfile): Boolean =
-        isProtonProfile(profile) &&
-            (profile.id == "proton-null" || profile.address.isBlank() ||
-                profile.address.equals("null", ignoreCase = true))
+        // Any stored profile literally id'd proton-null/proton-unknown is
+        // broken whatever its source/subscription says: dozens shared
+        // that id and crashed LazyColumn duplicate keys (device log
+        // 2026-12-30 still showed the previous-session crash).
+        profile.id == "proton-null" || profile.id == "proton-unknown" ||
+            (isProtonProfile(profile) &&
+                (profile.address.isBlank() ||
+                    profile.address.equals("null", ignoreCase = true)))
 
     fun isProtonProfile(profile: VpnProfile): Boolean =
         profile.source is ProfileSource.Proton || profile.subscriptionId == SUBSCRIPTION_ID

@@ -119,3 +119,40 @@ release in validbv/NarcicEngines (any tag; the app reads the latest
 release). A write-scoped token would be needed for CI to publish
 directly — deliberately not used, since that token would ship in the
 APK.
+
+## Fix 2026-12-30: pack download HTTP 404 on device
+
+Device log (build #85): `engine-pack opera/urnetwork/geph/firefox
+download failed: HTTP 404`, UI showed downloading then stopped.
+Root cause: CI uploaded packs only with the NarcicGateway release
+assets, while the app reads the latest release of the private
+validbv/NarcicEngines, which had no release/assets yet, and the app's
+read-only token cannot upload. App now shows a clear
+"Download failed - tap to retry" badge (error preserved across
+refresh, one automatic retry for transient failures, no retry loop on
+404) and falls back to the NarcicGateway release assets if the token
+can read them.
+
+### Required: ENGINES_WRITE_TOKEN secret + workflow publish step
+
+Owner creates a SECOND fine-grained token (Contents: Read and write,
+only validbv/NarcicEngines) and stores it in NarcicGateway Actions
+secrets as `ENGINES_WRITE_TOKEN`. It is CI-only and never ships in the
+APK; the app keeps the read-only `ENGINES_TOKEN`.
+
+Workflow patch (connector has no workflows permission; apply in the
+browser): in `.github/workflows/android-release.yml`, immediately
+after the `Publish Android APKs to GitHub Release` step, add:
+
+```yaml
+      - name: Publish engine packs to NarcicEngines
+        if: ${{ inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.ENGINES_WRITE_TOKEN }}
+        run: bash tools/publish-engine-packs.sh
+```
+
+`tools/publish-engine-packs.sh` creates/updates the `packs` release in
+validbv/NarcicEngines with `dist/engine-*.zip` + `dist/manifest.json`
+(--clobber) and fails the build loudly if the secret is missing, so a
+release can never again ship with packs the app cannot download.
