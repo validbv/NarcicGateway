@@ -430,15 +430,21 @@ jobs:
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $TAG already exists, uploading assets..."
             for i in 1 2 3; do
-              gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber && break || {
+              gh release upload "$TAG" $(ls dist/*.apk dist/*.aab 2>/dev/null) --repo "$GITHUB_REPOSITORY" --clobber && break || {
                 if [ "$i" -eq 3 ]; then exit 1; fi
                 sleep 5
               }
             done
           else
-            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
+            gh release create "$TAG" $(ls dist/*.apk dist/*.aab 2>/dev/null) --repo "$GITHUB_REPOSITORY" \
               --title "Narcic Getway $V" --notes "Release $V for Android."
           fi
+
+      - name: Publish engine packs to NarcicEngines
+        if: ${{ inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.ENGINES_WRITE_TOKEN }}
+        run: bash tools/publish-engine-packs.sh
 
       - name: Cleanup intermediate build artifacts under 500 MB quota
         if: always()
