@@ -451,7 +451,7 @@ actual object NarcicTg {
             while (off < n) {
                 val chunk = ByteArray(n - off)
                 val read = read(chunk)
-                if (read < 0) error("eof")
+                if (read < 0) error("eof after $off/$n bytes")
                 System.arraycopy(chunk, 0, out, off, read)
                 off += read
             }
@@ -482,7 +482,7 @@ actual object NarcicTg {
                 off += n
             }
             val len = ((head[3].toInt() and 0xff) shl 8) or (head[4].toInt() and 0xff)
-            if (len > 65536) error("tls record too large")
+            if (len > 65536) error("tls record too large type=${head[0].toInt() and 0xff} len=$len")
             val payload = ByteArray(len)
             off = 0
             while (off < len) {
@@ -507,10 +507,27 @@ actual object NarcicTg {
             if (first == 0x16) {
                 // FakeTLS (ee): TLS ClientHello record.
                 val hello = readTlsRecord(cin, first)
-                log("FakeTLS ClientHello ${hello.size}B hmacOk=${verifyClientHello(hello)}")
-                cout.write(serverHello(hello)); cout.flush()
+                val check = checkClientHello(hello)
+                log(
+                    "FakeTLS ClientHello ${hello.size}B sni=${check.sni ?: "-"} " +
+                        "hmacOk=${check.hmacOk} tsSkewSec=${check.timestampSkewSec}",
+                )
+                if (!check.hmacOk) {
+                    // Wrong/old secret in Telegram: say so plainly instead
+                    // of sending a ServerHello the client will reject.
+                    log("FakeTLS rejected: ClientHello HMAC mismatch (re-import the ee proxy from Narcic TG)")
+                    return
+                }
+                val welcome = fakeTlsWelcomePacket(hello)
+                cout.write(welcome); cout.flush()
+                log("FakeTLS welcome sent ${welcome.size}B (ServerHello+CCS+AppData), waiting for init")
                 stream = ClientStream(cin, cout, fakeTls = true)
-                init = stream.readExactly(64)
+                init = try {
+                    stream.readExactly(64)
+                } catch (e: Exception) {
+                    log("FakeTLS init never arrived after welcome: ${e.javaClass.simpleName}: ${e.message}")
+                    throw e
+                }
                 log("FakeTLS session, init received")
             } else {
                 log("MTProto dd connection, reading init")
@@ -539,7 +556,7 @@ actual object NarcicTg {
         var off = 1
         while (off < 5) {
             val n = input.read(head, off, 5 - off)
-            if (n < 0) error("eof")
+            if (n < 0) error("eof in ClientHello header")
             off += n
         }
         val len = ((head[3].toInt() and 0xff) shl 8) or (head[4].toInt() and 0xff)
@@ -548,41 +565,138 @@ actual object NarcicTg {
         off = 0
         while (off < len) {
             val n = input.read(payload, off, len - off)
-            if (n < 0) error("eof")
+            if (n < 0) error("eof in ClientHello body $off/$len")
             off += n
         }
         return head + payload
     }
 
-    /** ClientHello random carries HMAC-SHA256(secret, hello with random zeroed). */
-    private fun verifyClientHello(hello: ByteArray): Boolean {
+    private class ClientHelloCheck(
+        val hmacOk: Boolean,
+        val sni: String?,
+        val timestampSkewSec: Long,
+        val sessionId: ByteArray,
+        val keyShareGroup: Int,
+        val keyShareLen: Int,
+    )
+
+    /**
+     * ClientHello random = HMAC-SHA256(secret, hello with random zeroed)
+     * XOR (28 zero bytes + little-endian unix timestamp). Verifying the
+     * first 28 bytes and recovering the timestamp matches the reference
+     * MTProxy FakeTLS handshake (seriyps/mtproto_proxy mtp_fake_tls).
+     */
+    private fun checkClientHello(hello: ByteArray): ClientHelloCheck {
         // record(5) + handshake(4) + version(2) => random at offset 11, 32 bytes.
-        if (hello.size < 43) return false
+        if (hello.size < 44) {
+            return ClientHelloCheck(false, null, 0, ByteArray(0), 0x001d, 32)
+        }
         val random = hello.copyOfRange(11, 43)
         val zeroed = hello.copyOf()
         for (i in 11 until 43) zeroed[i] = 0
         val digest = hmacSha256(secret, zeroed)
-        return MessageDigest.isEqual(random.copyOfRange(0, 28), digest.copyOfRange(0, 28))
+        val hmacOk = MessageDigest.isEqual(
+            random.copyOfRange(0, 28), digest.copyOfRange(0, 28),
+        )
+        var timestamp = 0L
+        for (i in 0 until 4) {
+            val b = (random[28 + i].toInt() xor digest[28 + i].toInt()) and 0xff
+            timestamp = timestamp or (b.toLong() shl (8 * i))
+        }
+        val skew = System.currentTimeMillis() / 1000 - timestamp
+
+        // Walk: session id, cipher suites, compression, extensions.
+        var pos = 43
+        fun u8(): Int = if (pos < hello.size) hello[pos++].toInt() and 0xff else 0
+        fun u16(): Int = (u8() shl 8) or u8()
+        val sidLen = u8()
+        val sid = if (sidLen in 0..32 && pos + sidLen <= hello.size) {
+            hello.copyOfRange(pos, pos + sidLen)
+        } else {
+            ByteArray(0)
+        }
+        pos += sidLen
+        val suitesLen = u16(); pos += suitesLen
+        val compLen = u8(); pos += compLen
+        val extLen = u16()
+        val extEnd = minOf(hello.size, pos + extLen)
+        var sni: String? = null
+        var ksGroup = 0x001d
+        var ksLen = 32
+        val supportedGroups = setOf(
+            0x0017, 0x0018, 0x0019, 0x001d, 0x001e,
+            0x0100, 0x0101, 0x0102, 0x0103, 0x0104,
+        )
+        while (pos + 4 <= extEnd) {
+            val type = u16(); val len = u16()
+            val dataStart = pos
+            val dataEnd = minOf(extEnd, pos + len)
+            when (type) {
+                0 -> { // SNI: list len(2), name type(1), name len(2), name
+                    var p = dataStart
+                    if (p + 5 <= dataEnd) {
+                        p += 2
+                        val nameType = hello[p++].toInt() and 0xff
+                        val nameLen = ((hello[p].toInt() and 0xff) shl 8) or
+                            (hello[p + 1].toInt() and 0xff)
+                        p += 2
+                        if (nameType == 0 && p + nameLen <= dataEnd) {
+                            sni = String(hello, p, nameLen, Charsets.US_ASCII)
+                        }
+                    }
+                }
+                51 -> { // key_share: client shares len(2), then group/len/key…
+                    var p = dataStart
+                    if (p + 2 <= dataEnd) {
+                        p += 2
+                        while (p + 4 <= dataEnd) {
+                            val group = ((hello[p].toInt() and 0xff) shl 8) or
+                                (hello[p + 1].toInt() and 0xff)
+                            val keyLen = ((hello[p + 2].toInt() and 0xff) shl 8) or
+                                (hello[p + 3].toInt() and 0xff)
+                            p += 4
+                            if (group in supportedGroups && keyLen in 1 until 128) {
+                                ksGroup = group; ksLen = keyLen
+                                break
+                            }
+                            p += keyLen
+                        }
+                    }
+                }
+            }
+            pos = dataEnd
+        }
+        return ClientHelloCheck(hmacOk, sni, skew, sid, ksGroup, ksLen)
     }
 
-    private fun serverHello(clientHello: ByteArray): ByteArray {
-        // Echo session id if present: after random(43) comes sid len byte.
-        val sidLen = if (clientHello.size > 43) clientHello[43].toInt() and 0xff else 0
-        val sid = if (sidLen in 1..32 && clientHello.size >= 44 + sidLen)
-            clientHello.copyOfRange(44, 44 + sidLen) else ByteArray(32)
+    /**
+     * FakeTLS welcome packet, exactly as Telegram clients verify it:
+     * ServerHello record + ChangeCipherSpec + one ApplicationData record
+     * of random bytes (1..256), where the ServerHello random is the full
+     * HMAC-SHA256(secret, clientRandom + welcome-with-zero-random).
+     * The previous build hashed the whole ClientHello, copied only 28
+     * bytes and omitted the AppData record, so Telegram rejected the
+     * handshake and FakeTLS (ee) never came up (device, build #78).
+     */
+    private fun fakeTlsWelcomePacket(clientHello: ByteArray): ByteArray {
+        val check = checkClientHello(clientHello)
+        val sid = check.sessionId
         val body = ByteArrayOutputStream()
         body.write(byteArrayOf(0x03, 0x03)) // legacy version
-        val randomPos = 5 + 4 + 2
         body.write(ByteArray(32)) // random, filled below
         body.write(sid.size); body.write(sid)
-        body.write(byteArrayOf(0x13, 0x01)) // TLS_AES_128_GCM_SHA256
+        body.write(byteArrayOf(0xc0.toByte(), 0x2f)) // ECDHE-RSA-AES128-GCM-SHA256
         body.write(0x00) // compression
-        // extensions: supported_versions (TLS 1.3) + key_share placeholder
+        // Extensions: key_share (echo client's group/length) + supported_versions.
         val ext = ByteArrayOutputStream()
+        val keyShare = ByteArray(check.keyShareLen).also { SecureRandom().nextBytes(it) }
+        val ksEntity = byteArrayOf(
+            (check.keyShareGroup shr 8).toByte(), check.keyShareGroup.toByte(),
+            (keyShare.size shr 8).toByte(), keyShare.size.toByte(),
+        ) + keyShare
+        ext.write(byteArrayOf(0x00, 0x33, (ksEntity.size shr 8).toByte(), ksEntity.size.toByte()))
+        ext.write(ksEntity)
         ext.write(byteArrayOf(0x00, 0x2b, 0x00, 0x02, 0x03, 0x04))
-        val keyShare = ByteArray(32).also { SecureRandom().nextBytes(it) }
-        ext.write(byteArrayOf(0x00, 0x33, 0x00, 0x24, 0x00, 0x1d, 0x00, 0x20))
-        ext.write(keyShare)
         val extBytes = ext.toByteArray()
         body.write(byteArrayOf((extBytes.size shr 8).toByte(), extBytes.size.toByte()))
         body.write(extBytes)
@@ -591,16 +705,24 @@ actual object NarcicTg {
             0x02,
             (bodyBytes.size shr 16).toByte(), (bodyBytes.size shr 8).toByte(), bodyBytes.size.toByte(),
         ) + bodyBytes
-        val record = byteArrayOf(
+        val serverHelloRecord = byteArrayOf(
             0x16, 0x03, 0x03,
             (handshake.size shr 8).toByte(), handshake.size.toByte(),
         ) + handshake
-        // Server random = HMAC(secret, clientHello + serverHello-with-zero-random),
-        // first 28 bytes; last 4 stay random (timestamp slot in client hello).
-        val digest = hmacSha256(secret, clientHello + record)
-        System.arraycopy(digest, 0, record, randomPos, 28)
         val changeCipher = byteArrayOf(0x14, 0x03, 0x03, 0x00, 0x01, 0x01)
-        return record + changeCipher
+        val fakeData = ByteArray(1 + SecureRandom().nextInt(256))
+            .also { SecureRandom().nextBytes(it) }
+        val appData = byteArrayOf(
+            0x17, 0x03, 0x03,
+            (fakeData.size shr 8).toByte(), fakeData.size.toByte(),
+        ) + fakeData
+        val welcomeZeroRandom = serverHelloRecord + changeCipher + appData
+        val clientRandom = clientHello.copyOfRange(11, 43)
+        val digest = hmacSha256(secret, clientRandom + welcomeZeroRandom)
+        val welcome = welcomeZeroRandom.copyOf()
+        // ServerHello random sits at record(5) + handshake(4) + version(2).
+        System.arraycopy(digest, 0, welcome, 11, 32)
+        return welcome
     }
 
     private fun relayMtproto(stream: ClientStream, init: ByteArray) {
