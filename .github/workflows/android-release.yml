@@ -210,7 +210,7 @@ jobs:
             echo "keyPassword=$KEY_PW"; echo "keyAlias=$ALIAS"; } > keystore.properties
 
       - name: Test and build
-          env:  
+        env:  
           ENGINES_TOKEN: ${{ secrets.ENGINES_TOKEN }}        
         run: bash tools/gradle-ci.sh :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=false
 
