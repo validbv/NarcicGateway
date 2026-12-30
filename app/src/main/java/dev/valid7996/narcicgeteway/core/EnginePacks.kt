@@ -51,6 +51,11 @@ object EnginePacks {
         if (nativeDir.isNotEmpty() && bin.absolutePath.startsWith(nativeDir)) {
             return listOf(bin.absolutePath) + args
         }
+        // Downloaded pack in app storage: Android W^X/SELinux denies direct
+        // exec (error=13) even with +x, so always go through the system
+        // linker, which only needs the file readable.
+        runCatching { bin.setReadable(true, false) }
+        runCatching { bin.setExecutable(true, false) }
         val linker = detectLinker()
         return if (linker != null) listOf(linker, bin.absolutePath) + args
         else listOf(bin.absolutePath) + args
@@ -63,7 +68,7 @@ object EnginePacks {
         } else {
             listOf("/system/bin/linker", "/apex/com.android.runtime/bin/linker")
         }
-        return candidates.firstOrNull { File(it).canExecute() }
+        return candidates.firstOrNull { File(it).exists() }
     }
 
     fun abi(): String = Build.SUPPORTED_ABIS.firstOrNull { it in KNOWN_ABIS }

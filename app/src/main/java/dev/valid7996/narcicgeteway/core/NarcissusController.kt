@@ -44,7 +44,7 @@ class NarcissusController(
 
     fun start(): Boolean {
         val bin = NarcissusSupport.binary(context)
-        if (!bin.canExecute()) {
+        if (!bin.isFile) {
             LogBus.append("E/narcissus libnarcissus.so is missing for this device ABI")
             onStopped("Firefox VPN core binary (libnarcissus.so) is missing")
             return false

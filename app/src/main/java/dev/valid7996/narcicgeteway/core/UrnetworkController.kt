@@ -60,7 +60,7 @@ class UrnetworkController(
 
     fun start(): Boolean {
         val bin = UrnetworkSupport.binary(context)
-        if (!bin.canExecute()) {
+        if (!bin.isFile) {
             LogBus.append("E/urnetwork liburnetwork.so is missing for this device ABI")
             val msg = trRuntime(
                 "URnetwork core (liburnetwork.so) is missing from this build",
