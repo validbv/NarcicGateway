@@ -9,13 +9,12 @@ import java.util.Locale
 object WarpSupport {
     private const val BINARY_NAME = "libwarp.so"
 
-    fun binary(context: Context): File = File(context.applicationInfo.nativeLibraryDir, BINARY_NAME)
+    fun binary(context: Context): File = EnginePacks.resolve(context, "warp", BINARY_NAME)
 
     fun workDir(context: Context): File = File(context.filesDir, "warp").apply { mkdirs() }
 
     fun isBinaryAvailable(context: Context): Boolean {
-        val f = binary(context)
-        return f.isFile && (f.canExecute() || f.setExecutable(true))
+        return binary(context).isFile
     }
 
     fun detectCarrierClass(context: Context): String {
@@ -50,6 +49,7 @@ object WarpSupport {
             carrierClassProvider = { detectCarrierClass(app) },
             oobFetcher = { file -> WarpOobKeyFetch.tryFetch(file) },
             envProvider = { env },
+            commandProvider = { bin, args -> EnginePacks.command(app, bin, args) },
         )
     }
 }

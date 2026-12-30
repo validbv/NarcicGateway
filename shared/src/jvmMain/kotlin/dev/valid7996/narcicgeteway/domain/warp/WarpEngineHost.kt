@@ -43,6 +43,8 @@ object WarpEngineHost {
 
     @Volatile
     private var binaryProvider: () -> File? = { null }
+    private var commandProvider: (File, List<String>) -> List<String> =
+        { bin, args -> listOf(bin.absolutePath) + args }
 
     @Volatile
     private var workDirProvider: () -> File = {
@@ -91,12 +93,15 @@ object WarpEngineHost {
         carrierClassProvider: () -> String = { "other" },
         oobFetcher: ((File) -> Boolean)? = null,
         envProvider: () -> Map<String, String> = { emptyMap() },
+        commandProvider: (File, List<String>) -> List<String> =
+            { bin, args -> listOf(bin.absolutePath) + args },
     ) {
         this.binaryProvider = binaryProvider
         this.workDirProvider = workDirProvider
         this.carrierClassProvider = carrierClassProvider
         this.oobFetcher = oobFetcher
         this.envProvider = envProvider
+        this.commandProvider = commandProvider
         refreshSnapshots()
     }
 
@@ -106,7 +111,7 @@ object WarpEngineHost {
 
     fun isBinaryAvailable(): Boolean {
         val f = binaryFile() ?: return false
-        return f.canExecute() || f.setExecutable(true)
+        return f.isFile
     }
 
     fun refreshSnapshots() {
@@ -181,7 +186,7 @@ object WarpEngineHost {
             val tmpFile = File(dir, "prepare-${System.nanoTime()}.json")
             try {
                 tmpFile.writeText(cfgJson)
-                val pb = ProcessBuilder(bin.absolutePath, "--prepare-json", tmpFile.absolutePath)
+                val pb = ProcessBuilder(commandProvider(bin, listOf("--prepare-json", tmpFile.absolutePath)))
                     .directory(dir)
                     .redirectErrorStream(true)
                 envProvider().forEach { (k, v) -> pb.environment()[k] = v }
@@ -364,7 +369,7 @@ object WarpEngineHost {
             val cfgFile = File(dir, "start-$protocol-${System.nanoTime()}.json")
             cfgFile.writeText(startJson)
 
-            val pb = ProcessBuilder(bin.absolutePath, "--start-json", cfgFile.absolutePath)
+            val pb = ProcessBuilder(commandProvider(bin, listOf("--start-json", cfgFile.absolutePath)))
                 .directory(dir)
                 .redirectErrorStream(true)
             envProvider().forEach { (k, v) -> pb.environment()[k] = v }
