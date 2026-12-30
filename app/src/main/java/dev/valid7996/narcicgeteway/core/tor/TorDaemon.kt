@@ -3,6 +3,7 @@ package dev.valid7996.narcicgeteway.core.tor
 import android.content.Context
 import android.os.Build
 import android.system.Os
+import dev.valid7996.narcicgeteway.core.EnginePacks
 import dev.valid7996.narcicgeteway.core.LogBus
 import dev.valid7996.narcicgeteway.domain.tor.TorEngineSettings
 import dev.valid7996.narcicgeteway.domain.tor.TorFlowStageId
@@ -167,7 +168,7 @@ internal class TorDaemon(context: Context) {
                 dataDirectory = dataDir,
                 webtunnelPlugin = plugin,
                 bridges = bridges,
-                pluginExecTokens = plugin?.let { listOf(it.absolutePath) },
+                pluginExecTokens = plugin?.let { EnginePacks.command(appContext, it, emptyList()) },
                 noticeLog = noticeLog,
                 geoIpFile = geoIp?.geoip,
                 geoIp6File = geoIp?.geoip6,
@@ -205,7 +206,13 @@ internal class TorDaemon(context: Context) {
 
         val logLines = startNoticePump(noticeLog)
         noticeLines = logLines
-        val launchedJni = if (jniTainted) {
+        val downloadedTor = runtime.tor.absolutePath.contains("engine-packs")
+        val launchedJni = if (downloadedTor) {
+            // Downloaded libtor.so cannot be dlopen'd from writable app
+            // storage; run it as a child process through the linker.
+            LogBus.append("I/Tor downloaded pack: exec mode via system linker")
+            false
+        } else if (jniTainted) {
             LogBus.append("W/Tor: in-process Tor tainted after PT crash; using separate Tor process")
             false
         } else {
@@ -397,7 +404,7 @@ internal class TorDaemon(context: Context) {
             controlSocket = controlSocket,
             verifyConfig = true,
         )
-        val argv = listOf(tor.absolutePath) + args.drop(1)
+        val argv = EnginePacks.command(appContext, tor, args.drop(1))
         val started = runCatching { processBuilder(argv, dataDir).start() }.getOrElse { err ->
             LogBus.append("W/Tor --verify-config exec skipped (${err.message}); relying on JNI")
             return ""
@@ -419,10 +426,16 @@ internal class TorDaemon(context: Context) {
     }
 
     private fun startProcess(binary: File, extraArgs: List<String>, directory: File): Process {
-        val attempts = listOfNotNull(
-            TorExec.argv(binary, extraArgs),
-            TorExec.detectLinker()?.let { linker -> TorExec.argv(binary, extraArgs, linker = linker) },
-        ).distinct()
+        // Downloaded pack: linker only (W^X denies direct exec).
+        // Bundled: direct first, linker fallback as before.
+        val attempts = if (binary.absolutePath.contains("engine-packs")) {
+            listOf(EnginePacks.command(appContext, binary, extraArgs))
+        } else {
+            listOfNotNull(
+                TorExec.argv(binary, extraArgs),
+                TorExec.detectLinker()?.let { linker -> TorExec.argv(binary, extraArgs, linker = linker) },
+            ).distinct()
+        }
         var lastError: Throwable? = null
         for (argv in attempts) {
             val started = runCatching { processBuilder(argv, directory).start() }
@@ -438,7 +451,10 @@ internal class TorDaemon(context: Context) {
             .redirectErrorStream(true)
             .also { builder ->
                 val env = builder.environment()
-                env["LD_LIBRARY_PATH"] = appContext.applicationInfo.nativeLibraryDir
+                env["LD_LIBRARY_PATH"] = listOfNotNull(
+                    File(appContext.filesDir, "engine-packs/tor").takeIf { it.isDirectory }?.absolutePath,
+                    appContext.applicationInfo.nativeLibraryDir,
+                ).joinToString(":")
                 env["HOME"] = appContext.filesDir.absolutePath
                 env["TMPDIR"] = appContext.cacheDir.absolutePath
             }

@@ -91,7 +91,7 @@ object EnginePacks {
         for (pack in EnginePacksShared.catalog) {
             val current = EnginePacksShared.states.value[pack.id]
             if (current?.downloading == true) continue
-            val installed = isAvailable(context, pack.id, pack.libName)
+            val installed = pack.libNames.all { isAvailable(context, pack.id, it) }
             EnginePacksShared.update(
                 pack.id,
                 EnginePackState(
@@ -135,26 +135,28 @@ object EnginePacks {
                 val actual = sha256Hex(zipFile)
                 require(actual == sha256) { "SHA-256 mismatch for $id pack" }
                 val dir = packDir(context, id).apply { mkdirs() }
-                val target = File(dir, pack.libName)
-                var found = false
+                val found = mutableSetOf<String>()
                 ZipInputStream(zipFile.inputStream().buffered()).use { zip ->
                     var e = zip.nextEntry
                     while (e != null) {
-                        if (!e.isDirectory && File(e.name).name == pack.libName) {
-                            val tmp = File(dir, pack.libName + ".tmp")
+                        val name = File(e.name).name
+                        if (!e.isDirectory && name in pack.libNames) {
+                            val target = File(dir, name)
+                            val tmp = File(dir, name + ".tmp")
                             tmp.outputStream().use { out -> zip.copyTo(out) }
                             if (target.exists()) target.delete()
                             check(tmp.renameTo(target)) { "install rename failed" }
-                            found = true
-                            break
+                            runCatching { target.setExecutable(true, false) }
+                            found += name
                         }
                         e = zip.nextEntry
                     }
                 }
                 zipFile.delete()
-                require(found && target.length() > 0L) { "${pack.libName} not in pack" }
-                runCatching { target.setExecutable(true, false) }
-                LogBus.append("I/engine-pack $id installed (${target.length()} bytes)")
+                require(found.containsAll(pack.libNames)) {
+                    "${pack.libNames - found} not in pack"
+                }
+                LogBus.append("I/engine-pack $id installed (${found.size} binaries)")
                 EnginePacksShared.update(id, EnginePackState(installed = true, progressPercent = 100))
             } catch (t: Throwable) {
                 val raw = t.message ?: t.javaClass.simpleName
@@ -177,7 +179,7 @@ object EnginePacks {
                 EnginePacksShared.update(
                     id,
                     EnginePackState(
-                        installed = isAvailable(context, pack.id, pack.libName),
+                        installed = pack.libNames.all { isAvailable(context, pack.id, it) },
                         downloading = false,
                         progressPercent = 0,
                         error = if (notPublished) {

@@ -156,3 +156,33 @@ after the `Publish Android APKs to GitHub Release` step, add:
 validbv/NarcicEngines with `dist/engine-*.zip` + `dist/manifest.json`
 (--clobber) and fails the build loudly if the secret is missing, so a
 release can never again ship with packs the app cannot download.
+
+## Owner decision 2026-12-30: separate ALL engines except Xray/sing-box
+
+Supersedes the earlier keep-list. Inventory:
+
+| Engine | Form | Pack status |
+|---|---|---|
+| Xray, sing-box | nrgcore gomobile | **kept in APK** |
+| Geph, URnetwork, Firefox, Opera | standalone .so | pack (stage 1) |
+| WARP | libwarp.so child process | **pack now** (linker exec) |
+| Tor + WebTunnel | libtor.so + libwebtunnel.so | **pack now** (exec via linker; JNI dlopen from writable storage is blocked, so downloaded Tor runs as child process) |
+| Lantern, Psiphon, DNSTT/VayDNS/MasterDNS | inside combined nrgcore AAR with Xray/sing-box | **blocked**: split nrgcore into per-engine gomobile AAR packs (DexClassLoader + native lib), remove from main bind |
+| Narcic TG | pure Kotlin, no native binary | blocked on dynamic feature/dex pack; size saving negligible |
+| Windscribe, TunnelBear, Outline, Proton, SoftEther, Argo | Kotlin/config on shared cores (WireGuard/OpenVPN/Xray/sing-box) + small helpers | no separate binary; gate behind pack flag / dex pack later, saving negligible |
+
+`tools/package-engine-packs.py` now packs geph/urnetwork/firefox/
+opera/warp/tor per ABI, writes manifest.json, removes the .so files
+from jniLibs before assembling, and prints the native size inventory.
+Downloaded packs always run through the system linker
+(`/system/bin/linker64 <so>`): Android W^X denies direct exec from
+app storage (device error=13, Firefox 2026-12-30).
+
+Remaining exact blockers:
+1. nrgcore split for Lantern/Psiphon/DNS (gomobile bind per engine,
+   AAR pack download + DexClassLoader, native lib extraction).
+2. Narcic TG + config engines: dynamic feature/dex pack mechanism.
+3. CI must publish packs to NarcicEngines (ENGINES_WRITE_TOKEN +
+   publish step) and stop warning/failing on removed libwarp/libtor/
+   libwebtunnel in jniLibs checks (workflow edit via browser).
+4. Device-verify WARP and Tor downloaded packs connect.

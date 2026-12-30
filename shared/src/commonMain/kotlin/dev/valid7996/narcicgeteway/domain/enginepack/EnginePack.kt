@@ -6,21 +6,29 @@ import kotlinx.coroutines.flow.StateFlow
 /**
  * Downloadable engine packs (stage 1).
  *
- * Kept in the main APK: Xray, sing-box, Lantern, WARP, Narcic TG, Tor.
- * Separate packs live in the validbv/NarcicEngines repository releases;
- * the app downloads a pack only when the user picks that engine.
- * Stage 1 packs are the standalone native binaries: Geph, URnetwork,
- * Firefox VPN (libnarcissus) and Opera/Daffodil (libopera).
- * Psiphon is still inside the combined nrgcore gomobile AAR and the
- * remaining engines (Windscribe, TunnelBear, Outline, Proton, SoftEther,
- * Argo) are config/Kotlin engines on shared cores, so they carry no
- * separate native binary to remove yet; see docs/ENGINE_MODULES.md.
+ * Owner decision 2026-12-30: keep ONLY Xray and sing-box in the main
+ * APK; separate every other engine. Separate packs live in the
+ * validbv/NarcicEngines repository releases; the app downloads a pack
+ * only when the user picks that engine.
+ * Pack-separated standalone native binaries: Geph, URnetwork, Firefox
+ * VPN, Opera/Daffodil, WARP and Tor (+WebTunnel plugin).
+ * Still blocked: Lantern, Psiphon and the DNS tunnels live inside the
+ * combined nrgcore gomobile AAR with Xray/sing-box, so they cannot
+ * leave until that bind is split into per-engine AAR packs.
+ * Narcic TG and the config engines (Windscribe, TunnelBear, Outline,
+ * Proton, SoftEther, Argo) are Kotlin/config on shared cores with no
+ * separate native binary; separating them needs dynamic feature/dex
+ * packs and saves almost no size. See docs/ENGINE_MODULES.md.
  */
 data class EnginePackInfo(
     val id: String,
     val choiceId: String,
     val libName: String,
-)
+    /** Extra binaries in the same pack zip (e.g. Tor WebTunnel plugin). */
+    val extraLibNames: List<String> = emptyList(),
+) {
+    val libNames: List<String> get() = listOf(libName) + extraLibNames
+}
 
 data class EnginePackState(
     val installed: Boolean = false,
@@ -47,6 +55,8 @@ object EnginePacksShared {
         EnginePackInfo("urnetwork", "urnetwork", "liburnetwork.so"),
         EnginePackInfo("firefox", "firefox", "libnarcissus.so"),
         EnginePackInfo("opera", "golenarges", "libopera.so"),
+        EnginePackInfo("warp", "warp", "libwarp.so"),
+        EnginePackInfo("tor", "tor", "libtor.so", listOf("libwebtunnel.so")),
     )
 
     fun packForChoice(choiceId: String): EnginePackInfo? =

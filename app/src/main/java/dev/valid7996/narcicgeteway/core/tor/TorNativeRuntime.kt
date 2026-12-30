@@ -3,6 +3,7 @@ package dev.valid7996.narcicgeteway.core.tor
 import android.content.Context
 import android.os.Build
 import android.system.Os
+import dev.valid7996.narcicgeteway.core.EnginePacks
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -26,6 +27,7 @@ internal object TorNativeRuntime {
     }
 
     fun locateBinary(context: Context, installedName: String, nativeName: String): File? {
+        EnginePacks.installedBinary(context, "tor", nativeName)?.let { return it }
         val installed = File(context.filesDir, "tor/bin/$installedName")
         if (installed.isFile && installed.length() > 0L) return installed
         val native = File(context.applicationInfo.nativeLibraryDir, nativeName)
@@ -33,6 +35,7 @@ internal object TorNativeRuntime {
     }
 
     private fun resolve(context: Context, nativeName: String, fallback: File): File {
+        EnginePacks.installedBinary(context, "tor", nativeName)?.let { return it }
         val native = File(context.applicationInfo.nativeLibraryDir, nativeName)
         if (native.isFile && native.length() > 0L && !native.absolutePath.any { it.isWhitespace() }) {
             return native
