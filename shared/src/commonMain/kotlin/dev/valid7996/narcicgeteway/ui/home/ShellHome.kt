@@ -676,13 +676,13 @@ private fun shellTimerText(totalSeconds: Int): String {
 // animated route from Iran + pulse rings at the selected country.
 // ---------------------------------------------------------------------------
 
-private data class ShellCountry(
+internal data class ShellCountry(
     val code: String,
     val centroid: Offset,
     val polygons: List<List<Offset>>,
 )
 
-private fun parseShellCountries(text: String): List<ShellCountry> =
+internal fun parseShellCountries(text: String): List<ShellCountry> =
     text.lineSequence().mapNotNull { line ->
         val parts = line.split('|')
         if (parts.size < 3) return@mapNotNull null
@@ -697,8 +697,28 @@ private fun parseShellCountries(text: String): List<ShellCountry> =
         if (polys.isEmpty()) null else ShellCountry(parts[0], Offset(cx, cy), polys)
     }.toList()
 
+internal data class ShellMapStyle(
+    val showDotGrid: Boolean = true,
+    val landFill: Color,
+    val landStroke: Color,
+    val landStrokeWidth: Float = 1.1f,
+    val selectedFill: Color,
+    val selectedStroke: Color,
+    val selectedStrokeWidth: Float = 2.8f,
+    val pulseColor: Color,
+    val pinOuterColor: Color,
+    val pinInnerColor: Color,
+    val routeColor: Color,
+    val showRoute: Boolean = true,
+    val showPinTeardrop: Boolean = false,
+    val mapLeftFraction: Float = 0.42f,
+    val mapCenterFraction: Float = 0.71f,
+    val mapCenterYFraction: Float = 0.46f,
+    val viewWidthWorldUnits: Float = 78f,
+)
+
 @Composable
-private fun ShellMap(
+internal fun ShellMap(
     countries: List<ShellCountry>,
     selected: ShellCountry?,
     origin: ShellCountry?,
@@ -709,6 +729,21 @@ private fun ShellMap(
     animate: Boolean,
     palette: NaturalPalette,
     modifier: Modifier = Modifier,
+    style: ShellMapStyle = ShellMapStyle(
+        showDotGrid = true,
+        landFill = palette.textTertiary.copy(alpha = if (palette.isDark) 0.10f else 0.14f),
+        landStroke = palette.textSecondary.copy(alpha = 0.36f),
+        landStrokeWidth = 1.1f,
+        selectedFill = Color(0xFF1B5D92),
+        selectedStroke = Color(0xFFA6F3FA),
+        selectedStrokeWidth = 2.8f,
+        pulseColor = Color(0xFF3B82F6),
+        pinOuterColor = Color.White,
+        pinInnerColor = Color(0xFF3B82F6),
+        routeColor = Color(0xFF6FD6F7),
+        showRoute = true,
+        showPinTeardrop = false,
+    ),
 ) {
     // Keep loaded flag SVG bytes cached so toggling VPN state never flashes a placeholder.
     val flagCache = remember { mutableMapOf<String, ByteArray>() }
@@ -738,16 +773,15 @@ private fun ShellMap(
         val w = maxWidth
         val h = maxHeight
         val density = LocalDensity.current.density
-        // Map window: right ~58% of the card.
-        val mapLeft = w * 0.42f
-        val scale = (w * 0.58f).value / 78f // dp per world unit
+        val visibleFraction = (1f - style.mapLeftFraction).coerceAtLeast(0.2f)
+        val scale = (w * visibleFraction).value / style.viewWidthWorldUnits // dp per world unit
         fun project(p: Offset): Offset = Offset(
-            mapLeft.value + (w * 0.29f).value + (p.x - centerX) * scale,
-            h.value * 0.46f + (p.y - centerY) * scale,
+            (w * style.mapCenterFraction).value + (p.x - centerX) * scale,
+            h.value * style.mapCenterYFraction + (p.y - centerY) * scale,
         )
 
         // Pre-build projected paths once per camera/size change instead of per animation frame.
-        val cachedPaths = remember(countries, selected?.code, centerX, centerY, w, h, density) {
+        val cachedPaths = remember(countries, selected?.code, centerX, centerY, w, h, density, style.viewWidthWorldUnits, style.mapCenterFraction, style.mapCenterYFraction) {
             val others = ArrayList<Path>()
             val sel = ArrayList<Path>()
             for (country in countries) {
@@ -770,40 +804,42 @@ private fun ShellMap(
         }
 
         Canvas(Modifier.matchParentSize()) {
-            // Subtle dotted texture over the map area.
-            var gx = size.width * 0.44f
-            while (gx < size.width) {
-                var gy = 6f
-                while (gy < size.height) {
-                    drawCircle(palette.textTertiary.copy(alpha = 0.14f), 1.5f, Offset(gx, gy))
-                    gy += 14f
+            // Subtle dotted texture over the map area (used by Orb theme).
+            if (style.showDotGrid) {
+                var gx = size.width * (style.mapLeftFraction + 0.02f)
+                while (gx < size.width) {
+                    var gy = 6f
+                    while (gy < size.height) {
+                        drawCircle(palette.textTertiary.copy(alpha = 0.14f), 1.5f, Offset(gx, gy))
+                        gy += 14f
+                    }
+                    gx += 14f
                 }
-                gx += 14f
             }
             val (otherPaths, selectedPaths) = cachedPaths
-            val landFill = palette.textTertiary.copy(alpha = if (palette.isDark) 0.10f else 0.14f)
-            val landStroke = palette.textSecondary.copy(alpha = 0.36f)
             for (path in otherPaths) {
-                drawPath(path, landFill)
-                drawPath(path, landStroke, style = Stroke(width = 1.1f))
+                drawPath(path, style.landFill)
+                drawPath(path, style.landStroke, style = Stroke(width = style.landStrokeWidth))
             }
-            // Selected country: bright icy-blue under-fill + crisp outline.
+            // Selected country under-fill + crisp outline.
             if (selected != null) {
-                val fillCol = Color(0xFF1B5D92).copy(alpha = 0.72f + 0.18f * pulse)
+                val fillCol = style.selectedFill.copy(alpha = 0.72f + 0.18f * pulse)
                 for (path in selectedPaths) {
                     drawPath(path, fillCol)
-                    drawPath(path, Color(0xFFA6F3FA), style = Stroke(width = 2.8f))
+                    drawPath(path, style.selectedStroke, style = Stroke(width = style.selectedStrokeWidth))
                 }
-                val cd = project(selected.centroid)
-                val c = Offset(cd.x * density, cd.y * density)
-                val base = 14f + 24f * pulse
-                drawCircle(Color(0xFF3B82F6).copy(alpha = 0.35f * (1f - pulse)), base, c, style = Stroke(2.2f))
-                drawCircle(Color(0xFF3B82F6).copy(alpha = 0.22f * (1f - pulse)), base * 1.65f, c, style = Stroke(1.8f))
-                drawCircle(Color.White, 4.2f, c)
-                drawCircle(Color(0xFF3B82F6), 3.0f, c)
+                if (!style.showPinTeardrop) {
+                    val cd = project(selected.centroid)
+                    val c = Offset(cd.x * density, cd.y * density)
+                    val base = 14f + 24f * pulse
+                    drawCircle(style.pulseColor.copy(alpha = 0.35f * (1f - pulse)), base, c, style = Stroke(2.2f))
+                    drawCircle(style.pulseColor.copy(alpha = 0.22f * (1f - pulse)), base * 1.65f, c, style = Stroke(1.8f))
+                    drawCircle(style.pinOuterColor, 4.2f, c)
+                    drawCircle(style.pinInnerColor, 3.0f, c)
+                }
             }
             // Animated dashed route Iran -> selected country.
-            if (origin != null && selected != null && origin.code != selected.code) {
+            if (style.showRoute && origin != null && selected != null && origin.code != selected.code) {
                 val ad = project(origin.centroid)
                 val bd = project(selected.centroid)
                 val a = Offset(ad.x * density, ad.y * density)
@@ -814,7 +850,7 @@ private fun ShellMap(
                     quadraticTo(ctrl.x, ctrl.y, b.x, b.y)
                 }
                 drawPath(
-                    route, Color(0xFF6FD6F7).copy(alpha = 0.75f),
+                    route, style.routeColor.copy(alpha = 0.75f),
                     style = Stroke(
                         width = 2.2f, cap = StrokeCap.Round,
                         pathEffect = PathEffect.dashPathEffect(
@@ -829,10 +865,10 @@ private fun ShellMap(
                         mt * mt * a.x + 2f * mt * t * ctrl.x + t * t * b.x,
                         mt * mt * a.y + 2f * mt * t * ctrl.y + t * t * b.y,
                     )
-                    drawCircle(Color(0xFFA6F3FA).copy(alpha = 0.35f), 8.5f, dot)
+                    drawCircle(style.selectedStroke.copy(alpha = 0.35f), 8.5f, dot)
                     drawCircle(Color.White, 3.8f, dot)
                 }
-                drawCircle(Color(0xFF6FD6F7), 3.4f, a)
+                drawCircle(style.routeColor, 3.4f, a)
             }
         }
 
@@ -873,6 +909,46 @@ private fun ShellMap(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
+            }
+        }
+
+        // Crisp Narcic teardrop location pin drawn above the flag fill (matching the photo!).
+        if (selected != null && style.showPinTeardrop) {
+            Canvas(Modifier.matchParentSize()) {
+                val cd = project(selected.centroid)
+                val tip = Offset(cd.x * density, cd.y * density)
+                val base = 12f + 22f * pulse
+                drawCircle(style.pulseColor.copy(alpha = 0.34f * (1f - pulse)), base, tip, style = Stroke(1.8f))
+                val pinR = 7.5f * density
+                val headCenter = Offset(tip.x, tip.y - pinR * 1.45f)
+                val pin = Path().apply {
+                    moveTo(tip.x, tip.y)
+                    cubicTo(
+                        tip.x - pinR * 0.65f, tip.y - pinR * 0.55f,
+                        headCenter.x - pinR, headCenter.y + pinR * 0.4f,
+                        headCenter.x - pinR, headCenter.y,
+                    )
+                    cubicTo(
+                        headCenter.x - pinR, headCenter.y - pinR * 0.62f,
+                        headCenter.x - pinR * 0.55f, headCenter.y - pinR,
+                        headCenter.x, headCenter.y - pinR,
+                    )
+                    cubicTo(
+                        headCenter.x + pinR * 0.55f, headCenter.y - pinR,
+                        headCenter.x + pinR, headCenter.y - pinR * 0.62f,
+                        headCenter.x + pinR, headCenter.y,
+                    )
+                    cubicTo(
+                        headCenter.x + pinR, headCenter.y + pinR * 0.4f,
+                        tip.x + pinR * 0.65f, tip.y - pinR * 0.55f,
+                        tip.x, tip.y,
+                    )
+                    close()
+                }
+                drawPath(pin, Color.Black.copy(alpha = 0.45f))
+                drawPath(pin, style.pinOuterColor)
+                drawPath(pin, Color.White.copy(alpha = 0.85f), style = Stroke(width = 1.2f * density))
+                drawCircle(style.pinInnerColor, radius = pinR * 0.38f, center = headCenter)
             }
         }
     }

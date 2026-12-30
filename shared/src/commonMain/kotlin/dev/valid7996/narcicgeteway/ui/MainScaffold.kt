@@ -26,6 +26,7 @@ import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.ui.servers.ServersScreen
 import dev.valid7996.narcicgeteway.ui.theme.LocalMotionBudget
 import dev.valid7996.narcicgeteway.ui.theme.LocalLotusTheme
+import dev.valid7996.narcicgeteway.ui.theme.LocalNarcicTheme
 import dev.valid7996.narcicgeteway.ui.theme.LocalShellTheme
 import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.MotionPolicy
@@ -207,6 +208,7 @@ fun MainScaffold(
         LocalMotionBudget provides motionPolicy.budget,
         LocalLotusTheme provides (settings.homeTheme == dev.valid7996.narcicgeteway.domain.model.HomeTheme.Lotus),
         LocalShellTheme provides (settings.homeTheme == dev.valid7996.narcicgeteway.domain.model.HomeTheme.Shell),
+        LocalNarcicTheme provides (settings.homeTheme == dev.valid7996.narcicgeteway.domain.model.HomeTheme.Narcic),
     ) {
         if (platform.isComputer) {
             dev.valid7996.narcicgeteway.ui.desktop.DesktopScaffoldBody(
@@ -235,7 +237,9 @@ fun MainScaffold(
             )
         } else {
         Scaffold(
-        containerColor = if (settings.homeTheme == dev.valid7996.narcicgeteway.domain.model.HomeTheme.Shell) {
+        containerColor = if (settings.homeTheme == dev.valid7996.narcicgeteway.domain.model.HomeTheme.Narcic) {
+            androidx.compose.ui.graphics.Color(0xFF000000)
+        } else if (settings.homeTheme == dev.valid7996.narcicgeteway.domain.model.HomeTheme.Shell) {
             if (themeDark) androidx.compose.ui.graphics.Color(0xFF050A12) else androidx.compose.ui.graphics.Color(0xFFEAF2FC)
         } else if (settings.homeTheme == dev.valid7996.narcicgeteway.domain.model.HomeTheme.Lotus) {
             androidx.compose.ui.graphics.Color(0xFF04120D)
@@ -286,6 +290,9 @@ fun MainScaffold(
                         }
                     } ?: activeProfile?.let { p ->
                         dev.valid7996.narcicgeteway.ui.format.formatProfileProtocol(p)
+                    },
+                    activeEngineName = activeProfile?.let { p ->
+                        dev.valid7996.narcicgeteway.domain.config.VpnProfile.engineLabelOf(p.source)
                     },
                     lockedNote = lockedNote,
                     activeLocked = activeProfile?.isLocked == true,

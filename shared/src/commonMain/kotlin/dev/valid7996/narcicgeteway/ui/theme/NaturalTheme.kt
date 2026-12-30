@@ -95,6 +95,59 @@ val LocalLotusTheme = compositionLocalOf { false }
 /** True when the Shell (blue nautilus / Sadaf) theme is selected. */
 val LocalShellTheme = compositionLocalOf { false }
 
+/** True when the Narcic (obsidian black & gold daffodil) theme is selected. */
+val LocalNarcicTheme = compositionLocalOf { false }
+
+/** Narcic obsidian dark: pure black canvas, warm charcoal cards, refined gold accent. */
+fun narcicPalette(): NaturalPalette = NaturalPalette(
+    isDark = true,
+    bgCanvas = Color(0xFF000000),
+    headerTint = Color(0xFF070706),
+    cardSurface = Color(0xFF0A0A08),
+    cardSecondary = Color(0xFF141310),
+    cardPressed = Color(0xFF1F1D17),
+    hairline = Color(0xFF232018),
+    textPrimary = Color(0xFFF7F5EF),
+    textSecondary = Color(0xFF9C988C),
+    textTertiary = Color(0xFF6B685F),
+    accent = Color(0xFFE4B65E),
+    accentSoft = Color(0x2EE4B65E),
+    onAccentSoft = Color(0xFFF5D589),
+    connectBeamGreen = Color(0xFFE4B65E),
+    connectBeamWhite = Color(0xFFF7F5EF),
+    warning = Color(0xFFF2B84B),
+    warningSoft = Color(0x2B3D2C0F),
+    danger = Color(0xFFE06C58),
+    dangerSoft = Color(0x2B3B1814),
+    navBg = Color(0xFF050504),
+    navActiveIndicator = Color(0xFF2C2312),
+)
+
+/** Narcic light (day): warm ivory canvas with soft gold accent. */
+fun narcicLightPalette(): NaturalPalette = NaturalPalette(
+    isDark = false,
+    bgCanvas = Color(0xFFF8F6F0),
+    headerTint = Color(0xFFF0ECE2),
+    cardSurface = Color(0xFFFFFFFF),
+    cardSecondary = Color(0xFFF1EDE4),
+    cardPressed = Color(0xFFE7E1D3),
+    hairline = Color(0xFFE0D8C8),
+    textPrimary = Color(0xFF1A1813),
+    textSecondary = Color(0xFF696254),
+    textTertiary = Color(0xFF968E7E),
+    accent = Color(0xFFB88424),
+    accentSoft = Color(0xFFF4E8CE),
+    onAccentSoft = Color(0xFF8C6214),
+    connectBeamGreen = Color(0xFFB88424),
+    connectBeamWhite = Color(0xFFFFFFFF),
+    warning = Color(0xFFB56C08),
+    warningSoft = Color(0xFFFEF0C7),
+    danger = Color(0xFFB42318),
+    dangerSoft = Color(0xFFFEE4E2),
+    navBg = Color(0xFAF8F6F0),
+    navActiveIndicator = Color(0xFFF4E8CE),
+)
+
 /** Shell dark: deep navy canvas, slate cards, bright nautilus blue accent. */
 fun shellPalette(): NaturalPalette = NaturalPalette(
     isDark = true, bgCanvas = Color(0xFF050A12), headerTint = Color(0xFF0A1626),
@@ -171,6 +224,7 @@ fun lotusLightPalette(): NaturalPalette = NaturalPalette(
 @Composable
 fun rememberNaturalPalette(amoled: Boolean = false): NaturalPalette {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    if (LocalNarcicTheme.current) return if (isDark) narcicPalette() else narcicLightPalette()
     if (LocalShellTheme.current) return if (isDark) shellPalette() else shellLightPalette()
     if (LocalLotusTheme.current) return if (isDark) lotusPalette() else lotusLightPalette()
     return naturalPalette(dark = isDark, amoled = amoled)

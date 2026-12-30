@@ -562,6 +562,7 @@ private fun UiPage(
                     HomeTheme.Classic to "کلاسیک",
                     HomeTheme.Lotus to "نیلوفر",
                     HomeTheme.Shell to "گوی",
+                    HomeTheme.Narcic to "نرگس",
                 ),
                 selected = s.homeTheme,
                 onSelected = { v -> onUpdate { it.copy(homeTheme = v) } },
