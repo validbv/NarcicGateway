@@ -19,6 +19,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 JNILIBS = ROOT / "app/src/main/jniLibs"
 DIST = ROOT / "dist"
 
+CONFIG_PACKS = ["windscribe", "tunnelbear", "outline", "argo", "softether"]
+
 PACKS = {
     "geph": ["libgeph.so"],
     "urnetwork": ["liburnetwork.so"],
@@ -58,6 +60,24 @@ def main() -> None:
             for lib_path in present:
                 lib_path.unlink()
             print(f"pack {pack_id} {abi}: {zip_path.name} {len(data)} bytes")
+    # Config/catalog packs: Kotlin engines with no native binary. The
+    # zip carries catalog.json (engine metadata); downloading it gates
+    # selection in the app. Size saving is negligible by design.
+    for pack_id in CONFIG_PACKS:
+        catalog = json.dumps(
+            {"engine": pack_id, "kind": "config", "version": 1}, indent=2
+        ).encode()
+        for abi in ("arm64-v8a", "armeabi-v7a", "x86_64"):
+            zip_path = DIST / f"engine-{pack_id}-{abi}.zip"
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr(f"{abi}/catalog.json", catalog)
+            data = zip_path.read_bytes()
+            manifest["packs"].setdefault(pack_id, {})[abi] = {
+                "name": zip_path.name,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size": len(data),
+            }
+            print(f"config pack {pack_id} {abi}: {zip_path.name} {len(data)} bytes")
     (DIST / "manifest.json").write_text(json.dumps(manifest, indent=2))
     print("manifest.json written:", sorted(manifest["packs"]))
 

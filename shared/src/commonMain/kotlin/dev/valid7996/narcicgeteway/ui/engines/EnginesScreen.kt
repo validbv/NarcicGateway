@@ -599,8 +599,9 @@ fun EnginesScreen(
                             ) {
                                 val packStates by dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared.states
                                     .collectAsStateWithLifecycle()
+                                // Warp is a downloadable pack now: its row must
+                                // stay visible or the download badge is unreachable.
                                 EngineChoiceKind.entries
-                                    .filterNot { it == EngineChoiceKind.Warp }
                                     .forEachIndexed { index, choice ->
                                     if (index > 0) EngineRowDivider(palette = palette, inset = 56.dp)
                                     val isSelected = selectedChoice == choice

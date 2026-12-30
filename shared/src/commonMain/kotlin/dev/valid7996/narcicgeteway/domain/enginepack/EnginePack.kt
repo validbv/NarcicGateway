@@ -15,10 +15,14 @@ import kotlinx.coroutines.flow.StateFlow
  * Still blocked: Lantern, Psiphon and the DNS tunnels live inside the
  * combined nrgcore gomobile AAR with Xray/sing-box, so they cannot
  * leave until that bind is split into per-engine AAR packs.
- * Narcic TG and the config engines (Windscribe, TunnelBear, Outline,
- * Proton, SoftEther, Argo) are Kotlin/config on shared cores with no
- * separate native binary; separating them needs dynamic feature/dex
- * packs and saves almost no size. See docs/ENGINE_MODULES.md.
+ * Windscribe, TunnelBear, Outline, Argo and SoftEther are Kotlin/config
+ * engines on shared cores with no separate native binary. Owner asked
+ * to separate them too (2026-12-30): they are config/catalog packs
+ * (catalog.json marker zip, same download/badge/delete flow). Their
+ * Kotlin code stays in the APK, so size saving is negligible; the pack
+ * gates selection until downloaded. Narcic TG and Proton remain
+ * in-APK (TG is the top row; Proton guest needs Lantern bootstrap).
+ * See docs/ENGINE_MODULES.md.
  */
 data class EnginePackInfo(
     val id: String,
@@ -26,6 +30,8 @@ data class EnginePackInfo(
     val libName: String,
     /** Extra binaries in the same pack zip (e.g. Tor WebTunnel plugin). */
     val extraLibNames: List<String> = emptyList(),
+    /** Config/catalog pack: libName is catalog.json, no native binary. */
+    val configPack: Boolean = false,
 ) {
     val libNames: List<String> get() = listOf(libName) + extraLibNames
 }
@@ -57,6 +63,11 @@ object EnginePacksShared {
         EnginePackInfo("opera", "golenarges", "libopera.so"),
         EnginePackInfo("warp", "warp", "libwarp.so"),
         EnginePackInfo("tor", "tor", "libtor.so", listOf("libwebtunnel.so")),
+        EnginePackInfo("windscribe", "windscribe", "catalog.json", configPack = true),
+        EnginePackInfo("tunnelbear", "tunnelbear", "catalog.json", configPack = true),
+        EnginePackInfo("outline", "outline", "catalog.json", configPack = true),
+        EnginePackInfo("argo", "argo", "catalog.json", configPack = true),
+        EnginePackInfo("softether", "softether", "catalog.json", configPack = true),
     )
 
     fun packForChoice(choiceId: String): EnginePackInfo? =

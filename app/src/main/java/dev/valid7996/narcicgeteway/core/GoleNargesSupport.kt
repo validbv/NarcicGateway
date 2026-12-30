@@ -38,10 +38,11 @@ object GoleNargesSupport {
     fun binary(context: Context): File =
         EnginePacks.resolve(context, "opera", BINARY_NAME)
 
-    fun isBinaryAvailable(context: Context): Boolean {
-        val f = binary(context)
-        return f.isFile && (f.canExecute() || runCatching { f.setExecutable(true) }.getOrDefault(false))
-    }
+    fun isBinaryAvailable(context: Context): Boolean =
+        // Downloaded packs run through the system linker (W^X), so the
+        // file only needs to exist/readable; canExecute() is false for
+        // packs in app storage and must not gate Opera (audit 2026-12-30).
+        binary(context).isFile
 
     fun workDir(context: Context): File =
         File(context.applicationContext.filesDir, "daffodil").apply { mkdirs() }
