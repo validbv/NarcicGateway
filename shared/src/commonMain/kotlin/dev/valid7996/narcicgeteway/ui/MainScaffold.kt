@@ -292,6 +292,7 @@ fun MainScaffold(
                     activeExpiresAt = activeProfile?.takeIf { it.isLocked }?.expiresAt,
                     activeCountryCode = activeCountryCode,
                     activePingMs = activeProfile?.lastPingMs,
+                    narcicTgMode = activeProfile?.narcicTgSettings()?.modeEnum,
                     pingTesting = testingActivePing,
                     showConnectionInfo = activeProfile?.isDnsTunnel != true,
                     ipApiUrl = settings.ipApiUrl,

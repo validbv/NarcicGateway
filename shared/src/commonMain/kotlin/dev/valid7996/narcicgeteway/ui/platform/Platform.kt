@@ -34,6 +34,13 @@ interface Platform {
     fun shareText(text: String)
     fun openUri(url: String)
 
+    /**
+     * Opens [url] in another app and reports whether an app actually
+     * accepted it (e.g. Telegram for tg:// links), so callers can fall
+     * back to copying the link when no handler is installed.
+     */
+    fun openExternalUri(url: String): Boolean = false
+
     fun toast(message: String)
 
     /** True where the MHRV relay's local CA can be handed to the system installer (Android). */

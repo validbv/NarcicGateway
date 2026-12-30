@@ -42,7 +42,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -91,6 +93,9 @@ import dev.valid7996.narcicgeteway.data.net.NetworkInfo
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
 import dev.valid7996.narcicgeteway.domain.model.HomeTheme
+import dev.valid7996.narcicgeteway.domain.i18n.tr
+import dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTg
+import dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgMode
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.action_copy
 import dev.valid7996.narcicgeteway.shared.resources.anime_window_day
@@ -166,6 +171,7 @@ fun HomeScreen(
     @Suppress("UNUSED_PARAMETER") activeExpiresAt: Long? = null,
     activeCountryCode: String? = null,
     activePingMs: Int? = null,
+    narcicTgMode: NarcicTgMode? = null,
     pingTesting: Boolean = false,
     showConnectionInfo: Boolean = true,
     ipApiUrl: String = "",
@@ -241,6 +247,95 @@ fun HomeScreen(
         ui.state == ConnectionState.Connected && showConnectedPercent -> 100
         ui.state == ConnectionState.Error -> ui.connectPercent
         else -> null
+    }
+
+
+    // Narcic TG only: right after the Home connect button succeeds,
+    // offer importing the selected local proxy into Telegram. Exactly
+    // two buttons (cancel / open Telegram); other engines never see it.
+    var showTgImportPrompt by remember { mutableStateOf(false) }
+    var tgPromptSession by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(ui.state, ui.sessionId, narcicTgMode) {
+        if (narcicTgMode != null &&
+            ui.state == ConnectionState.Connected &&
+            tgPromptSession != ui.sessionId
+        ) {
+            tgPromptSession = ui.sessionId
+            showTgImportPrompt = true
+        }
+        if (ui.state != ConnectionState.Connected) showTgImportPrompt = false
+    }
+    if (showTgImportPrompt && narcicTgMode != null) {
+        val modeLabel = when (narcicTgMode) {
+            NarcicTgMode.FakeTls -> "FakeTLS (ee)"
+            NarcicTgMode.Padded -> tr(
+                "Secure MTProto (dd)", "MTProto امن (dd)", "MTProto آمن (dd)",
+                "MTProto seguro (dd)", "Безопасный MTProto (dd)", "安全 MTProto (dd)",
+            )
+            NarcicTgMode.Socks5 -> "SOCKS5"
+        }
+        val telegramMissingText = tr(
+            "Telegram not found — proxy link copied",
+            "تلگرام پیدا نشد؛ لینک پروکسی کپی شد",
+            "لم يتم العثور على تيليجرام؛ تم نسخ رابط البروكسي",
+            "Telegram no encontrado; enlace copiado",
+            "Telegram не найден; ссылка скопирована",
+            "未找到 Telegram，代理链接已复制",
+        )
+        AlertDialog(
+            onDismissRequest = { showTgImportPrompt = false },
+            title = {
+                Text(
+                    tr(
+                        "Import the proxy into Telegram?",
+                        "پروکسی مخصوص را وارد تلگرام کن؟",
+                        "استيراد البروكسي إلى تيليجرام؟",
+                        "¿Importar el proxy a Telegram?",
+                        "Импортировать прокси в Telegram?",
+                        "将代理导入 Telegram？",
+                    ),
+                )
+            },
+            text = {
+                Text(
+                    tr(
+                        "Narcic TG is connected. Open Telegram to import the $modeLabel proxy.",
+                        "Narcic TG وصل شد. برای وارد کردن پروکسی $modeLabel برو تلگرام.",
+                        "تم اتصال Narcic TG. افتح تيليجرام لاستيراد بروكسي $modeLabel.",
+                        "Narcic TG conectado. Abre Telegram para importar el proxy $modeLabel.",
+                        "Narcic TG подключён. Откройте Telegram для импорта прокси $modeLabel.",
+                        "Narcic TG 已连接。打开 Telegram 导入 $modeLabel 代理。",
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showTgImportPrompt = false
+                    val link = NarcicTg.state().linkFor(narcicTgMode)
+                    if (!platform.openExternalUri(link)) {
+                        platform.copyToClipboard(link)
+                        platform.toast(telegramMissingText)
+                    }
+                }) {
+                    Text(
+                        tr(
+                            "Open Telegram", "برو تلگرام", "افتح تيليجرام",
+                            "Abrir Telegram", "Открыть Telegram", "打开 Telegram",
+                        ),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTgImportPrompt = false }) {
+                    Text(
+                        tr(
+                            "Cancel", "انصراف", "إلغاء",
+                            "Cancelar", "Отмена", "取消",
+                        ),
+                    )
+                }
+            },
+        )
     }
 
     if (settings.homeTheme == HomeTheme.Shell) {

@@ -75,8 +75,9 @@ class DesktopPlatform(
         toast("Copied to clipboard")
     }
 
-    override fun openUri(url: String) {
-        runCatching {
+    override fun openUri(url: String) { openExternalUri(url) }
+
+    override fun openExternalUri(url: String): Boolean = runCatching {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
                 Desktop.getDesktop().browse(URI(url))
             } else {
@@ -86,8 +87,8 @@ class DesktopPlatform(
                     HostOs.LINUX -> ProcessBuilder("xdg-open", url).start()
                 }
             }
-        }
-    }
+        true
+    }.getOrDefault(false)
 
     override fun toast(message: String) {
         DesktopToastBus.show(message)
