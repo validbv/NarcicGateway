@@ -7,6 +7,7 @@
 package dev.valid7996.narcicgeteway.ui.servers
 import androidx.compose.ui.unit.sp
 import dev.valid7996.narcicgeteway.ui.theme.LocalLotusTheme
+import dev.valid7996.narcicgeteway.ui.theme.LocalNarcicTheme
 import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 
@@ -1003,7 +1004,7 @@ fun ServersScreen(
     } else {
     val palette = rememberNaturalPalette(amoled = personalization.amoledBlack)
     val motion = LocalMotionPolicy.current
-    val headerSurface = if (LocalLotusTheme.current) palette.bgCanvas else if (palette.isDark) Color(0xFF121317) else Color(0xFFF9F9FB)
+    val headerSurface = if (LocalLotusTheme.current || LocalNarcicTheme.current) palette.bgCanvas else if (palette.isDark) Color(0xFF121317) else Color(0xFFF9F9FB)
     val searchSurface = if (palette.isDark) Color(0x14FFFFFF) else Color(0x1F767680)
     val groupCount = remember(servers, subscriptions) {
         (if (servers.any { it.subscriptionId.isEmpty() }) 1 else 0) + subscriptions.size

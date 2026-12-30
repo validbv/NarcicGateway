@@ -4,8 +4,8 @@ import kotlinx.serialization.Serializable
 
 enum class ThemeMode { System, Light, Dark }
 
-/** Home-screen visual theme. Classic is the original; Lotus is the green lotus design. */
-enum class HomeTheme { Classic, Lotus, Shell }
+/** Home-screen visual theme. Classic is the original; Lotus is the green lotus design; Shell is the orb theme; Narcic is the black-and-gold daffodil dashboard. */
+enum class HomeTheme { Classic, Lotus, Shell, Narcic }
 
 enum class ScreenTransition {
     Fade,

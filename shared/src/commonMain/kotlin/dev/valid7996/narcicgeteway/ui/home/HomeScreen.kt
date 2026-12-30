@@ -166,6 +166,7 @@ fun HomeScreen(
     activeConfigName: String? = null,
     exitGeneration: Int = 0,
     activeConfigDetail: String? = null,
+    activeEngineName: String? = null,
     lockedNote: String? = null,
     activeLocked: Boolean = false,
     @Suppress("UNUSED_PARAMETER") activeExpiresAt: Long? = null,
@@ -336,6 +337,39 @@ fun HomeScreen(
                 }
             },
         )
+    }
+
+    if (settings.homeTheme == HomeTheme.Narcic) {
+        NarcicHome(
+            ui = ui,
+            percent = displayPercent,
+            connectElapsedSeconds = connectElapsedSeconds,
+            netInfo = netInfo,
+            pingMs = displayPingMs,
+            pingLoading = netInfo.loading || pingTesting,
+            configName = activeConfigName,
+            configDetail = activeConfigDetail,
+            engineName = activeEngineName,
+            countryCode = activeCountryCode,
+            motion = motion,
+            contentPadding = contentPadding,
+            onToggleConnection = onToggleConnection,
+            onBrowseConfigs = onBrowseConfigs,
+            onOpenLogs = { showLogs = true },
+            onRefreshPing = {
+                if (ui.state == ConnectionState.Connected) homeVm.refreshPingOnly()
+                else onTestServerPing?.invoke() ?: homeVm.refreshPingOnly()
+            },
+            onCopyIp = { ipText ->
+                platform.copyToClipboard(ipText)
+                scope.launch { platform.toast(getString(Res.string.home_ip_copied, ipText)) }
+            },
+            onRefreshIp = {
+                if (ui.state == ConnectionState.Connected && showConnectionInfo) homeVm.refresh(0L)
+            },
+        )
+        if (showLogs) LogSheet(onDismiss = { showLogs = false })
+        return
     }
 
     if (settings.homeTheme == HomeTheme.Shell) {
