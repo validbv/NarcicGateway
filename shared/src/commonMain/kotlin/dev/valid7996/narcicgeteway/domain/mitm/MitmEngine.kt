@@ -43,31 +43,51 @@ data class MitmRoute(
  * default. Suffixes below are this app's own curated service lists.
  */
 object MitmRoutes {
+    private val blockSuffixes = listOf(
+        "adservice.google.com", "ads.google.com", "googlesyndication.com",
+        "googleadservices.com", "doubleclick.net", "google-analytics.com",
+        "cloudflare-dns.com", "dns.google", "dns.quad9.net",
+    )
     private val directSuffixes = listOf(
         "ir", "local", "lan", "home", "localhost",
         "speedtest.net", "fast.com",
     )
     private val googleSuffixes = listOf(
         "google.com", "googleapis.com", "gstatic.com", "youtube.com",
-        "ytimg.com", "ggpht.com", "gvt1.com", "gvt2.com", "googlevideo.com",
-        "googletagmanager.com", "doubleclick.net", "blogger.com",
-        "gmail.com", "googleusercontent.com", "withgoogle.com",
+        "youtu.be", "youtube-nocookie.com", "ytimg.com", "ggpht.com",
+        "gvt1.com", "gvt2.com", "googlevideo.com", "googletagmanager.com",
+        "googlesource.com", "blogger.com", "blogspot.com", "gmail.com",
+        "googlemail.com", "googleusercontent.com", "withgoogle.com",
+        "recaptcha.net", "firebaseio.com", "firebase.com", "android.com",
+        "ai.google", "deepmind.google",
     )
     private val fastlySuffixes = listOf(
         "fastly.net", "fastly.com", "github.com", "githubusercontent.com",
-        "github.io", "reddit.com", "redd.it", "python.org", "pypi.org",
-        "cnn.com", "buzzfeed.com",
+        "githubassets.com", "github.io", "github.blog", "reddit.com",
+        "redd.it", "redditstatic.com", "redditmedia.com", "python.org",
+        "pypi.org", "pythonhosted.org", "khanacademy.org", "cnn.com",
+        "cnn.it", "buzzfeed.com", "npmjs.com", "npmjs.org", "jsdelivr.net",
+        "unpkg.com", "yarnpkg.com", "react.dev", "vuejs.org", "mozilla.org",
+        "wikipedia.org", "wikimedia.org", "stackoverflow.com",
+        "stackexchange.com", "serverfault.com",
     )
     private val metaSuffixes = listOf(
-        "facebook.com", "fbcdn.net", "instagram.com", "cdninstagram.com",
-        "whatsapp.com", "whatsapp.net", "meta.com", "messenger.com",
-        "threads.net",
+        "facebook.com", "fb.com", "fbcdn.net", "instagram.com",
+        "cdninstagram.com", "whatsapp.com", "whatsapp.net", "meta.com",
+        "messenger.com", "threads.net",
     )
     private val xSuffixes = listOf("x.com", "twitter.com", "t.co", "twimg.com")
     private val cloudflareSuffixes = listOf(
-        "cloudflare.com", "cloudflare-ech.com", "cloudflareinsights.com",
-        "cloudflarestream.com",
+        "cloudflare.com", "cloudflare.net", "cloudflare-ech.com",
+        "cloudflareinsights.com", "cloudflarestream.com",
+        "workers.dev", "pages.dev", "r2.dev",
     )
+
+    val FASTLY_REDIRECT_IPS = listOf(
+        "151.101.64.223", "151.101.0.223",
+        "151.101.128.223", "151.101.192.223",
+    )
+    val CLOUDFLARE_REDIRECT_IPS = listOf("188.114.99.0")
 
     private fun matches(host: String, suffixes: List<String>): Boolean {
         val clean = host.lowercase().trimEnd('.')
@@ -79,13 +99,20 @@ object MitmRoutes {
             .map { it.trim().lowercase().trimStart('*').trimStart('.') }
             .filter { it.isNotEmpty() }
 
+    private fun pickShape(routeDefault: String, settings: MitmSettings): String =
+        if (settings.shape != "race") settings.shape else routeDefault
+
     fun route(host: String, settings: MitmSettings): MitmRoute {
         val clean = host.lowercase().trimEnd('.')
+        val defaultSni = settings.defaultSni.ifBlank { "example.com" }
         if (matches(clean, customList(settings.customBlock))) {
             return MitmRoute("custom-block", MitmAction.BLOCK)
         }
         if (matches(clean, customList(settings.customDirect))) {
             return MitmRoute("custom-direct", MitmAction.DIRECT, dns = "system")
+        }
+        if (matches(clean, blockSuffixes)) {
+            return MitmRoute("block", MitmAction.BLOCK)
         }
         if (settings.bypassIr && matches(clean, directSuffixes)) {
             return MitmRoute("direct", MitmAction.DIRECT, dns = "system")
@@ -93,46 +120,49 @@ object MitmRoutes {
         if (matches(clean, customList(settings.customFront))) {
             return MitmRoute(
                 "custom-front", MitmAction.REPACK,
-                sni = settings.customFrontSni.ifBlank { settings.defaultSni },
+                sni = settings.customFrontSni.ifBlank { defaultSni },
                 dns = settings.dnsMode, shape = settings.shape,
             )
         }
         return when {
             matches(clean, googleSuffixes) -> MitmRoute(
                 "google", MitmAction.REPACK, sni = "www.google.com",
-                dns = "doh", shape = "fragA",
-                certNames = listOf("www.google.com", "dns.google", "www.youtube.com"),
+                dns = settings.dnsMode, shape = pickShape("fragA", settings),
+                certNames = listOf("www.google.com", "dns.google", "www.googlevideo.com", "www.youtube.com"),
             )
             matches(clean, fastlySuffixes) -> MitmRoute(
                 "fastly", MitmAction.REPACK, sni = "www.python.org",
-                dns = "redirect", shape = "oob",
-                redirectIps = listOf(
-                    "151.101.64.223", "151.101.0.223",
-                    "151.101.128.223", "151.101.192.223",
+                dns = "redirect", shape = pickShape("oob", settings),
+                redirectIps = FASTLY_REDIRECT_IPS,
+                certNames = listOf(
+                    "www.python.org", "pypi.org", "khanacademy.org",
+                    "fastly.com", "www.reddit.com", "github.com", "raw.githubusercontent.com",
                 ),
-                certNames = listOf("www.python.org", "pypi.org", "fastly.com", "github.com"),
             )
             matches(clean, metaSuffixes) -> MitmRoute(
                 "meta", MitmAction.REPACK, sni = "www.microsoft.com",
-                dns = "doh", shape = "fragB",
-                certNames = listOf("www.microsoft.com", "www.facebook.com", "www.instagram.com"),
+                dns = settings.dnsMode, shape = pickShape("fragB", settings),
+                certNames = listOf(
+                    "www.microsoft.com", "www.facebook.com", "www.whatsapp.com",
+                    "www.instagram.com", "www.meta.com", "accounts.meta.com",
+                ),
             )
             matches(clean, xSuffixes) -> MitmRoute(
                 "x", MitmAction.REPACK, sni = "fromMitM",
-                dns = "redirect", shape = "oob",
-                redirectIps = listOf("188.114.99.0"),
+                dns = "redirect", shape = pickShape("oob", settings),
+                redirectIps = CLOUDFLARE_REDIRECT_IPS,
                 certNames = listOf("x.com", "twitter.com", "twimg.com"),
             )
             matches(clean, cloudflareSuffixes) -> MitmRoute(
                 "cloudflare", MitmAction.REPACK, sni = "fromMitM",
-                dns = "redirect", shape = "fragB",
-                redirectIps = listOf("188.114.99.0"),
+                dns = "redirect", shape = pickShape("fragB", settings),
+                redirectIps = CLOUDFLARE_REDIRECT_IPS,
                 certNames = listOf("cloudflare-ech.com", "twimg.com"),
             )
             else -> MitmRoute(
                 "fronted-default", MitmAction.REPACK,
-                sni = settings.defaultSni, dns = settings.dnsMode,
-                shape = if (settings.shape == "race") "fragA" else settings.shape,
+                sni = defaultSni, dns = settings.dnsMode,
+                shape = pickShape("fragA", settings),
             )
         }
     }
@@ -140,7 +170,7 @@ object MitmRoutes {
     fun sniFor(host: String, route: MitmRoute, settings: MitmSettings): String = when {
         route.sni.isBlank() || route.sni == "fromMitM" -> host
         else -> route.sni
-    }.ifBlank { settings.defaultSni }
+    }.ifBlank { settings.defaultSni.ifBlank { "example.com" } }
 }
 
 /** ClientHello fragmentation shapes, same split plans as the reference. */
@@ -172,6 +202,7 @@ object MitmShapes {
 class FragmentingOutputStream(
     out: OutputStream,
     private val shape: MitmShape,
+    private val enableUrgent: Boolean = false,
     private val urgent: (Int) -> Unit = {},
 ) : FilterOutputStream(out) {
     private var helloDone = false
@@ -211,10 +242,25 @@ class FragmentingOutputStream(
         while (remaining > 0 && index < lengths.size) {
             val take = minOf(lengths[index], remaining)
             if (take > 0) {
-                out.write(b, pos, take)
-                out.flush()
-                if (first && shape.oob && index == 0) {
-                    runCatching { urgent(b[pos].toInt() and 0xFF) }
+                if (first && shape.oob && enableUrgent && index == 0) {
+                    // Send the first byte via MSG_OOB and write the remainder normally
+                    // so we never duplicate a byte inside the ClientHello stream.
+                    val sent = runCatching {
+                        urgent(b[pos].toInt() and 0xFF)
+                        true
+                    }.getOrDefault(false)
+                    if (sent) {
+                        if (take > 1) {
+                            out.write(b, pos + 1, take - 1)
+                            out.flush()
+                        }
+                    } else {
+                        out.write(b, pos, take)
+                        out.flush()
+                    }
+                } else {
+                    out.write(b, pos, take)
+                    out.flush()
                 }
                 pos += take
                 remaining -= take
@@ -236,9 +282,10 @@ class FragmentingOutputStream(
 class FragmentingSocket(
     private val delegate: Socket,
     shape: MitmShape,
+    enableUrgent: Boolean = false,
 ) : Socket() {
-    private val fragmenting = FragmentingOutputStream(delegate.outputStream, shape) { byte ->
-        runCatching { delegate.sendUrgentData(byte) }
+    private val fragmenting = FragmentingOutputStream(delegate.outputStream, shape, enableUrgent) { byte ->
+        delegate.sendUrgentData(byte)
     }
 
     override fun getInputStream(): InputStream = delegate.inputStream
@@ -440,8 +487,14 @@ class MitmSocksServer(
             if (dialLog.incrementAndGet() <= 50) {
                 LogBus.append("I/Mitm dial $dialHost:$targetPort route=${route.id} action=${route.action}")
             }
+            if (route.action == MitmAction.BLOCK || targetPort == 853) {
+                MitmRuntime.updateStats { it.copy(blocked = it.blocked + 1) }
+                reply(output, 2)
+                return
+            }
             when (route.action) {
                 MitmAction.BLOCK -> {
+                    MitmRuntime.updateStats { it.copy(blocked = it.blocked + 1) }
                     reply(output, 2)
                     return
                 }
@@ -495,11 +548,25 @@ class MitmSocksServer(
     ) {
         // Peek the first TLS record so a failed termination can fall back.
         val firstRecord = readTlsRecord(clientInput) ?: return
+        if (firstRecord[0].toInt() != 0x16) {
+            // Non-TLS traffic on port 443: go straight to plain tunnel.
+            val upstream = connectDirect(host, 443, settings) ?: return
+            try {
+                MitmRuntime.updateStats { it.copy(fallback = it.fallback + 1) }
+                upstream.outputStream.write(firstRecord)
+                upstream.outputStream.flush()
+                relay(client, clientInput, clientOutput, upstream)
+            } finally {
+                runCatching { upstream.close() }
+            }
+            return
+        }
         val preloaded = PreloadedSocket(client, firstRecord, clientInput)
         val terminated: SSLSocket = try {
             ca.terminate(preloaded, host, settings.handshakeTimeoutMs)
         } catch (e: Exception) {
             LogBus.append("W/Mitm terminate $host failed (${e.javaClass.simpleName}); plain tunnel")
+            MitmRuntime.updateStats { it.copy(fallback = it.fallback + 1) }
             val upstream = connectDirect(host, 443, settings) ?: return
             try {
                 upstream.outputStream.write(firstRecord)
@@ -514,6 +581,7 @@ class MitmSocksServer(
             val termInput = BufferedInputStream(terminated.inputStream)
             val termOutput = terminated.outputStream
             val headBytes = readHttpHead(termInput) ?: return
+            val rewritten = rewriteRequest(headBytes, host)
             val upstream = connectUpstream(host, route, settings)
             if (upstream == null) {
                 LogBus.append("W/Mitm repack $host upstream failed route=${route.id}")
@@ -526,8 +594,9 @@ class MitmSocksServer(
                 }
                 return
             }
+            MitmRuntime.updateStats { it.copy(fronted = it.fronted + 1) }
             try {
-                upstream.outputStream.write(headBytes)
+                upstream.outputStream.write(rewritten)
                 upstream.outputStream.flush()
                 relay(terminated, termInput, termOutput, upstream)
             } finally {
@@ -536,6 +605,32 @@ class MitmSocksServer(
         } finally {
             runCatching { terminated.close() }
         }
+    }
+
+    /** Guarantee the real Host header and strip Proxy-* headers (matching x-vpn rewrite_request). */
+    private fun rewriteRequest(raw: ByteArray, host: String): ByteArray {
+        val text = String(raw, Charsets.ISO_8859_1)
+        val lines = text.split("\r\n")
+        if (lines.isEmpty()) return raw
+        val out = ArrayList<String>(lines.size + 1)
+        var hasHost = false
+        for (i in lines.indices) {
+            val line = lines[i]
+            val lower = line.lowercase()
+            when {
+                i == 0 -> out += line
+                lower.startsWith("host:") -> {
+                    out += "Host: $host"
+                    hasHost = true
+                }
+                lower.startsWith("proxy-") -> Unit
+                else -> out += line
+            }
+        }
+        if (!hasHost && out.size >= 2) {
+            out.add(1, "Host: $host")
+        }
+        return out.joinToString("\r\n").toByteArray(Charsets.ISO_8859_1)
     }
 
     private fun readTlsRecord(input: InputStream): ByteArray? {
@@ -618,14 +713,61 @@ class MitmSocksServer(
             LogBus.append("W/Mitm upstream $host: no address")
             return null
         }
-        val preferredId = winnerShape ?: route.shape.takeIf { it != "race" }
-            ?: settings.shape.takeIf { it != "race" }
-        val shapes = if (settings.shape != "race" && route.shape == "race") {
-            listOfNotNull(MitmShapes.byId(settings.shape))
+        val preferredId = if (settings.shape != "race") {
+            settings.shape
+        } else {
+            route.shape.takeIf { it != "race" } ?: winnerShape
+        }
+        val shapes = if (settings.shape != "race") {
+            val chosen = MitmShapes.byId(settings.shape)
+            listOfNotNull(chosen) + MitmShapes.all.filter { it != chosen }
         } else {
             val preferred = preferredId?.let { MitmShapes.byId(it) }
             listOfNotNull(preferred) + MitmShapes.all.filter { it != preferred }
         }
+        raceShapes(host, sni, ips, shapes, route, settings)?.let { return it }
+
+        // x-vpn fallback 1: if every shape failed with the benign SNI, retry
+        // once with the original host as SNI (still fragmented).
+        if (!sni.equals(host, ignoreCase = true)) {
+            val fallbackShape = shapes.first()
+            runCatching { dialUpstream(host, host, ips, fallbackShape, route, settings) }
+                .getOrNull()?.let { socket ->
+                    LogBus.append("I/Mitm $host fell back to real SNI")
+                    return socket
+                }
+        }
+
+        // x-vpn fallback 2: when a host's direct/DoH route fails, try the
+        // CDN redirect IPs with host as SNI (fromMitM).
+        if (route.redirectIps.isEmpty()) {
+            val fallbackShape = shapes.first()
+            val redirectSets = listOf(
+                "cloudflare.redirect" to MitmRoutes.CLOUDFLARE_REDIRECT_IPS,
+                "fastly.redirect" to MitmRoutes.FASTLY_REDIRECT_IPS,
+            )
+            for ((alias, redirectIps) in redirectSets) {
+                runCatching { dialUpstream(host, host, redirectIps, fallbackShape, route, settings) }
+                    .getOrNull()?.let { socket ->
+                        LogBus.append("I/Mitm $host fell back to $alias")
+                        return socket
+                    }
+            }
+        }
+
+        LogBus.append("W/Mitm upstream $host via $sni failed all shapes and fallbacks")
+        return null
+    }
+
+    private fun raceShapes(
+        host: String,
+        sni: String,
+        ips: List<String>,
+        shapes: List<MitmShape>,
+        route: MitmRoute,
+        settings: MitmSettings,
+    ): SSLSocket? {
+        if (shapes.isEmpty()) return null
         if (shapes.size == 1) {
             return runCatching { dialUpstream(host, sni, ips, shapes.first(), route, settings) }
                 .getOrNull()
@@ -655,6 +797,7 @@ class MitmSocksServer(
             val result = runCatching { done.get() }.getOrNull()
             if (result != null) {
                 winnerShape = result.first
+                MitmRuntime.updateStats { it.copy(winnerShape = result.first) }
                 futures.forEach { if (it !== done) it.cancel(true) }
                 pool.execute {
                     val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
@@ -669,7 +812,6 @@ class MitmSocksServer(
             if (launched < shapes.size) launchNext()
         }
         futures.forEach { it.cancel(true) }
-        LogBus.append("W/Mitm upstream $host via $sni failed all shapes")
         return null
     }
 
@@ -688,7 +830,7 @@ class MitmSocksServer(
                 plain.tcpNoDelay = true
                 plain.connect(InetSocketAddress(ip, 443), settings.connectTimeoutMs)
                 plain.soTimeout = settings.handshakeTimeoutMs
-                val fragmented = FragmentingSocket(plain, shape)
+                val fragmented = FragmentingSocket(plain, shape, enableUrgent = settings.oobUrgent)
                 val context = upstreamContext(host, sni, route)
                 val tls = context.socketFactory.createSocket(fragmented, sni, 443, true) as SSLSocket
                 tls.soTimeout = settings.handshakeTimeoutMs
@@ -717,9 +859,7 @@ class MitmSocksServer(
      * real host, the benign SNI, or a route-allowed name. Never no-verify.
      */
     private fun upstreamContext(host: String, sni: String, route: MitmRoute): SSLContext {
-        val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-        tmf.init(null as java.security.KeyStore?)
-        val default = tmf.trustManagers.filterIsInstance<X509TrustManager>().first()
+        val default = defaultTrustManager
         val allowed = (listOf(host, sni) + route.certNames).map { it.lowercase() }.toSet()
         val checker = object : X509TrustManager {
             override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
@@ -754,6 +894,14 @@ class MitmSocksServer(
         val context = SSLContext.getInstance("TLS")
         context.init(null, arrayOf(checker), null)
         return context
+    }
+
+    private companion object {
+        val defaultTrustManager: X509TrustManager by lazy {
+            val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            tmf.init(null as java.security.KeyStore?)
+            tmf.trustManagers.filterIsInstance<X509TrustManager>().first()
+        }
     }
 
     private fun relay(client: Socket, clientInput: InputStream, clientOutput: OutputStream, upstream: Socket) {

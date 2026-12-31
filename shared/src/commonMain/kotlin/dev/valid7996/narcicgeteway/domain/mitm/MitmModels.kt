@@ -36,7 +36,9 @@ data class MitmSettings(
     val bypassIr: Boolean = true,
     /** race | oob | fragA | fragB */
     val shape: String = "race",
-    /** Benign SNI for unlisted sites. */
+    /** Opt-in TCP urgent byte (MSG_OOB) for the oob shape; off by default for compatibility (matches x-vpn). */
+    val oobUrgent: Boolean = false,
+    /** Benign SNI for unlisted sites (blank falls back to example.com at dial time). */
     val defaultSni: String = "example.com",
     /** doh | system */
     val dnsMode: String = "doh",
@@ -52,7 +54,7 @@ data class MitmSettings(
     fun normalized(): MitmSettings = copy(
         shape = shape.takeIf { it in SHAPES } ?: "race",
         dnsMode = dnsMode.takeIf { it in listOf("doh", "system") } ?: "doh",
-        defaultSni = defaultSni.trim().ifBlank { "example.com" },
+        defaultSni = defaultSni.trim(),
         connectTimeoutMs = connectTimeoutMs.coerceIn(2_000, 60_000),
         handshakeTimeoutMs = handshakeTimeoutMs.coerceIn(2_000, 60_000),
     )
@@ -61,6 +63,14 @@ data class MitmSettings(
         val SHAPES = listOf("race", "oob", "fragA", "fragB")
     }
 }
+
+data class MitmLiveStats(
+    val running: Boolean = false,
+    val winnerShape: String = "",
+    val fronted: Long = 0L,
+    val fallback: Long = 0L,
+    val blocked: Long = 0L,
+)
 
 data class MitmCaStatus(
     val exists: Boolean = false,
@@ -105,6 +115,9 @@ object MitmRuntime {
     private val _caStatus = MutableStateFlow(MitmCaStatus())
     val caStatus: StateFlow<MitmCaStatus> = _caStatus.asStateFlow()
 
+    private val _liveStats = MutableStateFlow(MitmLiveStats())
+    val liveStats: StateFlow<MitmLiveStats> = _liveStats.asStateFlow()
+
     /** Platform CA actions (Android): each returns a user-facing message. */
     @kotlin.concurrent.Volatile
     var refreshCaAction: (() -> MitmCaStatus)? = null
@@ -134,6 +147,20 @@ object MitmRuntime {
         val next = transform(_settings.value).normalized()
         _settings.value = next
         kvStore?.putString(STORE_KEY, json.encodeToString(MitmSettings.serializer(), next))
+    }
+
+    fun reset() {
+        val next = MitmSettings()
+        _settings.value = next
+        kvStore?.putString(STORE_KEY, json.encodeToString(MitmSettings.serializer(), next))
+    }
+
+    internal fun updateStats(transform: (MitmLiveStats) -> MitmLiveStats) {
+        _liveStats.value = transform(_liveStats.value)
+    }
+
+    internal fun resetStats(running: Boolean) {
+        _liveStats.value = MitmLiveStats(running = running)
     }
 
     fun refreshCa() {

@@ -37,15 +37,17 @@ class MitmCa private constructor(
     val certDer: ByteArray,
 ) {
     private val leafCache = ConcurrentHashMap<String, X509Certificate>()
+    private val contextCache = ConcurrentHashMap<String, SSLContext>()
     private val random = SecureRandom()
 
     val fingerprintHex: String
         get() = MessageDigest.getInstance("SHA-256").digest(certDer)
             .joinToString(":") { "%02X".format(it) }
 
-    /** Server-side TLS socket terminating [host] with a leaf signed by this CA. */
-    fun terminate(plain: java.net.Socket, host: String, timeoutMs: Int): SSLSocket {
-        val leaf = leafFor(host)
+    private fun serverContextFor(host: String): SSLContext {
+        val clean = host.trim().trim('[', ']').lowercase()
+        contextCache[clean]?.let { return it }
+        val leaf = leafFor(clean)
         val keyStore = KeyStore.getInstance(KeyStore.getDefaultType())
         keyStore.load(null, null)
         val password = "narcic-mitm".toCharArray()
@@ -59,7 +61,16 @@ class MitmCa private constructor(
         kmf.init(keyStore, password)
         val context = SSLContext.getInstance("TLS")
         context.init(kmf.keyManagers, null, random)
-        val tls = context.socketFactory.createSocket(plain, host, plain.port, true) as SSLSocket
+        contextCache[clean] = context
+        return context
+    }
+
+    /** Server-side TLS socket terminating [host] with a leaf signed by this CA. */
+    fun terminate(plain: java.net.Socket, host: String, timeoutMs: Int): SSLSocket {
+        val context = serverContextFor(host)
+        // autoClose=false so a failed handshake does not close the raw socket
+        // before the caller replays the ClientHello into a plain tunnel.
+        val tls = context.socketFactory.createSocket(plain, host, plain.port, false) as SSLSocket
         tls.useClientMode = false
         tls.soTimeout = timeoutMs
         runCatching {
@@ -216,11 +227,11 @@ class MitmCa private constructor(
                 critical = true,
                 value = if (isCa) seq(derBoolean(true), derInteger(BigInteger.ZERO)) else seq(),
             )
-            // keyUsage: CA = certSign+cRLSign (0x06), leaf = digitalSignature+keyEncipherment (0xA0)
+            // keyUsage: CA = digitalSignature+certSign+cRLSign (0x86), leaf = digitalSignature+keyEncipherment (0xA0)
             extensions += extension(
                 oidBytes(2, 5, 29, 15),
                 critical = true,
-                value = derBitString(if (isCa) byteArrayOf(0x06) else byteArrayOf(0xA0.toByte())),
+                value = derBitString(if (isCa) byteArrayOf(0x86.toByte()) else byteArrayOf(0xA0.toByte())),
             )
             if (!isCa) {
                 // extendedKeyUsage = serverAuth

@@ -66,8 +66,43 @@ object VeepnClient {
     // ---- control plane ----------------------------------------------------
 
     fun syncLocations(socksPort: Int?): List<VeepnLocation> {
-        val body = apiRequest("GET", "/v3/location/extension/", null, socksPort)
-        val root = json.parseToJsonElement(body).jsonObject
+        val pool = Executors.newFixedThreadPool(2)
+        val (optBody, extBody) = try {
+            val optFuture = pool.submit(Callable {
+                runCatching { apiRequest("GET", "/v3/location/optimal/", null, socksPort) }.getOrNull()
+            })
+            val extFuture = pool.submit(Callable {
+                apiRequest("GET", "/v3/location/extension/", null, socksPort)
+            })
+            val ext = extFuture.get(45, TimeUnit.SECONDS)
+            val opt = runCatching { optFuture.get(3, TimeUnit.SECONDS) }.getOrNull()
+            opt to ext
+        } finally {
+            pool.shutdownNow()
+        }
+
+        val ordered = ArrayList<VeepnLocation>()
+        var optimalRegion = ""
+        if (!optBody.isNullOrBlank()) {
+            runCatching {
+                val obj = json.parseToJsonElement(optBody).jsonObject
+                if ((obj["proxyType"]?.jsonPrimitive?.intOrNull ?: -1) == 0) {
+                    val region = obj["region"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    if (region != null) {
+                        optimalRegion = region
+                        val country = obj["countryCode"]?.jsonPrimitive?.contentOrNull
+                            ?.takeIf { it.length == 2 }?.uppercase()
+                            ?: region.substringBefore('-').uppercase()
+                        val name = obj["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                            ?: VeepnBuiltInServers.defaultLocations.firstOrNull { it.region == region }?.name
+                            ?: region
+                        ordered += VeepnLocation(region = region, name = name, countryCode = country)
+                    }
+                }
+            }
+        }
+
+        val root = json.parseToJsonElement(extBody).jsonObject
         val locations = (root["locations"] as? JsonArray).orEmpty().mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
             val proxyType = obj["proxyType"]?.jsonPrimitive?.intOrNull ?: 0
@@ -81,9 +116,21 @@ object VeepnClient {
                 ?: VeepnBuiltInServers.defaultLocations.firstOrNull { it.region == region }?.name
                 ?: region
             VeepnLocation(region = region, name = name, countryCode = country)
-        }.distinctBy { it.region }
-        val result = if (locations.size >= 2) locations else VeepnBuiltInServers.defaultLocations
-        VeepnRuntime.update { it.copy(lastSyncedAt = System.currentTimeMillis()) }
+        }
+        ordered.addAll(locations)
+        val merged = ordered.distinctBy { it.region }.toMutableList()
+        if (merged.size < 2) {
+            for (fallback in VeepnBuiltInServers.defaultLocations) {
+                if (merged.none { it.region == fallback.region }) merged += fallback
+            }
+        }
+        val result = merged.take(12)
+        VeepnRuntime.update {
+            it.copy(
+                lastSyncedAt = System.currentTimeMillis(),
+                optimalRegion = optimalRegion,
+            )
+        }
         return result
     }
 
@@ -301,27 +348,22 @@ object VeepnClient {
                         append("$method $path HTTP/1.1\r\n")
                         append("Host: $host\r\n")
                         append("Accept: application/json\r\n")
-                        append("Content-Type: application/json\r\n")
+                        if (body.isNotEmpty()) {
+                            append("Content-Type: application/json\r\n")
+                            append("Content-Length: ${body.size}\r\n")
+                        }
                         append("User-Agent: $USER_AGENT\r\n")
                         if (token != null) append("Authorization: Bearer $token\r\n")
-                        append("Content-Length: ${body.size}\r\n")
                         append("Connection: close\r\n\r\n")
                     }
                     tls.outputStream.write(head.toByteArray(Charsets.US_ASCII))
-                    tls.outputStream.write(body)
+                    if (body.isNotEmpty()) tls.outputStream.write(body)
                     tls.outputStream.flush()
-                    val raw = tls.inputStream.readBytes()
-                    val split = indexOfHeaderEnd(raw)
-                    if (split < 0) throw IllegalStateException("VeePN API empty answer")
-                    val headText = String(raw, 0, split, Charsets.US_ASCII)
+                    val (headText, responseBody) = readHttpResponse(tls.inputStream)
                     val code = headText.lineSequence().firstOrNull()
                         ?.split(' ')?.getOrNull(1)?.toIntOrNull() ?: -1
                     if (code == 401 || code == 403) throw VeepnAuthException()
                     if (code == 429 || code >= 500) throw IllegalStateException("VeePN API HTTP $code")
-                    var responseBody = raw.copyOfRange(split + 4, raw.size)
-                    if (headText.contains("transfer-encoding: chunked", ignoreCase = true)) {
-                        responseBody = decodeChunked(responseBody)
-                    }
                     if (code !in 200..299) throw IllegalStateException("VeePN API HTTP $code")
                     return String(responseBody, Charsets.UTF_8)
                 }
@@ -341,6 +383,63 @@ object VeepnClient {
             ) return i
         }
         return -1
+    }
+
+    private fun readHttpResponse(input: InputStream): Pair<String, ByteArray> {
+        val buf = java.io.ByteArrayOutputStream()
+        val chunk = ByteArray(4096)
+        var headerEnd = -1
+        while (buf.size() < 65_536) {
+            val n = input.read(chunk)
+            if (n < 0) break
+            buf.write(chunk, 0, n)
+            headerEnd = indexOfHeaderEnd(buf.toByteArray())
+            if (headerEnd >= 0) break
+        }
+        if (headerEnd < 0) throw IllegalStateException("VeePN API empty answer")
+        val initial = buf.toByteArray()
+        val headText = String(initial, 0, headerEnd, Charsets.US_ASCII)
+        val bodyStream = java.io.ByteArrayOutputStream()
+        val already = initial.size - (headerEnd + 4)
+        if (already > 0) bodyStream.write(initial, headerEnd + 4, already)
+
+        val isChunked = headText.contains("transfer-encoding: chunked", ignoreCase = true)
+        val contentLength = headText.lineSequence().firstNotNullOfOrNull { line ->
+            val lower = line.lowercase()
+            if (lower.startsWith("content-length:")) lower.substringAfter(':').trim().toIntOrNull() else null
+        }
+
+        if (contentLength != null && !isChunked) {
+            while (bodyStream.size() < contentLength) {
+                val want = minOf(chunk.size, contentLength - bodyStream.size())
+                val n = input.read(chunk, 0, want)
+                if (n < 0) break
+                bodyStream.write(chunk, 0, n)
+            }
+            return headText to bodyStream.toByteArray()
+        }
+
+        if (isChunked) {
+            while (bodyStream.size() < 2 * 1024 * 1024) {
+                val current = bodyStream.toByteArray()
+                if (current.size >= 5 &&
+                    String(current, current.size - 5, 5, Charsets.US_ASCII) == "0\r\n\r\n"
+                ) {
+                    break
+                }
+                val n = input.read(chunk)
+                if (n < 0) break
+                bodyStream.write(chunk, 0, n)
+            }
+            return headText to decodeChunked(bodyStream.toByteArray())
+        }
+
+        while (bodyStream.size() < 2 * 1024 * 1024) {
+            val n = input.read(chunk)
+            if (n < 0) break
+            bodyStream.write(chunk, 0, n)
+        }
+        return headText to bodyStream.toByteArray()
     }
 
     private fun decodeChunked(raw: ByteArray): ByteArray {
@@ -495,9 +594,10 @@ object VeepnClient {
             Triple("8.8.8.8", "dns.google", "/resolve"),
         )
         val pool = Executors.newFixedThreadPool(resolvers.size)
+        val completion = java.util.concurrent.ExecutorCompletionService<List<String>>(pool)
         try {
             val futures = resolvers.map { (ip, host, path) ->
-                pool.submit(Callable<List<String>> {
+                completion.submit(Callable<List<String>> {
                     runCatching {
                         tlsSocket(ip, 443, host, socksPort, timeoutMs = if (socksPort != null) 25_000 else 6_000).use { tls ->
                             val request = "GET $path?name=$name&type=A HTTP/1.1\r\n" +
@@ -505,17 +605,10 @@ object VeepnClient {
                                 "User-Agent: NarcicGateway\r\nConnection: close\r\n\r\n"
                             tls.outputStream.write(request.toByteArray(Charsets.US_ASCII))
                             tls.outputStream.flush()
-                            val raw = tls.inputStream.readBytes()
-                            val split = indexOfHeaderEnd(raw)
-                            if (split < 0) return@use emptyList()
-                            val headText = String(raw, 0, split, Charsets.US_ASCII)
+                            val (headText, body) = readHttpResponse(tls.inputStream)
                             val code = headText.lineSequence().firstOrNull()
                                 ?.split(' ')?.getOrNull(1)?.toIntOrNull() ?: -1
                             if (code != 200) return@use emptyList()
-                            var body = raw.copyOfRange(split + 4, raw.size)
-                            if (headText.contains("transfer-encoding: chunked", ignoreCase = true)) {
-                                body = decodeChunked(body)
-                            }
                             val root = json.parseToJsonElement(String(body, Charsets.UTF_8)).jsonObject
                             (root["Answer"] as? JsonArray).orEmpty().mapNotNull { element ->
                                 val obj = element as? JsonObject ?: return@mapNotNull null
@@ -526,11 +619,15 @@ object VeepnClient {
                     }.getOrDefault(emptyList())
                 })
             }
-            for (future in futures) {
-                val result = runCatching {
-                    future.get(if (socksPort != null) 30 else 8, TimeUnit.SECONDS)
-                }.getOrDefault(emptyList())
-                if (result.isNotEmpty()) return result
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(if (socksPort != null) 30 else 8)
+            repeat(futures.size) {
+                val leftMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()).coerceAtLeast(1)
+                val done = runCatching { completion.poll(leftMs, TimeUnit.MILLISECONDS) }.getOrNull() ?: return emptyList()
+                val result = runCatching { done.get() }.getOrDefault(emptyList())
+                if (result.isNotEmpty()) {
+                    futures.forEach { if (it !== done) it.cancel(true) }
+                    return result
+                }
             }
             return emptyList()
         } finally {
@@ -707,24 +804,63 @@ object VeepnClient {
 
     /** Fastest proven server + its ping, so the data plane starts on it. */
     fun measureRegionBest(region: String, socksPort: Int? = null): Pair<VeepnServer, Long>? {
+        val ranked = rankRegionServers(region, socksPort)
+        val first = ranked.firstOrNull() ?: return null
+        return first.first to first.second
+    }
+
+    /**
+     * All working servers of [region] sorted HTTPS-443-proven first, then
+     * fastest RTT, using early-exit timing matching x-vpn: 16 s hard cap,
+     * 1.2 s grace after the first server answers, 0.4 s after the tenth.
+     */
+    fun rankRegionServers(
+        region: String,
+        socksPort: Int? = null,
+    ): List<Triple<VeepnServer, Long, Boolean>> {
         val servers = runCatching { ensureServers(region, socksPort) }.getOrNull()
-            ?: return null
-        val pool = Executors.newFixedThreadPool(minOf(8, servers.size.coerceAtLeast(1)))
+            ?: return emptyList()
+        val candidates = servers.take(16)
+        if (candidates.isEmpty()) return emptyList()
+        val pool = Executors.newFixedThreadPool(minOf(16, candidates.size))
+        val completion = java.util.concurrent.ExecutorCompletionService<Triple<VeepnServer, Long, Boolean>>(pool)
         try {
-            val futures = servers.take(8).map { server ->
-                pool.submit<Triple<VeepnServer, Long, Boolean>> {
+            val futures = candidates.map { server ->
+                completion.submit(Callable {
                     val (ms, httpsOk) = probe(server)
                     Triple(server, ms, httpsOk)
+                })
+            }
+            val now = System.nanoTime()
+            val hard = now + TimeUnit.SECONDS.toNanos(16)
+            var cut = hard
+            val working = ArrayList<Triple<VeepnServer, Long, Boolean>>()
+            var seen = 0
+            while (seen < candidates.size) {
+                val waitMs = TimeUnit.NANOSECONDS.toMillis(cut - System.nanoTime())
+                if (waitMs <= 0) break
+                val done = runCatching { completion.poll(waitMs, TimeUnit.MILLISECONDS) }.getOrNull()
+                    ?: break
+                seen++
+                val item = runCatching { done.get() }.getOrNull()
+                if (item != null && item.second > 0) {
+                    working += item
+                    val t = System.nanoTime()
+                    if (cut == hard) {
+                        cut = minOf(t + TimeUnit.MILLISECONDS.toNanos(1_200), hard)
+                    }
+                    if (working.size >= 10) {
+                        cut = minOf(cut, t + TimeUnit.MILLISECONDS.toNanos(400))
+                    }
                 }
             }
-            val results = futures.mapNotNull { future ->
-                runCatching { future.get() }.getOrNull()?.takeIf { it.second > 0 }
-            }
+            futures.forEach { it.cancel(true) }
             // Rank by real HTTPS (443) traffic first: build #156 ranked by
             // plain HTTP 80 only, then verify/real traffic on 443 failed.
-            val best = results.filter { it.third }.minByOrNull { it.second }
-                ?: results.minByOrNull { it.second }
-            return best?.let { it.first to it.second }
+            return working.sortedWith(
+                compareByDescending<Triple<VeepnServer, Long, Boolean>> { it.third }
+                    .thenBy { it.second },
+            )
         } finally {
             pool.shutdownNow()
         }
@@ -1011,6 +1147,9 @@ class VeepnSocksServer(
             val socket = if (warm != null) {
                 try {
                     VeepnClient.connectOn(warm, server, host, port, timeoutMs = 10_000)
+                } catch (e: VeepnClient.VeepnProxyAuthException) {
+                    runCatching { warm.close() }
+                    throw e
                 } catch (e: Exception) {
                     // A warm stream can be stale in any way (closed idle,
                     // refused, reset): always retry once on a fresh TLS

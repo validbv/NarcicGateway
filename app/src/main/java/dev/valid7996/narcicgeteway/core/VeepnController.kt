@@ -65,7 +65,8 @@ class VeepnController(
             val servers = VeepnClient.ensureServers(profile.region, socksPort = null)
             if (stopped.get()) return
             VpnManager.onStage(dev.valid7996.narcicgeteway.core.ConnectStage.Dial)
-            val best = VeepnClient.measureRegionBest(profile.region)
+            val ranked = VeepnClient.rankRegionServers(profile.region)
+            val best = ranked.firstOrNull()
             val ping = best?.second ?: -1L
             if (ping <= 0) {
                 fail(
@@ -81,12 +82,13 @@ class VeepnController(
                 return
             }
             if (stopped.get()) return
-            LogBus.append("I/Veepn region=${profile.region} servers=${servers.size} ping=${ping}ms")
-            val ordered = if (best != null) {
-                listOf(best.first) + servers.filter { it != best.first }
-            } else {
-                servers
-            }
+            val provenServers = ranked.map { it.first }
+            val provenSet = provenServers.toSet()
+            val ordered = provenServers + servers.filter { it !in provenSet }
+            LogBus.append(
+                "I/Veepn region=${profile.region} servers=${servers.size} proven=${provenServers.size} " +
+                    "bestHttps=${best?.third == true} ping=${ping}ms",
+            )
             val server = VeepnSocksServer(
                 region = profile.region,
                 requestedPort = LocalPortPicker.pickPair(LocalPorts.VEEPN_SOCKS),

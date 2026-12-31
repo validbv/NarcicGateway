@@ -59,6 +59,7 @@ internal data class VeepnGuestState(
     val token: String = "",
     val tokenFetchedAt: Long = 0L,
     val lastSyncedAt: Long = 0L,
+    val optimalRegion: String = "",
     /** region -> servers, with the fetch time in [serversFetchedAt]. */
     val serversByRegion: Map<String, List<VeepnServer>> = emptyMap(),
     val serversFetchedAt: Map<String, Long> = emptyMap(),
@@ -66,7 +67,9 @@ internal data class VeepnGuestState(
 
 data class VeepnSyncOutcome(
     val locations: Int,
+    val readyRegions: Int,
     val messageFa: String,
+    val messageEn: String = "$locations free VeePN locations loaded ($readyRegions ready)",
 )
 
 object VeepnBuiltInServers {
@@ -137,14 +140,24 @@ object VeepnRuntime {
     private val _syncing = MutableStateFlow(false)
     val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
 
+    private val _lastError = MutableStateFlow<String?>(null)
+    val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
     val lastSyncedAt: Long get() = _state.value.lastSyncedAt
     val hasGuestToken: Boolean get() = _state.value.token.isNotBlank()
+    val optimalRegion: String get() = _state.value.optimalRegion
+    val cachedRegions: Set<String>
+        get() = _state.value.serversByRegion.filterValues { it.isNotEmpty() }.keys
 
     fun hasCachedServers(region: String): Boolean =
         _state.value.serversByRegion[region].orEmpty().isNotEmpty()
 
     /** Guest ping/connect can only run once token + region credentials exist. */
     fun guestReady(region: String): Boolean = hasGuestToken && hasCachedServers(region)
+
+    internal fun setLastError(message: String?) {
+        _lastError.value = message
+    }
 
     /** Cold-start bootstrap (Lantern proxy-only) for guest sync, same contract as Proton's. */
     class BootstrapHandle(val socksPort: Int, val release: () -> Unit)
@@ -289,19 +302,9 @@ class VeepnActions(private val repository: ConfigRepository) {
                 }
             }
             repository.syncVeepnServers(locations)
-            // Prefetch credentials per region so connect/ping work right
-            // away (and after an app restart, from the encrypted cache).
-            val cachedRegions = HashSet<String>()
-            for (location in locations) {
-                val ok = runCatching {
-                    VeepnClient.ensureServers(
-                        location.region,
-                        socksPort = bootstrap?.socksPort,
-                        forceRefresh = true,
-                    )
-                }.isSuccess
-                if (ok) cachedRegions += location.region
-            }
+            // Prefetch credentials per region in parallel so connect/ping
+            // work right away (and after an app restart, from the encrypted cache).
+            val cachedRegions = prefetchRegionsParallel(locations, socksPort = bootstrap?.socksPort)
             if (cachedRegions.size < locations.size && bootstrap == null) {
                 // Locations came direct but credential calls did not (API
                 // filtered / tunnel DNS dead): retry only the missing
@@ -309,38 +312,62 @@ class VeepnActions(private val repository: ConfigRepository) {
                 val handle = VeepnRuntime.bootstrapTunnelAction?.invoke()
                 bootstrap = handle
                 if (handle != null) {
-                    for (location in locations) {
-                        if (location.region in cachedRegions) continue
-                        val ok = runCatching {
-                            VeepnClient.ensureServers(
-                                location.region,
-                                socksPort = handle.socksPort,
-                                forceRefresh = true,
-                            )
-                        }.isSuccess
-                        if (ok) cachedRegions += location.region
-                    }
+                    val missing = locations.filter { it.region !in cachedRegions }
+                    cachedRegions += prefetchRegionsParallel(missing, socksPort = handle.socksPort)
                 }
             }
             LogBus.append(
                 "I/VeepnGuestSync locations=${locations.size} credentialRegions=${cachedRegions.size}",
             )
             if (cachedRegions.isEmpty()) {
-                return Result.failure(
-                    IllegalStateException(
-                        "VeePN guest locations loaded but server credentials could not be fetched. " +
-                            "Connect an engine first and continue as guest again.",
-                    ),
-                )
+                val msg = "VeePN guest locations loaded but server credentials could not be fetched. " +
+                    "Connect an engine first and continue as guest again."
+                VeepnRuntime.setLastError(msg)
+                return Result.failure(IllegalStateException(msg))
             }
+            VeepnRuntime.setLastError(null)
             return Result.success(
                 VeepnSyncOutcome(
                     locations = locations.size,
-                    messageFa = "${locations.size} سرور رایگان مهمان VeePN آمد",
+                    readyRegions = cachedRegions.size,
+                    messageFa = "${locations.size} مکان رایگان مهمان VeePN بارگذاری شد (${cachedRegions.size} آماده)",
+                    messageEn = "${locations.size} free VeePN locations loaded (${cachedRegions.size} ready)",
                 ),
             )
+        } catch (e: Exception) {
+            VeepnRuntime.setLastError(e.message ?: e.javaClass.simpleName)
+            throw e
         } finally {
             bootstrap?.release()
         }
+    }
+
+    private fun prefetchRegionsParallel(
+        locations: List<VeepnLocation>,
+        socksPort: Int?,
+    ): MutableSet<String> {
+        val ready = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        if (locations.isEmpty()) return ready
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(6, locations.size))
+        try {
+            val futures = locations.map { location ->
+                pool.submit {
+                    val ok = runCatching {
+                        VeepnClient.ensureServers(
+                            location.region,
+                            socksPort = socksPort,
+                            forceRefresh = true,
+                        )
+                    }.isSuccess
+                    if (ok) ready += location.region
+                }
+            }
+            for (future in futures) {
+                runCatching { future.get(60, java.util.concurrent.TimeUnit.SECONDS) }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+        return ready.toMutableSet()
     }
 }

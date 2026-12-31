@@ -57,9 +57,10 @@ class MitmController(
                             "Install it from the MITM panel.",
                     )
                 }
-                val socks = MitmSocksServer(LocalPorts.MITM_SOCKS, ca) {
+                val socks = MitmSocksServer(LocalPortPicker.pickPair(LocalPorts.MITM_SOCKS), ca) {
                     MitmRuntime.settings.value
                 }
+                MitmRuntime.resetStats(running = true)
                 val port = socks.start()
                 server = socks
                 VpnManager.onStage(ConnectStage.Listener)
@@ -69,12 +70,14 @@ class MitmController(
                 if (!httpsOk) {
                     socks.stop()
                     server = null
+                    MitmRuntime.resetStats(running = false)
                     if (!stopped) onStopped("MITM upstream verification failed")
                     return@Thread
                 }
                 if (!stopped) onEstablished(port)
             } catch (e: Exception) {
                 LogBus.append("E/Mitm start failed: ${e.message}")
+                MitmRuntime.resetStats(running = false)
                 if (!stopped) onStopped(e.message ?: "MITM failed to start")
             }
         }, "mitm-controller")
@@ -85,6 +88,7 @@ class MitmController(
 
     fun stop() {
         stopped = true
+        MitmRuntime.resetStats(running = false)
         runCatching { server?.stop() }
         server = null
     }
