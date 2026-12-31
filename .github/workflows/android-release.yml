@@ -208,10 +208,10 @@ jobs:
           echo "storePassword=$STORE_PW" >> keystore.properties
           echo "keyPassword=$KEY_PW" >> keystore.properties
         echo "keyAlias=$ALIAS" >> keystore.properties
-    - name: Build and publish engine packs to NarcicEngines
-          env:
-            GH_TOKEN: ${{ secrets.ENGINES_WRITE_TOKEN }}
-          run: |
+      - name: Build and publish engine packs to NarcicEngines
+        env:
+          GH_TOKEN: ${{ secrets.ENGINES_WRITE_TOKEN }}
+        run: |
               set -eux
               test -n "$GH_TOKEN"
               python3 tools/package-engine-packs.py
