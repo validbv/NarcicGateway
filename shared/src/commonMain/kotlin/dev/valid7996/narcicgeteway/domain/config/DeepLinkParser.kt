@@ -229,6 +229,7 @@ data class DeepLinkPreview(
             is ProfileSource.GoleNarges -> "Daffodil"
             is ProfileSource.SoftEther -> "SoftEther"
             is ProfileSource.NarcicTg -> "Narcic TG"
+            is ProfileSource.Veepn -> "VeePN"
             is ProfileSource.ProxyChain -> "Proxy chain"
             is ProfileSource.CrossChain -> "Cross chain"
             is ProfileSource.SniSpoof -> "SNI spoof"

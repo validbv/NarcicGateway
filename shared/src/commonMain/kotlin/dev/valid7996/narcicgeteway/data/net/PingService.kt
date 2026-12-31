@@ -116,6 +116,10 @@ object PingService {
     @kotlin.concurrent.Volatile
     var goleNargesProbe: (suspend (VpnProfile) -> Long)? = null
 
+    /** Measures real CONNECT + HTTP 204 RTT through a VeePN free guest proxy of the region. */
+    @kotlin.concurrent.Volatile
+    var veepnProbe: (suspend (VpnProfile) -> Long)? = null
+
     /** Performs real 4-step SoftEther SSL-VPN handshake probe (`/vpnsvc/connect.cgi`). */
     @kotlin.concurrent.Volatile
     var softEtherProbe: (suspend (VpnProfile) -> dev.valid7996.narcicgeteway.domain.softether.SoftEtherProbeResult)? = null
@@ -274,7 +278,7 @@ object PingService {
         val targets = profiles.filterNot {
             ((it.isManagedTunnel && !it.isSingBoxConfig && !it.isSniSpoof && !it.isNoRootSniSpoof &&
                 !it.isMhrvRelay && !it.isSstp && !it.isDnsBasedTunnel && !it.isIkev2 &&
-                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork || it.isTunnelBear || it.isWindscribe || it.isGeph || it.isWarp || it.isGoleNarges || it.isProton || it.isArgo || it.isSoftEther
+                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork || it.isTunnelBear || it.isWindscribe || it.isGeph || it.isWarp || it.isGoleNarges || it.isProton || it.isArgo || it.isSoftEther || it.isVeepn
         }
         val aetherTargets = profiles.filter { it.isAether }
         val narcissusTargets = profiles.filter { it.isNarcissus }
@@ -287,6 +291,7 @@ object PingService {
         val protonTargets = profiles.filter { it.isProton }
         val argoTargets = profiles.filter { it.isArgo }
         val softEtherTargets = profiles.filter { it.isSoftEther }
+        val veepnTargets = profiles.filter { it.isVeepn }
         val lanternTargets = profiles.filter { it.isLantern }
         val narcicTgTargets = profiles.filter { it.isNarcicTg }
         val aetherPermits = Semaphore(1)
@@ -298,7 +303,8 @@ object PingService {
         val protonPermits = Semaphore(minOf(realPermits, 3))
         val argoPermits = Semaphore(minOf(realPermits, 4))
         val softEtherPermits = Semaphore(16)
-        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size + gephTargets.size + warpTargets.size + goleNargesTargets.size + protonTargets.size + argoTargets.size + softEtherTargets.size + lanternTargets.size + narcicTgTargets.size
+        val veepnPermits = Semaphore(3)
+        val total = targets.size + aetherTargets.size + narcissusTargets.size + urnetworkTargets.size + tunnelBearTargets.size + windscribeTargets.size + gephTargets.size + warpTargets.size + goleNargesTargets.size + protonTargets.size + argoTargets.size + softEtherTargets.size + veepnTargets.size + lanternTargets.size + narcicTgTargets.size
         var done = 0
         val doneLock = Semaphore(1)
         onProgress(0, total)
@@ -380,6 +386,13 @@ object PingService {
                 val softEtherJobs = softEtherTargets.map { profile ->
                     launch(Dispatchers.IO) {
                         val ms = softEtherPermits.withPermit { softEtherDelay(profile) }
+                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        doneLock.withPermit { onProgress(++done, total) }
+                    }
+                }
+                val veepnJobs = veepnTargets.map { profile ->
+                    launch(Dispatchers.IO) {
+                        val ms = veepnPermits.withPermit { veepnDelay(profile, url) }
                         onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
                         doneLock.withPermit { onProgress(++done, total) }
                     }
@@ -506,7 +519,7 @@ object PingService {
                         }
                     }
                 }
-                (aetherJobs + narcissusJobs + urnetworkJobs + tunnelBearJobs + windscribeJobs + gephJobs + warpJobs + goleNargesJobs + softEtherJobs + protonJobs + argoJobs + targetJobs).joinAll()
+                (aetherJobs + narcissusJobs + urnetworkJobs + tunnelBearJobs + windscribeJobs + gephJobs + warpJobs + goleNargesJobs + softEtherJobs + veepnJobs + protonJobs + argoJobs + targetJobs).joinAll()
             }
         } finally {
             batchLease?.invoke()
@@ -745,6 +758,7 @@ object PingService {
         if (effective.isWarp) return warpDelay(effective, url)
         if (effective.isGoleNarges) return goleNargesDelay(effective, url)
         if (effective.isSoftEther) return softEtherDelay(effective)
+        if (effective.isVeepn) return veepnDelay(effective, url)
         if (effective.isOutline) return outlineDelay(effective, url)
         if (effective.isProton) return protonDelay(effective, url)
         if (effective.isArgo) return argoDelay(effective)
@@ -812,6 +826,7 @@ object PingService {
         if (effective.isWarp) return false
         if (effective.isOutline) return false
         if (effective.isProton) return false
+        if (effective.isVeepn) return false
         if (effective.isArgo) return false
         if (effective.isProxyChain) return false
         if (effective.isSniSpoof || effective.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(effective.address, effective.port)) return false
@@ -1104,6 +1119,25 @@ object PingService {
         }
         val probe = goleNargesProbe ?: return -1L
         val ms = withTimeoutOrNull(70_000L) {
+            try {
+                probe(profile)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                currentCoroutineContext().ensureActive()
+                -1L
+            }
+        } ?: -1L
+        return if (ms > 0) ms else -1L
+    }
+
+    private suspend fun veepnDelay(profile: VpnProfile, url: String): Long {
+        if (VpnManager.activeKind.value == VpnManager.KIND_VEEPN && VpnManager.deviceVpnActive()) {
+            val activeMs = realDelayOfActiveConnection(url)
+            if (activeMs > 0) return activeMs
+        }
+        val probe = veepnProbe ?: return -1L
+        val ms = withTimeoutOrNull(45_000L) {
             try {
                 probe(profile)
             } catch (e: CancellationException) {

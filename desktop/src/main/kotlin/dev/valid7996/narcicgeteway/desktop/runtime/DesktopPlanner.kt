@@ -336,6 +336,19 @@ class DesktopPlanner(
             return Plan.GoleNarges(displayName, gn, socksPort, httpPort)
         }
 
+        profile.veepnSettings()?.let {
+            return Plan.Failure(
+                trRuntime(
+                    "VeePN guest is Android-only in this build",
+                    "مهمان VeePN در این نسخه فقط اندروید است",
+                    "ضيف VeePN لأندرويد فقط في هذه النسخة",
+                    "El invitado de VeePN es solo Android en esta versión",
+                    "Гость VeePN в этой сборке только для Android",
+                    "此版本 VeePN 访客仅限 Android",
+                ),
+            )
+        }
+
         profile.softEtherSettings()?.let { se ->
             val ovpnText = dev.valid7996.narcicgeteway.domain.softether.SoftEtherRuntime.ovpnTextFor(se.hostName)
             if (ovpnText == null) {

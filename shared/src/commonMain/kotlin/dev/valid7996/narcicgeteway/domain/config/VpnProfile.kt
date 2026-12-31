@@ -140,6 +140,10 @@ sealed interface ProfileSource {
     @Serializable
     @SerialName("narcic_tg")
     data class NarcicTg(val settings: dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile) : ProfileSource
+
+    @Serializable
+    @SerialName("veepn")
+    data class Veepn(val settings: dev.valid7996.narcicgeteway.domain.veepn.VeepnProfile) : ProfileSource
 }
 
 @Serializable
@@ -243,6 +247,8 @@ data class VpnProfile(
 
     val isNarcicTg: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.NarcicTg)
 
+    val isVeepn: Boolean get() = ((resolveUnsealed() ?: this).source is ProfileSource.Veepn)
+
     val isTunnelBear: Boolean
         get() = dev.valid7996.narcicgeteway.domain.tunnelbear.TunnelBearBuiltInServers.isTunnelBearProfile(this)
 
@@ -301,7 +307,7 @@ data class VpnProfile(
 
     val isManagedTunnel: Boolean
         get() = isPsiphon || isDnsTunnel || isMasterDns || isWhiteDns || isMhrvRelay || isTor || isSsh || isSniSpoof ||
-            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork || isWindscribe || isGeph || isLantern || isWarp || isProton || isArgo || isSoftEther || isNarcicTg
+            isOpenConnect || isIkev2 || isAether || isCrossChain || isSingBoxConfig || isSstp || isNarcissus || isUrnetwork || isWindscribe || isGeph || isLantern || isWarp || isProton || isArgo || isSoftEther || isNarcicTg || isVeepn
 
     val isDnsBasedTunnel: Boolean get() = isDnsTunnel || isMasterDns || isWhiteDns
 
@@ -352,6 +358,9 @@ data class VpnProfile(
 
     fun narcicTgSettings(): dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgProfile? =
         ((resolveUnsealed() ?: this).source as? ProfileSource.NarcicTg)?.settings
+
+    fun veepnSettings(): dev.valid7996.narcicgeteway.domain.veepn.VeepnProfile? =
+        ((resolveUnsealed() ?: this).source as? ProfileSource.Veepn)?.settings
 
     fun proxyChainSettings(): List<String>? = (source as? ProfileSource.ProxyChain)?.memberIds
 
@@ -639,6 +648,8 @@ data class VpnProfile(
         is ProfileSource.GoleNarges -> null
         is ProfileSource.SoftEther -> dev.valid7996.narcicgeteway.domain.softether.SoftEtherUri.format(src.settings, name)
         is ProfileSource.NarcicTg -> NrgLink.build(name, src)
+        // Guest credentials must never travel in a share link.
+        is ProfileSource.Veepn -> null
 
         is ProfileSource.ProxyChain -> null
         is ProfileSource.CrossChain -> null
@@ -781,6 +792,7 @@ data class VpnProfile(
         is ProfileSource.GoleNarges -> throw IllegalStateException("Daffodil profiles do not build Xray config")
         is ProfileSource.SoftEther -> throw IllegalStateException("SoftEther profiles do not build Xray config")
         is ProfileSource.NarcicTg -> throw IllegalStateException("Narcic TG profiles do not build Xray config")
+        is ProfileSource.Veepn -> throw IllegalStateException("VeePN profiles do not build Xray config")
         is ProfileSource.Ssh -> throw IllegalStateException("SSH profiles do not build Xray config")
 
         is ProfileSource.ProxyChain ->
@@ -872,6 +884,7 @@ data class VpnProfile(
             is ProfileSource.GoleNarges -> "Daffodil"
             is ProfileSource.SoftEther -> "SoftEther"
             is ProfileSource.NarcicTg -> "Narcic TG"
+            is ProfileSource.Veepn -> "VeePN"
             is ProfileSource.MhrvRelay -> "MHRV"
             is ProfileSource.CrossChain -> ENGINE_CHAIN
             is ProfileSource.AutoSelect -> ENGINE_AUTO
