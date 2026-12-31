@@ -44,7 +44,7 @@ data class MitmRoute(
  */
 object MitmRoutes {
     private val directSuffixes = listOf(
-        "ir", "local", "lan", "home", "localhost", "cloudflare.com",
+        "ir", "local", "lan", "home", "localhost",
         "speedtest.net", "fast.com",
     )
     private val googleSuffixes = listOf(
@@ -65,7 +65,8 @@ object MitmRoutes {
     )
     private val xSuffixes = listOf("x.com", "twitter.com", "t.co", "twimg.com")
     private val cloudflareSuffixes = listOf(
-        "cloudflare-ech.com", "cloudflareinsights.com", "cloudflarestream.com",
+        "cloudflare.com", "cloudflare-ech.com", "cloudflareinsights.com",
+        "cloudflarestream.com",
     )
 
     private fun matches(host: String, suffixes: List<String>): Boolean {
@@ -513,7 +514,18 @@ class MitmSocksServer(
             val termInput = BufferedInputStream(terminated.inputStream)
             val termOutput = terminated.outputStream
             val headBytes = readHttpHead(termInput) ?: return
-            val upstream = connectUpstream(host, route, settings) ?: return
+            val upstream = connectUpstream(host, route, settings)
+            if (upstream == null) {
+                LogBus.append("W/Mitm repack $host upstream failed route=${route.id}")
+                runCatching {
+                    termOutput.write(
+                        "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n"
+                            .toByteArray(Charsets.US_ASCII),
+                    )
+                    termOutput.flush()
+                }
+                return
+            }
             try {
                 upstream.outputStream.write(headBytes)
                 upstream.outputStream.flush()
@@ -559,13 +571,23 @@ class MitmSocksServer(
         if (isIpLiteral(host)) return listOf(host)
         if (route.redirectIps.isNotEmpty()) return route.redirectIps
         val mode = if (route.dns.isNotBlank()) route.dns else settings.dnsMode
-        return if (mode == "system") {
-            runCatching {
+        if (mode == "system") {
+            val system = runCatching {
                 InetAddress.getAllByName(host).mapNotNull { it.hostAddress }
             }.getOrDefault(emptyList())
-        } else {
-            VeepnClient.resolveHost(host)
+                .filter { ip ->
+                    // Poisoned system answers (private/CGNAT/fake-IP) must
+                    // not be dialled for public names; fall back below.
+                    val p = ip.split('.').mapNotNull { it.toIntOrNull() }
+                    p.size != 4 || (p[0] != 0 && p[0] != 10 && p[0] != 127 &&
+                        !(p[0] == 172 && p[1] in 16..31) &&
+                        !(p[0] == 192 && p[1] == 168) &&
+                        !(p[0] == 100 && p[1] in 64..127) &&
+                        !(p[0] == 198 && (p[1] == 18 || p[1] == 19)) && p[0] < 224)
+                }
+            if (system.isNotEmpty()) return system
         }
+        return VeepnClient.resolveHost(host)
     }
 
     private fun connectDirect(host: String, port: Int, settings: MitmSettings): Socket? {
@@ -683,6 +705,10 @@ class MitmSocksServer(
                 lastError = e
             }
         }
+        LogBus.append(
+            "W/Mitm upstream $host via $sni shape=${shape.id} failed " +
+                "${lastError?.javaClass?.simpleName}: ${lastError?.message}",
+        )
         throw lastError ?: IllegalStateException("MITM upstream unreachable")
     }
 

@@ -45,27 +45,34 @@ object MitmCaInstall {
         }
     }.getOrDefault(false)
 
-    /** Opens the system install flow; the user confirms in Android's dialog. */
+    /** Opens the system install flow; the user confirms in Android's dialog.
+     *  KeyChain intent first on every version (reference behaviour): on
+     *  Android 11+ the old flow only saved to Downloads and opened generic
+     *  security settings, so the CA stayed uninstalled. A Downloads copy is
+     *  always saved too, as the manual fallback. */
     fun install(context: Context) {
         val ca = MitmCa.loadOrCreate(dir(context))
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            val intent = KeyChain.createInstallIntent().apply {
-                putExtra(KeyChain.EXTRA_CERTIFICATE, ca.certDer)
-                putExtra(KeyChain.EXTRA_NAME, MitmCa.CA_CN)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            runCatching { context.startActivity(intent) }
-            return
-        }
         exportToDownloads(context)
-        val intent = Intent(Settings.ACTION_SECURITY_SETTINGS)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }
+        val intent = KeyChain.createInstallIntent().apply {
+            putExtra(KeyChain.EXTRA_CERTIFICATE, ca.certDer)
+            putExtra(KeyChain.EXTRA_NAME, MitmCa.CA_CN)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val opened = runCatching { context.startActivity(intent) }.isSuccess
         LogBus.append(
-            "I/Mitm CA saved to Downloads as ${MitmCa.EXPORT_FILE}; " +
-                "install it from Security settings > Encryption & credentials > " +
-                "Install a certificate > CA certificate",
+            "I/Mitm CA install intent opened=$opened; Downloads copy " +
+                "${MitmCa.EXPORT_FILE} saved as fallback",
         )
+        if (!opened) {
+            val settings = Intent(Settings.ACTION_SECURITY_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(settings) }
+            LogBus.append(
+                "I/Mitm CA saved to Downloads as ${MitmCa.EXPORT_FILE}; " +
+                    "install it from Security settings > Encryption & credentials > " +
+                    "Install a certificate > CA certificate",
+            )
+        }
     }
 
     fun exportToDownloads(context: Context): Boolean {
