@@ -235,8 +235,7 @@ jobs:
           gh release upload packs dist/*.zip dist/manifest.json --repo validbv/NarcicEngines --clobber
           gh release view packs --repo validbv/NarcicEngines
               rm -rf dist
-      
-        - name: Test and build
+          - name: Test and build
         env:  
           ENGINES_TOKEN: ${{ secrets.ENGINES_TOKEN }}        
         run: bash tools/gradle-ci.sh :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=false
