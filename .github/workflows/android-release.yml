@@ -204,7 +204,8 @@ jobs:
             printf '%s' "$B64" | base64 -d > release.keystore
             STORE_PW="$KEYSTORE_PASSWORD"; KEY_PW="$KEY_PASSWORD"; ALIAS="$KEY_ALIAS"
             fi
-        { echo "storeFile=keystore.jks"; echo "storePassword=$STORE_PW"; echo "keyPassword=$KEY_PW"; echo "keyAlias=$ALIAS"; } > keystore.properties
+          printf '%s
+' 'storeFile=keystore.jks' "storePassword=$STORE_PW" "keyPassword=$KEY_PW" "keyAlias=$ALIAS" > keystore.properties
       - name: Build and publish engine packs to NarcicEngines
         env:
               GH_TOKEN: ${{ secrets.ENGINES_WRITE_TOKEN }}
