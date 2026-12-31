@@ -176,7 +176,7 @@ jobs:
             done
               done
       - name: Unlock signing
-          env:
+        env:
             USE_PLAY: "${{ inputs.signing_key != 'upload' }}"
             KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
             KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -186,7 +186,7 @@ jobs:
             PLAY_KEYSTORE_PASSWORD: ${{ secrets.PLAY_KEYSTORE_PASSWORD }}
             PLAY_KEY_ALIAS: ${{ secrets.PLAY_KEY_ALIAS }}
             PLAY_KEY_PASSWORD: ${{ secrets.PLAY_KEY_PASSWORD }}
-          run: |
+        run: |
               umask 077
               if [ "$USE_PLAY" = "true" ]; then
                 B64="$PLAY_KEYSTORE_BASE64"
@@ -211,7 +211,7 @@ jobs:
       - name: Build and publish engine packs to NarcicEngines
             env:
             GH_TOKEN: ${{ secrets.ENGINES_WRITE_TOKEN }}
-          run: |
+        run: |
               set -eux
               test -n "$GH_TOKEN"
               python3 tools/package-engine-packs.py
@@ -237,7 +237,7 @@ jobs:
             gh release view packs --repo validbv/NarcicEngines
                 rm -rf dist
           - name: Test and build
-          env:  
+        env:  
           ENGINES_TOKEN: ${{ secrets.ENGINES_TOKEN }}        
         run: bash tools/gradle-ci.sh :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=false
 
@@ -428,9 +428,9 @@ jobs:
     - name: Forget the key
         if: always()
         run: |
-        if [ -f release.keystore ]; then
-          shred -u release.keystore keystore.properties 2>/dev/null || rm -f release.keystore keystore.properties
-        fi
+          if [ -f release.keystore ]; then
+            shred -u release.keystore keystore.properties 2>/dev/null || rm -f release.keystore keystore.properties
+          fi
 
     - uses: actions/upload-artifact@v4
         if: ${{ inputs.release_tag == '' }}
