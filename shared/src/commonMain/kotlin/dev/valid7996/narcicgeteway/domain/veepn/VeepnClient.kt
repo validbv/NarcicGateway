@@ -86,34 +86,41 @@ object VeepnClient {
     }
 
     fun ensureServers(region: String, socksPort: Int?, forceRefresh: Boolean = false): List<VeepnServer> {
+        // Never hold the lock across the network fetch: every SOCKS dial
+        // used to queue behind one slow API race (3.7 s monitor
+        // contention in the device log) and pages timed out in a row.
+        val cached: List<VeepnServer>
+        val fetchedAt: Long
         synchronized(lock) {
             val state = VeepnRuntime.state.value
-            val cached = state.serversByRegion[region].orEmpty()
-            val fetchedAt = state.serversFetchedAt[region] ?: 0L
-            if (!forceRefresh && cached.isNotEmpty() &&
-                System.currentTimeMillis() - fetchedAt < SERVERS_TTL_MS
-            ) {
+            cached = state.serversByRegion[region].orEmpty()
+            fetchedAt = state.serversFetchedAt[region] ?: 0L
+        }
+        if (!forceRefresh && cached.isNotEmpty() &&
+            System.currentTimeMillis() - fetchedAt < SERVERS_TTL_MS
+        ) {
+            return cached
+        }
+        val fresh = runCatching { fetchServers(region, socksPort) }.getOrElse { error ->
+            if (cached.isNotEmpty()) {
+                LogBus.append("W/Veepn servers refresh failed for $region; using cache (${error.javaClass.simpleName})")
                 return cached
             }
-            val fresh = runCatching { fetchServers(region, socksPort) }.getOrElse { error ->
-                if (cached.isNotEmpty()) {
-                    LogBus.append("W/Veepn servers refresh failed for $region; using cache (${error.javaClass.simpleName})")
-                    return cached
-                }
-                throw error
-            }
-            if (fresh.isEmpty()) {
-                if (cached.isNotEmpty()) return cached
-                throw IllegalStateException("VeePN returned no free servers for $region")
-            }
+            throw error
+        }
+        if (fresh.isEmpty()) {
+            if (cached.isNotEmpty()) return cached
+            throw IllegalStateException("VeePN returned no free servers for $region")
+        }
+        synchronized(lock) {
             VeepnRuntime.update {
                 it.copy(
                     serversByRegion = it.serversByRegion + (region to fresh),
                     serversFetchedAt = it.serversFetchedAt + (region to System.currentTimeMillis()),
                 )
             }
-            return fresh
         }
+        return fresh
     }
 
     private fun fetchServers(region: String, socksPort: Int?): List<VeepnServer> {
@@ -596,18 +603,21 @@ object VeepnClient {
      * Real measured ping for a region: fastest full CONNECT + HTTP 204
      * round trip through a free server of that region. -1 when none works.
      */
-    fun measureRegion(region: String, socksPort: Int? = null): Long {
+    fun measureRegion(region: String, socksPort: Int? = null): Long =
+        measureRegionBest(region, socksPort)?.second ?: -1L
+
+    /** Fastest proven server + its ping, so the data plane starts on it. */
+    fun measureRegionBest(region: String, socksPort: Int? = null): Pair<VeepnServer, Long>? {
         val servers = runCatching { ensureServers(region, socksPort) }.getOrNull()
-            ?: return -1L
+            ?: return null
         val pool = Executors.newFixedThreadPool(minOf(8, servers.size.coerceAtLeast(1)))
         try {
             val futures = servers.take(8).map { server ->
-                pool.submit<Long> { probe(server) }
+                pool.submit<Pair<VeepnServer, Long>> { server to probe(server) }
             }
-            val results = futures.mapNotNull { future ->
-                runCatching { future.get() }.getOrNull()?.takeIf { it > 0 }
-            }
-            return results.minOrNull() ?: -1L
+            return futures.mapNotNull { future ->
+                runCatching { future.get() }.getOrNull()?.takeIf { it.second > 0 }
+            }.minByOrNull { it.second }
         } finally {
             pool.shutdownNow()
         }
@@ -626,7 +636,13 @@ object VeepnClient {
                     socket.outputStream.flush()
                     readHttpHead(BufferedInputStream(socket.inputStream)) == 204
                 }
-                if (ok) return (System.nanoTime() - started) / 1_000_000
+                // Port 80 answering is not enough: real traffic is 443.
+                // A server whose CONNECT to 443 is refused must not win
+                // the ping and then carry zero bytes.
+                if (ok) {
+                    dial(server, checkHost, 443, timeoutMs = 8_000).use { }
+                    return (System.nanoTime() - started) / 1_000_000
+                }
             } catch (_: Exception) {
                 // try the next check host through the same server
             }
@@ -639,7 +655,13 @@ object VeepnClient {
 class VeepnSocksServer(
     private val region: String,
     private val requestedPort: Int,
+    initialServers: List<VeepnServer> = emptyList(),
 ) {
+    // Snapshot taken at start (best proven server first). Dials never
+    // touch the API or its lock; only a total failure renews once.
+    @kotlin.concurrent.Volatile
+    private var snapshot: List<VeepnServer> = initialServers
+    private val dialLog = java.util.concurrent.atomic.AtomicInteger(0)
     @kotlin.concurrent.Volatile
     private var serverSocket: ServerSocket? = null
 
@@ -703,8 +725,11 @@ class VeepnSocksServer(
         port = socket.localPort
         // Prime the warm pool so the first page does not pay full setup.
         pool.execute {
-            val first = runCatching { VeepnClient.ensureServers(region, socksPort = null) }
-                .getOrNull()?.firstOrNull()
+            if (snapshot.isEmpty()) {
+                snapshot = runCatching { VeepnClient.ensureServers(region, socksPort = null) }
+                    .getOrNull().orEmpty()
+            }
+            val first = snapshot.firstOrNull()
             if (first != null && bestServer == null) {
                 bestServer = first
                 refillIdle()
@@ -730,6 +755,9 @@ class VeepnSocksServer(
     }
 
     private fun handle(client: Socket) {
+        // A cancelled staggered dial may have interrupted this pool
+        // thread; a stale interrupt flag would kill the next poll/sleep.
+        Thread.interrupted()
         var upstream: Socket? = null
         try {
             client.tcpNoDelay = true
@@ -779,6 +807,12 @@ class VeepnSocksServer(
             }
 
             upstream = dialWithFailover(host, targetPort)
+            if (dialLog.incrementAndGet() <= 20) {
+                LogBus.append(
+                    if (upstream != null) "I/Veepn dial $host:$targetPort ok"
+                    else "W/Veepn dial $host:$targetPort failed",
+                )
+            }
             if (upstream == null) {
                 reply(output, 5)
                 return
@@ -795,8 +829,10 @@ class VeepnSocksServer(
     }
 
     private fun dialWithFailover(host: String, port: Int): Socket? {
-        var servers = runCatching { VeepnClient.ensureServers(region, socksPort = null) }
-            .getOrNull().orEmpty()
+        var servers = snapshot.ifEmpty {
+            runCatching { VeepnClient.ensureServers(region, socksPort = null) }
+                .getOrNull().orEmpty().also { snapshot = it }
+        }
         // Best (last proven) server first, then the rest.
         bestServer?.let { best ->
             servers = listOf(best) + servers.filter { it != best }
@@ -805,7 +841,7 @@ class VeepnSocksServer(
         // Credentials may have gone stale: renew once and retry.
         servers = runCatching {
             VeepnClient.ensureServers(region, socksPort = null, forceRefresh = true)
-        }.getOrNull().orEmpty()
+        }.getOrNull().orEmpty().also { if (it.isNotEmpty()) snapshot = it }
         if (servers.isEmpty()) return null
         bestServer = null
         while (true) {
@@ -871,7 +907,7 @@ class VeepnSocksServer(
                 // Losers still dialing: cancel; any socket they open after
                 // this is closed by the relay never seeing it, so also
                 // drain completions in the background and close them.
-                futures.forEach { if (it !== done) it.cancel(true) }
+                futures.forEach { if (it !== done) it.cancel(false) }
                 pool.execute {
                     val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
                     while (System.nanoTime() < until) {
@@ -883,7 +919,7 @@ class VeepnSocksServer(
             }
             launchNext()
         }
-        futures.forEach { it.cancel(true) }
+        futures.forEach { it.cancel(false) }
         return null
     }
 
@@ -900,7 +936,7 @@ class VeepnSocksServer(
                     clientOutput.flush()
                 }
             }
-            runCatching { clientOutput.close() }
+            runCatching { client.shutdownOutput() }
         }
         pump.isDaemon = true
         pump.start()
@@ -912,7 +948,7 @@ class VeepnSocksServer(
             upOutput.flush()
         }
         runCatching { upstream.shutdownOutput() }
-        pump.join(2_000)
+        pump.join(10_000)
     }
 
     private fun reply(output: OutputStream, code: Int) {
