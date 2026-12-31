@@ -176,38 +176,38 @@ jobs:
             done
               done
       - name: Unlock signing
-        env:
-          USE_PLAY: ${{ inputs.signing_key != 'upload' }}
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          PLAY_KEYSTORE_BASE64: ${{ secrets.PLAY_KEYSTORE_BASE64 }}
-          PLAY_KEYSTORE_PASSWORD: ${{ secrets.PLAY_KEYSTORE_PASSWORD }}
-          PLAY_KEY_ALIAS: ${{ secrets.PLAY_KEY_ALIAS }}
-          PLAY_KEY_PASSWORD: ${{ secrets.PLAY_KEY_PASSWORD }}
-        run: |
-            umask 077
-            if [ "$USE_PLAY" = "true" ]; then
-              B64="$PLAY_KEYSTORE_BASE64"
-            else
-              B64="$KEYSTORE_BASE64"
-            fi
-            if [ -z "$B64" ]; then
-              echo "No signing secrets set; signing with the debug keystore committed in the repo"
-              exit 0
-            fi
-            if [ "$USE_PLAY" = "true" ]; then
-              printf '%s' "$B64" | base64 -d > release.keystore
-              STORE_PW="$PLAY_KEYSTORE_PASSWORD"; KEY_PW="$PLAY_KEY_PASSWORD"; ALIAS="$PLAY_KEY_ALIAS"
-            else
-              printf '%s' "$B64" | base64 -d > release.keystore
-              STORE_PW="$KEYSTORE_PASSWORD"; KEY_PW="$KEY_PASSWORD"; ALIAS="$KEY_ALIAS"
+          env:
+            USE_PLAY: ${{ inputs.signing_key != 'upload' }}
+            KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+            KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+            KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+            KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+            PLAY_KEYSTORE_BASE64: ${{ secrets.PLAY_KEYSTORE_BASE64 }}
+            PLAY_KEYSTORE_PASSWORD: ${{ secrets.PLAY_KEYSTORE_PASSWORD }}
+            PLAY_KEY_ALIAS: ${{ secrets.PLAY_KEY_ALIAS }}
+            PLAY_KEY_PASSWORD: ${{ secrets.PLAY_KEY_PASSWORD }}
+          run: |
+              umask 077
+              if [ "$USE_PLAY" = "true" ]; then
+                B64="$PLAY_KEYSTORE_BASE64"
+              else
+                B64="$KEYSTORE_BASE64"
               fi
-            echo ' 'storeFile=keystore.jks' > keystore.properties
-            echo "storePassword=$STORE_PW" >> keystore.properties
-            echo "keyPassword=$KEY_PW" >> keystore.properties
-          echo "keyAlias=$ALIAS" >> keystore.properties
+              if [ -z "$B64" ]; then
+                echo "No signing secrets set; signing with the debug keystore committed in the repo"
+                exit 0
+              fi
+              if [ "$USE_PLAY" = "true" ]; then
+                printf '%s' "$B64" | base64 -d > release.keystore
+                STORE_PW="$PLAY_KEYSTORE_PASSWORD"; KEY_PW="$PLAY_KEY_PASSWORD"; ALIAS="$PLAY_KEY_ALIAS"
+              else
+                printf '%s' "$B64" | base64 -d > release.keystore
+                STORE_PW="$KEYSTORE_PASSWORD"; KEY_PW="$KEY_PASSWORD"; ALIAS="$KEY_ALIAS"
+                fi
+              echo ' 'storeFile=keystore.jks' > keystore.properties
+              echo "storePassword=$STORE_PW" >> keystore.properties
+              echo "keyPassword=$KEY_PW" >> keystore.properties
+            echo "keyAlias=$ALIAS" >> keystore.properties
       - name: Build and publish engine packs to NarcicEngines
             env:
             GH_TOKEN: ${{ secrets.ENGINES_WRITE_TOKEN }}
