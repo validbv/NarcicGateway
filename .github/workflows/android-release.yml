@@ -207,7 +207,7 @@ jobs:
           echo ' 'storeFile=keystore.jks' > keystore.properties
           echo "storePassword=$STORE_PW" >> keystore.properties
           echo "keyPassword=$KEY_PW" >> keystore.properties
-          echo "keyAlias=$ALIAS" >> keystore.properties
+            echo "keyAlias=$ALIAS" >> keystore.properties
       - name: Build and publish engine packs to NarcicEngines
         env:
               GH_TOKEN: ${{ secrets.ENGINES_WRITE_TOKEN }}
