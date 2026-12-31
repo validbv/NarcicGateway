@@ -819,7 +819,7 @@ class VeepnSocksServer(
             }
             reply(output, 0)
             client.soTimeout = 0
-            relay(input, output, upstream)
+            relay(client, input, output, upstream)
         } catch (_: Exception) {
             // Client or upstream went away; nothing credential-bearing to log.
         } finally {
@@ -923,7 +923,7 @@ class VeepnSocksServer(
         return null
     }
 
-    private fun relay(clientInput: InputStream, clientOutput: OutputStream, upstream: Socket) {
+    private fun relay(client: Socket, clientInput: InputStream, clientOutput: OutputStream, upstream: Socket) {
         val upInput = BufferedInputStream(upstream.inputStream)
         val upOutput = upstream.outputStream
         val pump = Thread {
