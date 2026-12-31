@@ -324,7 +324,7 @@ fun NarcicHome(
             showPinTeardrop = true,
             mapLeftFraction = 0.30f,
             mapCenterFraction = 0.69f,
-            mapCenterYFraction = 0.48f,
+            mapCenterYFraction = 0.42f,
             viewWidthWorldUnits = mapZoom,
         )
     }
@@ -479,15 +479,15 @@ fun NarcicHome(
                                 Brush.verticalGradient(
                                     0.0f to Color.Transparent,
                                     0.58f to Color.Transparent,
-                                    0.80f to Color(0xCC060605),
-                                    1.0f to Color(0xF5050504),
+                                    0.80f to Color(0x66060605),
+                                    1.0f to Color(0x99050504),
                                 ),
                             ),
                     )
 
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 14.dp),
                     ) {
                         // Top section: left = dot + status + big timer + Persian subtitle; right = map breathing room + country label.
@@ -570,7 +570,7 @@ fun NarcicHome(
                             }
                         }
 
-                        Spacer(Modifier.height(22.dp))
+                        Spacer(Modifier.weight(1f))
 
                         // 4-column metric bar: Ping | Download | Upload | Data Used (exact order of photo).
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
