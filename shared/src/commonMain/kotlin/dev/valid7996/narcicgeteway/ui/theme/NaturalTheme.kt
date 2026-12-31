@@ -103,24 +103,24 @@ fun narcicPalette(): NaturalPalette = NaturalPalette(
     isDark = true,
     bgCanvas = Color(0xFF000000),
     headerTint = Color(0xFF070706),
-    cardSurface = Color(0xFF0A0A08),
-    cardSecondary = Color(0xFF141310),
-    cardPressed = Color(0xFF1F1D17),
-    hairline = Color(0xFF232018),
+    cardSurface = Color(0xFF0D0C0A),
+    cardSecondary = Color(0xFF171510),
+    cardPressed = Color(0xFF242016),
+    hairline = Color(0xFF2A261D),
     textPrimary = Color(0xFFF7F5EF),
     textSecondary = Color(0xFF9C988C),
     textTertiary = Color(0xFF6B685F),
-    accent = Color(0xFFE4B65E),
-    accentSoft = Color(0x2EE4B65E),
-    onAccentSoft = Color(0xFFF5D589),
-    connectBeamGreen = Color(0xFFE4B65E),
+    accent = Color(0xFFDDB15C),
+    accentSoft = Color(0x33DDB15C),
+    onAccentSoft = Color(0xFFF2D18A),
+    connectBeamGreen = Color(0xFFDDB15C),
     connectBeamWhite = Color(0xFFF7F5EF),
     warning = Color(0xFFF2B84B),
     warningSoft = Color(0x2B3D2C0F),
     danger = Color(0xFFE06C58),
     dangerSoft = Color(0x2B3B1814),
-    navBg = Color(0xFF050504),
-    navActiveIndicator = Color(0xFF2C2312),
+    navBg = Color(0xFF080705),
+    navActiveIndicator = Color(0xFF302615),
 )
 
 /** Narcic light (day): warm ivory canvas with soft gold accent. */
@@ -220,6 +220,10 @@ fun lotusLightPalette(): NaturalPalette = NaturalPalette(
     navBg = Color(0xFAFFFFFF),
     navActiveIndicator = Color(0xFFCFF3DF),
 )
+
+/** Resolve the Lotus palette directly from an explicit light/dark choice. */
+fun lotusPaletteFor(dark: Boolean): NaturalPalette =
+    if (dark) lotusPalette() else lotusLightPalette()
 
 @Composable
 fun rememberNaturalPalette(amoled: Boolean = false): NaturalPalette {

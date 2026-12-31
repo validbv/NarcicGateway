@@ -1,6 +1,12 @@
 package dev.valid7996.narcicgeteway.ui.home
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -46,6 +52,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,8 +74,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1736,13 +1742,19 @@ private fun LotusHome(
     onCopyIp: (String) -> Unit,
     onRefreshIp: () -> Unit,
 ) {
-    val bg = Color(0xFF04120E)
-    val cardBg = Color(0xFF0A211A)
-    val cardBorder = Color(0xFF1E4D3E)
-    val mint = Color(0xFF5EEAD4)
-    val accent = Color(0xFF2DD4BF)
-    val textPrimary = Color(0xFFE9FFFA)
-    val textSecondary = Color(0xFF93BBAE)
+    // Read the active Material theme so the Lotus screen follows the app's
+    // actual system/user day-night selection instead of staying dark forever.
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val bg = if (isDark) Color(0xFF04120E) else Color(0xFFF0F7F2)
+    val cardBg = if (isDark) Color(0xFF0A211A) else Color(0xFFFFFFFF)
+    val cardBorder = if (isDark) Color(0xFF1E4D3E) else Color(0xFFD5E7DC)
+    val cardTop = if (isDark) Color(0xFF0D2A20) else Color(0xFFE5F3EA)
+    val serverPillBg = if (isDark) Color(0xFF071A14) else Color(0xFFEAF5EE)
+    val mint = if (isDark) Color(0xFF5EEAD4) else Color(0xFF087F5B)
+    val accent = if (isDark) Color(0xFF2DD4BF) else Color(0xFF0E9F6E)
+    val textPrimary = if (isDark) Color(0xFFE9FFFA) else Color(0xFF123528)
+    val textSecondary = if (isDark) Color(0xFF93BBAE) else Color(0xFF557565)
+    val petalAlphaTarget = if (isDark) 1f else 0.96f
     val connected = ui.state == ConnectionState.Connected
     val busy = ui.state == ConnectionState.Connecting || ui.state == ConnectionState.Reconnecting
 
@@ -1756,7 +1768,7 @@ private fun LotusHome(
         label = "lotus-accent",
     )
     val petalAlpha by animateFloatAsState(
-        targetValue = if (connected || busy) 1f else 0.88f,
+        targetValue = if (connected || busy) petalAlphaTarget else petalAlphaTarget * 0.92f,
         animationSpec = motion.easeSpec(220, 140),
         label = "lotus-petal-alpha",
     )
@@ -1817,7 +1829,7 @@ private fun LotusHome(
                     .fillMaxWidth()
                     .widthIn(max = 520.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(Brush.verticalGradient(listOf(Color(0xFF0D2A20), cardBg)))
+                    .background(Brush.verticalGradient(listOf(cardTop, cardBg)))
                     .border(1.dp, cardBorder, RoundedCornerShape(24.dp))
                     .padding(horizontal = cardPaddingH, vertical = cardPaddingV),
             ) {
@@ -1844,7 +1856,16 @@ private fun LotusHome(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
-                        Text(statusLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = mint, maxLines = 1)
+                        AnimatedContent(
+                            targetState = statusLabel,
+                            transitionSpec = {
+                                (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 4 }) togetherWith
+                                    (fadeOut(tween(120)) + slideOutVertically(tween(120)) { -it / 4 })
+                            },
+                            label = "lotus-status-transition",
+                        ) { label ->
+                            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = mint, maxLines = 1)
+                        }
                         Box(Modifier.size(9.dp).clip(CircleShape).background(accentState))
                     }
                 }
@@ -1877,7 +1898,7 @@ private fun LotusHome(
                         modifier = Modifier
                             .widthIn(max = lotusMaxWidth * 0.58f)
                             .clip(RoundedCornerShape(50))
-                            .background(Color(0xFF071A14))
+                            .background(serverPillBg)
                             .border(1.dp, cardBorder, RoundedCornerShape(50))
                             .clickable(onClick = onBrowseConfigs)
                             .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -2053,11 +2074,20 @@ private fun LotusMetric(
     ) {
         Text(label, fontSize = 11.sp, color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Text(
-                value, fontSize = valueSize, fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Default, color = valueColor,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            AnimatedContent(
+                targetState = value,
+                transitionSpec = {
+                    (fadeIn(tween(160)) + slideInVertically(tween(160)) { it / 3 }) togetherWith
+                        (fadeOut(tween(110)) + slideOutVertically(tween(110)) { -it / 4 })
+                },
+                label = "lotus-metric-value",
+            ) { shown ->
+                Text(
+                    shown, fontSize = valueSize, fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Default, color = valueColor,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -2078,159 +2108,105 @@ private fun LotusFlower(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed && !motion.isOff) 0.97f else 1f,
-        animationSpec = motion.easeSpec(motion.pressDurationMs, 95),
+        targetValue = if (pressed && !motion.isOff) 0.975f else 1f,
+        animationSpec = motion.easeSpec(motion.pressDurationMs, 110),
         label = "lotus-press",
     )
     val spark = remember { Animatable(1f) }
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val centreSize = (size * 0.30f).coerceIn(84.dp, 112.dp)
+
+    // The flower itself is a real ImageVector assembled from editable vector paths.
+    // It scales cleanly at every density and does not depend on a raster asset.
+    // Built once per light/dark only: the animated petalAlpha is applied via
+    // graphicsLayer below, never by rebuilding the vector every frame.
+    val flowerVector = remember(isDark) {
+        lotusFlowerImageVector(isDark = isDark)
+    }
 
     val breathe = if (motion.allowLoops && (connected || busy)) {
         val transition = rememberInfiniteTransition(label = "lotus-breathe")
-        val v by transition.animateFloat(
-            initialValue = 0f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Reverse),
-            label = "lotus-breathe-v",
+        val value by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.018f,
+            animationSpec = infiniteRepeatable(
+                tween(if (busy) 1700 else 4200, easing = LinearEasing),
+                RepeatMode.Reverse,
+            ),
+            label = "lotus-breathe-value",
         )
-        0.992f + 0.02f * v
+        value
     } else 1f
-    val twinkle = if (motion.allowLoops) {
-        val transition = rememberInfiniteTransition(label = "lotus-twinkle")
-        val v by transition.animateFloat(
-            initialValue = 0f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse),
-            label = "lotus-twinkle-v",
-        )
-        v
-    } else 0.5f
 
-    val centreSize = (size * 0.30f).coerceIn(84.dp, 112.dp)
+    val twinkle = if (motion.allowLoops && (connected || busy)) {
+        val transition = rememberInfiniteTransition(label = "lotus-twinkle")
+        val value by transition.animateFloat(
+            initialValue = 0.28f,
+            targetValue = 0.72f,
+            animationSpec = infiniteRepeatable(
+                tween(3000, easing = LinearEasing),
+                RepeatMode.Reverse,
+            ),
+            label = "lotus-twinkle-value",
+        )
+        value
+    } else 0.45f
 
     Box(
         modifier = Modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(
+        Image(
+            imageVector = flowerVector,
+            contentDescription = "گل نیلوفر",
+            contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
+                    alpha = petalAlpha
                     scaleX = breathe
                     scaleY = breathe
                 },
-        ) {
-            val canvasSize = this.size
-            val cx = canvasSize.width / 2f
-            val cy = canvasSize.height / 2f
-            val r = canvasSize.minDimension / 2f
+        )
 
-            // Dotted arc above the flower only (reference): white dots along
-            // the top semicircle, outside the petal tips.
-            val arcR = r * 0.97f
-            var deg = 188.0
-            var dotIndex = 0
-            while (deg <= 352.0) {
-                val rad = deg * PI / 180.0
-                val a = (0.45f + 0.5f * ((dotIndex % 3) / 2f) * (0.5f + twinkle * 0.5f)) * petalAlpha
+        // Decorative dotted halo and a single press ripple remain separate from
+        // the flower artwork, so the petals stay crisp vector geometry.
+        Canvas(Modifier.fillMaxSize()) {
+            val cx = this.size.width / 2f
+            val cy = this.size.height / 2f
+            val r = this.size.minDimension / 2f
+            val arcRadius = r * 0.97f
+            var degree = 190.0
+            var index = 0
+            while (degree <= 350.0) {
+                val radians = degree * PI / 180.0
+                val alpha = (0.30f + 0.48f * twinkle * (if (index % 2 == 0) 1f else 0.65f))
+                    .coerceIn(0f, 0.85f)
                 drawCircle(
-                    color = Color(0xFFF0FDF9).copy(alpha = a.coerceIn(0f, 1f)),
-                    radius = (r * 0.013f).coerceAtLeast(1.6f),
-                    center = Offset(cx + (arcR * cos(rad)).toFloat(), cy + (arcR * sin(rad)).toFloat()),
-                )
-                deg += 7.5
-                dotIndex++
-            }
-
-            // Rounded lotus petal pointing up from the centre: wide cubic
-            // sides and a quadratic cap over the tip, so the tip is round
-            // like the reference instead of a pointed leaf/star point.
-            fun petalPath(length: Float, width: Float): Path {
-                val base = r * 0.06f
-                val tipHalf = width * 0.26f
-                return Path().apply {
-                    moveTo(cx, cy - base)
-                    cubicTo(
-                        cx - width, cy - length * 0.28f,
-                        cx - width * 0.94f, cy - length * 0.74f,
-                        cx - tipHalf, cy - length * 0.96f,
-                    )
-                    quadraticTo(cx, cy - length * 1.04f, cx + tipHalf, cy - length * 0.96f)
-                    cubicTo(
-                        cx + width * 0.94f, cy - length * 0.74f,
-                        cx + width, cy - length * 0.28f,
-                        cx, cy - base,
-                    )
-                    close()
-                }
-            }
-
-            // Radial mint gradient: deep teal at the centre, bright mint at
-            // the petal tips, whichever way a petal is rotated.
-            val outerBrush = Brush.radialGradient(
-                colors = listOf(
-                    Color(0xFF0F766E).copy(alpha = petalAlpha),
-                    Color(0xFF2FBFA5).copy(alpha = petalAlpha),
-                    Color(0xFF6EE7C8).copy(alpha = petalAlpha),
-                    Color(0xFFA7F3D0).copy(alpha = petalAlpha),
-                ),
-                center = Offset(cx, cy),
-                radius = r * 0.92f,
-            )
-            val innerBrush = Brush.radialGradient(
-                colors = listOf(
-                    Color(0xFF14B8A6).copy(alpha = 0.95f * petalAlpha),
-                    Color(0xFF5EEAD4).copy(alpha = 0.95f * petalAlpha),
-                    Color(0xFFCCFBF1).copy(alpha = 0.95f * petalAlpha),
-                ),
-                center = Offset(cx, cy),
-                radius = r * 0.68f,
-            )
-            val petalStroke = Color(0xFF0B4F45).copy(alpha = 0.28f * petalAlpha)
-
-            // Outer ring: 8 broad rounded petals (reference count).
-            val outerPetal = petalPath(length = r * 0.90f, width = r * 0.32f)
-            for (i in 0 until 8) {
-                withTransform({ rotate(degrees = i * 45f, pivot = Offset(cx, cy)) }) {
-                    drawPath(outerPetal, outerBrush)
-                    drawPath(outerPetal, petalStroke, style = Stroke(width = 1.2f))
-                }
-            }
-            // Inner ring: 8 shorter, paler petals offset by half a step.
-            val innerPetal = petalPath(length = r * 0.66f, width = r * 0.25f)
-            for (i in 0 until 8) {
-                withTransform({ rotate(degrees = i * 45f + 22.5f, pivot = Offset(cx, cy)) }) {
-                    drawPath(innerPetal, innerBrush)
-                    drawPath(innerPetal, petalStroke, style = Stroke(width = 1f))
-                }
-            }
-
-            // Tiny gold speckles around the centre button (reference).
-            var speckleDeg = 0.0
-            while (speckleDeg < 360.0) {
-                val rad = speckleDeg * PI / 180.0
-                val speckleR = r * 0.345f
-                drawCircle(
-                    color = Color(0xFFD9B45B).copy(alpha = 0.75f * petalAlpha),
-                    radius = (r * 0.009f).coerceAtLeast(1.2f),
+                    color = if (isDark) Color(0xFFD9FFF1).copy(alpha = alpha)
+                    else Color(0xFF39876A).copy(alpha = alpha * 0.72f),
+                    radius = (r * 0.010f).coerceAtLeast(1.3f),
                     center = Offset(
-                        cx + (speckleR * cos(rad)).toFloat(),
-                        cy + (speckleR * sin(rad)).toFloat(),
+                        cx + (arcRadius * cos(radians)).toFloat(),
+                        cy + (arcRadius * sin(radians)).toFloat(),
                     ),
                 )
-                speckleDeg += 24.0
+                degree += 8.0
+                index++
             }
 
-            // Press spark ring (React Bits click-spark concept, single ring).
             if (spark.value < 1f) {
                 drawCircle(
-                    color = accent.copy(alpha = (1f - spark.value) * 0.7f),
-                    radius = r * (0.38f + 0.5f * spark.value),
+                    color = accent.copy(alpha = (1f - spark.value) * 0.52f),
+                    radius = r * (0.38f + 0.48f * spark.value),
                     center = Offset(cx, cy),
-                    style = Stroke(width = 3f),
+                    style = Stroke(width = 2.2.dp.toPx()),
                 )
             }
         }
 
-        // Centre connect button: bright teal disc (also when idle, like the
-        // reference), thin gold ring, power icon + label.
+        // The connect control is deliberately its own hit target, centred over
+        // the vector flower. Its size is tied to the flower, not screen width.
         Box(
             modifier = Modifier
                 .size(centreSize)
@@ -2238,52 +2214,59 @@ private fun LotusFlower(
                     scaleX = pressScale
                     scaleY = pressScale
                 }
-                .shadow(18.dp, CircleShape)
+                .shadow(if (isDark) 18.dp else 12.dp, CircleShape)
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        if (connected || busy) {
-                            listOf(Color(0xFF5EEAD4), Color(0xFF14B8A6), Color(0xFF0F766E))
+                        if (isDark) {
+                            listOf(Color(0xFF8AF0D8), Color(0xFF20B99D), Color(0xFF0B6958))
                         } else {
-                            listOf(Color(0xFF2DD4BF), Color(0xFF14957F), Color(0xFF0B5A4E))
+                            listOf(Color(0xFFFFFFFF), Color(0xFFBDEBD4), Color(0xFF4CB88A))
                         },
                     ),
                 )
-                .border(2.dp, Color(0xFFD9B45B).copy(alpha = 0.9f), CircleShape)
+                .border(
+                    1.5.dp,
+                    if (isDark) Color(0xFFD9B45B).copy(alpha = 0.86f)
+                    else Color(0xFFB58A43).copy(alpha = 0.72f),
+                    CircleShape,
+                )
                 .clickable(interactionSource = interaction, indication = null) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     if (!motion.isOff) {
                         scope.launch {
                             spark.snapTo(0f)
-                            spark.animateTo(1f, tween(480, easing = LinearEasing))
+                            spark.animateTo(1f, tween(520, easing = LinearEasing))
                         }
                     }
                     onToggleConnection()
                 },
             contentAlignment = Alignment.Center,
         ) {
+            val buttonText = if (connected || busy) "قطع" else "اتصال"
+            val ink = if (isDark) Color(0xFF04211B) else Color(0xFF103D2B)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
                     painter = painterResource(Res.drawable.ic_power),
                     contentDescription = null,
-                    tint = Color(0xFF04211B),
+                    tint = ink,
                     modifier = Modifier.size(centreSize * if (percent != null) 0.22f else 0.27f),
                 )
                 Text(
-                    text = if (connected || busy) "قطع" else "اتصال",
+                    text = buttonText,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF04211B),
+                    color = ink,
                     maxLines = 1,
                 )
                 if (percent != null) {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(
                             text = "$percent%",
-                            fontSize = 16.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Default,
-                            color = Color(0xFF04211B),
+                            color = ink,
                             maxLines = 1,
                         )
                     }

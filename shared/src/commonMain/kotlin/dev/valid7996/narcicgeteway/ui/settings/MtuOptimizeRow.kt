@@ -15,7 +15,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +41,7 @@ import dev.valid7996.narcicgeteway.shared.resources.mtu_unconfirmed
 import dev.valid7996.narcicgeteway.shared.resources.mtu_optimize_note
 import dev.valid7996.narcicgeteway.shared.resources.mtu_result
 import dev.valid7996.narcicgeteway.shared.resources.mtu_vpn_active
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,6 +56,7 @@ fun MtuOptimizeRow(
     overhead: MtuOverhead = MtuOverheads.worstCase(),
     onApply: (Int) -> Unit,
 ) {
+    val palette = rememberNaturalPalette()
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<MtuResult?>(null) }
     val scope = rememberCoroutineScope()
@@ -101,7 +102,7 @@ fun MtuOptimizeRow(
                 Button(
                     onClick = { onApply(measured.recommended) },
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF007AFF)),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
                 ) {
                     Text(stringResource(Res.string.mtu_apply, measured.recommended), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 }

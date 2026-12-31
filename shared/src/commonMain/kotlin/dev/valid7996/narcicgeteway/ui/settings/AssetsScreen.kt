@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -62,6 +63,7 @@ fun AssetsScreen(
     modifier: Modifier = Modifier,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit = {},
 ) {
+    val palette = rememberNaturalPalette()
     val platform = LocalPlatform.current
     val geo = platform.geoAssets
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -172,7 +174,7 @@ fun AssetsScreen(
                     },
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF007AFF),
+                        containerColor = palette.accent,
                         contentColor = Color.White,
                     ),
                     modifier = Modifier.fillMaxWidth().height(50.dp),
@@ -206,6 +208,7 @@ private fun formatBytes(bytes: Long): String {
 
 @Composable
 private fun AssetCard(asset: GeoAsset, onImport: () -> Unit) {
+    val palette = rememberNaturalPalette()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val shape = RoundedCornerShape(14.dp)
     val cardBorder = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
@@ -261,11 +264,11 @@ private fun AssetCard(asset: GeoAsset, onImport: () -> Unit) {
             OutlinedButton(
                 onClick = onImport,
                 shape = RoundedCornerShape(14.dp),
-                border = androidx.compose.foundation.BorderStroke(0.5.dp, Color(0xFF007AFF)),
+                border = androidx.compose.foundation.BorderStroke(0.5.dp, palette.accent),
             ) {
                 Text(
                     stringResource(Res.string.assets_import),
-                    color = Color(0xFF007AFF),
+                    color = palette.accent,
                     fontWeight = FontWeight.SemiBold,
                 )
             }

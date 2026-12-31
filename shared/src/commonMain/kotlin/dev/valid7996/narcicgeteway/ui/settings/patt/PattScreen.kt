@@ -79,6 +79,7 @@ import dev.valid7996.narcicgeteway.data.tools.patt.kAvailableFingerprints
 import dev.valid7996.narcicgeteway.data.tools.patt.kDefaultSniPorts
 import dev.valid7996.narcicgeteway.data.tools.patt.kDefaultSniTargets
 import dev.valid7996.narcicgeteway.shared.resources.*
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import org.jetbrains.compose.resources.stringResource
 import dev.valid7996.narcicgeteway.shared.resources.ic_bolt
 import dev.valid7996.narcicgeteway.shared.resources.ic_check
@@ -543,6 +544,7 @@ private fun SniResultCard(
     isDark: Boolean,
     onApplySniSpoof: ((ip: String, port: Int, sni: String) -> Unit)? = null,
 ) {
+    val palette = rememberNaturalPalette()
     val platform = LocalPlatform.current
     val toastIpCopied = stringResource(Res.string.patt_ip_copied)
     val toastRowCopied = stringResource(Res.string.patt_row_copied)
@@ -685,7 +687,7 @@ private fun SniResultCard(
             // Direct TLS IP Handshake Match
             if (res.ipCheckResult != null) {
                 val ipMatch = res.ipCheckResult.matched
-                val checkColor = if (ipMatch) Color(0xFF34C759) else if (res.ipCheckResult.tlsSuccess) Color(0xFF32ADE6) else Color(0xFFFF9500)
+                val checkColor = if (ipMatch) Color(0xFF34C759) else if (res.ipCheckResult.tlsSuccess) palette.accent else Color(0xFFFF9500)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         when {
@@ -725,6 +727,7 @@ private fun CloudflareFixTab(
     isDark: Boolean,
     onImportConfig: ((String) -> Unit)? = null,
 ) {
+    val palette = rememberNaturalPalette()
     val platform = LocalPlatform.current
     val toastIpCopied = stringResource(Res.string.patt_ip_copied)
     val toastRowCopied = stringResource(Res.string.patt_row_copied)
@@ -758,14 +761,14 @@ private fun CloudflareFixTab(
         // Info Banner
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = Color(0xFF007AFF).copy(alpha = 0.12f),
-            border = BorderStroke(1.dp, Color(0xFF007AFF).copy(alpha = 0.3f)),
+            color = palette.accent.copy(alpha = 0.12f),
+            border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.3f)),
         ) {
             Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     painter = painterResource(Res.drawable.ic_info),
                     contentDescription = null,
-                    tint = Color(0xFF007AFF),
+                    tint = palette.accent,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(10.dp))
@@ -996,7 +999,7 @@ private fun CloudflareFixTab(
                             modifier = Modifier.padding(10.dp).fillMaxWidth().height(180.dp).verticalScroll(rememberScrollState()),
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = if (isDark) Color(0xFF38BDF8) else Color(0xFF0369A1),
+                            color = palette.accent,
                         )
                     }
                 }

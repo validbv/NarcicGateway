@@ -42,6 +42,7 @@ import dev.valid7996.narcicgeteway.domain.model.RulesetItem
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.*
 import dev.valid7996.narcicgeteway.ui.components.PickerField
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -53,6 +54,7 @@ fun RuleEditSheet(
 
     sniffingEnabled: Boolean = true,
 ) {
+    val palette = rememberNaturalPalette()
     var remarks by rememberSaveable(initial.id) { mutableStateOf(initial.remarks) }
     var outbound by rememberSaveable(initial.id) { mutableStateOf(initial.outboundTag) }
     var domain by rememberSaveable(initial.id) { mutableStateOf(initial.domain.joinToString(", ")) }
@@ -240,7 +242,7 @@ fun RuleEditSheet(
                     },
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF007AFF),
+                        containerColor = palette.accent,
                         contentColor = Color.White,
                     ),
                     modifier = Modifier.weight(1f).height(50.dp),

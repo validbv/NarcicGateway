@@ -56,6 +56,7 @@ import dev.valid7996.narcicgeteway.data.tools.Status
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.*
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import org.jetbrains.compose.resources.stringResource
 import dev.valid7996.narcicgeteway.ui.components.PageHeader
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
@@ -104,6 +105,7 @@ fun IpScannerScreen(
     contentPadding: PaddingValues = PaddingValues(),
     modifier: Modifier = Modifier,
 ) {
+    val palette = rememberNaturalPalette()
     val platform = LocalPlatform.current
     val toastNoSort = stringResource(Res.string.scanner_toast_no_sort_results)
     val toastSortGreen = stringResource(Res.string.scanner_toast_sort_green_top)
@@ -234,7 +236,7 @@ fun IpScannerScreen(
 
     val cardBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
     val cardBorder = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
-    val accentColor = Color(0xFF007AFF)
+    val accentColor = palette.accent
 
     Column(
         modifier = modifier

@@ -43,6 +43,7 @@ import dev.valid7996.narcicgeteway.domain.config.WhiteDnsSettings
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.*
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import org.jetbrains.compose.resources.stringResource
 
 private class NumSpec(
@@ -247,6 +248,7 @@ private fun WhiteDnsConfigSheet(
     onDismiss: () -> Unit,
     onApply: (WhiteDnsSettings) -> Unit,
 ) {
+    val palette = rememberNaturalPalette()
     var text by remember { mutableStateOf(WhiteDnsConfig.renderSettingsToml(current)) }
     var error by remember { mutableStateOf<String?>(null) }
     var ignored by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -316,7 +318,7 @@ private fun WhiteDnsConfigSheet(
                         }
                     },
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF007AFF), contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = Color.White),
                     modifier = Modifier.weight(1f).height(48.dp),
                 ) { Text(stringResource(Res.string.white_dns_config_apply)) }
             }

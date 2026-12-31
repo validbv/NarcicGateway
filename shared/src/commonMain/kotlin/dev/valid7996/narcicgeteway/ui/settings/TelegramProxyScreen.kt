@@ -52,6 +52,7 @@ import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.*
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import org.jetbrains.compose.resources.stringResource
 import dev.valid7996.narcicgeteway.ui.components.PageHeader
 import dev.valid7996.narcicgeteway.ui.engines.tactilePressClick
@@ -106,6 +107,7 @@ fun TelegramProxyScreen(
     modifier: Modifier = Modifier,
     initialBuilderTab: Boolean = false,
 ) {
+    val palette = rememberNaturalPalette()
     val platform = LocalPlatform.current
     val toastProxiesFetched = stringResource(Res.string.tg_proxies_fetched)
     val lblTestPing = stringResource(Res.string.tg_test_ping_btn)
@@ -162,7 +164,7 @@ fun TelegramProxyScreen(
 
     val cardBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
     val cardBorder = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
-    val accentColor = Color(0xFF007AFF)
+    val accentColor = palette.accent
     val motion = LocalMotionPolicy.current
     var builderTab by remember { mutableStateOf(initialBuilderTab) }
 

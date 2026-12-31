@@ -1,6 +1,5 @@
 package dev.valid7996.narcicgeteway.ui.home
 
-import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -10,10 +9,14 @@ import dev.valid7996.narcicgeteway.ui.shaders.SignalOrbAgsl
 import dev.valid7996.narcicgeteway.ui.shaders.SignalOrbState
 
 /**
- * Android actuals: real AGSL shaders (API 33+ RuntimeShader, Canvas
- * fallbacks below that). Shader code lives in ui/shaders.
+ * Android actuals for the common Orb layers.
+ *
+ * Motion contract:
+ * - Disconnected: both shader clocks paused; no drift, orbit, wobble or glow pulse.
+ * - Connecting/Reconnecting: fast, purposeful orbit and SignalOrb THINKING
+ *   deformation. This is the ONLY state that moves.
+ * - Connected: both shader clocks paused; static glow only, like disconnected.
  */
-
 @Composable
 actual fun OrbRingLayer(
     busy: Boolean,
@@ -24,29 +27,38 @@ actual fun OrbRingLayer(
     touch: OrbTouchState,
     modifier: Modifier,
 ) {
+    val active = animate && busy
+    val colors = if (error) {
+        listOf(Color(0xFFFFB4AB), Color(0xFFE45A58), Color(0xFF54252B))
+    } else {
+        listOf(
+            Color(0xFFA6F3FA),
+            Color(0xFF3B82F6),
+            Color(0xFF6FD6F7),
+        )
+    }
     OrbAgsl(
         modifier = modifier,
-        // Harmonised with the Neon Glyphs palette, no violet.
-        colors = if (error) {
-            listOf(Color(0xFFFF8A80), Color(0xFFE53935), Color(0xFF7F1D1D))
-        } else {
-            listOf(OrbPalette[0], OrbPalette[2], OrbPalette[4])
-        },
-        // Black background: shader alpha = brightness, so the ring
-        // composites over the glyphs with no black box.
-        backgroundColor = Color.Black,
-        // bleed=0 (no extra halo), size=0.90 so visible ring is 72% of box.
-        bleed = 0.35f,
-        size = 0.90f,
-        // Ring ONLY pulses when pressing the Connect/Disconnect button
-        // and only orbits/lights while connecting. Never reacts to random taps.
-        clickPulse = false,
-        followCursor = false,
+        colors = colors,
+        backgroundColor = Color.Transparent,
+        size = 1.0f,
+        glow = if (busy) 1.45f else 0.88f,
+        bleed = if (busy) 1.2f else 0.72f,
+        wobble = if (busy) 0.72f else 0.12f,
+        highlight = if (busy) 1.35f else 0.72f,
+        trail = if (busy) 1.15f else 0.28f,
+        speed = if (busy) 1.0f else 0.12f,
         rotateOnHover = false,
+        followCursor = false,
+        clickPulse = false,
         intro = false,
-        forceHoverState = busy || pulsing,
-        paused = !animate || (!busy && !pulsing),
-        externalPulseKey = touch.ringPulseKey,
+        opacity = when {
+            error -> 0.95f
+            busy -> 0.92f
+            connected -> 0.72f
+            else -> 0.28f
+        },
+        paused = !active,
     )
 }
 
@@ -60,24 +72,24 @@ actual fun SignalOrbButtonLayer(
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
+    val active = animate && busy
     SignalOrbAgsl(
         modifier = modifier,
         state = if (busy) SignalOrbState.THINKING else SignalOrbState.IDLE,
         size = size,
-        color = if (error) Color(0xFFE53935) else OrbPalette[1],
-        highlight = if (error) Color(0xFFFF8A80) else OrbPalette[0],
-        // Owner motion rule: completely still when idle/disconnected or connected;
-        // crisp Thinking wave while connecting.
-        // Thinking runs obviously while connecting; connected keeps a
-        // slow calm drift; idle/disconnected is completely still.
-        speed = when {
-            busy -> 1.9f
-            connected -> 0.35f
-            else -> 1f
-        },
-        paused = !animate || (!busy && !connected),
+        color = if (error) Color(0xFFB8323A) else Color(0xFF2852F5),
+        highlight = if (error) Color(0xFFFFB4AB) else Color(0xFFA6F3FA),
+        speed = if (busy) 1.0f else 0.32f,
+        intensity = if (busy) 1.08f else 0.94f,
+        sensitivity = if (busy) 1.0f else 0.22f,
+        followPointer = false,
+        paused = !active,
         onClick = onClick,
-        contentDescription = "Connect",
+        contentDescription = when {
+            error -> "Connection error. Retry connection"
+            busy -> "Connecting. Thinking animation"
+            connected -> "Connected. Tap to disconnect"
+            else -> "Disconnected. Tap to connect"
+        },
     )
 }
-

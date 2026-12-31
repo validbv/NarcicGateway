@@ -104,12 +104,16 @@ internal fun OrbRingFallback(
     touch: OrbTouchState,
     modifier: Modifier = Modifier,
 ) {
-    val active = animate && (busy || pulsing)
+    // Motion only while connecting; disconnected/connected stay still.
+    val active = animate && busy
     val phase = if (active) {
         val t = rememberInfiniteTransition(label = "ring-fallback")
         val v by t.animateFloat(
             0f, 1f,
-            infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
+            infiniteRepeatable(
+                tween(2600, easing = LinearEasing),
+                RepeatMode.Restart,
+            ),
             label = "ring-fallback-v",
         )
         v
@@ -124,14 +128,14 @@ internal fun OrbRingFallback(
             listOf(OrbPalette[0], OrbPalette[2], OrbPalette[1], OrbPalette[4], OrbPalette[0])
         }
         val brush = Brush.sweepGradient(colors, centre)
-        val glowAlpha = if (connected || busy || pulsing) 0.34f else 0.22f
+        val glowAlpha = when { error -> 0.30f; busy -> 0.38f; connected -> 0.24f; else -> 0.13f }
         drawCircle(brush, r, centre, style = Stroke(r * 0.16f, cap = StrokeCap.Round), alpha = glowAlpha)
         drawCircle(brush, r, centre, style = Stroke(r * 0.07f, cap = StrokeCap.Round), alpha = 0.95f)
-        if (busy || pulsing) {
+        if (active) {
             val ang = phase * 2f * PI.toFloat()
             val head = Offset(centre.x + cos(ang) * r, centre.y + sin(ang) * r)
-            drawCircle(Color.White.copy(alpha = 0.9f), r * 0.045f, head)
-            drawCircle(OrbPalette[0].copy(alpha = 0.35f), r * 0.11f, head)
+            drawCircle(Color.White.copy(alpha = 0.92f), r * 0.038f, head)
+            drawCircle(OrbPalette[0].copy(alpha = 0.30f), r * 0.095f, head)
         }
     }
 }
@@ -185,7 +189,15 @@ internal fun SignalOrbButtonFallback(
                     val y = centre.y + sin((fx * 5.1f - phase * 6.28f).toDouble()).toFloat() * r * 0.16f
                     if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }
-                drawPath(path, Color.White.copy(alpha = 0.75f), style = Stroke(r * 0.05f, cap = StrokeCap.Round))
+                drawPath(path, Color.White.copy(alpha = 0.72f), style = Stroke(r * 0.045f, cap = StrokeCap.Round))
+                val echo = androidx.compose.ui.graphics.Path()
+                for (i in 0..steps) {
+                    val fx = i.toFloat() / steps
+                    val x = centre.x - r + fx * 2f * r
+                    val y = centre.y + sin((fx * 5.1f - phase * 6.28f + 1.1f).toDouble()).toFloat() * r * 0.075f
+                    if (i == 0) echo.moveTo(x, y) else echo.lineTo(x, y)
+                }
+                drawPath(echo, Color(0xFFA6F3FA).copy(alpha = 0.30f), style = Stroke(r * 0.022f, cap = StrokeCap.Round))
             }
         }
     }

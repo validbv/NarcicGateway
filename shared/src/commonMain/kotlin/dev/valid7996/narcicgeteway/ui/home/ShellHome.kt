@@ -1,5 +1,11 @@
 package dev.valid7996.narcicgeteway.ui.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -197,6 +203,9 @@ fun ShellHome(
         onToggleConnection()
     }
     val activeMotion = !motion.isOff
+    // Owner motion rule: orb and ring move ONLY while connecting/reconnecting.
+    // Disconnected AND connected are true visual rest states (static glow only).
+    val orbMotion = activeMotion && busy
     val dl = formatRate(ui.downloadBps)
     val ul = formatRate(ui.uploadBps)
 
@@ -471,8 +480,8 @@ fun ShellHome(
                     busy = busy,
                     connected = connected,
                     error = ui.state == ConnectionState.Error,
-                    animate = activeMotion,
-                    pulsing = ringPulseActive,
+                    animate = orbMotion,
+                    pulsing = ringPulseActive && busy,
                     touch = orbTouch,
                     modifier = Modifier.align(Alignment.Center).requiredSize(ringBox),
                 )
@@ -484,7 +493,7 @@ fun ShellHome(
                         busy = busy,
                         connected = connected,
                         error = ui.state == ConnectionState.Error,
-                        animate = activeMotion,
+                        animate = orbMotion,
                         size = orbBox,
                         onClick = onPowerButtonTap,
                     )
@@ -654,16 +663,25 @@ private fun ShellMetric(label: String, value: String, labelColor: Color, valueCo
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
-            value,
-            color = valueColor,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Default,
-            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        AnimatedContent(
+            targetState = value,
+            transitionSpec = {
+                (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 3 }) togetherWith
+                    (fadeOut(tween(120)) + slideOutVertically(tween(120)) { -it / 4 })
+            },
+            label = "shell-metric-value",
+        ) { shown ->
+            Text(
+                shown,
+                color = valueColor,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Default,
+                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
