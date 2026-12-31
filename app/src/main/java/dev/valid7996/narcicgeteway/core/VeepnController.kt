@@ -17,7 +17,7 @@ import kotlin.concurrent.Volatile
  * VeePN guest controller: loads the region's free HTTPS proxy servers
  * (encrypted cache first, direct API refresh when stale), verifies a real
  * CONNECT through one of them, then exposes the local SOCKS5 front that
- * `bridgeEngine()` routes the TUN through. No account, no native core.
+ * the TUN bridges directly to. No account, no native core.
  */
 class VeepnController(
     @Suppress("UNUSED_PARAMETER") context: Context,
@@ -99,7 +99,10 @@ class VeepnController(
             // tunnel connected: ping alone once showed Connected with
             // zero bytes and no exit address.
             VpnManager.onStage(dev.valid7996.narcicgeteway.core.ConnectStage.Verify)
-            if (!verifyThroughSocks(port)) {
+            val httpsOk = verifyThroughSocks(port)
+            val dnsOk = verifyVirtualDns(server, port)
+            LogBus.append("I/Veepn verify https=$httpsOk virtual-dns=$dnsOk socks=$port")
+            if (!httpsOk || !dnsOk) {
                 fail(
                     trRuntime(
                         en = "VeePN connected but carried no traffic. Try another country.",
@@ -131,36 +134,177 @@ class VeepnController(
         }
     }
 
-    /** SOCKS5 CONNECT to a real host on 443 through our own front. */
+    /**
+     * Hard verify: real HTTPS data through the SOCKS front (domain
+     * CONNECT 443, TLS with endpoint identification, GET generate_204
+     * must answer 204) — SOCKS success alone once showed Connected
+     * with zero traffic.
+     */
     private fun verifyThroughSocks(port: Int): Boolean {
         for (host in listOf("cp.cloudflare.com", "connectivitycheck.gstatic.com")) {
             val ok = runCatching {
-                Socket().use { socket ->
-                    socket.connect(InetSocketAddress("127.0.0.1", port), 5_000)
-                    socket.soTimeout = 20_000
-                    val out = socket.outputStream
-                    val input = BufferedInputStream(socket.inputStream)
-                    out.write(byteArrayOf(5, 1, 0)); out.flush()
-                    val greeting = ByteArray(2)
-                    if (input.read(greeting) != 2 || greeting[1].toInt() != 0) return@use false
-                    val name = host.toByteArray(Charsets.UTF_8)
-                    out.write(byteArrayOf(5, 1, 0, 3, name.size.toByte()) + name +
-                        byteArrayOf((443 shr 8).toByte(), 443.toByte()))
-                    out.flush()
-                    val head = ByteArray(4)
-                    var read = 0
-                    while (read < 4) {
-                        val n = input.read(head, read, 4 - read)
-                        if (n < 0) break
-                        read += n
-                    }
-                    read == 4 && head[1].toInt() == 0
-                }
+                val socket = socksConnect(port, host, 443) ?: return@runCatching false
+                socket.soTimeout = 20_000
+                val context = javax.net.ssl.SSLContext.getDefault()
+                val tls = context.socketFactory
+                    .createSocket(socket, host, 443, true) as javax.net.ssl.SSLSocket
+                val params = tls.sslParameters
+                params.serverNames = listOf(javax.net.ssl.SNIHostName(host))
+                params.endpointIdentificationAlgorithm = "HTTPS"
+                runCatching { params.applicationProtocols = arrayOf("http/1.1") }
+                tls.sslParameters = params
+                tls.startHandshake()
+                tls.outputStream.write(
+                    "GET /generate_204 HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n"
+                        .toByteArray(Charsets.US_ASCII),
+                )
+                tls.outputStream.flush()
+                val head = readHead(tls.inputStream)
+                runCatching { tls.close() }
+                head.contains("204")
             }.getOrDefault(false)
-            LogBus.append("I/Veepn verify $host:443 through socks=$ok")
+            LogBus.append("I/Veepn verify https://$host/generate_204 through socks=$ok")
             if (ok) return true
         }
         return false
+    }
+
+    /** UDP ASSOCIATE DNS -> fake IP -> CONNECT to fake IP, as the TUN does. */
+    private fun verifyVirtualDns(server: VeepnSocksServer, port: Int): Boolean {
+        val host = "cp.cloudflare.com"
+        val ok = runCatching {
+            val control = Socket()
+            control.connect(InetSocketAddress("127.0.0.1", port), 5_000)
+            control.soTimeout = 15_000
+            val input = BufferedInputStream(control.inputStream)
+            val output = control.outputStream
+            output.write(byteArrayOf(5, 1, 0)); output.flush()
+            val greeting = ByteArray(2)
+            if (!readFully(input, greeting) || greeting[1].toInt() != 0) return@runCatching false
+            output.write(byteArrayOf(5, 3, 0, 1, 0, 0, 0, 0, 0, 0)); output.flush()
+            val reply = ByteArray(10)
+            if (!readFully(input, reply) || reply[1].toInt() != 0) return@runCatching false
+            val udpPort = ((reply[8].toInt() and 0xFF) shl 8) or (reply[9].toInt() and 0xFF)
+
+            val query = buildDnsQuery(host)
+            val packet = byteArrayOf(0, 0, 0, 1, 8, 8, 8, 8, 0, 53) + query
+            val udp = java.net.DatagramSocket()
+            udp.soTimeout = 10_000
+            udp.send(
+                java.net.DatagramPacket(
+                    packet, packet.size, java.net.InetAddress.getLoopbackAddress(), udpPort,
+                ),
+            )
+            val buffer = ByteArray(2048)
+            val response = java.net.DatagramPacket(buffer, buffer.size)
+            udp.receive(response)
+            udp.close()
+            runCatching { control.close() }
+
+            val fakeIp = parseDnsAnswer(buffer, response.length) ?: return@runCatching false
+            if (!server.virtualDns.isFakeIp(fakeIp)) return@runCatching false
+            if (server.virtualDns.domainFor(fakeIp) != host) return@runCatching false
+            val socket = socksConnect(port, fakeIp, 443) ?: return@runCatching false
+            runCatching { socket.close() }
+            true
+        }.getOrDefault(false)
+        LogBus.append("I/Veepn verify virtual-dns $host fake-ip connect=$ok")
+        return ok
+    }
+
+    private fun socksConnect(port: Int, host: String, targetPort: Int): Socket? {
+        val socket = Socket()
+        socket.connect(InetSocketAddress("127.0.0.1", port), 5_000)
+        socket.soTimeout = 20_000
+        val input = BufferedInputStream(socket.inputStream)
+        val output = socket.outputStream
+        output.write(byteArrayOf(5, 1, 0)); output.flush()
+        val greeting = ByteArray(2)
+        if (!readFully(input, greeting) || greeting[1].toInt() != 0) {
+            runCatching { socket.close() }
+            return null
+        }
+        val isIp = host.matches(Regex("[0-9.]+"))
+        val request = if (isIp) {
+            val parts = host.split('.').map { it.toInt().toByte() }
+            byteArrayOf(5, 1, 0, 1) + parts.toByteArray() +
+                byteArrayOf((targetPort shr 8).toByte(), targetPort.toByte())
+        } else {
+            val name = host.toByteArray(Charsets.US_ASCII)
+            byteArrayOf(5, 1, 0, 3, name.size.toByte()) + name +
+                byteArrayOf((targetPort shr 8).toByte(), targetPort.toByte())
+        }
+        output.write(request); output.flush()
+        val reply = ByteArray(10)
+        if (!readFully(input, reply) || reply[1].toInt() != 0) {
+            runCatching { socket.close() }
+            return null
+        }
+        socket.soTimeout = 0
+        return socket
+    }
+
+    private fun buildDnsQuery(host: String): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(byteArrayOf(0x56, 0x50, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0))
+        host.split('.').forEach { label ->
+            out.write(label.length)
+            out.write(label.toByteArray(Charsets.US_ASCII))
+        }
+        out.write(0)
+        out.write(byteArrayOf(0, 1, 0, 1))
+        return out.toByteArray()
+    }
+
+    private fun parseDnsAnswer(packet: ByteArray, length: Int): String? {
+        var pos = 10 // SOCKS UDP header
+        if (length < pos + 12) return null
+        val answers = ((packet[pos + 6].toInt() and 0xFF) shl 8) or
+            (packet[pos + 7].toInt() and 0xFF)
+        if (answers <= 0) return null
+        pos += 12
+        while (pos < length && packet[pos].toInt() != 0) {
+            pos += (packet[pos].toInt() and 0xFF) + 1
+        }
+        pos += 5
+        repeat(answers) {
+            if (pos + 12 > length) return null
+            val type = ((packet[pos + 2].toInt() and 0xFF) shl 8) or
+                (packet[pos + 3].toInt() and 0xFF)
+            val rdLength = ((packet[pos + 10].toInt() and 0xFF) shl 8) or
+                (packet[pos + 11].toInt() and 0xFF)
+            val rdata = pos + 12
+            if (type == 1 && rdLength == 4 && rdata + 4 <= length) {
+                return (0 until 4).joinToString(".") {
+                    (packet[rdata + it].toInt() and 0xFF).toString()
+                }
+            }
+            pos = rdata + rdLength
+        }
+        return null
+    }
+
+    private fun readHead(input: java.io.InputStream): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(4096)
+        while (out.size() < 16_384) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            out.write(buffer, 0, read)
+            val text = out.toString(Charsets.ISO_8859_1.name())
+            if (text.contains("\r\n\r\n")) return text
+        }
+        return out.toString(Charsets.ISO_8859_1.name())
+    }
+
+    private fun readFully(input: java.io.InputStream, buffer: ByteArray): Boolean {
+        var offset = 0
+        while (offset < buffer.size) {
+            val read = input.read(buffer, offset, buffer.size - offset)
+            if (read < 0) return false
+            offset += read
+        }
+        return true
     }
 
     private fun fail(message: String) {

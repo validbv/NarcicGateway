@@ -88,6 +88,7 @@ object NrgLink {
         is ProfileSource.Sealed,
         is ProfileSource.Outline,
         is ProfileSource.Veepn,
+        is ProfileSource.Mitm,
 
         is ProfileSource.AutoSelect,
 

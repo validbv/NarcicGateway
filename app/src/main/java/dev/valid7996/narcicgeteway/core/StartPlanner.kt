@@ -280,6 +280,7 @@ class StartPlanner(context: Context) {
         profile.warpSettings() != null -> VpnManager.KIND_WARP
         profile.goleNargesSettings() != null -> VpnManager.KIND_GOLE_NARGES
         profile.veepnSettings() != null -> VpnManager.KIND_VEEPN
+        profile.mitmSettings() != null -> VpnManager.KIND_MITM
         profile.protonSettings() != null -> VpnManager.KIND_PROTON
         profile.argoSettings() != null -> VpnManager.KIND_ARGO
         profile.isTor -> VpnManager.KIND_TOR
@@ -441,6 +442,12 @@ class StartPlanner(context: Context) {
             // Region only; guest credentials stay in the encrypted store.
             return kotlinx.serialization.json.Json.encodeToString(
                 dev.valid7996.narcicgeteway.domain.veepn.VeepnProfile.serializer(), it,
+            )
+        }
+        profile.mitmSettings()?.let {
+            // Marker only; CA and settings stay in the MITM runtime/store.
+            return kotlinx.serialization.json.Json.encodeToString(
+                dev.valid7996.narcicgeteway.domain.mitm.MitmProfile.serializer(), it,
             )
         }
         profile.dnsTunnelSettings()?.let { dnsTunnel ->
@@ -740,6 +747,7 @@ class StartPlanner(context: Context) {
             VpnManager.KIND_WARP,
             VpnManager.KIND_GOLE_NARGES,
             VpnManager.KIND_VEEPN,
+            VpnManager.KIND_MITM,
             VpnManager.KIND_NARCIC_TG,
         )
     }

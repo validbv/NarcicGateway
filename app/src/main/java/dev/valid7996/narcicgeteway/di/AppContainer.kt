@@ -55,6 +55,9 @@ class AppContainer(context: Context) {
         dev.valid7996.narcicgeteway.core.VeepnSecureStore.install()
         dev.valid7996.narcicgeteway.domain.veepn.VeepnRuntime.install(it)
     }
+    val mitmStore = AndroidKeyValueStore(context, "nrg_mitm").also {
+        dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.install(it)
+    }
     val vpnGateStore = AndroidKeyValueStore(context, "nrg_vpngate")
     val configRepository: ConfigRepository = ConfigRepository(AndroidKeyValueStore(context, "nrg_configs")).apply {
         ensureBuiltInNarcissusServers()
@@ -66,6 +69,7 @@ class AppContainer(context: Context) {
         ensureBuiltInArgoServers()
         ensureBuiltInGoleNargesServers()
         ensureBuiltInVeepnServers()
+        ensureBuiltInMitmServers()
         ensureBuiltInSoftEtherServers()
         ensureBuiltInTorServers()
         // Sync only user-redeemed Vault subscriptions; no GitHub subscriptions or secrets ship in the binary.
@@ -137,6 +141,22 @@ class AppContainer(context: Context) {
         dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.bootstrapTunnelAction = {
             bootstrapLanternForProton(appContext)
         }
+        dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.refreshCaAction = {
+            dev.valid7996.narcicgeteway.core.MitmCaInstall.status(appContext)
+        }
+        dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.installCaAction = {
+            dev.valid7996.narcicgeteway.core.MitmCaInstall.install(appContext)
+        }
+        dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.regenerateCaAction = {
+            dev.valid7996.narcicgeteway.core.MitmCaInstall.regenerate(appContext)
+        }
+        dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.deleteCaAction = {
+            dev.valid7996.narcicgeteway.core.MitmCaInstall.delete(appContext)
+        }
+        dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.exportCaAction = {
+            dev.valid7996.narcicgeteway.core.MitmCaInstall.exportToDownloads(appContext)
+        }
+        dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.refreshCa()
         dev.valid7996.narcicgeteway.domain.veepn.VeepnRuntime.bootstrapTunnelAction = {
             bootstrapLanternForProton(appContext)?.let { handle ->
                 dev.valid7996.narcicgeteway.domain.veepn.VeepnRuntime.BootstrapHandle(
