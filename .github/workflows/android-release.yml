@@ -206,7 +206,7 @@ jobs:
             fi
             { echo "storeFile=release.keystore"; echo "storePassword=$STORE_PW"
             echo "keyPassword=$KEY_PW"; echo "keyAlias=$ALIAS"; } > keystore.properties
-        - name: Build and publish engine packs to NarcicEngines
+      - name: Build and publish engine packs to NarcicEngines
           env:
               GH_TOKEN: ${{ secrets.ENGINES_WRITE_TOKEN }}
           run: |
@@ -424,22 +424,22 @@ jobs:
           done
 
       - name: Forget the key
-        if: always()
+          if: always()
         run: |
           if [ -f release.keystore ]; then
             shred -u release.keystore keystore.properties 2>/dev/null || rm -f release.keystore keystore.properties
           fi
 
       - uses: actions/upload-artifact@v4
-        if: ${{ inputs.release_tag == '' }}
+          if: ${{ inputs.release_tag == '' }}
         with: { name: android-apks, path: dist/*, retention-days: 30 }
 
       - uses: actions/upload-artifact@v4
-        if: failure()
+          if: failure()
         with: { name: test-results, path: app/build/reports/tests/, retention-days: 7 }
 
       - name: Publish Android APKs to GitHub Release
-        if: ${{ inputs.release_tag != '' }}
+          if: ${{ inputs.release_tag != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
