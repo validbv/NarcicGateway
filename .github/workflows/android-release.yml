@@ -110,7 +110,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: nrgcore, path: app/libs/nrgcore.aar, retention-days: 5 }
 
-    apk:
+  apk:
     needs: [core, natives]
     runs-on: ubuntu-latest
     timeout-minutes: 90
