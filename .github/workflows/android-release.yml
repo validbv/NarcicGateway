@@ -176,7 +176,7 @@ jobs:
             done
               done
       - name: Unlock signing
-          env:
+                  env:
             USE_PLAY: ${{ inputs.signing_key != 'upload' }}
             KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
             KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
