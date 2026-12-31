@@ -4,6 +4,7 @@ import dev.valid7996.narcicgeteway.core.LogBus
 import dev.valid7996.narcicgeteway.data.config.ConfigRepository
 import dev.valid7996.narcicgeteway.domain.config.VpnProfile
 import dev.valid7996.narcicgeteway.platform.KeyValueStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -12,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.util.UUID
@@ -137,6 +140,12 @@ object VeepnRuntime {
     val lastSyncedAt: Long get() = _state.value.lastSyncedAt
     val hasGuestToken: Boolean get() = _state.value.token.isNotBlank()
 
+    fun hasCachedServers(region: String): Boolean =
+        _state.value.serversByRegion[region].orEmpty().isNotEmpty()
+
+    /** Guest ping/connect can only run once token + region credentials exist. */
+    fun guestReady(region: String): Boolean = hasGuestToken && hasCachedServers(region)
+
     /** Cold-start bootstrap (Lantern proxy-only) for guest sync, same contract as Proton's. */
     class BootstrapHandle(val socksPort: Int, val release: () -> Unit)
 
@@ -181,6 +190,59 @@ object VeepnRuntime {
     @kotlin.concurrent.Volatile
     private var syncJob: Job? = null
 
+    private val ensureSyncMutex = Mutex()
+
+    @kotlin.concurrent.Volatile
+    private var lastEnsureSyncAttemptAt: Long = 0L
+
+    @kotlin.concurrent.Volatile
+    private var lastEnsureSyncSucceeded: Boolean = false
+
+    /**
+     * Coalesced automatic guest sync for ping: the first caller runs the
+     * real sync (direct API first, Lantern proxy-only bootstrap when the
+     * API/DNS path is filtered); concurrent ping-all callers wait on the
+     * mutex and then reuse the outcome instead of each starting a sync.
+     * A failed attempt is also reused for a minute so seven locations do
+     * not each bootstrap Lantern. Returns true only when the guest state
+     * is actually usable for [region] afterwards.
+     */
+    suspend fun ensureGuestSynced(region: String, force: Boolean = false): Boolean {
+        if (!force && guestReady(region)) return true
+        val sync = syncAction ?: return false
+        return ensureSyncMutex.withLock {
+            if (!force && guestReady(region)) return@withLock true
+            // A manual Continue-as-guest sync may already be running.
+            syncJob?.takeIf { it.isActive }?.join()
+            if (!force && guestReady(region)) return@withLock true
+            val now = System.currentTimeMillis()
+            if (now - lastEnsureSyncAttemptAt < 60_000L) {
+                return@withLock lastEnsureSyncSucceeded && guestReady(region)
+            }
+            lastEnsureSyncAttemptAt = now
+            _syncing.value = true
+            try {
+                val result = try {
+                    sync()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+                lastEnsureSyncSucceeded = result.isSuccess && guestReady(region)
+                if (!lastEnsureSyncSucceeded) {
+                    LogBus.append(
+                        "W/VeepnGuestSync auto-sync for ping did not produce usable guest state " +
+                            "region=$region error=${result.exceptionOrNull()?.javaClass?.simpleName}",
+                    )
+                }
+                lastEnsureSyncSucceeded
+            } finally {
+                _syncing.value = false
+            }
+        }
+    }
+
     /** Durable guest sync; returns false when already running or not installed. */
     fun launchGuestSync(onResult: (Result<VeepnSyncOutcome>) -> Unit): Boolean {
         val sync = syncAction ?: return false
@@ -205,38 +267,80 @@ class VeepnActions(private val repository: ConfigRepository) {
     }
 
     suspend fun syncGuest(): Result<VeepnSyncOutcome> {
-        // Direct first; on a censored network fall back to a Lantern
-        // proxy-only bootstrap just for the API calls, then restore state.
-        val direct = runCatching { VeepnClient.syncLocations(socksPort = null) }
-        val locations = direct.getOrNull() ?: run {
-            val bootstrap = VeepnRuntime.bootstrapTunnelAction?.invoke()
-                ?: return Result.failure(
-                    direct.exceptionOrNull() ?: IllegalStateException("VeePN guest sync failed"),
-                )
-            try {
-                VeepnClient.syncLocations(socksPort = bootstrap.socksPort)
-            } catch (e: Exception) {
-                return Result.failure(e)
-            } finally {
-                bootstrap.release()
+        // Direct first; on a censored network / dead tunnel DNS fall back
+        // to a Lantern proxy-only bootstrap just for the API calls, then
+        // restore state. The bootstrap must stay up for the credential
+        // prefetch too: fetching locations through Lantern and then
+        // credentials direct was exactly how locations arrived with no
+        // usable servers and every ping showed Timeout.
+        var bootstrap: VeepnRuntime.BootstrapHandle? = null
+        try {
+            val direct = runCatching { VeepnClient.syncLocations(socksPort = null) }
+            val locations = direct.getOrNull() ?: run {
+                val handle = VeepnRuntime.bootstrapTunnelAction?.invoke()
+                    ?: return Result.failure(
+                        direct.exceptionOrNull() ?: IllegalStateException("VeePN guest sync failed"),
+                    )
+                bootstrap = handle
+                try {
+                    VeepnClient.syncLocations(socksPort = handle.socksPort)
+                } catch (e: Exception) {
+                    return Result.failure(e)
+                }
             }
+            repository.syncVeepnServers(locations)
+            // Prefetch credentials per region so connect/ping work right
+            // away (and after an app restart, from the encrypted cache).
+            val cachedRegions = HashSet<String>()
+            for (location in locations) {
+                val ok = runCatching {
+                    VeepnClient.ensureServers(
+                        location.region,
+                        socksPort = bootstrap?.socksPort,
+                        forceRefresh = true,
+                    )
+                }.isSuccess
+                if (ok) cachedRegions += location.region
+            }
+            if (cachedRegions.size < locations.size && bootstrap == null) {
+                // Locations came direct but credential calls did not (API
+                // filtered / tunnel DNS dead): retry only the missing
+                // regions through a Lantern bootstrap.
+                val handle = VeepnRuntime.bootstrapTunnelAction?.invoke()
+                bootstrap = handle
+                if (handle != null) {
+                    for (location in locations) {
+                        if (location.region in cachedRegions) continue
+                        val ok = runCatching {
+                            VeepnClient.ensureServers(
+                                location.region,
+                                socksPort = handle.socksPort,
+                                forceRefresh = true,
+                            )
+                        }.isSuccess
+                        if (ok) cachedRegions += location.region
+                    }
+                }
+            }
+            LogBus.append(
+                "I/VeepnGuestSync locations=${locations.size} credentialRegions=${cachedRegions.size}",
+            )
+            if (cachedRegions.isEmpty()) {
+                return Result.failure(
+                    IllegalStateException(
+                        "VeePN guest locations loaded but server credentials could not be fetched. " +
+                            "Connect an engine first and continue as guest again.",
+                    ),
+                )
+            }
+            return Result.success(
+                VeepnSyncOutcome(
+                    locations = locations.size,
+                    messageFa = "${locations.size} سرور رایگان مهمان VeePN آمد",
+                ),
+            )
+        } finally {
+            bootstrap?.release()
         }
-        repository.syncVeepnServers(locations)
-        // Prefetch credentials per region so connect/ping work right away
-        // (and after an app restart, from the encrypted cache).
-        var cached = 0
-        for (location in locations) {
-            val ok = runCatching {
-                VeepnClient.ensureServers(location.region, socksPort = null, forceRefresh = true)
-            }.isSuccess
-            if (ok) cached++
-        }
-        LogBus.append("I/VeepnGuestSync locations=${locations.size} credentialRegions=$cached")
-        return Result.success(
-            VeepnSyncOutcome(
-                locations = locations.size,
-                messageFa = "${locations.size} سرور رایگان مهمان VeePN آمد",
-            ),
-        )
     }
 }

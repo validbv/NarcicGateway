@@ -2105,6 +2105,8 @@ private fun EngineDetailSubPage(
                                     ms > 0L -> ms.toInt()
                                     ms == PingService.NEEDS_CONNECTION_PING.toLong() ->
                                         PingService.NEEDS_CONNECTION_PING
+                                    ms == PingService.NEEDS_GUEST_SYNC_PING.toLong() ->
+                                        PingService.NEEDS_GUEST_SYNC_PING
                                     else -> PingService.FAILED_PING
                                 }
                                 repository.setPing(profile.id, msInt, profile.countryCode, persist = true)

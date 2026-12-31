@@ -438,6 +438,9 @@ private fun EngineServerItemRow(
                         // -2: measurable only through its own live tunnel
                         // (Lantern) and not connected — not a failure.
                         ms == -2 -> palette.textSecondary
+                        // -3: VeePN guest sync has not produced usable
+                        // servers yet — not a measured timeout.
+                        ms == -3 -> palette.textSecondary
                         ms <= 0 -> Color(0xFFEF4444)
                         ms < 250 -> Color(0xFF10B981)
                         ms < 600 -> Color(0xFFD97706)
@@ -448,6 +451,7 @@ private fun EngineServerItemRow(
                             text = when {
                                 ms > 0 -> "$ms ms"
                                 ms == -2 -> tr("Connect first", "نیاز به اتصال", "اتصل أولاً", "Conéctate primero", "Сначала подключитесь", "先连接")
+                                ms == -3 -> tr("Guest sync", "همگام مهمان", "مزامنة الضيف", "Sinc. invitado", "Синхр. гостя", "访客同步")
                                 else -> tr("Timeout", "تایم‌اوت", "انتهت المهلة", "Agotado", "Тайм-аут", "超时")
                             },
                             fontSize = 11.5.sp,

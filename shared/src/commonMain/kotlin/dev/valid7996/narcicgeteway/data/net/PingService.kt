@@ -142,6 +142,14 @@ object PingService {
      */
     const val NEEDS_CONNECTION_PING = -2
 
+    /**
+     * Stored ping for VeePN when no usable guest state exists yet (guest
+     * sync never ran, or the API was unreachable even through the Lantern
+     * bootstrap): not a measured timeout, so the UI must not call it
+     * Timeout — it shows "guest sync" until sync produces real servers.
+     */
+    const val NEEDS_GUEST_SYNC_PING = -3
+
     private const val PRECHECK_TIMEOUT_MS = 2_200
 
     private const val PROBE_TIMEOUT_MS = 5_500L
@@ -393,7 +401,15 @@ object PingService {
                 val veepnJobs = veepnTargets.map { profile ->
                     launch(Dispatchers.IO) {
                         val ms = veepnPermits.withPermit { veepnDelay(profile, url) }
-                        onResult(profile.id, if (ms > 0) ms.toInt() else FAILED_PING, profile.countryCode)
+                        onResult(
+                            profile.id,
+                            when {
+                                ms > 0 -> ms.toInt()
+                                ms == NEEDS_GUEST_SYNC_PING.toLong() -> NEEDS_GUEST_SYNC_PING
+                                else -> FAILED_PING
+                            },
+                            profile.countryCode,
+                        )
                         doneLock.withPermit { onProgress(++done, total) }
                     }
                 }
@@ -1136,18 +1152,58 @@ object PingService {
             val activeMs = realDelayOfActiveConnection(url)
             if (activeMs > 0) return activeMs
         }
-        val probe = veepnProbe ?: return -1L
-        val ms = withTimeoutOrNull(45_000L) {
+        val probe = veepnProbe ?: return NEEDS_GUEST_SYNC_PING.toLong()
+        val region = profile.veepnSettings()?.region ?: "nl"
+        val runtime = dev.valid7996.narcicgeteway.domain.veepn.VeepnRuntime
+        // No guest token / no cached credentials yet (Continue as guest
+        // never pressed, or the API was filtered): run the guest sync
+        // automatically — direct first, Lantern proxy-only bootstrap
+        // inside syncGuest — instead of probing nothing and storing a
+        // fake Timeout. Coalesced in VeepnRuntime for ping-all.
+        if (!runtime.guestReady(region)) {
+            val synced = withTimeoutOrNull(210_000L) {
+                try {
+                    runtime.ensureGuestSynced(region)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                    false
+                }
+            } ?: false
+            if (!synced) return NEEDS_GUEST_SYNC_PING.toLong()
+        }
+        suspend fun runProbe(): Long {
+            val ms = withTimeoutOrNull(45_000L) {
+                try {
+                    probe(profile)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    currentCoroutineContext().ensureActive()
+                    -1L
+                }
+            } ?: -1L
+            return if (ms > 0) ms else -1L
+        }
+        val first = runProbe()
+        if (first > 0) return first
+        // Probe failed: credentials may be stale or the API path filtered.
+        // Force one coalesced guest re-sync (Lantern bootstrap inside) and
+        // probe again. Only a failure after a successful re-sync is a real
+        // measured Timeout; a failed re-sync is reported as guest-sync.
+        val resynced = withTimeoutOrNull(210_000L) {
             try {
-                probe(profile)
+                runtime.ensureGuestSynced(region, force = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
                 currentCoroutineContext().ensureActive()
-                -1L
+                false
             }
-        } ?: -1L
-        return if (ms > 0) ms else -1L
+        } ?: false
+        if (!resynced) return NEEDS_GUEST_SYNC_PING.toLong()
+        return runProbe()
     }
 
     private suspend fun softEtherDelay(profile: VpnProfile): Long {
