@@ -53,6 +53,14 @@ object VeepnClient {
     @kotlin.concurrent.Volatile
     private var lastWorkingDomain: String? = null
 
+    // Resolved proxy/API addresses, cached: resolving on every dial made
+    // each real connection pay a poisoned system-DNS lookup plus a DoH
+    // round trip before TLS even started, so pages timed out while the
+    // ping probe (which had all day) still answered. The reference
+    // client resolves its endpoints once and reuses them.
+    private val resolveCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<String>>>()
+    private const val RESOLVE_TTL_MS = 10L * 60 * 1000
+
     // ---- control plane ----------------------------------------------------
 
     fun syncLocations(socksPort: Int?): List<VeepnLocation> {
@@ -368,6 +376,11 @@ object VeepnClient {
     fun resolveHost(host: String, socksPort: Int? = null): List<String> {
         val clean = host.trim('[', ']')
         if (isIpLiteral(clean)) return listOf(clean)
+        if (socksPort == null) {
+            resolveCache[clean]?.let { (at, ips) ->
+                if (System.currentTimeMillis() - at < RESOLVE_TTL_MS && ips.isNotEmpty()) return ips
+            }
+        }
         var out: List<String> = emptyList()
         if (socksPort == null) {
             out = runCatching {
@@ -375,7 +388,11 @@ object VeepnClient {
             }.getOrDefault(emptyList()).filter { isPublicIp(it) }
         }
         if (out.isEmpty()) out = dohResolve(clean, socksPort)
-        return out.distinct().sortedBy { it.contains(':') }
+        val result = out.distinct().sortedBy { it.contains(':') }
+        if (socksPort == null && result.isNotEmpty()) {
+            resolveCache[clean] = System.currentTimeMillis() to result
+        }
+        return result
     }
 
     private fun dohResolve(name: String, socksPort: Int?): List<String> {
@@ -433,6 +450,7 @@ object VeepnClient {
             socksConnect(socksPort, ip, port, timeoutMs)
         } else {
             Socket().apply {
+                tcpNoDelay = true
                 connect(InetSocketAddress(ip, port), timeoutMs)
                 soTimeout = timeoutMs
             }
@@ -502,24 +520,33 @@ object VeepnClient {
 
     // ---- data plane -------------------------------------------------------
 
-    /** TLS to the proxy + CONNECT; returns the open tunnel socket. */
-    fun dial(server: VeepnServer, host: String, port: Int, timeoutMs: Int = 12_000): Socket {
+    /** Open TLS to the proxy only (no CONNECT yet); used for the warm pool. */
+    fun openTls(server: VeepnServer, timeoutMs: Int = 12_000): SSLSocket {
         // Resolve like the reference client: system DNS answers for the
         // proxy host names are poisoned on filtered networks, so fall back
         // to DoH and connect to the real IP with SNI = the server name.
+        // The answer is cached, so this is paid once per server, not
+        // once per connection.
         val ips = resolveHost(server.address)
         if (ips.isEmpty()) throw IllegalStateException("VeePN cannot resolve ${server.address}")
-        var tlsOrNull: SSLSocket? = null
         var lastError: Exception? = null
         for (ip in ips.take(3)) {
             try {
-                tlsOrNull = tlsSocket(ip, server.port, server.address, socksPort = null, timeoutMs = timeoutMs)
-                break
+                return tlsSocket(ip, server.port, server.address, socksPort = null, timeoutMs = timeoutMs)
             } catch (e: Exception) {
                 lastError = e
             }
         }
-        val tls = tlsOrNull ?: throw (lastError ?: IllegalStateException("VeePN proxy unreachable"))
+        throw (lastError ?: IllegalStateException("VeePN proxy unreachable"))
+    }
+
+    /** TLS to the proxy + CONNECT; returns the open tunnel socket. */
+    fun dial(server: VeepnServer, host: String, port: Int, timeoutMs: Int = 12_000): Socket =
+        connectOn(openTls(server, timeoutMs), server, host, port, timeoutMs)
+
+    /** CONNECT over an already-open (possibly warm) TLS stream. */
+    fun connectOn(tls: SSLSocket, server: VeepnServer, host: String, port: Int, timeoutMs: Int = 12_000): Socket {
+        tls.soTimeout = timeoutMs
 
         val target = if (host.contains(':') && !host.startsWith("[")) "[$host]:$port" else "$host:$port"
         val auth = Base64.getEncoder()
@@ -626,12 +653,63 @@ class VeepnSocksServer(
         Thread(runnable, "veepn-socks").apply { isDaemon = true }
     }
 
+    // Warm TLS streams to the current best server, waiting for a CONNECT:
+    // one round trip per connection instead of resolve + TCP + TLS +
+    // CONNECT (the reference client's pool). Without this every page
+    // load paid the full handshake through a filtered network and
+    // timed out even though the ping probe answered.
+    private val idle = java.util.concurrent.ConcurrentLinkedQueue<Pair<Long, SSLSocket>>()
+    private val idlePending = java.util.concurrent.atomic.AtomicInteger(0)
+    @kotlin.concurrent.Volatile
+    private var bestServer: VeepnServer? = null
+
+    private fun refillIdle() {
+        val server = bestServer ?: return
+        val want = 8 - idle.size - idlePending.get()
+        repeat(want.coerceAtLeast(0)) {
+            idlePending.incrementAndGet()
+            pool.execute {
+                try {
+                    val tls = VeepnClient.openTls(server, timeoutMs = 10_000)
+                    if (isRunning && bestServer == server) {
+                        idle.add(System.currentTimeMillis() to tls)
+                    } else {
+                        runCatching { tls.close() }
+                    }
+                } catch (_: Exception) {
+                    // warm-up failure is fine; the real dial retries
+                } finally {
+                    idlePending.decrementAndGet()
+                }
+            }
+        }
+    }
+
+    private fun takeIdle(server: VeepnServer): SSLSocket? {
+        if (bestServer != server) return null
+        while (true) {
+            val entry = idle.poll() ?: return null
+            val (at, tls) = entry
+            if (System.currentTimeMillis() - at < 20_000 && !tls.isClosed) return tls
+            runCatching { tls.close() }
+        }
+    }
+
     fun start(): Int {
         val socket = ServerSocket()
         socket.reuseAddress = true
         socket.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), requestedPort))
         serverSocket = socket
         port = socket.localPort
+        // Prime the warm pool so the first page does not pay full setup.
+        pool.execute {
+            val first = runCatching { VeepnClient.ensureServers(region, socksPort = null) }
+                .getOrNull()?.firstOrNull()
+            if (first != null && bestServer == null) {
+                bestServer = first
+                refillIdle()
+            }
+        }
         pool.execute {
             while (!socket.isClosed) {
                 val client = runCatching { socket.accept() }.getOrNull() ?: break
@@ -644,12 +722,17 @@ class VeepnSocksServer(
     fun stop() {
         runCatching { serverSocket?.close() }
         serverSocket = null
+        while (true) {
+            val entry = idle.poll() ?: break
+            runCatching { entry.second.close() }
+        }
         pool.shutdownNow()
     }
 
     private fun handle(client: Socket) {
         var upstream: Socket? = null
         try {
+            client.tcpNoDelay = true
             client.soTimeout = 15_000
             val input = BufferedInputStream(client.inputStream)
             val output = client.outputStream
@@ -714,29 +797,93 @@ class VeepnSocksServer(
     private fun dialWithFailover(host: String, port: Int): Socket? {
         var servers = runCatching { VeepnClient.ensureServers(region, socksPort = null) }
             .getOrNull().orEmpty()
-        var authFailed = false
-        for (server in servers.take(6)) {
-            try {
-                return VeepnClient.dial(server, host, port)
-            } catch (e: VeepnClient.VeepnProxyAuthException) {
-                authFailed = true
-            } catch (_: Exception) {
-                // try next server
-            }
+        // Best (last proven) server first, then the rest.
+        bestServer?.let { best ->
+            servers = listOf(best) + servers.filter { it != best }
         }
-        if (authFailed) {
-            // Credentials went stale: renew once and retry.
-            servers = runCatching {
-                VeepnClient.ensureServers(region, socksPort = null, forceRefresh = true)
-            }.getOrNull().orEmpty()
-            for (server in servers.take(6)) {
-                try {
-                    return VeepnClient.dial(server, host, port)
-                } catch (_: Exception) {
-                    // try next server
+        dialStaggered(servers, host, port)?.let { return it }
+        // Credentials may have gone stale: renew once and retry.
+        servers = runCatching {
+            VeepnClient.ensureServers(region, socksPort = null, forceRefresh = true)
+        }.getOrNull().orEmpty()
+        if (servers.isEmpty()) return null
+        bestServer = null
+        while (true) {
+            val entry = idle.poll() ?: break
+            runCatching { entry.second.close() }
+        }
+        return dialStaggered(servers, host, port)
+    }
+
+    /**
+     * Up to six servers, each with a 1.2 s head start; the first CONNECT
+     * that succeeds wins. Sequential failover meant one dead server
+     * burned its whole 12 s timeout before the next was even tried,
+     * which is why nothing loaded while ping (parallel) looked fine.
+     */
+    private fun dialStaggered(servers: List<VeepnServer>, host: String, port: Int): Socket? {
+        val candidates = servers.take(6)
+        if (candidates.isEmpty()) return null
+        val completion = java.util.concurrent.ExecutorCompletionService<Pair<VeepnServer, Socket>>(pool)
+        val futures = ArrayList<java.util.concurrent.Future<Pair<VeepnServer, Socket>>>()
+        var launched = 0
+        fun launchNext() {
+            if (launched >= candidates.size) return
+            val server = candidates[launched++]
+            futures += completion.submit(Callable {
+                val warm = takeIdle(server)
+                val socket = if (warm != null) {
+                    try {
+                        VeepnClient.connectOn(warm, server, host, port, timeoutMs = 10_000)
+                    } catch (e: Exception) {
+                        runCatching { warm.close() }
+                        if (e is VeepnClient.VeepnProxyAuthException) throw e
+                        VeepnClient.dial(server, host, port, timeoutMs = 10_000)
+                    }
+                } else {
+                    VeepnClient.dial(server, host, port, timeoutMs = 10_000)
                 }
-            }
+                server to socket
+            })
         }
+        launchNext()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25)
+        var finished = 0
+        while (finished < candidates.size && System.nanoTime() < deadline) {
+            val waitMs = if (launched < candidates.size) 1_200L else 5_000L
+            val done = completion.poll(waitMs, TimeUnit.MILLISECONDS)
+            if (done == null) {
+                launchNext()
+                continue
+            }
+            finished++
+            val result = runCatching { done.get() }.getOrNull()
+            if (result != null) {
+                val (server, socket) = result
+                if (bestServer != server) {
+                    bestServer = server
+                    while (true) {
+                        val entry = idle.poll() ?: break
+                        runCatching { entry.second.close() }
+                    }
+                }
+                refillIdle()
+                // Losers still dialing: cancel; any socket they open after
+                // this is closed by the relay never seeing it, so also
+                // drain completions in the background and close them.
+                futures.forEach { if (it !== done) it.cancel(true) }
+                pool.execute {
+                    val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
+                    while (System.nanoTime() < until) {
+                        val late = completion.poll(500, TimeUnit.MILLISECONDS) ?: continue
+                        runCatching { late.get().second.close() }
+                    }
+                }
+                return socket
+            }
+            launchNext()
+        }
+        futures.forEach { it.cancel(true) }
         return null
     }
 
@@ -745,7 +892,7 @@ class VeepnSocksServer(
         val upOutput = upstream.outputStream
         val pump = Thread {
             runCatching {
-                val buffer = ByteArray(16 * 1024)
+                val buffer = ByteArray(64 * 1024)
                 while (true) {
                     val read = upInput.read(buffer)
                     if (read < 0) break
@@ -757,7 +904,7 @@ class VeepnSocksServer(
         }
         pump.isDaemon = true
         pump.start()
-        val buffer = ByteArray(16 * 1024)
+        val buffer = ByteArray(64 * 1024)
         while (true) {
             val read = clientInput.read(buffer)
             if (read < 0) break

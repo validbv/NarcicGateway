@@ -1158,7 +1158,12 @@ object XrayJsonBuilder {
 
     private fun dnsRoutingRules(split: DnsSplit, options: BuildOptions = BuildOptions()): List<JsonObject> {
         if (!split.enabled) return emptyList()
-        val outbound = if (options.engineFront != null) "direct" else "proxy"
+        // Engine front included: the DNS module must resolve through the
+        // engine, not direct. Direct meant DoH/TCP-DNS on the physical
+        // (filtered) network, which timed out -- the tunnel looked
+        // connected with a real ping but no address/traffic ever loaded.
+        // The engine outbound is 127.0.0.1, so this cannot loop.
+        val outbound = "proxy"
         return buildList {
             if (split.domesticServers.isNotEmpty()) add(
                 buildJsonObject {
