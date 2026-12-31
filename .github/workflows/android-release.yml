@@ -207,7 +207,7 @@ jobs:
             { echo "storeFile=release.keystore"; echo "storePassword=$STORE_PW"
             echo "keyPassword=$KEY_PW"; echo "keyAlias=$ALIAS"; } > keystore.properties
       - name: Build and publish engine packs to NarcicEngines
-          env:
+        env:
               GH_TOKEN: ${{ secrets.ENGINES_WRITE_TOKEN }}
           run: |
             set -eux
