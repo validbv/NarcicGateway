@@ -7,7 +7,6 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -72,13 +71,16 @@ internal fun NargesServersHeroHeader(
     val border = if (dark) Color(0xFF332E22) else Color(0xFFE0D8C8)
     val glow = Color(0xFFF5D589)
     val moving = isConnecting && !reducedMotion
-    val transition = rememberInfiniteTransition(label = "narges-servers-hero")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = if (moving) infiniteRepeatable(tween(2400), RepeatMode.Restart) else snap(),
-        label = "narges-servers-phase",
-    )
+    val phase = if (moving) {
+        val transition = rememberInfiniteTransition(label = "narges-servers-hero")
+        val v by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(2400), RepeatMode.Restart),
+            label = "narges-servers-phase",
+        )
+        v
+    } else 0f
     Surface(
         color = surface,
         shape = RoundedCornerShape(22.dp),

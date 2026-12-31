@@ -7,7 +7,6 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -72,13 +71,16 @@ internal fun NiloufarServersHeroHeader(
     val border = if (dark) Color(0xFF1F4A36) else Color(0xFFD8E9D9)
     val glow = Color(0xFFBCE7B8)
     val moving = isConnecting && !reducedMotion
-    val transition = rememberInfiniteTransition(label = "niloufar-servers-hero")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = if (moving) infiniteRepeatable(tween(2400), RepeatMode.Restart) else snap(),
-        label = "niloufar-servers-phase",
-    )
+    val phase = if (moving) {
+        val transition = rememberInfiniteTransition(label = "niloufar-servers-hero")
+        val v by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(2400), RepeatMode.Restart),
+            label = "niloufar-servers-phase",
+        )
+        v
+    } else 0f
     Surface(
         color = surface,
         shape = RoundedCornerShape(22.dp),
