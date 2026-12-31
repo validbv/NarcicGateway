@@ -1,6 +1,8 @@
 package dev.valid7996.narcicgeteway.domain.veepn
 
 import dev.valid7996.narcicgeteway.core.LogBus
+import dev.valid7996.narcicgeteway.domain.net.SocksUdpDnsRelay
+import dev.valid7996.narcicgeteway.domain.net.VirtualDns
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -572,13 +574,18 @@ object VeepnClient {
         }
         if (status != 200) {
             runCatching { tls.close() }
-            throw IllegalStateException("VeePN proxy CONNECT HTTP $status")
+            // The proxy answered and refused this destination: retrying
+            // other servers or renewing credentials cannot change that.
+            throw VeepnProxyTargetException(status)
         }
         tls.soTimeout = 0
         return tls
     }
 
     class VeepnProxyAuthException(val status: Int) : Exception("VeePN proxy auth HTTP $status")
+
+    class VeepnProxyTargetException(val status: Int) :
+        Exception("VeePN proxy refused target HTTP $status")
 
     private fun isIpLiteral(host: String): Boolean =
         host.matches(Regex("[0-9.]+")) || host.contains(':')
@@ -636,11 +643,8 @@ object VeepnClient {
                     socket.outputStream.flush()
                     readHttpHead(BufferedInputStream(socket.inputStream)) == 204
                 }
-                // Port 80 answering is not enough: real traffic is 443.
-                // A server whose CONNECT to 443 is refused must not win
-                // the ping and then carry zero bytes.
+                // Reference probe: CONNECT + HTTP 204 on port 80 only.
                 if (ok) {
-                    dial(server, checkHost, 443, timeoutMs = 8_000).use { }
                     return (System.nanoTime() - started) / 1_000_000
                 }
             } catch (_: Exception) {
@@ -662,6 +666,9 @@ class VeepnSocksServer(
     @kotlin.concurrent.Volatile
     private var snapshot: List<VeepnServer> = initialServers
     private val dialLog = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** Virtual DNS for the TUN: fake IPs stand for names, dialled by name. */
+    val virtualDns = VirtualDns()
     @kotlin.concurrent.Volatile
     private var serverSocket: ServerSocket? = null
 
@@ -801,16 +808,54 @@ class VeepnSocksServer(
             val portBytes = ByteArray(2)
             if (!readFully(input, portBytes)) return
             val targetPort = ((portBytes[0].toInt() and 0xFF) shl 8) or (portBytes[1].toInt() and 0xFF)
-            if (command != 1) { // UDP ASSOCIATE etc. cannot traverse an HTTPS proxy
+            if (command == 3) {
+                // UDP ASSOCIATE: only DNS (port 53) is answered, locally,
+                // with fake IPs. Other UDP cannot traverse an HTTPS proxy.
+                val relay = SocksUdpDnsRelay(virtualDns) { LogBus.append(it) }
+                val udpPort = relay.bind()
+                output.write(
+                    byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, (udpPort shr 8).toByte(), udpPort.toByte()),
+                )
+                output.flush()
+                Thread({ relay.serve() }, "veepn-udp-dns").apply { isDaemon = true }.start()
+                try {
+                    val drain = ByteArray(1024)
+                    while (input.read(drain) >= 0) Unit
+                } catch (_: Exception) {
+                } finally {
+                    relay.stop()
+                }
+                return
+            }
+            if (command != 1) {
                 reply(output, 7)
                 return
             }
 
-            upstream = dialWithFailover(host, targetPort)
-            if (dialLog.incrementAndGet() <= 20) {
+            val dialHost = if (virtualDns.isFakeIp(host)) {
+                virtualDns.domainFor(host) ?: run {
+                    reply(output, 5)
+                    return
+                }
+            } else {
+                host
+            }
+            upstream = if (dialHost.lowercase().endsWith(".ir") || dialHost.lowercase() == "ir") {
+                // .ir goes direct, like the reference client.
+                runCatching {
+                    Socket().apply {
+                        tcpNoDelay = true
+                        connect(InetSocketAddress(dialHost, targetPort), 10_000)
+                        soTimeout = 0
+                    }
+                }.getOrNull()
+            } else {
+                dialWithFailover(dialHost, targetPort)
+            }
+            if (dialLog.incrementAndGet() <= 50) {
                 LogBus.append(
-                    if (upstream != null) "I/Veepn dial $host:$targetPort ok"
-                    else "W/Veepn dial $host:$targetPort failed",
+                    if (upstream != null) "I/Veepn dial $dialHost:$targetPort ok"
+                    else "W/Veepn dial $dialHost:$targetPort failed",
                 )
             }
             if (upstream == null) {
@@ -828,18 +873,71 @@ class VeepnSocksServer(
         }
     }
 
+    private sealed interface DialOutcome {
+        data class Ok(val server: VeepnServer, val socket: Socket) : DialOutcome
+        data object Auth : DialOutcome
+        data object Target : DialOutcome
+        data object Server : DialOutcome
+    }
+
+    private fun dialOne(server: VeepnServer, host: String, port: Int): DialOutcome =
+        try {
+            val warm = takeIdle(server)
+            val socket = if (warm != null) {
+                try {
+                    VeepnClient.connectOn(warm, server, host, port, timeoutMs = 10_000)
+                } catch (e: Exception) {
+                    runCatching { warm.close() }
+                    if (e is VeepnClient.VeepnProxyAuthException) throw e
+                    if (e is VeepnClient.VeepnProxyTargetException) throw e
+                    VeepnClient.dial(server, host, port, timeoutMs = 10_000)
+                }
+            } else {
+                VeepnClient.dial(server, host, port, timeoutMs = 10_000)
+            }
+            DialOutcome.Ok(server, socket)
+        } catch (_: VeepnClient.VeepnProxyAuthException) {
+            DialOutcome.Auth
+        } catch (_: VeepnClient.VeepnProxyTargetException) {
+            DialOutcome.Target
+        } catch (_: Exception) {
+            DialOutcome.Server
+        }
+
+    /**
+     * Reference dial behaviour: warm TLS to the current server first;
+     * a target refusal fails immediately (no failover, no renewal);
+     * an auth refusal renews credentials once; transport failures
+     * stagger up to six servers with a 1.5 s head start, first wins.
+     * Renewing after every failure turned dead DNS/fake-IP dials into
+     * full API races and stalled all traffic (build #155).
+     */
     private fun dialWithFailover(host: String, port: Int): Socket? {
         var servers = snapshot.ifEmpty {
             runCatching { VeepnClient.ensureServers(region, socksPort = null) }
                 .getOrNull().orEmpty().also { snapshot = it }
         }
-        // Best (last proven) server first, then the rest.
         bestServer?.let { best ->
             servers = listOf(best) + servers.filter { it != best }
         }
-        dialStaggered(servers, host, port)?.let { return it }
-        // Credentials may have gone stale: renew once and retry.
-        servers = runCatching {
+        if (servers.isEmpty()) return null
+
+        // Warm/current server alone first.
+        when (val first = dialOne(servers.first(), host, port)) {
+            is DialOutcome.Ok -> return adopt(first)
+            DialOutcome.Target -> return null
+            DialOutcome.Auth -> return renewAndDial(host, port)
+            DialOutcome.Server -> Unit
+        }
+        return when (val outcome = dialStaggered(servers.drop(1), host, port)) {
+            is DialOutcome.Ok -> adopt(outcome)
+            DialOutcome.Auth -> renewAndDial(host, port)
+            else -> null
+        }
+    }
+
+    private fun renewAndDial(host: String, port: Int): Socket? {
+        val servers = runCatching {
             VeepnClient.ensureServers(region, socksPort = null, forceRefresh = true)
         }.getOrNull().orEmpty().also { if (it.isNotEmpty()) snapshot = it }
         if (servers.isEmpty()) return null
@@ -848,79 +946,74 @@ class VeepnSocksServer(
             val entry = idle.poll() ?: break
             runCatching { entry.second.close() }
         }
-        return dialStaggered(servers, host, port)
+        return when (val outcome = dialStaggered(servers, host, port)) {
+            is DialOutcome.Ok -> adopt(outcome)
+            else -> null
+        }
     }
 
-    /**
-     * Up to six servers, each with a 1.2 s head start; the first CONNECT
-     * that succeeds wins. Sequential failover meant one dead server
-     * burned its whole 12 s timeout before the next was even tried,
-     * which is why nothing loaded while ping (parallel) looked fine.
-     */
-    private fun dialStaggered(servers: List<VeepnServer>, host: String, port: Int): Socket? {
+    private fun adopt(outcome: DialOutcome.Ok): Socket {
+        if (bestServer != outcome.server) {
+            bestServer = outcome.server
+            while (true) {
+                val entry = idle.poll() ?: break
+                runCatching { entry.second.close() }
+            }
+        }
+        refillIdle()
+        return outcome.socket
+    }
+
+    private fun dialStaggered(servers: List<VeepnServer>, host: String, port: Int): DialOutcome {
         val candidates = servers.take(6)
-        if (candidates.isEmpty()) return null
-        val completion = java.util.concurrent.ExecutorCompletionService<Pair<VeepnServer, Socket>>(pool)
-        val futures = ArrayList<java.util.concurrent.Future<Pair<VeepnServer, Socket>>>()
+        if (candidates.isEmpty()) return DialOutcome.Server
+        val completion = java.util.concurrent.ExecutorCompletionService<DialOutcome>(pool)
+        val futures = ArrayList<java.util.concurrent.Future<DialOutcome>>()
         var launched = 0
         fun launchNext() {
             if (launched >= candidates.size) return
             val server = candidates[launched++]
-            futures += completion.submit(Callable {
-                val warm = takeIdle(server)
-                val socket = if (warm != null) {
-                    try {
-                        VeepnClient.connectOn(warm, server, host, port, timeoutMs = 10_000)
-                    } catch (e: Exception) {
-                        runCatching { warm.close() }
-                        if (e is VeepnClient.VeepnProxyAuthException) throw e
-                        VeepnClient.dial(server, host, port, timeoutMs = 10_000)
-                    }
-                } else {
-                    VeepnClient.dial(server, host, port, timeoutMs = 10_000)
-                }
-                server to socket
-            })
+            futures += completion.submit(Callable { dialOne(server, host, port) })
         }
         launchNext()
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
         var finished = 0
+        var sawAuth = false
         while (finished < candidates.size && System.nanoTime() < deadline) {
-            val waitMs = if (launched < candidates.size) 1_200L else 5_000L
+            val waitMs = if (launched < candidates.size) 1_500L else 5_000L
             val done = completion.poll(waitMs, TimeUnit.MILLISECONDS)
             if (done == null) {
-                launchNext()
+                if (launched < candidates.size) launchNext() else break
                 continue
             }
             finished++
-            val result = runCatching { done.get() }.getOrNull()
-            if (result != null) {
-                val (server, socket) = result
-                if (bestServer != server) {
-                    bestServer = server
-                    while (true) {
-                        val entry = idle.poll() ?: break
-                        runCatching { entry.second.close() }
+            when (val outcome = runCatching { done.get() }.getOrNull()) {
+                is DialOutcome.Ok -> {
+                    futures.forEach { if (it !== done) it.cancel(true) }
+                    pool.execute {
+                        val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
+                        while (System.nanoTime() < until) {
+                            val late = runCatching { completion.poll(500, TimeUnit.MILLISECONDS) }
+                            .getOrNull() ?: continue
+                            val lateOutcome = runCatching { late.get() }.getOrNull()
+                            if (lateOutcome is DialOutcome.Ok) {
+                                runCatching { lateOutcome.socket.close() }
+                            }
+                        }
                     }
+                    return outcome
                 }
-                refillIdle()
-                // Losers still dialing: cancel; any socket they open after
-                // this is closed by the relay never seeing it, so also
-                // drain completions in the background and close them.
-                futures.forEach { if (it !== done) it.cancel(false) }
-                pool.execute {
-                    val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
-                    while (System.nanoTime() < until) {
-                        val late = completion.poll(500, TimeUnit.MILLISECONDS) ?: continue
-                        runCatching { late.get().second.close() }
-                    }
+                DialOutcome.Target -> {
+                    futures.forEach { if (it !== done) it.cancel(true) }
+                    return DialOutcome.Target
                 }
-                return socket
+                DialOutcome.Auth -> sawAuth = true
+                else -> Unit
             }
-            launchNext()
+            if (launched < candidates.size) launchNext()
         }
-        futures.forEach { it.cancel(false) }
-        return null
+        futures.forEach { it.cancel(true) }
+        return if (sawAuth) DialOutcome.Auth else DialOutcome.Server
     }
 
     private fun relay(client: Socket, clientInput: InputStream, clientOutput: OutputStream, upstream: Socket) {

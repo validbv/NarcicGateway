@@ -302,6 +302,7 @@ class AppAiBridge(
         is ProfileSource.Lantern -> "lantern"
         is ProfileSource.NarcicTg -> "narcic_tg"
         is ProfileSource.Veepn -> "veepn"
+        is ProfileSource.Mitm -> "mitm"
         is ProfileSource.Warp -> "warp"
         is ProfileSource.Outline -> "outline"
         is ProfileSource.Proton -> "proton"

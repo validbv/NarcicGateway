@@ -286,7 +286,7 @@ object PingService {
         val targets = profiles.filterNot {
             ((it.isManagedTunnel && !it.isSingBoxConfig && !it.isSniSpoof && !it.isNoRootSniSpoof &&
                 !it.isMhrvRelay && !it.isSstp && !it.isDnsBasedTunnel && !it.isIkev2 &&
-                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork || it.isTunnelBear || it.isWindscribe || it.isGeph || it.isWarp || it.isGoleNarges || it.isProton || it.isArgo || it.isSoftEther || it.isVeepn
+                !it.isOpenConnect && !it.isOpenVpn)) || it.isAether || it.isNarcissus || it.isUrnetwork || it.isTunnelBear || it.isWindscribe || it.isGeph || it.isWarp || it.isGoleNarges || it.isProton || it.isArgo || it.isSoftEther || it.isVeepn || it.isMitm
         }
         val aetherTargets = profiles.filter { it.isAether }
         val narcissusTargets = profiles.filter { it.isNarcissus }
@@ -775,6 +775,7 @@ object PingService {
         if (effective.isGoleNarges) return goleNargesDelay(effective, url)
         if (effective.isSoftEther) return softEtherDelay(effective)
         if (effective.isVeepn) return veepnDelay(effective, url)
+        if (effective.isMitm) return mitmDelay(url)
         if (effective.isOutline) return outlineDelay(effective, url)
         if (effective.isProton) return protonDelay(effective, url)
         if (effective.isArgo) return argoDelay(effective)
@@ -843,6 +844,7 @@ object PingService {
         if (effective.isOutline) return false
         if (effective.isProton) return false
         if (effective.isVeepn) return false
+        if (effective.isMitm) return false
         if (effective.isArgo) return false
         if (effective.isProxyChain) return false
         if (effective.isSniSpoof || effective.isNoRootSniSpoof || SniSpoofConfig.isSpoofTarget(effective.address, effective.port)) return false
@@ -1145,6 +1147,15 @@ object PingService {
             }
         } ?: -1L
         return if (ms > 0) ms else -1L
+    }
+
+    /** MITM has no server to probe: real delay only while it is connected. */
+    private suspend fun mitmDelay(url: String): Long {
+        if (VpnManager.activeKind.value == VpnManager.KIND_MITM && VpnManager.deviceVpnActive()) {
+            val activeMs = realDelayOfActiveConnection(url)
+            if (activeMs > 0) return activeMs
+        }
+        return NEEDS_CONNECTION_PING.toLong()
     }
 
     private suspend fun veepnDelay(profile: VpnProfile, url: String): Long {

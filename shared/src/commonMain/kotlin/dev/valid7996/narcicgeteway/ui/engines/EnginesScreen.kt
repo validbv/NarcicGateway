@@ -178,6 +178,7 @@ private fun EngineChoiceKind.icon(): ImageVector = when (this) {
     EngineChoiceKind.GoleNarges -> EngineIcons.PublicGlobe
     EngineChoiceKind.SoftEther -> EngineIcons.VpnKey
     EngineChoiceKind.Veepn -> EngineIcons.Shield
+    EngineChoiceKind.Mitm -> EngineIcons.VpnKey
     EngineChoiceKind.NarcicTg -> EngineIcons.Hub
 }
 
@@ -195,6 +196,7 @@ private fun EngineChoiceKind.accentFor(palette: NaturalPalette): Color = when (t
     EngineChoiceKind.GoleNarges -> GOLE_NARGES_ACCENT
     EngineChoiceKind.SoftEther -> SOFTETHER_ACCENT
     EngineChoiceKind.Veepn -> dev.valid7996.narcicgeteway.ui.veepn.VEEPN_ACCENT
+    EngineChoiceKind.Mitm -> dev.valid7996.narcicgeteway.ui.mitm.MITM_ACCENT
     EngineChoiceKind.NarcicTg -> NARCIC_TG_ACCENT
     else -> palette.accent
 }
@@ -1947,6 +1949,11 @@ private fun EngineDetailSubPage(
                             )
                         }
                         EngineChoiceKind.Veepn -> dev.valid7996.narcicgeteway.ui.veepn.VeepnManagementPanel(
+                            repository = repository,
+                            cardColor = cardColor,
+                            palette = palette,
+                        )
+                        EngineChoiceKind.Mitm -> dev.valid7996.narcicgeteway.ui.mitm.MitmManagementPanel(
                             repository = repository,
                             cardColor = cardColor,
                             palette = palette,

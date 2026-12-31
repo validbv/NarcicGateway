@@ -3506,6 +3506,44 @@ class ConfigRepository(private val store: KeyValueStore) {
         return seeded.size
     }
 
+    /** Seeds the single MITM domain-fronting entry (idempotent). */
+    fun ensureBuiltInMitmServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_MITM }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_MITM }
+        if (existingServers.isNotEmpty() && hasSub) return 0
+        val seeded = if (existingServers.isEmpty()) {
+            listOf(
+                dev.valid7996.narcicgeteway.domain.mitm.MitmBuiltIn.toProfile(
+                    addedAt = currentTimeMillis(),
+                ),
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            _profiles.value = _profiles.value + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_MITM }
+        val sub = Subscription(
+            id = DEFAULT_SUB_MITM,
+            name = dev.valid7996.narcicgeteway.domain.mitm.MitmBuiltIn.SUBSCRIPTION_NAME,
+            url = "mitm-local://fronting",
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_MITM) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
     /** Replaces VeePN locations with the live free guest list, preserving ping/stats/pins. */
     fun syncVeepnServers(
         locations: List<dev.valid7996.narcicgeteway.domain.veepn.VeepnLocation>,
@@ -4091,6 +4129,9 @@ class ConfigRepository(private val store: KeyValueStore) {
         const val DEFAULT_SUB_VEEPN =
             dev.valid7996.narcicgeteway.domain.veepn.VeepnBuiltInServers.SUBSCRIPTION_ID
 
+        const val DEFAULT_SUB_MITM =
+            dev.valid7996.narcicgeteway.domain.mitm.MitmBuiltIn.SUBSCRIPTION_ID
+
         const val BUILTIN_TOR_ID = "builtin-tor-webtunnel"
 
         const val BUILTIN_TOR_DEFAULT_NAME = "تور + وب تانل"
@@ -4110,10 +4151,11 @@ class ConfigRepository(private val store: KeyValueStore) {
             DEFAULT_SUB_SOFTETHER,
             DEFAULT_SUB_NARCIC_TG,
             DEFAULT_SUB_VEEPN,
+            DEFAULT_SUB_MITM,
         )
 
         val DEFAULT_SUB_IDS: Set<String> by lazy {
-            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH + DEFAULT_SUB_LANTERN + DEFAULT_SUB_WARP + DEFAULT_SUB_OUTLINE + DEFAULT_SUB_PROTON + DEFAULT_SUB_ARGO + DEFAULT_SUB_GOLE_NARGES + DEFAULT_SUB_SOFTETHER + DEFAULT_SUB_NARCIC_TG + DEFAULT_SUB_VEEPN
+            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH + DEFAULT_SUB_LANTERN + DEFAULT_SUB_WARP + DEFAULT_SUB_OUTLINE + DEFAULT_SUB_PROTON + DEFAULT_SUB_ARGO + DEFAULT_SUB_GOLE_NARGES + DEFAULT_SUB_SOFTETHER + DEFAULT_SUB_NARCIC_TG + DEFAULT_SUB_VEEPN + DEFAULT_SUB_MITM
         }
 
         fun isEngineSubscription(id: String?): Boolean {
@@ -4136,6 +4178,7 @@ class ConfigRepository(private val store: KeyValueStore) {
                 profile.isSoftEther ||
                 profile.isNarcicTg ||
                 profile.isVeepn ||
+                profile.isMitm ||
                 isEngineSubscription(profile.subscriptionId)
 
         const val VAULT_SUB_ID_PREFIX = "vault:"

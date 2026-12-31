@@ -169,6 +169,8 @@ object VpnManager {
 
     const val KIND_VEEPN = "veepn"
 
+    const val KIND_MITM = "mitm"
+
 
     /**
      * Starts (or, when already connecting, refines) a connect attempt.
@@ -327,6 +329,7 @@ object VpnManager {
         KIND_LANTERN -> "Lantern"
         KIND_NARCIC_TG -> "Narcic TG"
         KIND_VEEPN -> "VeePN"
+        KIND_MITM -> "MITM"
         KIND_WARP -> "Cloudflare WARP"
         KIND_GOLE_NARGES -> "Daffodil"
         KIND_SINGBOX -> "sing-box"
@@ -410,6 +413,11 @@ object VpnManager {
                 ConnectStage.Prepare, ConnectStage.Permission, ConnectStage.Interface,
                 ConnectStage.ConfigFetch, ConnectStage.Dial, ConnectStage.Listener,
                 ConnectStage.Front, ConnectStage.Tunnel,
+            )
+            KIND_MITM -> listOf(
+                ConnectStage.Prepare, ConnectStage.Permission, ConnectStage.Interface,
+                ConnectStage.CoreStart, ConnectStage.Listener,
+                ConnectStage.Tunnel,
             )
             KIND_OPENCONNECT, KIND_SSTP, KIND_SOFTETHER -> listOf(
                 ConnectStage.Prepare, ConnectStage.Permission,
