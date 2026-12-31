@@ -12,15 +12,14 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.BufferedInputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.Proxy
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.URL
 import java.util.Base64
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLParameters
 import javax.net.ssl.SSLSocket
@@ -174,25 +173,141 @@ object VeepnClient {
             lastWorkingDomain?.let { add(it) }
             addAll(apiDomains.filter { it != lastWorkingDomain })
         }
-        var lastError: Exception? = null
-        for (domain in domains) {
-            try {
-                val text = httpRequest("https://$domain$path", method, payload, token, socksPort)
-                lastWorkingDomain = domain
-                return text
-            } catch (e: VeepnAuthException) {
-                throw e
-            } catch (e: Exception) {
-                lastError = e
-            }
-        }
+        // Race every API domain like the reference client: on a filtered
+        // network most of them hang, and trying them one by one (12 s each)
+        // is what made guest sync look like a permanent Timeout.
+        raceDomains(domains, method, path, payload, token, socksPort)?.let { return it }
         // Reserve domains published for the extension; validate strictly
         // because the guest token is sent to whatever answers.
-        for (domain in reserveDomains(socksPort)) {
+        raceDomains(reserveDomains(socksPort), method, path, payload, token, socksPort)?.let { return it }
+        throw IllegalStateException("VeePN API unreachable")
+    }
+
+    private fun raceDomains(
+        domains: List<String>,
+        method: String,
+        path: String,
+        payload: String?,
+        token: String?,
+        socksPort: Int?,
+    ): String? {
+        if (domains.isEmpty()) return null
+        val pool = Executors.newFixedThreadPool(domains.size)
+        try {
+            val futures = domains.mapIndexed { index, domain ->
+                pool.submit(Callable<Pair<String, String>> {
+                    if (index > 0) Thread.sleep(350L * minOf(index, 6))
+                    domain to httpRequest(domain, path, method, payload, token, socksPort)
+                })
+            }
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(if (socksPort != null) 40 else 20)
+            var authError: VeepnAuthException? = null
+            val pending = futures.toMutableList()
+            while (pending.isNotEmpty() && System.nanoTime() < deadline) {
+                val done = pending.filter { it.isDone }
+                if (done.isEmpty()) {
+                    Thread.sleep(50)
+                    continue
+                }
+                for (future in done) {
+                    pending.remove(future)
+                    try {
+                        val (domain, text) = future.get()
+                        lastWorkingDomain = domain
+                        return text
+                    } catch (e: Exception) {
+                        val cause = e.cause ?: e
+                        if (cause is VeepnAuthException) authError = cause
+                    }
+                }
+            }
+            // A real 401/403 from a domain that answered beats silence.
+            if (authError != null) throw authError
+            return null
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    private fun reserveDomains(socksPort: Int?): List<String> {
+        val sources = listOf(
+            "s3-oregon-1.s3-us-west-2.amazonaws.com" to "/api.json",
+            "proigor.com" to "/payload.json",
+        )
+        val found = LinkedHashSet<String>()
+        for ((host, path) in sources) {
+            runCatching {
+                val text = httpRequest(host, path, "GET", null, token = null, socksPort = socksPort)
+                val root = json.parseToJsonElement(text).jsonObject
+                val free = (root["domains"] as? JsonObject)?.get("free") ?: root["free"]
+                val values = when (free) {
+                    is JsonArray -> free.mapNotNull { it.jsonPrimitive.contentOrNull }
+                    else -> listOfNotNull(free?.jsonPrimitive?.contentOrNull)
+                }
+                for (value in values) {
+                    val domain = value.removePrefix("https://").removePrefix("http://")
+                        .substringBefore('/').substringBefore(':').trim().lowercase()
+                    if (domain.matches(Regex("[a-z0-9.-]+\\.[a-z]{2,}")) && domain.length <= 80) {
+                        found += domain
+                    }
+                }
+            }
+            if (found.isNotEmpty()) break
+        }
+        return found.take(10)
+    }
+
+    /**
+     * One HTTPS request to [host] without trusting the system resolver:
+     * the name is resolved with a public-IP filter and DNS-over-HTTPS
+     * fallback, then we connect to the IP with SNI + certificate check
+     * against the real host name. On Iranian networks the system DNS
+     * answers these names with poisoned/private addresses, which is why
+     * plain HttpURLConnection guest sync always timed out.
+     */
+    private fun httpRequest(
+        host: String,
+        path: String,
+        method: String,
+        payload: String?,
+        token: String?,
+        socksPort: Int?,
+    ): String {
+        val ips = resolveHost(host, socksPort)
+        if (ips.isEmpty()) throw IllegalStateException("VeePN cannot resolve $host")
+        var lastError: Exception? = null
+        for (ip in ips.take(3)) {
             try {
-                val text = httpRequest("https://$domain$path", method, payload, token, socksPort)
-                lastWorkingDomain = domain
-                return text
+                tlsSocket(ip, 443, host, socksPort, timeoutMs = 10_000).use { tls ->
+                    val body = payload?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
+                    val head = buildString {
+                        append("$method $path HTTP/1.1\r\n")
+                        append("Host: $host\r\n")
+                        append("Accept: application/json\r\n")
+                        append("Content-Type: application/json\r\n")
+                        append("User-Agent: $USER_AGENT\r\n")
+                        if (token != null) append("Authorization: Bearer $token\r\n")
+                        append("Content-Length: ${body.size}\r\n")
+                        append("Connection: close\r\n\r\n")
+                    }
+                    tls.outputStream.write(head.toByteArray(Charsets.US_ASCII))
+                    tls.outputStream.write(body)
+                    tls.outputStream.flush()
+                    val raw = tls.inputStream.readBytes()
+                    val split = indexOfHeaderEnd(raw)
+                    if (split < 0) throw IllegalStateException("VeePN API empty answer")
+                    val headText = String(raw, 0, split, Charsets.US_ASCII)
+                    val code = headText.lineSequence().firstOrNull()
+                        ?.split(' ')?.getOrNull(1)?.toIntOrNull() ?: -1
+                    if (code == 401 || code == 403) throw VeepnAuthException()
+                    if (code == 429 || code >= 500) throw IllegalStateException("VeePN API HTTP $code")
+                    var responseBody = raw.copyOfRange(split + 4, raw.size)
+                    if (headText.contains("transfer-encoding: chunked", ignoreCase = true)) {
+                        responseBody = decodeChunked(responseBody)
+                    }
+                    if (code !in 200..299) throw IllegalStateException("VeePN API HTTP $code")
+                    return String(responseBody, Charsets.UTF_8)
+                }
             } catch (e: VeepnAuthException) {
                 throw e
             } catch (e: Exception) {
@@ -202,87 +317,210 @@ object VeepnClient {
         throw lastError ?: IllegalStateException("VeePN API unreachable")
     }
 
-    private fun reserveDomains(socksPort: Int?): List<String> {
-        val sources = listOf(
-            "https://s3-oregon-1.s3-us-west-2.amazonaws.com/api.json",
-            "https://proigor.com/payload.json",
-        )
-        val found = LinkedHashSet<String>()
-        for (source in sources) {
-            runCatching {
-                val text = httpRequest(source, "GET", null, token = null, socksPort = socksPort)
-                val root = json.parseToJsonElement(text).jsonObject
-                val free = (root["domains"] as? JsonObject)?.get("free") ?: root["free"]
-                val values = when (free) {
-                    is JsonArray -> free.mapNotNull { it.jsonPrimitive.contentOrNull }
-                    else -> listOfNotNull(free?.jsonPrimitive?.contentOrNull)
-                }
-                for (value in values) {
-                    val host = value.removePrefix("https://").removePrefix("http://")
-                        .substringBefore('/').substringBefore(':').trim().lowercase()
-                    if (host.matches(Regex("[a-z0-9.-]+\\.[a-z]{2,}")) && host.length <= 80) {
-                        found += host
-                    }
-                }
-            }
-            if (found.isNotEmpty()) break
+    private fun indexOfHeaderEnd(raw: ByteArray): Int {
+        for (i in 0 until raw.size - 3) {
+            if (raw[i] == '\r'.code.toByte() && raw[i + 1] == '\n'.code.toByte() &&
+                raw[i + 2] == '\r'.code.toByte() && raw[i + 3] == '\n'.code.toByte()
+            ) return i
         }
-        return found.take(10)
+        return -1
     }
 
-    private fun httpRequest(
-        urlText: String,
-        method: String,
-        payload: String?,
-        token: String?,
-        socksPort: Int?,
-    ): String {
-        val proxy = if (socksPort != null && socksPort in 1..65535) {
-            Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort))
-        } else {
-            Proxy.NO_PROXY
+    private fun decodeChunked(raw: ByteArray): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        var pos = 0
+        while (pos < raw.size) {
+            var lineEnd = pos
+            while (lineEnd < raw.size - 1 &&
+                !(raw[lineEnd] == '\r'.code.toByte() && raw[lineEnd + 1] == '\n'.code.toByte())
+            ) lineEnd++
+            if (lineEnd >= raw.size - 1) break
+            val size = String(raw, pos, lineEnd - pos, Charsets.US_ASCII)
+                .substringBefore(';').trim().toIntOrNull(16) ?: break
+            if (size <= 0) break
+            val start = lineEnd + 2
+            val end = minOf(start + size, raw.size)
+            out.write(raw, start, end - start)
+            pos = end + 2
         }
-        val connection = URL(urlText).openConnection(proxy) as HttpURLConnection
+        return out.toByteArray()
+    }
+
+    // ---- name resolution (system, public only, then DoH) ------------------
+
+    private fun isPublicIp(ip: String): Boolean {
+        val parts = ip.split('.').mapNotNull { it.toIntOrNull() }
+        if (parts.size != 4) return ip.contains(':') && ip != "::1"
+        val (a, b) = parts[0] to parts[1]
+        return when {
+            a == 0 || a == 10 || a == 127 -> false
+            a == 172 && b in 16..31 -> false
+            a == 192 && b == 168 -> false
+            a == 169 && b == 254 -> false
+            a == 100 && b in 64..127 -> false // CGNAT / poisoned answers
+            a == 198 && (b == 18 || b == 19) -> false // fake-ip ranges
+            a >= 224 -> false
+            else -> true
+        }
+    }
+
+    /** IPv4 first. IP literals pass through. With a bootstrap SOCKS only DoH is used. */
+    fun resolveHost(host: String, socksPort: Int? = null): List<String> {
+        val clean = host.trim('[', ']')
+        if (isIpLiteral(clean)) return listOf(clean)
+        var out: List<String> = emptyList()
+        if (socksPort == null) {
+            out = runCatching {
+                InetAddress.getAllByName(clean).mapNotNull { it.hostAddress }
+            }.getOrDefault(emptyList()).filter { isPublicIp(it) }
+        }
+        if (out.isEmpty()) out = dohResolve(clean, socksPort)
+        return out.distinct().sortedBy { it.contains(':') }
+    }
+
+    private fun dohResolve(name: String, socksPort: Int?): List<String> {
+        val resolvers = listOf(
+            Triple("1.1.1.1", "cloudflare-dns.com", "/dns-query"),
+            Triple("8.8.8.8", "dns.google", "/resolve"),
+        )
+        val pool = Executors.newFixedThreadPool(resolvers.size)
         try {
-            connection.requestMethod = method
-            connection.connectTimeout = 12_000
-            connection.readTimeout = 15_000
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.setRequestProperty("User-Agent", USER_AGENT)
-            if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
-            if (payload != null) {
-                connection.doOutput = true
-                connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            val futures = resolvers.map { (ip, host, path) ->
+                pool.submit(Callable<List<String>> {
+                    runCatching {
+                        tlsSocket(ip, 443, host, socksPort, timeoutMs = if (socksPort != null) 25_000 else 6_000).use { tls ->
+                            val request = "GET $path?name=$name&type=A HTTP/1.1\r\n" +
+                                "Host: $host\r\nAccept: application/dns-json\r\n" +
+                                "User-Agent: NarcicGateway\r\nConnection: close\r\n\r\n"
+                            tls.outputStream.write(request.toByteArray(Charsets.US_ASCII))
+                            tls.outputStream.flush()
+                            val raw = tls.inputStream.readBytes()
+                            val split = indexOfHeaderEnd(raw)
+                            if (split < 0) return@use emptyList()
+                            val headText = String(raw, 0, split, Charsets.US_ASCII)
+                            val code = headText.lineSequence().firstOrNull()
+                                ?.split(' ')?.getOrNull(1)?.toIntOrNull() ?: -1
+                            if (code != 200) return@use emptyList()
+                            var body = raw.copyOfRange(split + 4, raw.size)
+                            if (headText.contains("transfer-encoding: chunked", ignoreCase = true)) {
+                                body = decodeChunked(body)
+                            }
+                            val root = json.parseToJsonElement(String(body, Charsets.UTF_8)).jsonObject
+                            (root["Answer"] as? JsonArray).orEmpty().mapNotNull { element ->
+                                val obj = element as? JsonObject ?: return@mapNotNull null
+                                if (obj["type"]?.jsonPrimitive?.intOrNull != 1) return@mapNotNull null
+                                obj["data"]?.jsonPrimitive?.contentOrNull
+                            }.filter { isPublicIp(it) }
+                        }
+                    }.getOrDefault(emptyList())
+                })
             }
-            val code = connection.responseCode
-            if (code == 401 || code == 403) throw VeepnAuthException()
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) throw IllegalStateException("VeePN API HTTP $code")
-            return text
+            for (future in futures) {
+                val result = runCatching {
+                    future.get(if (socksPort != null) 30 else 8, TimeUnit.SECONDS)
+                }.getOrDefault(emptyList())
+                if (result.isNotEmpty()) return result
+            }
+            return emptyList()
         } finally {
-            connection.disconnect()
+            pool.shutdownNow()
         }
+    }
+
+    /** TLS to [ip]:[port] (optionally through the Lantern SOCKS bootstrap), SNI/cert name = [serverName]. */
+    private fun tlsSocket(ip: String, port: Int, serverName: String, socksPort: Int?, timeoutMs: Int): SSLSocket {
+        val plain = if (socksPort != null && socksPort in 1..65535) {
+            socksConnect(socksPort, ip, port, timeoutMs)
+        } else {
+            Socket().apply {
+                connect(InetSocketAddress(ip, port), timeoutMs)
+                soTimeout = timeoutMs
+            }
+        }
+        val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+        val tls = factory.createSocket(plain, serverName, port, true) as SSLSocket
+        val params: SSLParameters = tls.sslParameters
+        params.endpointIdentificationAlgorithm = "HTTPS"
+        if (!isIpLiteral(serverName)) {
+            params.serverNames = listOf(SNIHostName(serverName))
+        }
+        tls.sslParameters = params
+        tls.soTimeout = timeoutMs
+        tls.startHandshake()
+        return tls
+    }
+
+    private fun socksConnect(socksPort: Int, ip: String, port: Int, timeoutMs: Int): Socket {
+        val socket = Socket()
+        socket.connect(InetSocketAddress("127.0.0.1", socksPort), timeoutMs)
+        socket.soTimeout = timeoutMs
+        val out = socket.outputStream
+        val input = BufferedInputStream(socket.inputStream)
+        out.write(byteArrayOf(5, 1, 0))
+        out.flush()
+        val greeting = ByteArray(2)
+        if (input.read(greeting) != 2 || greeting[0].toInt() != 5 || greeting[1].toInt() != 0) {
+            runCatching { socket.close() }
+            throw IllegalStateException("bootstrap SOCKS refused")
+        }
+        val addressBytes = InetAddress.getByName(ip).address
+        val request = ByteArray(4 + addressBytes.size + 2)
+        request[0] = 5
+        request[1] = 1
+        request[2] = 0
+        request[3] = if (addressBytes.size == 4) 1 else 4
+        addressBytes.copyInto(request, 4)
+        request[4 + addressBytes.size] = (port shr 8).toByte()
+        request[5 + addressBytes.size] = port.toByte()
+        out.write(request)
+        out.flush()
+        val head = ByteArray(4)
+        var read = 0
+        while (read < 4) {
+            val n = input.read(head, read, 4 - read)
+            if (n < 0) break
+            read += n
+        }
+        if (read < 4 || head[1].toInt() != 0) {
+            runCatching { socket.close() }
+            throw IllegalStateException("bootstrap SOCKS connect failed")
+        }
+        val skip = when (head[3].toInt() and 0xFF) {
+            1 -> 4 + 2
+            4 -> 16 + 2
+            3 -> (input.read() and 0xFF) + 2
+            else -> 0
+        }
+        var skipped = 0
+        while (skipped < skip) {
+            val n = input.read(ByteArray(skip - skipped))
+            if (n < 0) break
+            skipped += n
+        }
+        return socket
     }
 
     // ---- data plane -------------------------------------------------------
 
     /** TLS to the proxy + CONNECT; returns the open tunnel socket. */
     fun dial(server: VeepnServer, host: String, port: Int, timeoutMs: Int = 12_000): Socket {
-        val plain = Socket()
-        plain.connect(InetSocketAddress(server.address, server.port), timeoutMs)
-        plain.soTimeout = timeoutMs
-        val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-        val tls = factory.createSocket(plain, server.address, server.port, true) as SSLSocket
-        val params: SSLParameters = tls.sslParameters
-        params.endpointIdentificationAlgorithm = "HTTPS"
-        if (!isIpLiteral(server.address)) {
-            params.serverNames = listOf(SNIHostName(server.address))
+        // Resolve like the reference client: system DNS answers for the
+        // proxy host names are poisoned on filtered networks, so fall back
+        // to DoH and connect to the real IP with SNI = the server name.
+        val ips = resolveHost(server.address)
+        if (ips.isEmpty()) throw IllegalStateException("VeePN cannot resolve ${server.address}")
+        var tls: SSLSocket? = null
+        var lastError: Exception? = null
+        for (ip in ips.take(3)) {
+            try {
+                tls = tlsSocket(ip, server.port, server.address, socksPort = null, timeoutMs = timeoutMs)
+                break
+            } catch (e: Exception) {
+                lastError = e
+            }
         }
-        tls.sslParameters = params
-        tls.soTimeout = timeoutMs
-        tls.startHandshake()
+        val tlsSocket = tls ?: throw (lastError ?: IllegalStateException("VeePN proxy unreachable"))
+        @Suppress("NAME_SHADOWING") val tls = tlsSocket
 
         val target = if (host.contains(':') && !host.startsWith("[")) "[$host]:$port" else "$host:$port"
         val auth = Base64.getEncoder()
@@ -335,7 +573,7 @@ object VeepnClient {
     fun measureRegion(region: String, socksPort: Int? = null): Long {
         val servers = runCatching { ensureServers(region, socksPort) }.getOrNull()
             ?: return -1L
-        val pool = Executors.newFixedThreadPool(minOf(4, servers.size.coerceAtLeast(1)))
+        val pool = Executors.newFixedThreadPool(minOf(8, servers.size.coerceAtLeast(1)))
         try {
             val futures = servers.take(8).map { server ->
                 pool.submit<Long> { probe(server) }
@@ -351,20 +589,23 @@ object VeepnClient {
 
     private fun probe(server: VeepnServer): Long {
         val started = System.nanoTime()
-        return try {
-            dial(server, "cp.cloudflare.com", 80, timeoutMs = 10_000).use { socket ->
-                socket.soTimeout = 10_000
-                socket.outputStream.write(
-                    "GET /generate_204 HTTP/1.1\r\nHost: cp.cloudflare.com\r\nConnection: close\r\n\r\n"
-                        .toByteArray(Charsets.US_ASCII),
-                )
-                socket.outputStream.flush()
-                val status = readHttpHead(BufferedInputStream(socket.inputStream))
-                if (status == 204) (System.nanoTime() - started) / 1_000_000 else -1L
+        for (checkHost in listOf("cp.cloudflare.com", "connectivitycheck.gstatic.com")) {
+            try {
+                val ok = dial(server, checkHost, 80, timeoutMs = 8_000).use { socket ->
+                    socket.soTimeout = 8_000
+                    socket.outputStream.write(
+                        "GET /generate_204 HTTP/1.1\r\nHost: $checkHost\r\nConnection: close\r\n\r\n"
+                            .toByteArray(Charsets.US_ASCII),
+                    )
+                    socket.outputStream.flush()
+                    readHttpHead(BufferedInputStream(socket.inputStream)) == 204
+                }
+                if (ok) return (System.nanoTime() - started) / 1_000_000
+            } catch (_: Exception) {
+                // try the next check host through the same server
             }
-        } catch (_: Exception) {
-            -1L
         }
+        return -1L
     }
 }
 
