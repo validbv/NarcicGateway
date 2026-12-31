@@ -29,7 +29,9 @@ object MitmCaInstall {
         val base = MitmCa.status(dir, installed = false)
         if (!base.exists) return base
         val ca = runCatching { MitmCa.loadOrCreate(dir) }.getOrNull() ?: return base
-        return base.copy(installed = isInstalled(ca))
+        // loadOrCreate may have replaced an old-named CA; re-read so the
+        // fingerprint/subject shown match the certificate now on disk.
+        return MitmCa.status(dir, installed = isInstalled(ca))
     }
 
     fun isInstalled(ca: MitmCa): Boolean = runCatching {
@@ -60,7 +62,7 @@ object MitmCaInstall {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(intent) }
         LogBus.append(
-            "I/Mitm CA saved to Downloads as narcic-mitm-ca.crt; " +
+            "I/Mitm CA saved to Downloads as ${MitmCa.EXPORT_FILE}; " +
                 "install it from Security settings > Encryption & credentials > " +
                 "Install a certificate > CA certificate",
         )
@@ -71,7 +73,7 @@ object MitmCaInstall {
         return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, "narcic-mitm-ca.crt")
+                    put(MediaStore.Downloads.DISPLAY_NAME, MitmCa.EXPORT_FILE)
                     put(MediaStore.Downloads.MIME_TYPE, "application/x-x509-ca-cert")
                     put(
                         MediaStore.Downloads.RELATIVE_PATH,
@@ -92,7 +94,7 @@ object MitmCaInstall {
                     Environment.DIRECTORY_DOWNLOADS,
                 )
                 downloads.mkdirs()
-                File(downloads, "narcic-mitm-ca.crt")
+                File(downloads, MitmCa.EXPORT_FILE)
                     .writeText(ca.certPem, Charsets.US_ASCII)
                 true
             }

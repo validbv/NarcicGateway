@@ -93,7 +93,8 @@ class MitmCa private constructor(
     }
 
     companion object {
-        const val CA_CN = "Narcic MITM CA"
+        const val CA_CN = "narcic.ca"
+        const val EXPORT_FILE = "narcic.ca.crt"
         const val CERT_FILE = "ca.crt"
         const val KEY_FILE = "ca.key"
 
@@ -109,7 +110,11 @@ class MitmCa private constructor(
                     val keyBytes = Base64.getDecoder().decode(keyFile.readText().trim())
                     val key = KeyFactory.getInstance("RSA")
                         .generatePrivate(PKCS8EncodedKeySpec(keyBytes))
-                    return MitmCa(cert, key, generateRsa(), pem, der)
+                    // A CA minted under the old name must be replaced, not
+                    // reused: its subject would not match the leaf issuer.
+                    if (hasExpectedName(cert)) {
+                        return MitmCa(cert, key, generateRsa(), pem, der)
+                    }
                 }
             }
             return create(dir)
@@ -162,6 +167,11 @@ class MitmCa private constructor(
                 )
             }.getOrDefault(MitmCaStatus(exists = true, installed = installed))
         }
+
+        private fun hasExpectedName(cert: X509Certificate): Boolean =
+            cert.subjectX500Principal.name.split(',').any {
+                it.trim().equals("CN=$CA_CN", ignoreCase = true)
+            }
 
         private fun generateRsa(): KeyPair =
             KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
