@@ -204,12 +204,12 @@ jobs:
           else
             printf '%s' "$B64" | base64 -d > release.keystore
             STORE_PW="$KEYSTORE_PASSWORD"; KEY_PW="$KEY_PASSWORD"; ALIAS="$KEY_ALIAS"
-          fi
-      { echo "storeFile=release.keystore"; echo "storePassword=$STORE_PW"
-        echo "keyPassword=$KEY_PW"; echo "keyAlias=$ALIAS"; } > keystore.properties
-  - name: Build and publish engine packs to NarcicEngines
+            fi
+        { echo "storeFile=release.keystore"; echo "storePassword=$STORE_PW"
+            echo "keyPassword=$KEY_PW"; echo "keyAlias=$ALIAS"; } > keystore.properties
+    - name: Build and publish engine packs to NarcicEngines
         env:
-          GH_TOKEN: ${{ secrets.ENGINES_WRITE_TOKEN }}
+            GH_TOKEN: ${{ secrets.ENGINES_WRITE_TOKEN }}
         run: |
           set -eux
           test -n "$GH_TOKEN"
@@ -238,7 +238,7 @@ jobs:
       
       - name: Test and build
       env:  
-            ENGINES_TOKEN: ${{ secrets.ENGINES_TOKEN }}        
+          ENGINES_TOKEN: ${{ secrets.ENGINES_TOKEN }}        
         run: bash tools/gradle-ci.sh :app:testDebugUnitTest :app:assembleRelease -Pnarcicgeteway.includeDefaultSubs=false
 
       - name: Name them for people
