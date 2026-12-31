@@ -155,7 +155,7 @@ jobs:
         with: { pattern: "native-*", path: artifacts }
 
       - name: Put every engine where the build expects it
-        run: |
+          run: |
           set -e
           mkdir -p app/libs app/src/main/jniLibs
           cp artifacts/nrgcore/nrgcore.aar app/libs/
