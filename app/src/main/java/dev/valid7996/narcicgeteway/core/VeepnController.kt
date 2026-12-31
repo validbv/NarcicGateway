@@ -7,6 +7,9 @@ import dev.valid7996.narcicgeteway.domain.veepn.VeepnClient
 import dev.valid7996.narcicgeteway.domain.veepn.VeepnProfile
 import dev.valid7996.narcicgeteway.domain.veepn.VeepnSocksServer
 import kotlinx.serialization.json.Json
+import java.io.BufferedInputStream
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.Volatile
 
@@ -62,7 +65,8 @@ class VeepnController(
             val servers = VeepnClient.ensureServers(profile.region, socksPort = null)
             if (stopped.get()) return
             VpnManager.onStage(dev.valid7996.narcicgeteway.core.ConnectStage.Dial)
-            val ping = VeepnClient.measureRegion(profile.region)
+            val best = VeepnClient.measureRegionBest(profile.region)
+            val ping = best?.second ?: -1L
             if (ping <= 0) {
                 fail(
                     trRuntime(
@@ -78,12 +82,36 @@ class VeepnController(
             }
             if (stopped.get()) return
             LogBus.append("I/Veepn region=${profile.region} servers=${servers.size} ping=${ping}ms")
+            val ordered = if (best != null) {
+                listOf(best.first) + servers.filter { it != best.first }
+            } else {
+                servers
+            }
             val server = VeepnSocksServer(
                 region = profile.region,
                 requestedPort = LocalPortPicker.pickPair(LocalPorts.VEEPN_SOCKS),
+                initialServers = ordered,
             )
             val port = server.start()
             socksServer = server
+            // Hard verify through the local SOCKS front itself (domain
+            // CONNECT to 443, like real traffic) before declaring the
+            // tunnel connected: ping alone once showed Connected with
+            // zero bytes and no exit address.
+            VpnManager.onStage(dev.valid7996.narcicgeteway.core.ConnectStage.Verify)
+            if (!verifyThroughSocks(port)) {
+                fail(
+                    trRuntime(
+                        en = "VeePN connected but carried no traffic. Try another country.",
+                        fa = "VeePN وصل شد ولی ترافیک رد نکرد. کشور دیگری را امتحان کنید.",
+                        ar = "اتصل VeePN لكنه لم يمرر حركة. جرّب دولة أخرى.",
+                        es = "VeePN conectó pero no pasó tráfico. Prueba otro país.",
+                        ru = "VeePN подключился, но трафик не пошёл. Попробуйте другую страну.",
+                        zh = "VeePN 已连接但没有流量。换一个国家试试。",
+                    ),
+                )
+                return
+            }
             VpnManager.onStage(dev.valid7996.narcicgeteway.core.ConnectStage.Listener)
             onEstablished(port)
         } catch (e: Exception) {
@@ -101,6 +129,38 @@ class VeepnController(
                 )
             }
         }
+    }
+
+    /** SOCKS5 CONNECT to a real host on 443 through our own front. */
+    private fun verifyThroughSocks(port: Int): Boolean {
+        for (host in listOf("cp.cloudflare.com", "connectivitycheck.gstatic.com")) {
+            val ok = runCatching {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress("127.0.0.1", port), 5_000)
+                    socket.soTimeout = 20_000
+                    val out = socket.outputStream
+                    val input = BufferedInputStream(socket.inputStream)
+                    out.write(byteArrayOf(5, 1, 0)); out.flush()
+                    val greeting = ByteArray(2)
+                    if (input.read(greeting) != 2 || greeting[1].toInt() != 0) return@use false
+                    val name = host.toByteArray(Charsets.UTF_8)
+                    out.write(byteArrayOf(5, 1, 0, 3, name.size.toByte()) + name +
+                        byteArrayOf((443 shr 8).toByte(), 443.toByte()))
+                    out.flush()
+                    val head = ByteArray(4)
+                    var read = 0
+                    while (read < 4) {
+                        val n = input.read(head, read, 4 - read)
+                        if (n < 0) break
+                        read += n
+                    }
+                    read == 4 && head[1].toInt() == 0
+                }
+            }.getOrDefault(false)
+            LogBus.append("I/Veepn verify $host:443 through socks=$ok")
+            if (ok) return true
+        }
+        return false
     }
 
     private fun fail(message: String) {

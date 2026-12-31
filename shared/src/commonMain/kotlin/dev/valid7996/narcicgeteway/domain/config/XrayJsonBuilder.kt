@@ -191,10 +191,21 @@ object XrayJsonBuilder {
             carrier = false,
             localDns = true,
             fakeDns = true,
+            // The engine is a SOCKS exit: it must receive the sniffed
+            // domain, never the fake-DNS address. With routeOnly on (a
+            // user setting) destOverride only steers routing and the
+            // 198.18.x.x fake IP itself was handed to the engine, whose
+            // CONNECT to a fake address can never carry traffic -- the
+            // tunnel showed Connected with a real ping and zero bytes.
+            sniffing = true,
+            routeOnly = false,
             domainStrategy = "AsIs",
             dialerSocksPort = null,
             serverDns = emptyList(),
-            remoteDns = streamDns(remoteDns),
+            // DNS through the engine on 443, not tcp/udp 53: HTTPS-proxy
+            // engines (VeePN) refuse CONNECT to port 53, so real answers
+            // never arrived and the address check stayed empty.
+            remoteDns = engineDns(remoteDns),
             engineFront = front,
         )
         return assemble(socksPort, frontOptions, forSpeedtest = false) { add(engineOutbound(front.port)) }
@@ -223,6 +234,16 @@ object XrayJsonBuilder {
         return if (':' in host) "tcp://[$host]:$port" else "tcp://$host:$port"
     }
 
+
+    /** Plain-IP DNS becomes DoH on 443 so it can traverse an HTTPS-proxy engine. */
+    fun engineDns(address: String): String {
+        val streamed = streamDns(address)
+        return if (streamed.startsWith("tcp://") || streamed.startsWith("udp://")) {
+            "https://1.1.1.1/dns-query"
+        } else {
+            streamed
+        }
+    }
 
     fun rewriteToLoopbackSpoof(rawJson: String): String {
         val root = leanJson.parseToJsonElement(Jsonc.strip(rawJson)) as? JsonObject ?: return rawJson
