@@ -509,18 +509,17 @@ object VeepnClient {
         // to DoH and connect to the real IP with SNI = the server name.
         val ips = resolveHost(server.address)
         if (ips.isEmpty()) throw IllegalStateException("VeePN cannot resolve ${server.address}")
-        var tls: SSLSocket? = null
+        var tlsOrNull: SSLSocket? = null
         var lastError: Exception? = null
         for (ip in ips.take(3)) {
             try {
-                tls = tlsSocket(ip, server.port, server.address, socksPort = null, timeoutMs = timeoutMs)
+                tlsOrNull = tlsSocket(ip, server.port, server.address, socksPort = null, timeoutMs = timeoutMs)
                 break
             } catch (e: Exception) {
                 lastError = e
             }
         }
-        val tlsSocket = tls ?: throw (lastError ?: IllegalStateException("VeePN proxy unreachable"))
-        @Suppress("NAME_SHADOWING") val tls = tlsSocket
+        val tls = tlsOrNull ?: throw (lastError ?: IllegalStateException("VeePN proxy unreachable"))
 
         val target = if (host.contains(':') && !host.startsWith("[")) "[$host]:$port" else "$host:$port"
         val auth = Base64.getEncoder()
