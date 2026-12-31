@@ -425,45 +425,45 @@ jobs:
             rm -rf "$TMP_CHK"
           done
 
-      - name: Forget the key
-          if: always()
-        run: |
-          if [ -f release.keystore ]; then
-            shred -u release.keystore keystore.properties 2>/dev/null || rm -f release.keystore keystore.properties
-          fi
+    - name: Forget the key
+        if: always()
+      run: |
+        if [ -f release.keystore ]; then
+          shred -u release.keystore keystore.properties 2>/dev/null || rm -f release.keystore keystore.properties
+        fi
 
-      - uses: actions/upload-artifact@v4
-          if: ${{ inputs.release_tag == '' }}
-        with: { name: android-apks, path: dist/*, retention-days: 30 }
+    - uses: actions/upload-artifact@v4
+        if: ${{ inputs.release_tag == '' }}
+      with: { name: android-apks, path: dist/*, retention-days: 30 }
 
-      - uses: actions/upload-artifact@v4
-          if: failure()
-        with: { name: test-results, path: app/build/reports/tests/, retention-days: 7 }
+    - uses: actions/upload-artifact@v4
+        if: failure()
+      with: { name: test-results, path: app/build/reports/tests/, retention-days: 7 }
 
-      - name: Publish Android APKs to GitHub Release
-          if: ${{ inputs.release_tag != '' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -e
-          V='${{ steps.v.outputs.name }}'
-          TAG='${{ inputs.release_tag }}'
-          for f in "NarcicGetway-$V-arm64-v8a.apk" "NarcicGetway-$V-armeabi-v7a.apk" \
-                   "NarcicGetway-$V-universal.apk" "NarcicGetway-$V-x86_64.apk" \
-                   "NarcicGetway-$V-arm64-v8a-clean.apk" "NarcicGetway-$V-armeabi-v7a-clean.apk" \
-                   "NarcicGetway-$V-universal-clean.apk" "NarcicGetway-$V-x86_64-clean.apk"; do
-            [ -f "dist/$f" ] || { echo "::error::$f is missing"; exit 1; }
+    - name: Publish Android APKs to GitHub Release
+        if: ${{ inputs.release_tag != '' }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -e
+        V='${{ steps.v.outputs.name }}'
+        TAG='${{ inputs.release_tag }}'
+        for f in "NarcicGetway-$V-arm64-v8a.apk" "NarcicGetway-$V-armeabi-v7a.apk" \
+                 "NarcicGetway-$V-universal.apk" "NarcicGetway-$V-x86_64.apk" \
+                 "NarcicGetway-$V-arm64-v8a-clean.apk" "NarcicGetway-$V-armeabi-v7a-clean.apk" \
+                 "NarcicGetway-$V-universal-clean.apk" "NarcicGetway-$V-x86_64-clean.apk"; do
+          [ -f "dist/$f" ] || { echo "::error::$f is missing"; exit 1; }
+        done
+        if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          echo "Release $TAG already exists, uploading assets..."
+          for i in 1 2 3; do
+            gh release upload "$TAG" $(ls dist/*.apk dist/*.aab 2>/dev/null) --repo "$GITHUB_REPOSITORY" --clobber && break || {
+              if [ "$i" -eq 3 ]; then exit 1; fi
+              sleep 5
+            }
           done
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $TAG already exists, uploading assets..."
-            for i in 1 2 3; do
-              gh release upload "$TAG" $(ls dist/*.apk dist/*.aab 2>/dev/null) --repo "$GITHUB_REPOSITORY" --clobber && break || {
-                if [ "$i" -eq 3 ]; then exit 1; fi
-                sleep 5
-              }
-            done
-          else
-            gh release create "$TAG" $(ls dist/*.apk dist/*.aab 2>/dev/null) --repo "$GITHUB_REPOSITORY" \
-              --title "Narcic Getway $V" --notes "Release $V for Android."
-          fi
+        else
+          gh release create "$TAG" $(ls dist/*.apk dist/*.aab 2>/dev/null) --repo "$GITHUB_REPOSITORY" \
+            --title "Narcic Getway $V" --notes "Release $V for Android."
+        fi
 
