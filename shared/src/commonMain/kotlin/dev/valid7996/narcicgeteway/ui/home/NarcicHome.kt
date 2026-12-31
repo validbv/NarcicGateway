@@ -1374,7 +1374,7 @@ private fun NarcicEngineBadge(engineName: String, modifier: Modifier = Modifier)
             val c = Offset(size.width / 2f, size.height / 2f)
             val r = size.minDimension / 2f
             for (i in 0 until 12) {
-                val a = i * (Math.PI * 2.0 / 12.0)
+                val a = i * (kotlin.math.PI * 2.0 / 12.0)
                 val p = Offset(c.x + (kotlin.math.cos(a) * r * 0.82f).toFloat(), c.y + (kotlin.math.sin(a) * r * 0.82f).toFloat())
                 drawCircle(if (i % 2 == 0) Color(0xFFF6E7C8) else Color(0xFF8FAE7A), r * 0.11f, p)
             }
