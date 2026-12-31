@@ -49,6 +49,12 @@ class AppContainer(context: Context) {
     val argoStore = AndroidKeyValueStore(context, "nrg_argo").also {
         dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.install(it)
     }
+    // Cipher hooks first: the guest token/credentials are only ever
+    // persisted as Android KeyStore AES-GCM ciphertext.
+    val veepnStore = AndroidKeyValueStore(context, "nrg_veepn").also {
+        dev.valid7996.narcicgeteway.core.VeepnSecureStore.install()
+        dev.valid7996.narcicgeteway.domain.veepn.VeepnRuntime.install(it)
+    }
     val vpnGateStore = AndroidKeyValueStore(context, "nrg_vpngate")
     val configRepository: ConfigRepository = ConfigRepository(AndroidKeyValueStore(context, "nrg_configs")).apply {
         ensureBuiltInNarcissusServers()
@@ -59,6 +65,7 @@ class AppContainer(context: Context) {
         ensureBuiltInOutlineServers()
         ensureBuiltInArgoServers()
         ensureBuiltInGoleNargesServers()
+        ensureBuiltInVeepnServers()
         ensureBuiltInSoftEtherServers()
         ensureBuiltInTorServers()
         // Sync only user-redeemed Vault subscriptions; no GitHub subscriptions or secrets ship in the binary.
@@ -96,6 +103,9 @@ class AppContainer(context: Context) {
                 ?: settingsRepository.settings.value.effectiveLocalProxyPort
         },
     ).apply { installHooks() }
+    val veepnActions = dev.valid7996.narcicgeteway.domain.veepn.VeepnActions(
+        repository = configRepository,
+    ).apply { installHooks() }
     val argoActions = dev.valid7996.narcicgeteway.domain.argo.JvmArgoActions(
         repository = configRepository,
         socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
@@ -126,6 +136,14 @@ class AppContainer(context: Context) {
         // the user's previous state is restored.
         dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime.bootstrapTunnelAction = {
             bootstrapLanternForProton(appContext)
+        }
+        dev.valid7996.narcicgeteway.domain.veepn.VeepnRuntime.bootstrapTunnelAction = {
+            bootstrapLanternForProton(appContext)?.let { handle ->
+                dev.valid7996.narcicgeteway.domain.veepn.VeepnRuntime.BootstrapHandle(
+                    handle.socksPort,
+                    handle.release,
+                )
+            }
         }
         AppInfo.versionName = BuildConfig.VERSION_NAME
         dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime.setCoreAvailable(
@@ -245,6 +263,10 @@ class AppContainer(context: Context) {
             dev.valid7996.narcicgeteway.core.WarpSupport.install(appContext)
             val wp = profile.warpSettings() ?: dev.valid7996.narcicgeteway.domain.config.WarpProfile()
             dev.valid7996.narcicgeteway.domain.warp.WarpEngineHost.measureDelay(wp)
+        }
+        dev.valid7996.narcicgeteway.data.net.PingService.veepnProbe = { profile ->
+            val region = profile.veepnSettings()?.region ?: "nl"
+            dev.valid7996.narcicgeteway.domain.veepn.VeepnClient.measureRegion(region)
         }
         dev.valid7996.narcicgeteway.data.net.PingService.goleNargesProbe = { profile ->
             val region = profile.goleNargesSettings()?.region

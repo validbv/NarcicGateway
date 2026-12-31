@@ -87,6 +87,7 @@ object NrgLink {
         is ProfileSource.SniSpoof,
         is ProfileSource.Sealed,
         is ProfileSource.Outline,
+        is ProfileSource.Veepn,
 
         is ProfileSource.AutoSelect,
 

@@ -100,6 +100,10 @@ internal enum class EngineChoiceKind(
         title = "SoftEther VPN Gate",
         builtIn = BuiltInEngineKind.SoftEther,
     ),
+    Veepn(
+        id = "veepn",
+        title = "VeePN",
+    ),
     ;
 
     @androidx.compose.runtime.Composable
@@ -260,6 +264,14 @@ internal enum class EngineChoiceKind(
             ru = "Бесплатный прокси Opera · выходы в Европе, Америке и Азии, без аккаунта",
             zh = "Opera 免费代理 · 欧洲、美洲与亚洲出口，无需账户",
         )
+        Veepn -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
+            en = "Free guest, no account · selectable countries · HTTPS proxy",
+            fa = "مهمان رایگان، بدون حساب · کشور قابل انتخاب · پروکسی HTTPS",
+            ar = "ضيف مجاني، بدون حساب · دول قابلة للاختيار · بروكسي HTTPS",
+            es = "Invitado gratis, sin cuenta · países seleccionables · proxy HTTPS",
+            ru = "Бесплатный гость, без аккаунта · выбор страны · HTTPS-прокси",
+            zh = "免费访客，无需账户 · 可选国家 · HTTPS 代理",
+        )
         SoftEther -> dev.valid7996.narcicgeteway.domain.i18n.trRuntime(
             en = "SSL-VPN relays · real 4-step tester · updatable archive",
             fa = "تونل SSL-VPN · تستر واقعی ۴مرحله‌ای · لیست و آرشیو قابل بروزرسانی",
@@ -293,6 +305,7 @@ internal data class PersistedAutoEngines(
             EngineChoiceKind.Argo.id,
             EngineChoiceKind.GoleNarges.id,
             EngineChoiceKind.SoftEther.id,
+            EngineChoiceKind.Veepn.id,
         )
     }
 }
@@ -362,6 +375,7 @@ internal fun choiceKindForProfile(profile: VpnProfile?): EngineChoiceKind? = whe
     profile.isArgo || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_ARGO -> EngineChoiceKind.Argo
     profile.isGoleNarges || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_GOLE_NARGES -> EngineChoiceKind.GoleNarges
     profile.isSoftEther || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_SOFTETHER -> EngineChoiceKind.SoftEther
+    profile.isVeepn || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_VEEPN -> EngineChoiceKind.Veepn
     profile.isLantern || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_LANTERN -> EngineChoiceKind.Lantern
     profile.isNarcicTg || profile.subscriptionId == ConfigRepository.DEFAULT_SUB_NARCIC_TG -> EngineChoiceKind.NarcicTg
     profile.isPsiphon -> EngineChoiceKind.Psiphon
@@ -387,6 +401,8 @@ internal fun profilesForChoice(kind: EngineChoiceKind, profiles: List<VpnProfile
         profiles.filter { it.isGoleNarges || it.subscriptionId == ConfigRepository.DEFAULT_SUB_GOLE_NARGES }
     EngineChoiceKind.SoftEther ->
         profiles.filter { it.isSoftEther || it.subscriptionId == ConfigRepository.DEFAULT_SUB_SOFTETHER }
+    EngineChoiceKind.Veepn ->
+        profiles.filter { it.isVeepn || it.subscriptionId == ConfigRepository.DEFAULT_SUB_VEEPN }
     EngineChoiceKind.NarcicTg ->
         profiles.filter { it.isNarcicTg || it.subscriptionId == ConfigRepository.DEFAULT_SUB_NARCIC_TG }
 }
@@ -421,6 +437,7 @@ internal data class EngineReadiness(
         EngineChoiceKind.GoleNarges ->
             dev.valid7996.narcicgeteway.domain.golenarges.GoleNargesRuntime.isCoreAvailable()
         EngineChoiceKind.SoftEther -> true
+        EngineChoiceKind.Veepn -> profilesForChoice(kind, profiles).isNotEmpty()
         EngineChoiceKind.NarcicTg -> true
     }
 }
@@ -523,6 +540,7 @@ internal fun activateChoiceProfile(
                 repository.ensureBuiltInGoleNargesServers()
             }
         EngineChoiceKind.SoftEther -> repository.ensureBuiltInSoftEtherServers()
+        EngineChoiceKind.Veepn -> repository.ensureBuiltInVeepnServers()
         EngineChoiceKind.NarcicTg -> repository.ensureBuiltInNarcicTgServers()
         EngineChoiceKind.Proton -> Unit
         EngineChoiceKind.Xray -> Unit

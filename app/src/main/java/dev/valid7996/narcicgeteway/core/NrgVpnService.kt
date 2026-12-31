@@ -86,6 +86,7 @@ private var bentoCard: Boolean = false
     private var lantern: LanternController? = null
     private var warp: WarpController? = null
     private var goleNarges: GoleNargesController? = null
+    private var veepn: VeepnController? = null
     @Volatile private var tunnelBearRelay: dev.valid7996.narcicgeteway.domain.tunnelbear.OpenVpnSplitRelay? = null
     @Volatile private var protonRelay: dev.valid7996.narcicgeteway.domain.proton.ProtonRelayHandle? = null
     @Volatile private var argoKeepaliveJob: kotlinx.coroutines.Job? = null
@@ -192,7 +193,7 @@ private var bentoCard: Boolean = false
                 startInForeground(connectingNotification())
                 scope.launch {
                     startLock.withLock {
-                        if (tun != null || urnetwork != null || geph != null || lantern != null || warp != null || goleNarges != null || protonRelay != null) stopEngines()
+                        if (tun != null || urnetwork != null || geph != null || lantern != null || warp != null || goleNarges != null || veepn != null || protonRelay != null) stopEngines()
                         startTunnel(config, socksPort, kind)
                     }
                 }
@@ -412,6 +413,7 @@ private var bentoCard: Boolean = false
             VpnManager.KIND_LANTERN -> startLantern(configJson, descriptor, tunMtu)
             VpnManager.KIND_WARP -> startWarp(configJson, descriptor, tunMtu)
             VpnManager.KIND_GOLE_NARGES -> startGoleNarges(configJson, descriptor, tunMtu)
+            VpnManager.KIND_VEEPN -> startVeepn(configJson, descriptor, tunMtu)
             VpnManager.KIND_DNS_TUNNEL -> startDnsTunnel(configJson, descriptor, tunMtu, settings)
             VpnManager.KIND_MASTERDNS -> startMasterDns(configJson, descriptor, tunMtu, settings)
             VpnManager.KIND_WHITEDNS -> startWhiteDns(configJson, descriptor, tunMtu, settings)
@@ -1266,6 +1268,7 @@ private var bentoCard: Boolean = false
             VpnManager.KIND_LANTERN -> startLantern(configJson, null, mtu)
             VpnManager.KIND_WARP -> startWarp(configJson, null, mtu)
             VpnManager.KIND_GOLE_NARGES -> startGoleNarges(configJson, null, mtu)
+            VpnManager.KIND_VEEPN -> startVeepn(configJson, null, mtu)
         }
     }
 
@@ -1675,6 +1678,24 @@ private var bentoCard: Boolean = false
         if (!controller.start()) stopEverything()
     }
 
+    private fun startVeepn(configJson: String, descriptor: ParcelFileDescriptor?, tunMtu: Int) {
+        val bridged = java.util.concurrent.atomic.AtomicBoolean(false)
+        val controller = VeepnController(
+            context = this,
+            profileJson = configJson,
+            onEstablished = { port ->
+                if (bridged.compareAndSet(false, true)) {
+                    bridgeEngine(descriptor, port, tunMtu)
+                }
+            },
+            onStopped = { reason ->
+                onTunnelFailed(reason)
+            },
+        )
+        veepn = controller
+        if (!controller.start()) stopEverything()
+    }
+
     private fun buildTunDescriptor(
         configJson: String,
         settings: AppSettings,
@@ -1877,6 +1898,7 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_NARCIC_TG -> "Narcic TG"
         VpnManager.KIND_WARP -> "Cloudflare WARP"
         VpnManager.KIND_GOLE_NARGES -> "Daffodil"
+        VpnManager.KIND_VEEPN -> "VeePN"
         VpnManager.KIND_SINGBOX -> "sing-box"
         VpnManager.KIND_IKEV2 -> "IKEv2"
         VpnManager.KIND_SNISPOOF -> "Xray · SNI"
@@ -1903,6 +1925,7 @@ private var bentoCard: Boolean = false
         VpnManager.KIND_NARCIC_TG -> "Narcic TG"
         VpnManager.KIND_WARP -> "Cloudflare WARP"
         VpnManager.KIND_GOLE_NARGES -> "Daffodil"
+        VpnManager.KIND_VEEPN -> "VeePN"
         VpnManager.KIND_SOFTETHER -> "SoftEther"
         VpnManager.KIND_PROTON -> "Proton VPN"
         VpnManager.KIND_ARGO -> "Argo VPN"
@@ -2082,6 +2105,7 @@ private var bentoCard: Boolean = false
                         VpnManager.KIND_LANTERN -> lantern?.isRunning == true
                         VpnManager.KIND_WARP -> warp?.isRunning == true
                         VpnManager.KIND_GOLE_NARGES -> goleNarges?.isRunning == true
+                        VpnManager.KIND_VEEPN -> veepn?.isRunning == true
                         // Narcic TG had no branch here and fell through to Xray's:
                         // Xray never runs for the TG gateway, so ~25s after the
                         // ports bound the watchdog declared narcic_tg dead and
@@ -2156,7 +2180,7 @@ private var bentoCard: Boolean = false
                         VpnManager.KIND_XRAY, VpnManager.KIND_SNISPOOF, VpnManager.KIND_PROTON, VpnManager.KIND_ARGO -> XrayController.readTrafficDelta()
 
                         // The core and its carriers are processes of this app, so their sockets are the tunnel's own traffic.
-                        VpnManager.KIND_PSIPHON, VpnManager.KIND_AETHER, VpnManager.KIND_NARCISSUS, VpnManager.KIND_URNW, VpnManager.KIND_GEPH, VpnManager.KIND_LANTERN, VpnManager.KIND_WARP, VpnManager.KIND_GOLE_NARGES, VpnManager.KIND_NARCIC_TG -> uidTrafficDelta()
+                        VpnManager.KIND_PSIPHON, VpnManager.KIND_AETHER, VpnManager.KIND_NARCISSUS, VpnManager.KIND_URNW, VpnManager.KIND_GEPH, VpnManager.KIND_LANTERN, VpnManager.KIND_WARP, VpnManager.KIND_GOLE_NARGES, VpnManager.KIND_VEEPN, VpnManager.KIND_NARCIC_TG -> uidTrafficDelta()
                         VpnManager.KIND_OPENCONNECT -> { openConnect?.pokeStats(); openConnect?.trafficDelta() ?: (0L to 0L) }
                         VpnManager.KIND_SSTP -> sstp?.trafficDelta() ?: (0L to 0L)
                         VpnManager.KIND_SOFTETHER -> softEther?.trafficDelta() ?: (0L to 0L)
@@ -2398,6 +2422,7 @@ private var bentoCard: Boolean = false
         dev.valid7996.narcicgeteway.domain.tgproxy.NarcicTgRuntime.tunnelSocksPort = null
         warp?.stop(); warp = null
         goleNarges?.stop(); goleNarges = null
+        veepn?.stop(); veepn = null
         runCatching { tunnelBearRelay?.close() }; tunnelBearRelay = null
         runCatching { protonRelay?.close() }; protonRelay = null
         argoKeepaliveJob?.cancel(); argoKeepaliveJob = null

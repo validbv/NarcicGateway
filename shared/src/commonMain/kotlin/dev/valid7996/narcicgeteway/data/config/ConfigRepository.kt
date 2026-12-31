@@ -3470,6 +3470,81 @@ class ConfigRepository(private val store: KeyValueStore) {
         return seeded.size
     }
 
+    /** Seeds the known VeePN free locations (idempotent); guest sync refreshes them. */
+    fun ensureBuiltInVeepnServers(): Int {
+        val existingSubs = loadSubscriptions().toMutableList()
+        val hasSub = existingSubs.any { it.id == DEFAULT_SUB_VEEPN }
+        val existingServers = _profiles.value.filter { it.subscriptionId == DEFAULT_SUB_VEEPN }
+        if (existingServers.isNotEmpty() && hasSub) return 0
+        val seeded = if (existingServers.isEmpty()) {
+            dev.valid7996.narcicgeteway.domain.veepn.VeepnBuiltInServers.defaultProfiles(
+                addedAt = currentTimeMillis(),
+            )
+        } else {
+            emptyList()
+        }
+        if (seeded.isNotEmpty()) {
+            _profiles.value = _profiles.value + seeded
+            persistProfiles()
+        }
+        val count = _profiles.value.count { it.subscriptionId == DEFAULT_SUB_VEEPN }
+        val sub = Subscription(
+            id = DEFAULT_SUB_VEEPN,
+            name = dev.valid7996.narcicgeteway.domain.veepn.VeepnBuiltInServers.SUBSCRIPTION_NAME,
+            url = "veepn-guest://free",
+            enabled = true,
+            serverCount = count,
+        )
+        if (!hasSub) {
+            _subscriptions.value = listOf(sub) + existingSubs
+        } else {
+            _subscriptions.value = existingSubs.map {
+                if (it.id == DEFAULT_SUB_VEEPN) it.copy(serverCount = count) else it
+            }
+        }
+        persistSubscriptions()
+        return seeded.size
+    }
+
+    /** Replaces VeePN locations with the live free guest list, preserving ping/stats/pins. */
+    fun syncVeepnServers(
+        locations: List<dev.valid7996.narcicgeteway.domain.veepn.VeepnLocation>,
+    ): Int {
+        if (locations.isEmpty()) return 0
+        val now = currentTimeMillis()
+        val existingById = _profiles.value
+            .filter { it.subscriptionId == DEFAULT_SUB_VEEPN }
+            .associateBy { it.id }
+        val incoming = locations.distinctBy { it.region }.map { location ->
+            val id = dev.valid7996.narcicgeteway.domain.veepn.VeepnBuiltInServers.entryId(location.region)
+            dev.valid7996.narcicgeteway.domain.veepn.VeepnBuiltInServers.toProfile(
+                location = location,
+                addedAt = now,
+                existing = existingById[id],
+            )
+        }
+        val incomingIds = incoming.map { it.id }.toSet()
+        val kept = _profiles.value.filterNot {
+            it.subscriptionId == DEFAULT_SUB_VEEPN && it.id !in incomingIds
+        }
+        val keptIds = kept.map { it.id }.toSet()
+        _profiles.value = kept.map { profile ->
+            incoming.firstOrNull { it.id == profile.id } ?: profile
+        } + incoming.filter { it.id !in keptIds }
+        persistProfiles()
+        ensureBuiltInVeepnServers()
+        val subs = loadSubscriptions()
+        _subscriptions.value = subs.map {
+            if (it.id == DEFAULT_SUB_VEEPN) {
+                it.copy(serverCount = incoming.size, lastUpdated = now)
+            } else {
+                it
+            }
+        }
+        persistSubscriptions()
+        return incoming.size
+    }
+
     /** Replaces Geph exit country entries from broker `net_status` while preserving pinned Auto and user pings. */
     fun syncGephServers(groups: List<dev.valid7996.narcicgeteway.domain.geph.GephCountryGroup>): Int {
         val now = currentTimeMillis()
@@ -4013,6 +4088,9 @@ class ConfigRepository(private val store: KeyValueStore) {
         const val DEFAULT_SUB_SOFTETHER =
             dev.valid7996.narcicgeteway.domain.softether.SoftEtherBuiltInServers.SUBSCRIPTION_ID
 
+        const val DEFAULT_SUB_VEEPN =
+            dev.valid7996.narcicgeteway.domain.veepn.VeepnBuiltInServers.SUBSCRIPTION_ID
+
         const val BUILTIN_TOR_ID = "builtin-tor-webtunnel"
 
         const val BUILTIN_TOR_DEFAULT_NAME = "تور + وب تانل"
@@ -4031,10 +4109,11 @@ class ConfigRepository(private val store: KeyValueStore) {
             DEFAULT_SUB_GOLE_NARGES,
             DEFAULT_SUB_SOFTETHER,
             DEFAULT_SUB_NARCIC_TG,
+            DEFAULT_SUB_VEEPN,
         )
 
         val DEFAULT_SUB_IDS: Set<String> by lazy {
-            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH + DEFAULT_SUB_LANTERN + DEFAULT_SUB_WARP + DEFAULT_SUB_OUTLINE + DEFAULT_SUB_PROTON + DEFAULT_SUB_ARGO + DEFAULT_SUB_GOLE_NARGES + DEFAULT_SUB_SOFTETHER + DEFAULT_SUB_NARCIC_TG
+            DefaultSubscriptionCatalog.ids + DEFAULT_SUB_FIREFOX_VPN + DEFAULT_SUB_URNW + DEFAULT_SUB_TUNNELBEAR + DEFAULT_SUB_WINDSCRIBE + DEFAULT_SUB_GEPH + DEFAULT_SUB_LANTERN + DEFAULT_SUB_WARP + DEFAULT_SUB_OUTLINE + DEFAULT_SUB_PROTON + DEFAULT_SUB_ARGO + DEFAULT_SUB_GOLE_NARGES + DEFAULT_SUB_SOFTETHER + DEFAULT_SUB_NARCIC_TG + DEFAULT_SUB_VEEPN
         }
 
         fun isEngineSubscription(id: String?): Boolean {
@@ -4056,6 +4135,7 @@ class ConfigRepository(private val store: KeyValueStore) {
                 profile.isGoleNarges ||
                 profile.isSoftEther ||
                 profile.isNarcicTg ||
+                profile.isVeepn ||
                 isEngineSubscription(profile.subscriptionId)
 
         const val VAULT_SUB_ID_PREFIX = "vault:"
