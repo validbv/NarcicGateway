@@ -396,12 +396,97 @@ object VeepnClient {
                 InetAddress.getAllByName(clean).mapNotNull { it.hostAddress }
             }.getOrDefault(emptyList()).filter { isPublicIp(it) }
         }
+        if (out.isEmpty() && socksPort == null) out = dnsTcpResolve(clean)
         if (out.isEmpty()) out = dohResolve(clean, socksPort)
         val result = out.distinct().sortedBy { it.contains(':') }
         if (socksPort == null && result.isNotEmpty()) {
             resolveCache[clean] = System.currentTimeMillis() to result
         }
         return result
+    }
+
+    /** DNS-over-TCP to public resolvers (the reference MITM/VeePN resolver):
+     *  works when system DNS is poisoned and DoH-over-HTTPS is filtered. */
+    private fun dnsTcpResolve(name: String): List<String> {
+        val query = java.io.ByteArrayOutputStream().apply {
+            write(byteArrayOf(0x5A, 0x5B, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0))
+            name.split('.').forEach { label ->
+                write(label.length)
+                write(label.toByteArray(Charsets.US_ASCII))
+            }
+            write(0)
+            write(byteArrayOf(0, 1, 0, 1))
+        }.toByteArray()
+        for (resolver in listOf("1.1.1.1", "8.8.8.8", "9.9.9.9")) {
+            val ips = runCatching {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress(resolver, 53), 3_000)
+                    socket.soTimeout = 4_000
+                    val out = socket.outputStream
+                    out.write(byteArrayOf((query.size shr 8).toByte(), query.size.toByte()))
+                    out.write(query)
+                    out.flush()
+                    val input = socket.inputStream
+                    val lenBytes = ByteArray(2)
+                    var read = 0
+                    while (read < 2) {
+                        val n = input.read(lenBytes, read, 2 - read)
+                        if (n < 0) return@use emptyList<String>()
+                        read += n
+                    }
+                    val length = ((lenBytes[0].toInt() and 0xFF) shl 8) or
+                        (lenBytes[1].toInt() and 0xFF)
+                    if (length !in 12..8192) return@use emptyList<String>()
+                    val resp = ByteArray(length)
+                    read = 0
+                    while (read < length) {
+                        val n = input.read(resp, read, length - read)
+                        if (n < 0) return@use emptyList<String>()
+                        read += n
+                    }
+                    parseDnsAnswers(resp)
+                }
+            }.getOrDefault(emptyList()).filter { isPublicIp(it) }
+            if (ips.isNotEmpty()) return ips
+        }
+        return emptyList()
+    }
+
+    private fun parseDnsAnswers(resp: ByteArray): List<String> {
+        fun u16(pos: Int): Int =
+            ((resp[pos].toInt() and 0xFF) shl 8) or (resp[pos + 1].toInt() and 0xFF)
+        fun skipName(start: Int): Int? {
+            var pos = start
+            repeat(128) {
+                if (pos >= resp.size) return null
+                val len = resp[pos].toInt() and 0xFF
+                if (len and 0xC0 == 0xC0) return pos + 2
+                if (len == 0) return pos + 1
+                pos += 1 + len
+            }
+            return null
+        }
+        if (resp.size < 12) return emptyList()
+        var pos = 12
+        repeat(u16(4)) {
+            pos = skipName(pos) ?: return emptyList()
+            pos += 4
+        }
+        val out = ArrayList<String>()
+        repeat(u16(6)) {
+            pos = skipName(pos) ?: return out
+            if (pos + 10 > resp.size) return out
+            val type = u16(pos)
+            val rdLength = u16(pos + 8)
+            pos += 10
+            if (type == 1 && rdLength == 4 && pos + 4 <= resp.size) {
+                out += (0 until 4).joinToString(".") {
+                    (resp[pos + it].toInt() and 0xFF).toString()
+                }
+            }
+            pos += rdLength
+        }
+        return out
     }
 
     private fun dohResolve(name: String, socksPort: Int?): List<String> {
@@ -568,6 +653,13 @@ object VeepnClient {
         tls.outputStream.write(request.toByteArray(Charsets.US_ASCII))
         tls.outputStream.flush()
         val status = readHttpHead(tls.inputStream)
+        if (status == -1) {
+            // No HTTP answer at all (warm stream closed while idle, or the
+            // proxy dropped us): transport failure, not a target refusal.
+            // Classifying this as Target killed failover on build #156.
+            runCatching { tls.close() }
+            throw java.io.IOException("VeePN proxy closed without answering CONNECT")
+        }
         if (status == 401 || status == 403 || status == 407 || status == 429) {
             runCatching { tls.close() }
             throw VeepnProxyAuthException(status)
@@ -620,18 +712,53 @@ object VeepnClient {
         val pool = Executors.newFixedThreadPool(minOf(8, servers.size.coerceAtLeast(1)))
         try {
             val futures = servers.take(8).map { server ->
-                pool.submit<Pair<VeepnServer, Long>> { server to probe(server) }
+                pool.submit<Triple<VeepnServer, Long, Boolean>> {
+                    val (ms, httpsOk) = probe(server)
+                    Triple(server, ms, httpsOk)
+                }
             }
-            return futures.mapNotNull { future ->
+            val results = futures.mapNotNull { future ->
                 runCatching { future.get() }.getOrNull()?.takeIf { it.second > 0 }
-            }.minByOrNull { it.second }
+            }
+            // Rank by real HTTPS (443) traffic first: build #156 ranked by
+            // plain HTTP 80 only, then verify/real traffic on 443 failed.
+            val best = results.filter { it.third }.minByOrNull { it.second }
+                ?: results.minByOrNull { it.second }
+            return best?.let { it.first to it.second }
         } finally {
             pool.shutdownNow()
         }
     }
 
-    private fun probe(server: VeepnServer): Long {
+    /** Returns (ms, https443Proven). HTTPS first, plain HTTP as fallback. */
+    private fun probe(server: VeepnServer): Pair<Long, Boolean> {
         val started = System.nanoTime()
+        for (checkHost in listOf("cp.cloudflare.com", "connectivitycheck.gstatic.com")) {
+            try {
+                val ok = dial(server, checkHost, 443, timeoutMs = 8_000).use { socket ->
+                    socket.soTimeout = 8_000
+                    val context = javax.net.ssl.SSLContext.getDefault()
+                    val tls = context.socketFactory
+                        .createSocket(socket, checkHost, 443, true) as SSLSocket
+                    val params = tls.sslParameters
+                    params.serverNames = listOf(SNIHostName(checkHost))
+                    params.endpointIdentificationAlgorithm = "HTTPS"
+                    runCatching { params.applicationProtocols = arrayOf("http/1.1") }
+                    tls.sslParameters = params
+                    tls.soTimeout = 8_000
+                    tls.startHandshake()
+                    tls.outputStream.write(
+                        "GET /generate_204 HTTP/1.1\r\nHost: $checkHost\r\nConnection: close\r\n\r\n"
+                            .toByteArray(Charsets.US_ASCII),
+                    )
+                    tls.outputStream.flush()
+                    readHttpHead(BufferedInputStream(tls.inputStream)) == 204
+                }
+                if (ok) return (System.nanoTime() - started) / 1_000_000 to true
+            } catch (_: Exception) {
+                // try the next check host / plain HTTP through the same server
+            }
+        }
         for (checkHost in listOf("cp.cloudflare.com", "connectivitycheck.gstatic.com")) {
             try {
                 val ok = dial(server, checkHost, 80, timeoutMs = 8_000).use { socket ->
@@ -643,15 +770,12 @@ object VeepnClient {
                     socket.outputStream.flush()
                     readHttpHead(BufferedInputStream(socket.inputStream)) == 204
                 }
-                // Reference probe: CONNECT + HTTP 204 on port 80 only.
-                if (ok) {
-                    return (System.nanoTime() - started) / 1_000_000
-                }
+                if (ok) return (System.nanoTime() - started) / 1_000_000 to false
             } catch (_: Exception) {
                 // try the next check host through the same server
             }
         }
-        return -1L
+        return -1L to false
     }
 }
 
@@ -666,6 +790,7 @@ class VeepnSocksServer(
     @kotlin.concurrent.Volatile
     private var snapshot: List<VeepnServer> = initialServers
     private val dialLog = java.util.concurrent.atomic.AtomicInteger(0)
+    private val lastDialReason = ThreadLocal<String>()
 
     /** Virtual DNS for the TUN: fake IPs stand for names, dialled by name. */
     val virtualDns = VirtualDns()
@@ -855,7 +980,7 @@ class VeepnSocksServer(
             if (dialLog.incrementAndGet() <= 50) {
                 LogBus.append(
                     if (upstream != null) "I/Veepn dial $dialHost:$targetPort ok"
-                    else "W/Veepn dial $dialHost:$targetPort failed",
+                    else "W/Veepn dial $dialHost:$targetPort failed ${lastDialReason.get().orEmpty()}",
                 )
             }
             if (upstream == null) {
@@ -887,20 +1012,24 @@ class VeepnSocksServer(
                 try {
                     VeepnClient.connectOn(warm, server, host, port, timeoutMs = 10_000)
                 } catch (e: Exception) {
+                    // A warm stream can be stale in any way (closed idle,
+                    // refused, reset): always retry once on a fresh TLS
+                    // stream before classifying the failure.
                     runCatching { warm.close() }
-                    if (e is VeepnClient.VeepnProxyAuthException) throw e
-                    if (e is VeepnClient.VeepnProxyTargetException) throw e
                     VeepnClient.dial(server, host, port, timeoutMs = 10_000)
                 }
             } else {
                 VeepnClient.dial(server, host, port, timeoutMs = 10_000)
             }
             DialOutcome.Ok(server, socket)
-        } catch (_: VeepnClient.VeepnProxyAuthException) {
+        } catch (e: VeepnClient.VeepnProxyAuthException) {
+            lastDialReason.set("auth HTTP ${e.status}")
             DialOutcome.Auth
-        } catch (_: VeepnClient.VeepnProxyTargetException) {
+        } catch (e: VeepnClient.VeepnProxyTargetException) {
+            lastDialReason.set("target HTTP ${e.status}")
             DialOutcome.Target
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            lastDialReason.set("${e.javaClass.simpleName}: ${e.message}")
             DialOutcome.Server
         }
 
@@ -925,7 +1054,9 @@ class VeepnSocksServer(
         // Warm/current server alone first.
         when (val first = dialOne(servers.first(), host, port)) {
             is DialOutcome.Ok -> return adopt(first)
-            DialOutcome.Target -> return null
+            // One server refusing this target does not prove the others
+            // will: fall through to the staggered failover list.
+            DialOutcome.Target -> Unit
             DialOutcome.Auth -> return renewAndDial(host, port)
             DialOutcome.Server -> Unit
         }
@@ -979,6 +1110,7 @@ class VeepnSocksServer(
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
         var finished = 0
         var sawAuth = false
+        var sawTarget = false
         while (finished < candidates.size && System.nanoTime() < deadline) {
             val waitMs = if (launched < candidates.size) 1_500L else 5_000L
             val done = completion.poll(waitMs, TimeUnit.MILLISECONDS)
@@ -1003,17 +1135,18 @@ class VeepnSocksServer(
                     }
                     return outcome
                 }
-                DialOutcome.Target -> {
-                    futures.forEach { if (it !== done) it.cancel(true) }
-                    return DialOutcome.Target
-                }
+                DialOutcome.Target -> sawTarget = true
                 DialOutcome.Auth -> sawAuth = true
                 else -> Unit
             }
             if (launched < candidates.size) launchNext()
         }
         futures.forEach { it.cancel(true) }
-        return if (sawAuth) DialOutcome.Auth else DialOutcome.Server
+        return when {
+            sawAuth -> DialOutcome.Auth
+            sawTarget -> DialOutcome.Target
+            else -> DialOutcome.Server
+        }
     }
 
     private fun relay(client: Socket, clientInput: InputStream, clientOutput: OutputStream, upstream: Socket) {

@@ -89,23 +89,30 @@ class MitmController(
         server = null
     }
 
-    /** Real HTTPS GET through the SOCKS; trusts our CA when terminating. */
+    /** Real HTTPS GET through the SOCKS; trusts our CA when terminating.
+     *  Hosts are fronted routes (google/cloudflare), never direct: build
+     *  #156 verified cp.cloudflare.com as DIRECT with poisoned system DNS,
+     *  so verify failed even though it proved nothing about MITM. */
     private fun verifyThroughSocks(port: Int, ca: MitmCa): Boolean {
-        val host = "cp.cloudflare.com"
-        return runCatching {
-            val socket = socksConnect(port, host, 443) ?: return false
-            socket.soTimeout = 20_000
-            val tls = tlsOver(socket, host, ca)
-            val out = tls.outputStream
-            out.write(
-                "GET /generate_204 HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n"
-                    .toByteArray(Charsets.US_ASCII),
-            )
-            out.flush()
-            val head = readHead(tls.inputStream)
-            runCatching { tls.close() }
-            head.contains("204")
-        }.getOrDefault(false)
+        for (host in listOf("connectivitycheck.gstatic.com", "cp.cloudflare.com")) {
+            val ok = runCatching {
+                val socket = socksConnect(port, host, 443) ?: return@runCatching false
+                socket.soTimeout = 20_000
+                val tls = tlsOver(socket, host, ca)
+                val out = tls.outputStream
+                out.write(
+                    "GET /generate_204 HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n"
+                        .toByteArray(Charsets.US_ASCII),
+                )
+                out.flush()
+                val head = readHead(tls.inputStream)
+                runCatching { tls.close() }
+                head.contains("204")
+            }.getOrDefault(false)
+            LogBus.append("I/Mitm verify https://$host/generate_204 through socks=$ok")
+            if (ok) return true
+        }
+        return false
     }
 
     private fun tlsOver(socket: Socket, host: String, ca: MitmCa): SSLSocket {

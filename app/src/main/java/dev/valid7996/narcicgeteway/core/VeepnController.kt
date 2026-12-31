@@ -141,7 +141,24 @@ class VeepnController(
      * with zero traffic.
      */
     private fun verifyThroughSocks(port: Int): Boolean {
-        for (host in listOf("cp.cloudflare.com", "connectivitycheck.gstatic.com")) {
+        // Plain HTTP first (reference verify): proves SOCKS + proxy CONNECT.
+        val httpOk = runCatching {
+            val socket = socksConnect(port, "cp.cloudflare.com", 80)
+                ?: return@runCatching false
+            socket.soTimeout = 15_000
+            socket.outputStream.write(
+                "GET /generate_204 HTTP/1.1\r\nHost: cp.cloudflare.com\r\nConnection: close\r\n\r\n"
+                    .toByteArray(Charsets.US_ASCII),
+            )
+            socket.outputStream.flush()
+            val head = readHead(socket.inputStream)
+            runCatching { socket.close() }
+            head.contains("204")
+        }.getOrDefault(false)
+        LogBus.append("I/Veepn verify http://cp.cloudflare.com/generate_204 through socks=$httpOk")
+        for (host in listOf(
+            "cp.cloudflare.com", "connectivitycheck.gstatic.com", "www.google.com",
+        )) {
             val ok = runCatching {
                 val socket = socksConnect(port, host, 443) ?: return@runCatching false
                 socket.soTimeout = 20_000
