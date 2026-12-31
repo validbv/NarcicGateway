@@ -471,11 +471,12 @@ fun ShellHome(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
-                val ringD = minOf(maxWidth * 0.82f, maxHeight * 0.90f, 340.dp)
+                // Owner 2026-12-31: ring same size as the button, tucked
+                // under it; only its pulse/glow peeks out, no big halo ring.
+                val orbD = (minOf(maxWidth * 0.82f, maxHeight * 0.90f, 340.dp) * 0.72f)
                     .coerceAtLeast(150.dp)
-                val orbD = ringD * 0.72f
-                val ringBox = ringD / 0.72f
                 val orbBox = orbD / 0.84f
+                val ringBox = orbBox
                 OrbRingLayer(
                     busy = busy,
                     connected = connected,
