@@ -159,7 +159,7 @@ object MitmRuntime {
         _liveStats.value = transform(_liveStats.value)
     }
 
-    internal fun resetStats(running: Boolean) {
+    fun resetStats(running: Boolean) {
         _liveStats.value = MitmLiveStats(running = running)
     }
 
