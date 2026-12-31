@@ -1,0 +1,12 @@
+name: run-android-release
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    uses: ./.github/workflows/android-release.yml
+    with:
+      signing_key: play
+      release_tag: v4.4.1
+    secrets: inherit
