@@ -174,7 +174,7 @@ jobs:
               case "$so" in */libzeptun*) continue ;; esac
               if readelf -d "$so" | grep -qE '\(RELR\)|0x0*6fffe000 '; then echo "::error::$so uses RELR relocations, which Android 7 and 8 cannot load"; exit 1; fi
             done
-          done
+              done
       - name:   Unlock signing
         env:
           USE_PLAY: ${{ inputs.signing_key != 'upload' }}
