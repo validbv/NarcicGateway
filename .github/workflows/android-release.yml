@@ -176,8 +176,8 @@ jobs:
             done
               done
       - name: Unlock signing
-                  env:
-            USE_PLAY: ${{ inputs.signing_key != 'upload' }}
+          env:
+            USE_PLAY: "${{ inputs.signing_key != 'upload' }}"
             KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
             KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
             KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -427,24 +427,24 @@ jobs:
 
     - name: Forget the key
         if: always()
-      run: |
+        run: |
         if [ -f release.keystore ]; then
           shred -u release.keystore keystore.properties 2>/dev/null || rm -f release.keystore keystore.properties
         fi
 
     - uses: actions/upload-artifact@v4
         if: ${{ inputs.release_tag == '' }}
-      with: { name: android-apks, path: dist/*, retention-days: 30 }
+        with: { name: android-apks, path: dist/*, retention-days: 30 }
 
     - uses: actions/upload-artifact@v4
         if: failure()
-      with: { name: test-results, path: app/build/reports/tests/, retention-days: 7 }
+        with: { name: test-results, path: app/build/reports/tests/, retention-days: 7 }
 
     - name: Publish Android APKs to GitHub Release
         if: ${{ inputs.release_tag != '' }}
-      env:
+        env:
         GH_TOKEN: ${{ github.token }}
-      run: |
+        run: |
         set -e
         V='${{ steps.v.outputs.name }}'
         TAG='${{ inputs.release_tag }}'
