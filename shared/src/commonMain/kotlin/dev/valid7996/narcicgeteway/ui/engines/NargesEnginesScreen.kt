@@ -1,0 +1,144 @@
+// Adapted from the incoming theme pack for validbv/NarcicGateway main.
+// Minimal safe wiring: this file is appearance only (hero/header art).
+// All list logic, callbacks and protections stay in the existing screen.
+package dev.valid7996.narcicgeteway.ui.engines
+
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.valid7996.narcicgeteway.domain.i18n.tr
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Narges engines hero. Real values only: [stateLabel] is the live
+ * ConnectionState name from VpnManager, [activePingMs] is the active
+ * profile's stored measured ping (null or <= 0 renders as an em dash).
+ * No connect/disconnect button here: connection control stays on Home and
+ * in the existing engine rows/panels. Animation runs only while connecting.
+ */
+@Composable
+internal fun NargesEnginesHeroHeader(
+    activeEngineTitle: String?,
+    activeServerName: String?,
+    stateLabel: String,
+    isConnecting: Boolean,
+    isConnected: Boolean,
+    activePingMs: Int?,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val surface = if (dark) Color(0xFF0B0B09) else Color(0xFFFFFFFF)
+    val ink = if (dark) Color(0xFFF6F3EB) else Color(0xFF1A1813)
+    val muted = if (dark) Color(0xFF938E82) else Color(0xFF696254)
+    val accent = if (dark) Color(0xFFE5B457) else Color(0xFFB88424)
+    val border = if (dark) Color(0xFF332E22) else Color(0xFFE0D8C8)
+    val glow = Color(0xFFF5D589)
+    val moving = isConnecting && !reducedMotion
+    val transition = rememberInfiniteTransition(label = "narges-engines-hero")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = if (moving) infiniteRepeatable(tween(2400), RepeatMode.Restart) else snap(),
+        label = "narges-engines-phase",
+    )
+    Surface(
+        color = surface,
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.dp, border),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(58.dp)) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val c = Offset(size.width / 2, size.height / 2)
+                    val r = size.minDimension * 0.34f
+                    drawCircle(accent.copy(alpha = 0.10f), r * 1.55f, c)
+                    drawCircle(accent.copy(alpha = 0.35f), r * 1.18f, c, style = Stroke(1.5.dp.toPx()))
+                    // Narcissus: white/gold petals around a gold trumpet centre.
+                    for (i in 0 until 6) {
+                        val a = (i * 60f + phase * 24f) * (PI.toFloat() / 180f)
+                        val tip = Offset(c.x + cos(a) * r * 1.05f, c.y + sin(a) * r * 1.05f)
+                        drawLine(if (dark) Color.White else ink, c, tip, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+                        drawCircle(if (dark) Color.White else surface, 3.5.dp.toPx(), tip)
+                    }
+                    drawCircle(Brush.radialGradient(listOf(glow, accent), c, r), r * 0.52f, c)
+                    drawArc(accent, -80f, 250f * phase, false, Offset(c.x - r * 1.35f, c.y - r * 1.35f), Size(r * 2.7f, r * 2.7f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("NARGES / ENGINE CONTROL", color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Text(
+                    text = activeEngineTitle ?: tr("No engine selected", "موتوری انتخاب نشده", "لم يتم اختيار محرك", "Sin motor seleccionado", "Движок не выбран", "未选择引擎"),
+                    color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = activeServerName ?: tr("No server selected", "سروری انتخاب نشده", "لم يتم اختيار خادم", "Sin servidor seleccionado", "Сервер не выбран", "未选择服务器"),
+                    color = muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Surface(
+                    color = accent.copy(alpha = 0.13f),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+                ) {
+                    Text(
+                        text = stateLabel,
+                        color = if (isConnected || isConnecting) accent else muted,
+                        fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+                Text(
+                    text = activePingMs?.takeIf { it > 0 }?.let { "$it ms" } ?: "—",
+                    color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}

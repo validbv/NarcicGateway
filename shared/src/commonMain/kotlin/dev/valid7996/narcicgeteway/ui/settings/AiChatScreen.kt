@@ -57,6 +57,7 @@ import dev.valid7996.narcicgeteway.shared.resources.ai_example_mtu
 import dev.valid7996.narcicgeteway.shared.resources.ai_example_nodata
 import dev.valid7996.narcicgeteway.shared.resources.ai_intro_changes
 import dev.valid7996.narcicgeteway.shared.resources.ai_intro_readonly
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -72,6 +73,7 @@ fun AiChatScreen(
         androidx.compose.foundation.layout.PaddingValues(0.dp),
     modifier: Modifier = Modifier,
 ) {
+    val palette = rememberNaturalPalette()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val scope = rememberCoroutineScope()
     val history = remember { mutableStateListOf<AiTurn>() }
@@ -166,7 +168,7 @@ fun AiChatScreen(
                     maxLines = 4,
                     shape = RoundedCornerShape(20.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFF007AFF),
+                        focusedBorderColor = palette.accent,
                         unfocusedBorderColor = if (isDark) Color(0xFF38383A) else Color(0xFFE5E5EA),
                         focusedContainerColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7),
                         unfocusedContainerColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7),
@@ -211,7 +213,7 @@ fun AiChatScreen(
                     },
                     modifier = Modifier.size(42.dp).clip(CircleShape),
                     colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = Color(0xFF007AFF),
+                        containerColor = palette.accent,
                         contentColor = Color.White,
                         disabledContainerColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA),
                         disabledContentColor = if (isDark) Color(0xFF8E8E93) else Color(0xFFAFAFB4),
@@ -230,6 +232,7 @@ fun AiChatScreen(
 
 @Composable
 private fun Intro(settings: AiSettings, isDark: Boolean) {
+    val palette = rememberNaturalPalette()
     Column(
         Modifier
             .fillMaxWidth()
@@ -266,7 +269,7 @@ private fun Intro(settings: AiSettings, isDark: Boolean) {
                     Text(
                         "· $it",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF007AFF),
+                        color = palette.accent,
                         modifier = Modifier.padding(vertical = 3.dp),
                     )
                 }
@@ -277,6 +280,7 @@ private fun Intro(settings: AiSettings, isDark: Boolean) {
 
 @Composable
 private fun TurnBubble(turn: AiTurn, isDark: Boolean) {
+    val palette = rememberNaturalPalette()
     if (turn.role == AiRole.TOOL) {
         Text(
             turn.results.joinToString("  ") { (if (it.failed) "✕ " else "✓ ") + it.name },
@@ -299,7 +303,7 @@ private fun TurnBubble(turn: AiTurn, isDark: Boolean) {
                 .background(
                     when {
                         error != null -> if (isDark) Color(0x33FF3B30) else Color(0x1AFF3B30)
-                        user -> Color(0xFF007AFF)
+                        user -> palette.accent
                         else -> if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
                     },
                 )

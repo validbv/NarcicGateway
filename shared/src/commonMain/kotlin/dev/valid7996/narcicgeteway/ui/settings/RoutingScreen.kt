@@ -67,6 +67,7 @@ import dev.valid7996.narcicgeteway.ui.components.PageHeader
 import dev.valid7996.narcicgeteway.ui.components.PickerField
 import dev.valid7996.narcicgeteway.ui.components.SectionTitle
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableItem
@@ -81,6 +82,7 @@ fun RoutingScreen(
 
     serverTargets: List<Pair<String, String>> = emptyList(),
 ) {
+    val palette = rememberNaturalPalette()
     val platform = LocalPlatform.current
     val importOkMsg = stringResource(Res.string.routing_import_ok)
     val importFailMsg = stringResource(Res.string.routing_import_failed)
@@ -167,7 +169,7 @@ fun RoutingScreen(
             dismissButton = {
                 TextButton(
                     onClick = { deleting = null },
-                    colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF007AFF)),
+                    colors = ButtonDefaults.textButtonColors(contentColor = palette.accent),
                 ) {
                     Text(stringResource(Res.string.action_cancel))
                 }

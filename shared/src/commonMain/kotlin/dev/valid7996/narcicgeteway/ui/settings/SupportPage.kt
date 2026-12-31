@@ -36,6 +36,7 @@ import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.*
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -148,6 +149,7 @@ private fun WalletRow(
     accentColor: Color = Color.Unspecified,
     onCopy: (String) -> Unit,
 ) {
+    val palette = rememberNaturalPalette()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     Row(
         Modifier
@@ -192,7 +194,7 @@ private fun WalletRow(
         Icon(
             painterResource(Res.drawable.ic_content_paste),
             contentDescription = stringResource(Res.string.action_copy),
-            tint = Color(0xFF007AFF),
+            tint = palette.accent,
             modifier = Modifier.size(20.dp),
         )
     }

@@ -38,6 +38,7 @@ import dev.valid7996.narcicgeteway.domain.model.AppSettings
 import dev.valid7996.narcicgeteway.shared.resources.*
 import dev.valid7996.narcicgeteway.ui.components.PickerField
 import dev.valid7996.narcicgeteway.ui.platform.LocalPlatform
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -50,6 +51,7 @@ import org.jetbrains.compose.resources.stringResource
  */
 @Composable
 fun RstaSpoofSheet(settings: AppSettings, onUpdate: (AppSettings) -> Unit, onDismiss: () -> Unit) {
+    val palette = rememberNaturalPalette()
     val platform = LocalPlatform.current
     var ip by rememberSaveable(settings.rstaSpoofConnectIp) { mutableStateOf(settings.rstaSpoofConnectIp) }
     var port by rememberSaveable(settings.rstaSpoofConnectPort) { mutableStateOf(settings.rstaSpoofConnectPort.toString()) }
@@ -148,7 +150,7 @@ fun RstaSpoofSheet(settings: AppSettings, onUpdate: (AppSettings) -> Unit, onDis
                     onDismiss()
                 },
                 shape = RoundedCornerShape(14.dp),
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF007AFF)),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = palette.accent),
                 modifier = Modifier.fillMaxWidth().height(50.dp),
             ) {
                 Text(stringResource(Res.string.action_save), fontWeight = FontWeight.SemiBold)
@@ -172,10 +174,10 @@ fun RstaSpoofSheet(settings: AppSettings, onUpdate: (AppSettings) -> Unit, onDis
             OutlinedButton(
                 onClick = { showLog = !showLog },
                 shape = RoundedCornerShape(14.dp),
-                border = androidx.compose.foundation.BorderStroke(0.5.dp, Color(0xFF007AFF)),
+                border = androidx.compose.foundation.BorderStroke(0.5.dp, palette.accent),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(stringResource(Res.string.rsta_view_log), color = Color(0xFF007AFF), fontWeight = FontWeight.SemiBold)
+                Text(stringResource(Res.string.rsta_view_log), color = palette.accent, fontWeight = FontWeight.SemiBold)
             }
             if (showLog) {
                 Surface(

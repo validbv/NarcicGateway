@@ -571,6 +571,21 @@ fun EnginesScreen(
                             }
                         }
 
+                        // Themed hero/header (Narges/Niloufar/Orb by homeTheme; Classic renders
+                        // nothing). Appearance only: Auto card, engine rows, badges, download %,
+                        // TG/Proton panels and country lists below are the existing implementation.
+                        item(key = "theme-hero", contentType = "theme-hero") {
+                            ThemedEnginesHeader(
+                                activeEngineTitle = if (autoState.enabled) "Auto" else activeChoice?.title,
+                                activeServerName = activeProfile?.name,
+                                stateLabel = vpnStatus.state.name,
+                                isConnecting = vpnStatus.state.isTransitioning,
+                                isConnected = connected,
+                                activePingMs = activeProfile?.lastPingMs,
+                                reducedMotion = motion.isOff,
+                            )
+                        }
+
                         item(key = "auto", contentType = "auto") {
                             BlackdeyAutoCard(
                                 selected = autoState.enabled,

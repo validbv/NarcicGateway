@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import androidx.compose.runtime.Composable
@@ -72,6 +73,7 @@ fun ColorPickerDialog(
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = rememberNaturalPalette()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val initHsv = remember { initial.toHsv() }
     var hue by remember { mutableFloatStateOf(initHsv.h) }
@@ -86,7 +88,7 @@ fun ColorPickerDialog(
         containerColor = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF),
         confirmButton = {
             TextButton(onClick = { onPick(color) }) {
-                Text(stringResource(Res.string.action_save), color = Color(0xFF007AFF), fontWeight = FontWeight.SemiBold)
+                Text(stringResource(Res.string.action_save), color = palette.accent, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {

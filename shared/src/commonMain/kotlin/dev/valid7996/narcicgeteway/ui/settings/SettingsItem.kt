@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import dev.valid7996.narcicgeteway.ui.theme.AccentPresets
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -132,6 +133,7 @@ fun SettingsActionRow(
     iconTint: Color? = null,
     onClick: () -> Unit,
 ) {
+    val palette = rememberNaturalPalette()
     SettingsRow(
         title = title,
         description = summary,
@@ -143,7 +145,7 @@ fun SettingsActionRow(
                     Modifier
                         .size(32.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(iconTint ?: Color(0xFF007AFF)),
+                        .background(iconTint ?: palette.accent),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -224,6 +226,7 @@ fun SettingsEditRow(
     iconTint: Color? = null,
     onValueChanged: (String) -> Unit,
 ) {
+    val palette = rememberNaturalPalette()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var showDialog by remember { mutableStateOf(false) }
     val description = when {
@@ -245,7 +248,7 @@ fun SettingsEditRow(
                     Modifier
                         .size(32.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(iconTint ?: Color(0xFF007AFF)),
+                        .background(iconTint ?: palette.accent),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -312,7 +315,7 @@ fun SettingsEditRow(
                 }) {
                     Text(
                         stringResource(Res.string.action_save),
-                        color = Color(0xFF007AFF),
+                        color = palette.accent,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -339,6 +342,7 @@ fun <T> SettingsListRow(
     iconTint: Color? = null,
     onSelected: (T) -> Unit,
 ) {
+    val palette = rememberNaturalPalette()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val direction = LocalLayoutDirection.current
     var showDialog by remember { mutableStateOf(false) }
@@ -358,7 +362,7 @@ fun <T> SettingsListRow(
                     Modifier
                         .size(32.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(iconTint ?: Color(0xFF007AFF)),
+                        .background(iconTint ?: palette.accent),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -427,7 +431,7 @@ fun <T> SettingsListRow(
                                     onSelected(value)
                                 },
                                 colors = androidx.compose.material3.RadioButtonDefaults.colors(
-                                    selectedColor = Color(0xFF007AFF),
+                                    selectedColor = palette.accent,
                                 ),
                             )
                             Spacer(Modifier.width(8.dp))
@@ -444,7 +448,7 @@ fun <T> SettingsListRow(
                 TextButton(onClick = { showDialog = false }) {
                     Text(
                         stringResource(Res.string.action_cancel),
-                        color = Color(0xFF007AFF),
+                        color = palette.accent,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -483,6 +487,7 @@ fun SettingsMenuRow(
     trailingText: String? = null,
     onClick: () -> Unit,
 ) {
+    val palette = rememberNaturalPalette()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val direction = LocalLayoutDirection.current
     SettingsRow(
@@ -492,7 +497,7 @@ fun SettingsMenuRow(
         onClick = onClick,
         leading = leadingIcon?.let {
             {
-                val squircleBg = iconTint ?: Color(0xFF007AFF)
+                val squircleBg = iconTint ?: palette.accent
                 Box(
                     Modifier
                         .size(32.dp)

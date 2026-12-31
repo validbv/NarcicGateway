@@ -8,6 +8,7 @@ package dev.valid7996.narcicgeteway.ui.servers
 import androidx.compose.ui.unit.sp
 import dev.valid7996.narcicgeteway.ui.theme.LocalLotusTheme
 import dev.valid7996.narcicgeteway.ui.theme.LocalNarcicTheme
+import dev.valid7996.narcicgeteway.ui.theme.LocalShellTheme
 import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 
@@ -158,6 +159,8 @@ fun ServersScreen(
 ) {
     val platform = LocalPlatform.current
     val scope = rememberCoroutineScope()
+    // Real connection state for the themed hero header (same source EnginesScreen uses).
+    val vpnStatus by dev.valid7996.narcicgeteway.core.VpnManager.status.collectAsStateWithLifecycle()
     val lockedCannotShare = stringResource(Res.string.locked_cannot_share)
     val toastLockedOtherDevice = stringResource(Res.string.toast_config_locked_other_device)
     val toastKeyAlreadyUsed = stringResource(Res.string.toast_key_already_used)
@@ -168,6 +171,7 @@ fun ServersScreen(
     val toastBackupRestoredTmpl = stringResource(Res.string.toast_backup_restored)
     val personalSubTitle = stringResource(Res.string.sub_personal_title)
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val palette = rememberNaturalPalette(amoled = personalization.amoledBlack)
     val columnsCount = (settings?.serverGridColumns ?: if (twoColumns) 2 else 1).coerceIn(1, 3)
     val mobileColumns = columnsCount.coerceIn(1, 2)
 
@@ -705,12 +709,12 @@ fun ServersScreen(
             confirmButton = {
                 TextButton(
                     onClick = { showRealDelayNote = false },
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = Color(0xFF007AFF)),
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = palette.accent),
                 ) {
                     Text(stringResource(Res.string.action_ok), fontWeight = FontWeight.SemiBold)
                 }
             },
-            icon = { Icon(painterResource(Res.drawable.ic_speed), contentDescription = null, tint = Color(0xFF007AFF)) },
+            icon = { Icon(painterResource(Res.drawable.ic_speed), contentDescription = null, tint = palette.accent) },
             title = {
                 Text(
                     stringResource(Res.string.real_delay_note_title),
@@ -1002,9 +1006,8 @@ fun ServersScreen(
             modifier = modifier.padding(contentPadding),
         )
     } else {
-    val palette = rememberNaturalPalette(amoled = personalization.amoledBlack)
     val motion = LocalMotionPolicy.current
-    val headerSurface = if (LocalLotusTheme.current || LocalNarcicTheme.current) palette.bgCanvas else if (palette.isDark) Color(0xFF121317) else Color(0xFFF9F9FB)
+    val headerSurface = if (LocalLotusTheme.current || LocalNarcicTheme.current || LocalShellTheme.current) palette.bgCanvas else if (palette.isDark) Color(0xFF121317) else Color(0xFFF9F9FB)
     val searchSurface = if (palette.isDark) Color(0x14FFFFFF) else Color(0x1F767680)
     val groupCount = remember(servers, subscriptions) {
         (if (servers.any { it.subscriptionId.isEmpty() }) 1 else 0) + subscriptions.size
@@ -1359,6 +1362,19 @@ fun ServersScreen(
                         }
                     }
                 }
+
+                // Themed hero/header (Narges/Niloufar/Orb by homeTheme; Classic renders nothing).
+                // Appearance only: search/groups/list below are the existing implementation.
+                ThemedServersHeader(
+                    serverCount = shown.size,
+                    groupCount = groupCount,
+                    activeName = profiles.firstOrNull { it.id == activeId }?.name,
+                    activePingMs = profiles.firstOrNull { it.id == activeId }?.lastPingMs,
+                    isConnecting = vpnStatus.state.isTransitioning,
+                    isConnected = vpnStatus.state == dev.valid7996.narcicgeteway.domain.model.ConnectionState.Connected,
+                    reducedMotion = motion.isOff,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
 
                 // Slim filled search bar (no heavy border)
                 if (servers.isNotEmpty()) {
@@ -1955,7 +1971,7 @@ fun ServersScreen(
                         label = { Text(stringResource(Res.string.ovpn_username)) },
                         shape = RoundedCornerShape(10.dp),
                         colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF007AFF),
+                            focusedBorderColor = palette.accent,
                             unfocusedBorderColor = if (isDark) Color(0xFF3A3A3C) else Color(0xFFE5E5EA),
                             focusedContainerColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7),
                             unfocusedContainerColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7),
@@ -1970,7 +1986,7 @@ fun ServersScreen(
                         label = { Text(stringResource(Res.string.ovpn_password)) },
                         shape = RoundedCornerShape(10.dp),
                         colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF007AFF),
+                            focusedBorderColor = palette.accent,
                             unfocusedBorderColor = if (isDark) Color(0xFF3A3A3C) else Color(0xFFE5E5EA),
                             focusedContainerColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7),
                             unfocusedContainerColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7),
@@ -1994,7 +2010,7 @@ fun ServersScreen(
                         }
                     },
                     colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
-                        contentColor = Color(0xFF007AFF),
+                        contentColor = palette.accent,
                     ),
                 ) { Text(stringResource(Res.string.action_save), fontWeight = FontWeight.SemiBold) }
             },
@@ -2002,7 +2018,7 @@ fun ServersScreen(
                 TextButton(
                     onClick = { ovpnPrompt = null },
                     colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
-                        contentColor = Color(0xFF007AFF),
+                        contentColor = palette.accent,
                     ),
                 ) { Text(stringResource(Res.string.action_cancel)) }
             },
@@ -2233,7 +2249,7 @@ fun ServersScreen(
             onDismissRequest = { pendingImportPayload = null },
             shape = RoundedCornerShape(16.dp),
             containerColor = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF),
-            icon = { Icon(painterResource(Res.drawable.ic_subscription), null, tint = Color(0xFF007AFF)) },
+            icon = { Icon(painterResource(Res.drawable.ic_subscription), null, tint = palette.accent) },
             title = {
                 Text(
                     stringResource(Res.string.dialog_add_to_personal_sub_title),
@@ -2536,13 +2552,13 @@ fun ServersScreen(
                         obfuscateCandidates = emptyList()
                         toastRes(Res.string.wg_obfuscate_done, n)
                     },
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = Color(0xFF007AFF)),
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = palette.accent),
                 ) { Text(stringResource(Res.string.wg_obfuscate_enable), fontWeight = FontWeight.SemiBold) }
             },
             dismissButton = {
                 TextButton(
                     onClick = { obfuscateCandidates = emptyList() },
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = Color(0xFF007AFF)),
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = palette.accent),
                 ) {
                     Text(stringResource(Res.string.wg_obfuscate_keep))
                 }
@@ -2649,7 +2665,7 @@ fun ServersScreen(
             dismissButton = {
                 TextButton(
                     onClick = { confirmDeleteInvalid = null },
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = Color(0xFF007AFF)),
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = palette.accent),
                 ) {
                     Text(stringResource(Res.string.action_cancel))
                 }
@@ -2703,7 +2719,7 @@ fun ServersScreen(
             dismissButton = {
                 TextButton(
                     onClick = { confirmDeleteSubscriptions = false },
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = Color(0xFF007AFF)),
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = palette.accent),
                 ) {
                     Text(stringResource(Res.string.action_cancel))
                 }
@@ -2733,7 +2749,7 @@ fun ServersScreen(
             dismissButton = {
                 TextButton(
                     onClick = { confirmDeleteAll = false },
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = Color(0xFF007AFF)),
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = palette.accent),
                 ) {
                     Text(stringResource(Res.string.action_cancel))
                 }
@@ -2772,7 +2788,7 @@ fun ServersScreen(
             confirmButton = {
                 TextButton(
                     onClick = { moveSelectionTo = false },
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = Color(0xFF007AFF)),
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = palette.accent),
                 ) {
                     Text(stringResource(Res.string.action_cancel))
                 }
@@ -2803,7 +2819,7 @@ fun ServersScreen(
             dismissButton = {
                 TextButton(
                     onClick = { confirmDeleteSelection = false },
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = Color(0xFF007AFF)),
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = palette.accent),
                 ) {
                     Text(stringResource(Res.string.action_cancel))
                 }
@@ -2831,7 +2847,7 @@ fun ServersScreen(
             dismissButton = {
                 TextButton(
                     onClick = { deleteTarget = null },
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = Color(0xFF007AFF)),
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = palette.accent),
                 ) {
                     Text(stringResource(Res.string.action_cancel))
                 }
@@ -3001,6 +3017,7 @@ internal fun AddServerSheet(
     onBackupRestore: (() -> Unit)? = null,
     onDeviceCode: (() -> Unit)? = null,
 ) {
+    val palette = rememberNaturalPalette()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -3391,7 +3408,7 @@ internal fun AddServerSheet(
                         title = stringResource(Res.string.tools_narcic_scanner_title),
                         subtitle = stringResource(Res.string.tools_narcic_scanner_sub),
                         icon = Res.drawable.ic_speedometer,
-                        accentColor = Color(0xFF007AFF),
+                        accentColor = palette.accent,
                         iconTint = Color(0xFF60A5FA),
                         gradientStart = Color(0xFF0C2442).copy(alpha = 0.90f),
                         gradientEnd = Color(0xFF0A1A30).copy(alpha = 0.75f),
@@ -3615,6 +3632,7 @@ internal fun RawJsonSheet(
 
     allowList: Boolean = false,
 ) {
+    val palette = rememberNaturalPalette()
     val platform = LocalPlatform.current
     var text by remember { mutableStateOf(initial) }
 
@@ -3723,7 +3741,7 @@ internal fun RawJsonSheet(
                 isError = text.isNotBlank() && !usable,
                 shape = RoundedCornerShape(12.dp),
                 colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFF007AFF),
+                    focusedBorderColor = palette.accent,
                     unfocusedBorderColor = if (isDark) Color(0xFF3A3A3C) else Color(0xFFE5E5EA),
                     focusedContainerColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7),
                     unfocusedContainerColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7),
@@ -3736,7 +3754,7 @@ internal fun RawJsonSheet(
                 enabled = usable,
                 shape = RoundedCornerShape(14.dp),
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF007AFF),
+                    containerColor = palette.accent,
                     contentColor = Color.White,
                     disabledContainerColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA),
                     disabledContentColor = if (isDark) Color(0xFF8E8E93) else Color(0xFF8E8E93),

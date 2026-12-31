@@ -179,6 +179,7 @@ fun AboutSheet(onDismiss: () -> Unit) {
 
 @Composable
 private fun LinkRow(iconRes: DrawableResource, title: String, subtitle: String, isDark: Boolean, onClick: () -> Unit) {
+    val palette = rememberNaturalPalette()
     val shape = RoundedCornerShape(14.dp)
     val cardBorder = if (isDark) Color(0xFF3A3A3C) else Color(0xFFE5E5EA)
     val cardBg = if (isDark) Color(0xFF2C2C2E).copy(alpha = 0.45f) else Color(0xFFF2F2F7)
@@ -201,7 +202,7 @@ private fun LinkRow(iconRes: DrawableResource, title: String, subtitle: String, 
                 Modifier
                     .size(32.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF007AFF)),
+                    .background(palette.accent),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

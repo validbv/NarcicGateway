@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,6 +107,7 @@ fun BackupRestoreScreen(
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = rememberNaturalPalette()
     val platform = LocalPlatform.current
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
@@ -146,7 +148,7 @@ fun BackupRestoreScreen(
                     Icon(
                         painter = painterResource(Res.drawable.ic_upload),
                         contentDescription = null,
-                        tint = Color(0xFF007AFF),
+                        tint = palette.accent,
                         modifier = Modifier.size(20.dp),
                     )
                     Spacer(Modifier.width(8.dp))
@@ -182,7 +184,7 @@ fun BackupRestoreScreen(
                         },
                         modifier = Modifier.weight(1f).height(44.dp),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF007AFF)),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
                     ) {
                         Icon(
                             painter = painterResource(if (backupCopied) Res.drawable.ic_check else Res.drawable.ic_content_paste),

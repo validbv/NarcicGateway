@@ -49,7 +49,7 @@ import kotlin.math.sin
  * URL: https://reactbits.dev/micro/signal-orb?state=idle
  */
 enum class SignalOrbState(val rate: Float) {
-    IDLE(0.065f),
+    IDLE(0.035f),
     LISTENING(0.44f),
     THINKING(1.0f),
     SPEAKING(0.94f),
@@ -231,7 +231,7 @@ fun SignalOrbAgsl(
     speed: Float = 1f,
     intensity: Float = 1f,
     sensitivity: Float = 1f,
-    followPointer: Boolean = true,
+    followPointer: Boolean = false,
     paused: Boolean = false,
     onClick: (() -> Unit)? = null,
     contentDescription: String? = null,

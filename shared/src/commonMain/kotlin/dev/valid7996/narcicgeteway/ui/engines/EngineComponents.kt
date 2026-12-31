@@ -71,7 +71,10 @@ import dev.valid7996.narcicgeteway.shared.resources.ic_arrow_back
 import dev.valid7996.narcicgeteway.shared.resources.ic_chevron_right
 import dev.valid7996.narcicgeteway.shared.resources.ic_settings
 import dev.valid7996.narcicgeteway.shared.resources.ic_tune
+import dev.valid7996.narcicgeteway.ui.theme.LocalLotusTheme
 import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
+import dev.valid7996.narcicgeteway.ui.theme.LocalNarcicTheme
+import dev.valid7996.narcicgeteway.ui.theme.LocalShellTheme
 import dev.valid7996.narcicgeteway.ui.theme.MotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.NaturalPalette
 import org.jetbrains.compose.resources.painterResource
@@ -84,22 +87,33 @@ internal fun NaturalPalette.onAccentColor(): Color =
 @Composable
 internal fun Modifier.blackdeyCard(
     palette: NaturalPalette,
-    shape: Shape = RoundedCornerShape(BLACKDEY_CARD_RADIUS),
+    shape: Shape? = null,
     highlight: Boolean = false,
 ): Modifier {
     val motion = LocalMotionPolicy.current
+    // Card styling dispatch by homeTheme: corner radius follows the theme
+    // hero (Narges 22, Niloufar 26, Orb 28); Classic keeps the original
+    // radius. Colours already come from the theme-aware NaturalPalette.
+    val effectiveShape = shape ?: RoundedCornerShape(
+        when {
+            LocalNarcicTheme.current -> 22.dp
+            LocalLotusTheme.current -> 26.dp
+            LocalShellTheme.current -> 28.dp
+            else -> BLACKDEY_CARD_RADIUS
+        },
+    )
     val bg by animateColorAsState(
         targetValue = if (highlight) lerp(palette.cardSurface, palette.accent, 0.08f) else palette.cardSurface,
         animationSpec = motion.easeSpec(),
         label = "cardBg",
     )
     return this
-        .clip(shape)
+        .clip(effectiveShape)
         .background(bg)
         .then(
             when {
-                highlight -> Modifier.border(1.dp, palette.accent.copy(alpha = 0.45f), shape)
-                !palette.isDark -> Modifier.border(1.dp, palette.hairline.copy(alpha = 0.7f), shape)
+                highlight -> Modifier.border(1.dp, palette.accent.copy(alpha = 0.45f), effectiveShape)
+                !palette.isDark -> Modifier.border(1.dp, palette.hairline.copy(alpha = 0.7f), effectiveShape)
                 else -> Modifier
             },
         )

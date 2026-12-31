@@ -89,6 +89,9 @@ import dev.valid7996.narcicgeteway.ui.theme.LocalMotionBudget
 import dev.valid7996.narcicgeteway.ui.theme.LocalMotionPolicy
 import dev.valid7996.narcicgeteway.ui.theme.MotionBudget
 import dev.valid7996.narcicgeteway.ui.theme.Personalization
+import dev.valid7996.narcicgeteway.ui.theme.LocalLotusTheme
+import dev.valid7996.narcicgeteway.ui.theme.LocalNarcicTheme
+import dev.valid7996.narcicgeteway.ui.theme.LocalShellTheme
 import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -173,13 +176,23 @@ internal fun ServerCard(
 
     val compact = columns > 1
     val isSelectedCard = selecting && isSelected
-    val shape = RoundedCornerShape(16.dp)
-    val activeBg = if (palette.isDark) Color(0xFF112119) else Color(0xFFF3FBF6)
-    val selectBorder = Color(0xFF0284C7)
+    // Card styling dispatch by homeTheme (via MainScaffold's locals + the
+    // theme-aware NaturalPalette): Narges gold, Niloufar green, Orb navy,
+    // Classic unchanged radius. No hard-coded green/blue active tints, so
+    // the Narges (Narcic) card can never show blue.
+    val shape = RoundedCornerShape(
+        when {
+            LocalNarcicTheme.current -> 19.dp
+            LocalLotusTheme.current -> 22.dp
+            LocalShellTheme.current -> 20.dp
+            else -> 16.dp
+        },
+    )
+    val selectBorder = palette.accent
 
     val cardBg = when {
-        isSelectedCard -> if (palette.isDark) Color(0xFF0C2131) else Color(0xFFE0F2FE)
-        active -> activeBg
+        isSelectedCard -> palette.accentSoft
+        active -> palette.accentSoft
         else -> palette.cardSurface
     }
     val cardBorder = when {

@@ -70,6 +70,7 @@ import dev.valid7996.narcicgeteway.shared.resources.ai_provider
 import dev.valid7996.narcicgeteway.shared.resources.ai_standing
 import dev.valid7996.narcicgeteway.shared.resources.ai_standing_hint
 import dev.valid7996.narcicgeteway.shared.resources.ai_verify
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -82,6 +83,7 @@ fun AiAssistantPage(
     onOpenKeyPage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = rememberNaturalPalette()
     val scope = rememberCoroutineScope()
 
     val connectedLabel = stringResource(Res.string.ai_connected, 0).replace("0", "%d")
@@ -165,7 +167,7 @@ fun AiAssistantPage(
                 },
         )
         TextButton(onClick = { onOpenKeyPage(settings.provider.keyUrl) }) {
-            Text(stringResource(Res.string.ai_get_key, settings.provider.label), color = Color(0xFF007AFF))
+            Text(stringResource(Res.string.ai_get_key, settings.provider.label), color = palette.accent)
         }
 
         Spacer(Modifier.height(8.dp))
@@ -216,7 +218,7 @@ fun AiAssistantPage(
             Text(
                 it,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (failed) MaterialTheme.colorScheme.error else Color(0xFF007AFF),
+                color = if (failed) MaterialTheme.colorScheme.error else palette.accent,
             )
         }
 

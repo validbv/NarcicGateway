@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import dev.valid7996.narcicgeteway.ui.theme.rememberNaturalPalette
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -358,11 +359,12 @@ private fun AppRow(
     enabled: Boolean,
     onToggle: () -> Unit,
 ) {
+    val palette = rememberNaturalPalette()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val shape = RoundedCornerShape(12.dp)
-    val cardBorder = if (checked) Color(0xFF007AFF) else (if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA))
+    val cardBorder = if (checked) palette.accent else (if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA))
     val cardBg = if (checked) {
-        if (isDark) Color(0xFF007AFF).copy(alpha = 0.12f) else Color(0xFF007AFF).copy(alpha = 0.08f)
+        if (isDark) palette.accent.copy(alpha = 0.12f) else palette.accent.copy(alpha = 0.08f)
     } else {
         if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
     }
@@ -407,7 +409,7 @@ private fun AppRow(
                 checked = checked,
                 onCheckedChange = { onToggle() },
                 enabled = enabled,
-                colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = Color(0xFF007AFF)),
+                colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = palette.accent),
             )
         }
     }

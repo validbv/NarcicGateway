@@ -56,10 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -310,24 +307,24 @@ fun NarcicHome(
         Density(hostDensity.density, hostDensity.fontScale.coerceAtMost(1.14f))
     }
 
-    val mapStyle = remember(accentColor) {
+    val mapStyle = remember(accentColor, originCountry, selectedCountry, connected, busy) {
         ShellMapStyle(
             showDotGrid = false,
             landFill = Color(0xFF0A0A09),
-            landStroke = Color(0xFF2B2A25),
-            landStrokeWidth = 1.05f,
-            selectedFill = Color(0xFF2E2514),
+            landStroke = Color(0xFF3A3529),
+            landStrokeWidth = 1.15f,
+            selectedFill = Color(0xFF3A2B12),
             selectedStroke = accentColor.copy(alpha = 0.78f),
-            selectedStrokeWidth = 1.6f,
+            selectedStrokeWidth = 1.9f,
             pulseColor = NarcicGold,
             pinOuterColor = NarcicGold,
             pinInnerColor = Color(0xFF1F1606),
             routeColor = NarcicGold,
-            showRoute = false,
+            showRoute = originCountry != null && selectedCountry != null && (connected || busy),
             showPinTeardrop = true,
-            mapLeftFraction = 0.40f,
-            mapCenterFraction = 0.74f,
-            mapCenterYFraction = 0.41f,
+            mapLeftFraction = 0.30f,
+            mapCenterFraction = 0.69f,
+            mapCenterYFraction = 0.48f,
             viewWidthWorldUnits = mapZoom,
         )
     }
@@ -422,7 +419,8 @@ fun NarcicHome(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 520.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .height(208.dp)
+                    .clip(RoundedCornerShape(22.dp))
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(NarcicCardTop, NarcicCardBottom),
@@ -437,7 +435,7 @@ fun NarcicHome(
                                 Color(0xFF171612),
                             ),
                         ),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(22.dp),
                     ),
             ) {
                 val cardW = maxWidth
@@ -923,18 +921,6 @@ private fun NarcicFlowerButton(
         animationSpec = motion.easeSpec(520, 240),
         label = "narcic-glow-tint",
     )
-    val ribbonProgress by animateFloatAsState(
-        targetValue = when {
-            connected -> 1f
-            busy -> 0.95f
-            isStopping -> 0.45f
-            isError -> 0.35f
-            else -> 0.16f
-        },
-        animationSpec = motion.easeSpec(600, 260),
-        label = "narcic-ribbon-alpha",
-    )
-
     val allowLoops = motion.allowLoops
     val flowPhase = if (allowLoops) {
         val t = rememberInfiniteTransition(label = "narcic-flow")
@@ -1042,16 +1028,21 @@ private fun NarcicFlowerButton(
                 )
             }
 
-            // Delicate flowing golden silk ribbons rising from the stem and swirling above.
-            drawNarcicRibbons(
-                cx = cx,
-                cy = cy,
-                r = r,
-                color = glowTint,
-                alphaScale = ribbonProgress,
-                phase = flowPhase,
-                animateComets = allowLoops && (connected || busy),
-                vivid = busy,
+            // Keep the flower grounded: a soft elliptical base glow replaces
+            // the previous long ornamental ribbons, which looked detached from the stem.
+            val baseY = cy + r * 0.58f
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        glowTint.copy(alpha = 0.18f * glowStrength),
+                        glowTint.copy(alpha = 0.07f * glowStrength),
+                        Color.Transparent,
+                    ),
+                    center = Offset(cx, baseY),
+                    radius = r * 0.58f,
+                ),
+                topLeft = Offset(cx - r * 0.58f, baseY - r * 0.15f),
+                size = Size(r * 1.16f, r * 0.30f),
             )
 
             // Tap shockwave spark ring.
@@ -1198,92 +1189,6 @@ private fun NarcicFlowerButton(
     }
 }
 
-private fun DrawScope.drawNarcicRibbons(
-    cx: Float,
-    cy: Float,
-    r: Float,
-    color: Color,
-    alphaScale: Float,
-    phase: Float,
-    animateComets: Boolean,
-    vivid: Boolean,
-) {
-    // Primary S-curve sweeping from the bottom stem up around the right petal to top-center.
-    val stemCurve = Path().apply {
-        moveTo(cx - r * 0.08f, cy + r * 1.02f)
-        cubicTo(
-            cx + r * 0.08f, cy + r * 0.65f,
-            cx + r * 0.62f, cy + r * 0.25f,
-            cx + r * 0.36f, cy - r * 0.28f,
-        )
-        cubicTo(
-            cx + r * 0.20f, cy - r * 0.62f,
-            cx - r * 0.18f, cy - r * 0.72f,
-            cx - r * 0.32f, cy - r * 1.02f,
-        )
-    }
-    // Companion ribbon curling gracefully from left-bottom up to right-top.
-    val companionCurve = Path().apply {
-        moveTo(cx - r * 0.02f, cy + r * 1.00f)
-        cubicTo(
-            cx + r * 0.24f, cy + r * 0.60f,
-            cx + r * 0.74f, cy + r * 0.10f,
-            cx + r * 0.46f, cy - r * 0.38f,
-        )
-        cubicTo(
-            cx + r * 0.28f, cy - r * 0.70f,
-            cx - r * 0.02f, cy - r * 0.80f,
-            cx + r * 0.08f, cy - r * 1.05f,
-        )
-    }
-    val innerWisp = Path().apply {
-        moveTo(cx - r * 0.14f, cy + r * 0.96f)
-        cubicTo(
-            cx - r * 0.02f, cy + r * 0.56f,
-            cx + r * 0.44f, cy + r * 0.18f,
-            cx + r * 0.22f, cy - r * 0.22f,
-        )
-    }
-
-    val strokeBase = (0.36f * alphaScale).coerceIn(0f, 0.55f)
-    drawPath(stemCurve, color.copy(alpha = strokeBase), style = Stroke(width = 2.0f, cap = StrokeCap.Round))
-    drawPath(stemCurve, NarcicGoldBright.copy(alpha = strokeBase * 0.55f), style = Stroke(width = 4.8f, cap = StrokeCap.Round))
-    drawPath(companionCurve, color.copy(alpha = strokeBase * 0.62f), style = Stroke(width = 1.4f, cap = StrokeCap.Round))
-    drawPath(innerWisp, color.copy(alpha = strokeBase * 0.45f), style = Stroke(width = 1.2f, cap = StrokeCap.Round))
-
-    if (animateComets) {
-        val pm = PathMeasure()
-        pm.setPath(stemCurve, false)
-        val len = pm.length
-        if (len > 1f) {
-            val segLen = if (vivid) len * 0.24f else len * 0.16f
-            val cometCount = if (vivid) 2 else 1
-            for (k in 0 until cometCount) {
-                val pStart = ((phase + k * 0.5f) % 1f) * len
-                val pEnd = (pStart + segLen).coerceAtMost(len)
-                val seg = Path()
-                pm.getSegment(pStart, pEnd, seg, true)
-                drawPath(
-                    seg,
-                    NarcicGoldBright.copy(alpha = if (vivid) 0.78f else 0.48f),
-                    style = Stroke(width = if (vivid) 3.4f else 2.4f, cap = StrokeCap.Round),
-                )
-                val head = pm.getPosition(pEnd)
-                drawCircle(
-                    color = NarcicGoldBright.copy(alpha = if (vivid) 0.35f else 0.18f),
-                    radius = if (vivid) 11f else 7f,
-                    center = head,
-                )
-                drawCircle(
-                    color = Color(0xFFFFFDF4).copy(alpha = if (vivid) 0.90f else 0.65f),
-                    radius = if (vivid) 3.2f else 2.2f,
-                    center = head,
-                )
-            }
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Dashboard card metric cell + crisp thin vector icons matching the photo
 // ---------------------------------------------------------------------------
@@ -1362,124 +1267,48 @@ private fun NarcicTinyMetricGlyph(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val sw = w * 0.11f
-        when (icon) {
-            NarcicMetricIcon.Ping -> {
-                val p = Path().apply {
-                    moveTo(0f, h * 0.56f)
-                    lineTo(w * 0.24f, h * 0.56f)
-                    lineTo(w * 0.40f, h * 0.16f)
-                    lineTo(w * 0.58f, h * 0.84f)
-                    lineTo(w * 0.74f, h * 0.42f)
-                    lineTo(w, h * 0.56f)
-                }
-                drawPath(p, color, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
-            NarcicMetricIcon.Download -> {
-                drawLine(color, Offset(w * 0.5f, h * 0.12f), Offset(w * 0.5f, h * 0.82f), sw, StrokeCap.Round)
-                val p = Path().apply {
-                    moveTo(w * 0.22f, h * 0.54f)
-                    lineTo(w * 0.5f, h * 0.84f)
-                    lineTo(w * 0.78f, h * 0.54f)
-                }
-                drawPath(p, color, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
-            NarcicMetricIcon.Upload -> {
-                drawLine(color, Offset(w * 0.5f, h * 0.88f), Offset(w * 0.5f, h * 0.18f), sw, StrokeCap.Round)
-                val p = Path().apply {
-                    moveTo(w * 0.22f, h * 0.46f)
-                    lineTo(w * 0.5f, h * 0.16f)
-                    lineTo(w * 0.78f, h * 0.46f)
-                }
-                drawPath(p, color, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
-            NarcicMetricIcon.Usage -> {
-                val ry = h * 0.16f
-                drawOval(color, Offset(w * 0.16f, h * 0.08f), Size(w * 0.68f, ry * 2f), style = Stroke(sw))
-                drawLine(color, Offset(w * 0.16f, h * 0.24f), Offset(w * 0.16f, h * 0.76f), sw)
-                drawLine(color, Offset(w * 0.84f, h * 0.24f), Offset(w * 0.84f, h * 0.76f), sw)
-                drawArc(
-                    color = color,
-                    startAngle = 0f,
-                    sweepAngle = 180f,
-                    useCenter = false,
-                    topLeft = Offset(w * 0.16f, h * 0.34f),
-                    size = Size(w * 0.68f, ry * 1.9f),
-                    style = Stroke(sw),
-                )
-                drawArc(
-                    color = color,
-                    startAngle = 0f,
-                    sweepAngle = 180f,
-                    useCenter = false,
-                    topLeft = Offset(w * 0.16f, h * 0.60f),
-                    size = Size(w * 0.68f, ry * 1.9f),
-                    style = Stroke(sw),
-                )
-            }
-        }
+    val vector = when (icon) {
+        NarcicMetricIcon.Ping -> NarcicVectors.Ping
+        NarcicMetricIcon.Download -> NarcicVectors.Download
+        NarcicMetricIcon.Upload -> NarcicVectors.Upload
+        NarcicMetricIcon.Usage -> NarcicVectors.Database
     }
+    Icon(
+        imageVector = vector,
+        contentDescription = null,
+        tint = color,
+        modifier = modifier,
+    )
 }
 
 @Composable
 private fun NarcicShieldCheckIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val sw = w * 0.068f
-        val shield = Path().apply {
-            moveTo(w * 0.50f, h * 0.08f)
-            lineTo(w * 0.86f, h * 0.22f)
-            lineTo(w * 0.86f, h * 0.52f)
-            cubicTo(w * 0.86f, h * 0.74f, w * 0.69f, h * 0.86f, w * 0.50f, h * 0.93f)
-            cubicTo(w * 0.31f, h * 0.86f, w * 0.14f, h * 0.74f, w * 0.14f, h * 0.52f)
-            lineTo(w * 0.14f, h * 0.22f)
-            close()
-        }
-        drawPath(shield, color, style = Stroke(sw, join = StrokeJoin.Round, cap = StrokeCap.Round))
-        val check = Path().apply {
-            moveTo(w * 0.34f, h * 0.50f)
-            lineTo(w * 0.45f, h * 0.61f)
-            lineTo(w * 0.67f, h * 0.39f)
-        }
-        drawPath(check, color, style = Stroke(sw, join = StrokeJoin.Round, cap = StrokeCap.Round))
-    }
+    Icon(
+        imageVector = NarcicVectors.ShieldCheck,
+        contentDescription = "Security details",
+        tint = color,
+        modifier = modifier,
+    )
 }
 
 @Composable
 private fun NarcicSmallShieldIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val sw = w * 0.09f
-        val shield = Path().apply {
-            moveTo(w * 0.50f, h * 0.09f)
-            lineTo(w * 0.84f, h * 0.23f)
-            lineTo(w * 0.84f, h * 0.52f)
-            cubicTo(w * 0.84f, h * 0.73f, w * 0.68f, h * 0.85f, w * 0.50f, h * 0.92f)
-            cubicTo(w * 0.32f, h * 0.85f, w * 0.16f, h * 0.73f, w * 0.16f, h * 0.52f)
-            lineTo(w * 0.16f, h * 0.23f)
-            close()
-        }
-        drawPath(shield, color, style = Stroke(sw, join = StrokeJoin.Round, cap = StrokeCap.Round))
-    }
+    Icon(
+        imageVector = NarcicVectors.Shield,
+        contentDescription = null,
+        tint = color,
+        modifier = modifier,
+    )
 }
 
 @Composable
 private fun NarcicChevronRightIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val p = Path().apply {
-            moveTo(w * 0.34f, h * 0.18f)
-            lineTo(w * 0.66f, h * 0.50f)
-            lineTo(w * 0.34f, h * 0.82f)
-        }
-        drawPath(p, color, style = Stroke(w * 0.10f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
+    Icon(
+        imageVector = NarcicVectors.ChevronRight,
+        contentDescription = null,
+        tint = color,
+        modifier = modifier,
+    )
 }
 
 /** Floral engine icon for the bottom selector pill. Owner-supplied icons for
