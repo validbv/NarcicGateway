@@ -42,7 +42,7 @@ for spec in \
   )
   chmod +x "$OUT/$abi/libxray.so"
   if command -v readelf >/dev/null 2>&1; then
-    readelf -h "$OUT/$abi/libxray.so" | grep -q 'DYN (Shared object file)' || {
+    readelf -h "$OUT/$abi/libxray.so" | grep -Eq '^[[:space:]]*Type:[[:space:]]+DYN \(' || {
       echo "::error::$abi libxray.so is not a PIE/shared object" >&2; exit 1;
     }
     if readelf -d "$OUT/$abi/libxray.so" | grep -qE '\(RELR\)|0x0*6fffe000 '; then
