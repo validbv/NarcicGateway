@@ -368,6 +368,10 @@ fun MainScaffold(
                     repository = configRepository,
                     contentPadding = innerPadding,
                     personalization = personalization,
+                    enginesLayout = settings.enginesLayout,
+                    onEnginesLayoutChange = { layout ->
+                        onUpdateSettings { it.copy(enginesLayout = layout) }
+                    },
                     onServerActivated = {
                         if (settings.homeAfterSelect) current = TopDestination.Home
                         onActiveServerChanged()

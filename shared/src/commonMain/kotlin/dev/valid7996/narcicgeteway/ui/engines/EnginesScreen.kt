@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -71,6 +73,7 @@ import dev.valid7996.narcicgeteway.domain.geph.LocalGephActions
 import dev.valid7996.narcicgeteway.domain.i18n.tr
 import dev.valid7996.narcicgeteway.domain.i18n.trRuntime
 import dev.valid7996.narcicgeteway.domain.model.ConnectionState
+import dev.valid7996.narcicgeteway.domain.model.EnginesLayout
 import dev.valid7996.narcicgeteway.domain.narcissus.NarcissusRuntime
 import dev.valid7996.narcicgeteway.domain.outline.OutlineRuntime
 import dev.valid7996.narcicgeteway.domain.proton.ProtonRuntime
@@ -226,6 +229,8 @@ fun EnginesScreen(
     repository: ConfigRepository,
     contentPadding: PaddingValues,
     personalization: Personalization,
+    enginesLayout: EnginesLayout = EnginesLayout.TwoColumns,
+    onEnginesLayoutChange: (EnginesLayout) -> Unit = {},
     onServerActivated: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -604,72 +609,77 @@ fun EnginesScreen(
                         }
 
                         item(key = "list-h", contentType = "header") {
-                            EngineSectionTitle(
+                            EngineManualHeader(
                                 title = tr("Manual selection", "انتخاب دستی", "اختيار يدوي", "Selección manual", "Ручной выбор", "手动选择"),
                                 palette = palette,
+                                motion = motion,
+                                layout = enginesLayout,
+                                onLayoutChange = onEnginesLayoutChange,
                             )
                         }
 
                         item(key = "list", contentType = "list") {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .blackdeyCard(palette),
-                            ) {
-                                val packStates by dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared.states
-                                    .collectAsStateWithLifecycle()
-                                // Warp is a downloadable pack now: its row must
-                                // stay visible or the download badge is unreachable.
-                                EngineChoiceKind.entries
-                                    .forEachIndexed { index, choice ->
-                                    if (index > 0) EngineRowDivider(palette = palette, inset = 56.dp)
-                                    val isSelected = selectedChoice == choice
-                                    val isRunning = connected && !autoState.enabled && activeChoice == choice
-                                    BlackdeyChoiceRow(
-                                        choice = choice,
-                                        icon = choice.icon(),
-                                        selected = isSelected,
-                                        running = isRunning,
-                                        palette = palette,
-                                        motion = motion,
-                                        rtl = rtl,
-                                        onSettings = { openSubPage("detail:${choice.id}") },
-                                        onClick = {
-                                            val pack = dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared
-                                                .packForChoice(choice.id)
-                                            val packState = pack?.let { packStates[it.id] }
-                                            if (pack != null && packState != null && !packState.installed) {
-                                                if (!packState.downloading) {
-                                                    dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared
-                                                        .installer?.invoke(pack.id)
-                                                }
-                                            } else {
-                                                onPickManual(choice)
+                            val packStates by dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared.states
+                                .collectAsStateWithLifecycle()
+                            // Warp is a downloadable pack now: its card must
+                            // stay visible or the download badge is unreachable.
+                            if (enginesLayout == EnginesLayout.TwoColumns) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    EngineChoiceKind.entries.chunked(2).forEach { rowChoices ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(IntrinsicSize.Max),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            rowChoices.forEach { choice ->
+                                                EngineChoiceCardItem(
+                                                    choice = choice,
+                                                    selected = selectedChoice == choice,
+                                                    running = connected && !autoState.enabled && activeChoice == choice,
+                                                    ready = readiness.isReady(choice, profiles),
+                                                    packStates = packStates,
+                                                    palette = palette,
+                                                    motion = motion,
+                                                    rtl = rtl,
+                                                    twoColumns = true,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .fillMaxHeight(),
+                                                    onSettings = { openSubPage("detail:${choice.id}") },
+                                                    onPick = { onPickManual(choice) },
+                                                )
                                             }
-                                        },
-                                        needsDownload = dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared
-                                            .packForChoice(choice.id)
-                                            ?.let { packStates[it.id] }
-                                            ?.let { !it.installed } == true,
-                                        downloadProgress = dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared
-                                            .packForChoice(choice.id)
-                                            ?.let { packStates[it.id] }
-                                            ?.takeIf { it.downloading }
-                                            ?.progressPercent,
-                                        downloadError = dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared
-                                            .packForChoice(choice.id)
-                                            ?.let { packStates[it.id] }
-                                            ?.takeIf { !it.downloading }
-                                            ?.error,
-                                        needsSetup = choice in setOf(
-                                            EngineChoiceKind.Windscribe,
-                                            EngineChoiceKind.Firefox,
-                                            EngineChoiceKind.Geph,
-                                            EngineChoiceKind.Urnetwork,
-                                            EngineChoiceKind.TunnelBear,
-                                            EngineChoiceKind.Proton,
-                                        ) && !readiness.isReady(choice, profiles),
-                                    )
+                                            if (rowChoices.size == 1) {
+                                                Spacer(Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    EngineChoiceKind.entries.forEach { choice ->
+                                        EngineChoiceCardItem(
+                                            choice = choice,
+                                            selected = selectedChoice == choice,
+                                            running = connected && !autoState.enabled && activeChoice == choice,
+                                            ready = readiness.isReady(choice, profiles),
+                                            packStates = packStates,
+                                            palette = palette,
+                                            motion = motion,
+                                            rtl = rtl,
+                                            twoColumns = false,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onSettings = { openSubPage("detail:${choice.id}") },
+                                            onPick = { onPickManual(choice) },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -880,6 +890,65 @@ fun EnginesScreen(
             onToast = { toastMessage = it },
         )
     }
+}
+
+@Composable
+private fun EngineChoiceCardItem(
+    choice: EngineChoiceKind,
+    selected: Boolean,
+    running: Boolean,
+    ready: Boolean,
+    packStates: Map<String, dev.valid7996.narcicgeteway.domain.enginepack.EnginePackState>,
+    palette: NaturalPalette,
+    motion: MotionPolicy,
+    rtl: Boolean,
+    twoColumns: Boolean,
+    modifier: Modifier = Modifier,
+    onSettings: () -> Unit,
+    onPick: () -> Unit,
+) {
+    val pack = dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared
+        .packForChoice(choice.id)
+    val packState = pack?.let { packStates[it.id] }
+    BlackdeyChoiceCard(
+        choice = choice,
+        icon = choice.icon(),
+        accent = choice.accentFor(palette),
+        selected = selected,
+        running = running,
+        ready = ready,
+        palette = palette,
+        motion = motion,
+        rtl = rtl,
+        twoColumns = twoColumns,
+        modifier = modifier,
+        onSettings = onSettings,
+        onClick = {
+            if (pack != null && packState != null && !packState.installed) {
+                if (!packState.downloading) {
+                    dev.valid7996.narcicgeteway.domain.enginepack.EnginePacksShared
+                        .installer?.invoke(pack.id)
+                }
+            } else {
+                onPick()
+            }
+        },
+        needsDownload = packState?.let { !it.installed } == true,
+        downloadProgress = packState
+            ?.takeIf { it.downloading }
+            ?.progressPercent,
+        downloadError = packState
+            ?.takeIf { !it.downloading }
+            ?.error,
+        needsSetup = choice in setOf(
+            EngineChoiceKind.Windscribe,
+            EngineChoiceKind.Firefox,
+            EngineChoiceKind.Geph,
+            EngineChoiceKind.Urnetwork,
+            EngineChoiceKind.TunnelBear,
+            EngineChoiceKind.Proton,
+        ) && !ready,
+    )
 }
 
 @Composable

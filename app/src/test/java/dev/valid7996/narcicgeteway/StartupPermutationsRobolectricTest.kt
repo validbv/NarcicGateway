@@ -10,6 +10,7 @@ import dev.valid7996.narcicgeteway.data.settings.SettingsRepository
 import dev.valid7996.narcicgeteway.domain.model.AnimationMode
 import dev.valid7996.narcicgeteway.domain.model.AppLanguage
 import dev.valid7996.narcicgeteway.domain.model.AppSettings
+import dev.valid7996.narcicgeteway.domain.model.EnginesLayout
 import dev.valid7996.narcicgeteway.domain.model.ThemeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,6 +89,28 @@ class StartupPermutationsRobolectricTest {
 
         val crashLog = File(app.filesDir, "last_crash.log")
         assertFalse("Crash log on SDK 24: ${if (crashLog.exists()) crashLog.readText() else ""}", crashLog.exists())
+    }
+
+    @Test
+    fun enginesLayoutPersistsAcrossFreshSettingsRepositoryInit() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = ctx.getSharedPreferences("nrg_settings", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val repo = SettingsRepository(ctx)
+        assertEquals(EnginesLayout.TwoColumns, repo.settings.value.enginesLayout)
+
+        repo.update { it.copy(enginesLayout = EnginesLayout.SingleColumn) }
+        assertEquals(
+            EnginesLayout.SingleColumn,
+            SettingsRepository(ctx).settings.value.enginesLayout,
+        )
+
+        repo.update { it.copy(enginesLayout = EnginesLayout.TwoColumns) }
+        assertEquals(
+            EnginesLayout.TwoColumns,
+            SettingsRepository(ctx).settings.value.enginesLayout,
+        )
     }
 
     @Test
