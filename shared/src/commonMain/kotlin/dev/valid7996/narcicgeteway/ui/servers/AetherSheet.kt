@@ -144,6 +144,7 @@ fun AetherSheet(
     var psiphonBundledList by remember { mutableStateOf(initial?.psiphonBundledList ?: true) }
     var finalMask by remember { mutableStateOf(initial?.finalMask.orEmpty()) }
     var dialMode by remember { mutableStateOf(initial?.dialMode.orEmpty()) }
+    var tcpUserTimeout by remember { mutableStateOf(initial?.tcpUserTimeout?.takeIf { it > 0 }?.toString().orEmpty()) }
     var curvePreferences by remember { mutableStateOf(initial?.curvePreferences.orEmpty()) }
     var cipherSuites by remember { mutableStateOf(initial?.cipherSuites.orEmpty()) }
     var masqueSni by remember { mutableStateOf(initial?.masqueSni ?: AetherProfile.DEFAULT_MASQUE_SNI) }
@@ -217,6 +218,7 @@ fun AetherSheet(
         psiphonBundledList = psiphonBundledList,
         finalMask = finalMask.trim(),
         dialMode = dialMode.trim(),
+        tcpUserTimeout = tcpUserTimeout.toIntOrNull()?.takeIf { it > 0 } ?: 0,
         curvePreferences = curvePreferences.trim(),
         cipherSuites = cipherSuites.trim(),
         targetStrategy = targetStrategy.trim(),
@@ -487,6 +489,13 @@ fun AetherSheet(
                     listOfNotNull(dialMode.takeIf { v -> XrayEditPresets.dialModes.none { it.first == v } }?.let { it to it }),
                 selected = dialMode,
                 onSelect = { dialMode = it },
+            )
+            OutlinedTextField(
+                value = tcpUserTimeout,
+                onValueChange = { tcpUserTimeout = it.filter(Char::isDigit) },
+                label = { Text("tcpUserTimeout (ms)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
             )
             PickerField(
                 label = stringResource(Res.string.manual_curve_preferences),

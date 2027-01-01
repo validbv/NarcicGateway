@@ -46,6 +46,10 @@ object ShareLink {
             s.transport.xhttpExtra?.takeIf { it.isNotBlank() }?.let { add("extra" to it) }
             s.transport.finalMask?.takeIf { it.isNotBlank() }?.let { add("fm" to it) }
             s.transport.dialMode?.takeIf { it.isNotBlank() }?.let { add("dialMode" to it) }
+            s.transport.tcpUserTimeout?.takeIf { it > 0 }?.let { add("tut" to it.toString()) }
+            s.transport.browserDialerMode?.takeIf { it.isNotBlank() }?.let { add("browserDialerMode" to it) }
+            if (s.tls.enableSessionResumption) add("esr" to "1")
+            s.targetStrategy?.takeIf { it.isNotBlank() }?.let { add("target" to it) }
             if (s.dnsServers.isNotEmpty()) add("dns" to s.dnsServers.joinToString(","))
             if (s.secretKey.isNotBlank()) add("privatekey" to s.secretKey)
             if (s.peerPublicKey.isNotBlank()) add("publickey" to s.peerPublicKey)
@@ -86,6 +90,10 @@ object ShareLink {
             addAll(s.awg.entries)
             s.transport.finalMask?.takeIf { it.isNotBlank() }?.let { add("fm" to it) }
             s.transport.dialMode?.takeIf { it.isNotBlank() }?.let { add("dialMode" to it) }
+            s.transport.tcpUserTimeout?.takeIf { it > 0 }?.let { add("tut" to it.toString()) }
+            s.transport.browserDialerMode?.takeIf { it.isNotBlank() }?.let { add("browserDialerMode" to it) }
+            if (s.tls.enableSessionResumption) add("esr" to "1")
+            s.targetStrategy?.takeIf { it.isNotBlank() }?.let { add("target" to it) }
             s.tls.cipherSuites?.takeIf { it.isNotBlank() }?.let { add("cs" to it) }
             s.tls.curvePreferences?.takeIf { it.isNotBlank() }?.let { add("cp" to it) }
             if (s.runOnSingBox) add("core" to "singbox")
@@ -116,6 +124,10 @@ object ShareLink {
             s.transport.xhttpExtra?.takeIf { it.isNotBlank() }?.let { put("extra", it) }
             s.transport.finalMask?.takeIf { it.isNotBlank() }?.let { put("fm", it) }
             s.transport.dialMode?.takeIf { it.isNotBlank() }?.let { put("dialMode", it) }
+            s.transport.tcpUserTimeout?.takeIf { it > 0 }?.let { put("tut", it.toString()) }
+            s.transport.browserDialerMode?.takeIf { it.isNotBlank() }?.let { put("browserDialerMode", it) }
+            if (s.tls.enableSessionResumption) put("esr", "1")
+            s.targetStrategy?.takeIf { it.isNotBlank() }?.let { put("target", it) }
             put("tls", s.tls.security)
             put("sni", s.tls.sni ?: "")
             put("alpn", s.tls.alpn ?: "")
@@ -163,6 +175,10 @@ object ShareLink {
         s.tls.curvePreferences?.takeIf { it.isNotBlank() }?.let { add("cp" to it) }
         s.transport.finalMask?.takeIf { it.isNotBlank() }?.let { add("fm" to it) }
             s.transport.dialMode?.takeIf { it.isNotBlank() }?.let { add("dialMode" to it) }
+            s.transport.tcpUserTimeout?.takeIf { it > 0 }?.let { add("tut" to it.toString()) }
+            s.transport.browserDialerMode?.takeIf { it.isNotBlank() }?.let { add("browserDialerMode" to it) }
+            if (s.tls.enableSessionResumption) add("esr" to "1")
+            s.targetStrategy?.takeIf { it.isNotBlank() }?.let { add("target" to it) }
         s.transport.xdriveSettings?.takeIf { it.isNotBlank() }?.let { add("xdrive" to it) }
 
         if (s.protocol != Protocol.HYSTERIA) {

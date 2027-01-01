@@ -78,6 +78,7 @@ object AetherLink {
         profile.cipherSuites.takeIf { it.isNotBlank() }?.let { query["cs"] = it }
         profile.curvePreferences.takeIf { it.isNotBlank() }?.let { query["cp"] = it }
         profile.targetStrategy.takeIf { it.isNotBlank() }?.let { query["target"] = it }
+        profile.tcpUserTimeout.takeIf { it > 0 }?.let { query["tut"] = it.toString() }
         profile.command.takeIf { it.isNotBlank() }?.let { query["cmd"] = it }
 
         val endpoint = if (AetherProfile.isTwoHops(protocol)) "" else profile.endpointText().orEmpty()
@@ -150,6 +151,7 @@ object AetherLink {
             cipherSuites = params["cs"]?.trim().orEmpty(),
             curvePreferences = (params["cp"] ?: params["curvePreferences"])?.trim().orEmpty(),
             targetStrategy = params["target"]?.trim().orEmpty(),
+            tcpUserTimeout = params["tut"]?.toIntOrNull()?.takeIf { it > 0 } ?: 0,
             command = params["cmd"]?.trim().orEmpty(),
         )
         return name to profile

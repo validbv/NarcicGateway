@@ -72,6 +72,7 @@ object ConfigParser {
             pinnedCertSha256 = q["pcs"]?.takeIf { it.isNotBlank() },
             tls = securityFrom(q, defaultSecurity = q["security"] ?: ""),
             runOnSingBox = wantsSingBox(q["core"]),
+            targetStrategy = q["target"]?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -118,6 +119,8 @@ object ConfigParser {
                 xhttpExtra = str("extra")?.takeIf { it.isNotBlank() },
                 finalMask = str("fm")?.takeIf { it.isNotBlank() },
                 dialMode = str("dialMode")?.takeIf { it.isNotBlank() },
+                tcpUserTimeout = str("tut")?.toIntOrNull()?.takeIf { it > 0 },
+                browserDialerMode = str("browserDialerMode")?.takeIf { it.isNotBlank() },
             ),
             tls = SecurityConfig(
                 security = tls,
@@ -126,6 +129,7 @@ object ConfigParser {
                 alpn = str("alpn"),
                 cipherSuites = str("cs")?.takeIf { it.isNotBlank() },
                 curvePreferences = (str("cp") ?: str("curvePreferences"))?.takeIf { it.isNotBlank() },
+                enableSessionResumption = str("esr") == "1",
                 publicKey = str("pbk")?.takeIf { it.isNotBlank() },
                 shortId = str("sid")?.takeIf { it.isNotBlank() },
                 spiderX = str("spx")?.takeIf { it.isNotBlank() },
@@ -137,6 +141,7 @@ object ConfigParser {
             ),
             pinnedCertSha256 = str("pcs")?.takeIf { it.isNotBlank() },
             runOnSingBox = wantsSingBox(str("core")),
+            targetStrategy = str("target")?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -158,6 +163,7 @@ object ConfigParser {
             pinnedCertSha256 = q["pcs"]?.takeIf { it.isNotBlank() },
             tls = securityFrom(q, defaultSecurity = q["security"].orEmpty()),
             runOnSingBox = wantsSingBox(q["core"]),
+            targetStrategy = q["target"]?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -178,6 +184,7 @@ object ConfigParser {
             pinnedCertSha256 = q["pcs"]?.takeIf { it.isNotBlank() },
             tls = securityFrom(q, defaultSecurity = q["security"] ?: "tls"),
             runOnSingBox = wantsSingBox(q["core"]),
+            targetStrategy = q["target"]?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -238,6 +245,7 @@ object ConfigParser {
             pinnedCertSha256 = q["pcs"]?.takeIf { it.isNotBlank() },
             tls = securityFrom(q, defaultSecurity = q["security"] ?: if (mapped?.tls == true) "tls" else ""),
             runOnSingBox = wantsSingBox(q["core"]),
+            targetStrategy = q["target"]?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -332,6 +340,7 @@ object ConfigParser {
             pinnedCertSha256 = p.query["pcs"]?.takeIf { it.isNotBlank() },
             tls = securityFrom(p.query, defaultSecurity = p.query["security"] ?: if (scheme == "https") "tls" else ""),
             runOnSingBox = wantsSingBox(p.query["core"]),
+            targetStrategy = p.query["target"]?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -353,8 +362,11 @@ object ConfigParser {
             transport = TransportConfig(
                 finalMask = p.query["fm"]?.takeIf { it.isNotBlank() },
                 dialMode = p.query["dialMode"]?.takeIf { it.isNotBlank() },
+                tcpUserTimeout = p.query["tut"]?.toIntOrNull()?.takeIf { it > 0 },
+                browserDialerMode = p.query["browserDialerMode"]?.takeIf { it.isNotBlank() },
             ),
             runOnSingBox = wantsSingBox(p.query["core"]),
+            targetStrategy = p.query["target"]?.takeIf { it.isNotBlank() },
 
             obfsPassword = p.query["obfs-password"]?.takeIf { it.isNotBlank() },
             portHopping = p.query["mport"]?.takeIf { it.isNotBlank() } ?: multiPort,
@@ -399,6 +411,8 @@ object ConfigParser {
                 xhttpExtra = q["extra"]?.takeIf { it.isNotBlank() },
                 finalMask = q["fm"]?.takeIf { it.isNotBlank() },
                 dialMode = q["dialMode"]?.takeIf { it.isNotBlank() },
+        tcpUserTimeout = q["tut"]?.toIntOrNull()?.takeIf { it > 0 },
+        browserDialerMode = q["browserDialerMode"]?.takeIf { it.isNotBlank() },
             ),
             tls = securityFrom(q, defaultSecurity = "tls"),
         )
@@ -440,12 +454,16 @@ object ConfigParser {
             transport = TransportConfig(
                 finalMask = p.query["fm"]?.takeIf { it.isNotBlank() },
                 dialMode = p.query["dialMode"]?.takeIf { it.isNotBlank() },
+                tcpUserTimeout = p.query["tut"]?.toIntOrNull()?.takeIf { it > 0 },
+                browserDialerMode = p.query["browserDialerMode"]?.takeIf { it.isNotBlank() },
             ),
             tls = SecurityConfig(
                 cipherSuites = p.query["cs"]?.takeIf { it.isNotBlank() },
                 curvePreferences = (p.query["cp"] ?: p.query["curvePreferences"])?.takeIf { it.isNotBlank() },
+                enableSessionResumption = p.query["esr"] == "1",
             ),
             runOnSingBox = wantsSingBox(p.query["core"]),
+            targetStrategy = p.query["target"]?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -555,6 +573,8 @@ object ConfigParser {
 
         finalMask = q["fm"]?.takeIf { it.isNotBlank() },
         dialMode = q["dialMode"]?.takeIf { it.isNotBlank() },
+        tcpUserTimeout = q["tut"]?.toIntOrNull()?.takeIf { it > 0 },
+        browserDialerMode = q["browserDialerMode"]?.takeIf { it.isNotBlank() },
 
         xdriveSettings = q["xdrive"]?.takeIf { it.isNotBlank() },
     )
@@ -574,6 +594,7 @@ object ConfigParser {
 
         cipherSuites = q["cs"]?.takeIf { it.isNotBlank() },
         curvePreferences = (q["cp"] ?: q["curvePreferences"])?.takeIf { it.isNotBlank() },
+        enableSessionResumption = q["esr"] == "1",
 
         verifyPeerCertByName = q["vcn"]?.takeIf { it.isNotBlank() },
 
