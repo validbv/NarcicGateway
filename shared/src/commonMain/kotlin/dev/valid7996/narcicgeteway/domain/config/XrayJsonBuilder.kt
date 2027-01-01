@@ -519,7 +519,7 @@ object XrayJsonBuilder {
                 val dialer = when {
                     i > 0 -> tagOf(i - 1)
                     entry != null -> SERVERLESS_DIALER_TAG
-                    else -> entryDialer(options)
+                    else -> entryDialer(options, (servers[i] as? ChainHop.Xray)?.server)
                 }
                 when (val hop = servers[i]) {
                     is ChainHop.Xray -> add(proxyOutbound(hop.server, options, tag = tagOf(i), dialerProxy = dialer))
@@ -1061,10 +1061,12 @@ object XrayJsonBuilder {
     ) {
         val pin = pinsServerHost(s, options)
         val dialMode = s.transport.dialMode?.trim()?.takeIf { it.isNotEmpty() }
-        if (dialerProxy == null && !pin && dialMode == null) return
+        val tcpUserTimeout = s.transport.tcpUserTimeout?.takeIf { it > 0 }
+        if (dialerProxy == null && !pin && dialMode == null && tcpUserTimeout == null) return
         putJsonObject("sockopt") {
             if (dialerProxy != null) put("dialerProxy", dialerProxy)
             if (dialMode != null) put("dialMode", dialMode)
+            if (tcpUserTimeout != null) put("tcpUserTimeout", tcpUserTimeout)
             if (pin) {
                 put("domainStrategy", "UseIP")
                 putJsonObject("happyEyeballs") {
@@ -1650,11 +1652,14 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
         options: BuildOptions = BuildOptions(),
         tag: String = "proxy",
 
-        dialerProxy: String? = entryDialer(options),
+        dialerProxy: String? = null,
     ) = buildJsonObject {
+        val effectiveDialerProxy = dialerProxy ?: entryDialer(options, s)
         val address = dialAddress(s, options)
         put("tag", tag)
         put("protocol", s.protocol.id)
+        s.targetStrategy?.trim()?.takeIf { it.isNotEmpty() && !it.equals("AsIs", ignoreCase = true) }
+            ?.let { put("targetStrategy", it) }
         putJsonObject("settings") {
             when (s.protocol) {
                 Protocol.VLESS -> putJsonArray("vnext") {
@@ -1784,7 +1789,7 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
         }
 
         if (s.protocol.supportsTransport || s.protocol == Protocol.SOCKS || s.protocol == Protocol.HTTP) {
-            put("streamSettings", streamSettings(s, options, dialerProxy))
+            put("streamSettings", streamSettings(s, options, effectiveDialerProxy))
 
             val xdrive = s.transport.network.equals("xdrive", ignoreCase = true)
             if (tag == "proxy" || xdrive) {
@@ -1796,11 +1801,11 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
                 }
             }
         } else if (s.protocol == Protocol.HYSTERIA) {
-            put("streamSettings", applyFinalMask(hysteriaStreamSettings(s, options, dialerProxy), s.transport.finalMask))
+            put("streamSettings", applyFinalMask(hysteriaStreamSettings(s, options, effectiveDialerProxy), s.transport.finalMask, s.transport.dialMode))
         } else if (s.protocol == Protocol.MASQUE) {
-            put("streamSettings", applyFinalMask(masqueStreamSettings(s, options, dialerProxy), s.transport.finalMask))
+            put("streamSettings", applyFinalMask(masqueStreamSettings(s, options, effectiveDialerProxy), s.transport.finalMask, s.transport.dialMode))
         } else if (s.protocol.isWireguardFamily) {
-            val stream = applyFinalMask(buildJsonObject { putSockopt(s, options, dialerProxy) }, s.transport.finalMask)
+            val stream = applyFinalMask(buildJsonObject { putSockopt(s, options, effectiveDialerProxy) }, s.transport.finalMask, s.transport.dialMode)
             if (stream.isNotEmpty()) put("streamSettings", stream)
         }
     }
@@ -1926,6 +1931,7 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
         if (vcn != null) put("verifyPeerCertByName", vcn)
         else if (pinned == null && s.tls.allowInsecure && serverName != null) put("verifyPeerCertByName", serverName)
         s.tls.cipherSuites?.takeIf { it.isNotBlank() }?.let { put("cipherSuites", it) }
+        if (s.tls.enableSessionResumption) put("enableSessionResumption", true)
         s.tls.curvePreferences?.takeIf { it.isNotBlank() }?.let { cp ->
             putJsonArray("curvePreferences") {
                 cp.split(",").map(String::trim).filter(String::isNotEmpty).forEach { add(it) }
@@ -1942,11 +1948,25 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
         s: ServerConfig,
         options: BuildOptions = BuildOptions(),
         dialerProxy: String? = entryDialer(options),
-    ): JsonObject = applyFinalMask(streamSettingsBase(s, options, dialerProxy), s.transport.finalMask)
+    ): JsonObject = applyFinalMask(
+        streamSettingsBase(s, options, dialerProxy),
+        s.transport.finalMask,
+        s.transport.dialMode,
+    )
 
-    private fun applyFinalMask(stream: JsonObject, raw: String?): JsonObject {
-        val user = finalMaskOf(raw) ?: return stream
-        val merged = mergeFinalMask(stream["finalmask"] as? JsonObject, user)
+    private fun applyFinalMask(stream: JsonObject, raw: String?, dialMode: String? = null): JsonObject {
+        val parsed = finalMaskOf(raw) ?: return stream
+        val user = if (Decoy222Config.isDecoy222(dialMode)) {
+            Decoy222Config.withoutFragmentMasks(parsed) ?: return stream
+        } else {
+            parsed
+        }
+        val mergedRaw = mergeFinalMask(stream["finalmask"] as? JsonObject, user)
+        val merged = if (Decoy222Config.isDecoy222(dialMode)) {
+            Decoy222Config.withoutFragmentMasks(mergedRaw) ?: JsonObject(emptyMap())
+        } else {
+            mergedRaw
+        }
         return buildJsonObject {
             stream.forEach { (k, v) -> if (k != "finalmask") put(k, v) }
             if (merged.isNotEmpty()) put("finalmask", merged)
@@ -2128,6 +2148,7 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
                 // With no security there is no settings object and the
                 // values stay in the profile and its link, unused.
                 s.tls.cipherSuites?.takeIf { it.isNotBlank() }?.let { put("cipherSuites", it) }
+                if (sec == "tls" && s.tls.enableSessionResumption) put("enableSessionResumption", true)
                 s.tls.curvePreferences?.takeIf { it.isNotBlank() }?.let { cp ->
                     putJsonArray("curvePreferences") {
                         cp.split(",").map(String::trim).filter(String::isNotEmpty).forEach { add(it) }
@@ -2239,9 +2260,11 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
     private fun kotlinx.serialization.json.JsonElement.jsonPrimitiveOrNull(): JsonPrimitive? =
         this as? JsonPrimitive
 
-    private fun entryDialer(options: BuildOptions): String? = when {
+    private fun entryDialer(options: BuildOptions, server: ServerConfig? = null): String? = when {
         options.dialerSocksPort != null -> CHAIN_OUT_TAG
-        options.fragmentEnabled -> "fragment"
+        // Decoy222 is inert behind a dialerProxy, so the global fragment
+        // outbound must not sit in front of a Decoy222 profile.
+        options.fragmentEnabled && !Decoy222Config.isDecoy222(server?.transport?.dialMode) -> "fragment"
         else -> null
     }
 

@@ -57,6 +57,7 @@ data class AetherProfile(
     /** Cipher suites for the MASQUE ClientHello, colon-joined as in an Xray profile; blank keeps the fingerprint's suites. */
     val cipherSuites: String = "",
     val targetStrategy: String = "",
+    val tcpUserTimeout: Int = 0,
         val command: String = "",
     ) {
         val isTwoHops: Boolean get() = isTwoHops(protocol)

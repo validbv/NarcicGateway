@@ -167,6 +167,10 @@ fun ManualConfigSheet(
 
     var finalMask by remember { mutableStateOf(initial?.transport?.finalMask ?: "") }
     var dialMode by remember { mutableStateOf(initial?.transport?.dialMode ?: "") }
+    var tcpUserTimeout by remember { mutableStateOf(initial?.transport?.tcpUserTimeout?.toString() ?: "") }
+    var browserDialerMode by remember { mutableStateOf(initial?.transport?.browserDialerMode ?: "") }
+    var enableSessionResumption by remember { mutableStateOf(initial?.tls?.enableSessionResumption ?: false) }
+    var targetStrategy by remember { mutableStateOf(initial?.targetStrategy ?: "") }
     var headers by remember { mutableStateOf(initial?.transport?.headers ?: "") }
     var xdriveSettings by remember { mutableStateOf(initial?.transport?.xdriveSettings ?: "") }
     var hopInterval by remember { mutableStateOf(initial?.hopInterval ?: "") }
@@ -219,6 +223,7 @@ fun ManualConfigSheet(
             bandwidthUp = bandwidthUp.ifBlank { null },
             bandwidthDown = bandwidthDown.ifBlank { null },
             runOnSingBox = singBoxChosen,
+            targetStrategy = targetStrategy.ifBlank { null },
             transport = TransportConfig(
                 network = if (masque) "masque" else network,
 
@@ -233,6 +238,8 @@ fun ManualConfigSheet(
                 kcpMtu = kcpMtu.toIntOrNull(),
                 finalMask = finalMask.ifBlank { null },
                 dialMode = dialMode.ifBlank { null },
+                tcpUserTimeout = tcpUserTimeout.toIntOrNull()?.takeIf { it > 0 },
+                browserDialerMode = browserDialerMode.ifBlank { null },
                 kcpTti = kcpTti.toIntOrNull(),
                 headers = headers.takeIf { masque || protocol == Protocol.HTTP }?.ifBlank { null },
                 xdriveSettings = xdriveSettings.takeIf { !masque && network == "xdrive" }?.ifBlank { null },
@@ -253,6 +260,7 @@ fun ManualConfigSheet(
                 echOutbound = echOutbound.ifBlank { null },
                 cipherSuites = cipherSuites.ifBlank { null },
                 curvePreferences = curvePreferences.ifBlank { null },
+                enableSessionResumption = enableSessionResumption,
                 verifyPeerCertByName = verifyCertName.ifBlank { null },
                 mldsa65Verify = mldsa65Verify.ifBlank { null },
                 allowInsecure = allowInsecure,
@@ -672,6 +680,29 @@ fun ManualConfigSheet(
                     listOfNotNull(dialMode.takeIf { v -> XrayEditPresets.dialModes.none { it.first == v } }?.let { it to it }),
                 selected = dialMode,
                 onSelect = { dialMode = it },
+            )
+            OutlinedTextField(
+                value = tcpUserTimeout,
+                onValueChange = { tcpUserTimeout = it.filter(Char::isDigit) },
+                label = { Text("tcpUserTimeout (ms)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            PickerField(
+                label = "browserDialerMode",
+                options = listOf("" to "default", "OkHttp" to "OkHttp", "WebView" to "WebView") +
+                    listOfNotNull(browserDialerMode.takeIf { v -> v.isNotBlank() && v !in setOf("OkHttp", "WebView") }?.let { it to it }),
+                selected = browserDialerMode,
+                onSelect = { browserDialerMode = it },
+            )
+            LabeledSwitch("enableSessionResumption", enableSessionResumption) { enableSessionResumption = it }
+            PickerField(
+                label = "targetStrategy",
+                options = listOf("" to "default", "AsIs" to "AsIs", "UseIP" to "UseIP", "UseIPv4" to "UseIPv4", "UseIPv6" to "UseIPv6", "UseIPv4v6" to "UseIPv4v6", "UseIPv6v4" to "UseIPv6v4", "ForceIP" to "ForceIP", "ForceIPv4" to "ForceIPv4", "ForceIPv6" to "ForceIPv6", "ForceIPv4v6" to "ForceIPv4v6", "ForceIPv6v4" to "ForceIPv6v4") +
+                    listOfNotNull(targetStrategy.takeIf { v -> v.isNotBlank() }?.let { it to it }),
+                selected = targetStrategy,
+                onSelect = { targetStrategy = it },
             )
             OutlinedTextField(
                 value = finalMask,

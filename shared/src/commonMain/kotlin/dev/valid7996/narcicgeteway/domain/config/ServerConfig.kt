@@ -68,6 +68,8 @@ data class TransportConfig(
     val finalMask: String? = null,
 
     val dialMode: String? = null,
+    val tcpUserTimeout: Int? = null,
+    val browserDialerMode: String? = null,
 
     val headers: String? = null,
 
@@ -89,6 +91,7 @@ data class SecurityConfig(
     val cipherSuites: String? = null,
 
     val curvePreferences: String? = null,
+    val enableSessionResumption: Boolean = false,
 
     val verifyPeerCertByName: String? = null,
 
@@ -145,6 +148,8 @@ data class ServerConfig(
     val bandwidthDown: String? = null,
 
     val runOnSingBox: Boolean = false,
+    val targetStrategy: String? = null,
+    val description: String? = null,
 ) {
     val transportLabel: String
         get() = buildString {

@@ -30,9 +30,9 @@ object AetherExitJson {
      * outbound before the user's rules see it; a rule of theirs could otherwise send the core's own dialling back
      * into the core.
      */
-    fun mergeExit(frontConfig: String, finalMaskJson: String?, dialMode: String?, domainStrategy: String?): String {
+    fun mergeExit(frontConfig: String, finalMaskJson: String?, dialMode: String?, domainStrategy: String?, tcpUserTimeout: Int = 0): String {
         val front = json.parseToJsonElement(frontConfig) as JsonObject
-        val exit = json.parseToJsonElement(exitConfig(finalMaskJson, dialMode, domainStrategy)) as JsonObject
+        val exit = json.parseToJsonElement(exitConfig(finalMaskJson, dialMode, domainStrategy, tcpUserTimeout)) as JsonObject
         fun array(root: JsonObject, key: String) = (root[key] as? kotlinx.serialization.json.JsonArray) ?: kotlinx.serialization.json.JsonArray(emptyList())
         val routing = front["routing"] as? JsonObject ?: JsonObject(emptyMap())
         val sendExitOut = buildJsonObject {
@@ -57,11 +57,16 @@ object AetherExitJson {
         return merged.toString()
     }
 
-    fun exitConfig(finalMaskJson: String?, dialMode: String?, domainStrategy: String?): String {
-        val maskObj = finalMaskJson?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+    fun exitConfig(finalMaskJson: String?, dialMode: String?, domainStrategy: String?, tcpUserTimeout: Int = 0): String {
+        val parsedMask = finalMaskJson?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
             runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
         }
         val dial = dialMode?.trim()?.takeIf { it.isNotEmpty() }
+        val maskObj = if (Decoy222Config.isDecoy222(dial)) {
+            Decoy222Config.withoutFragmentMasks(parsedMask)
+        } else {
+            parsedMask
+        }
         val strategy = domainStrategy?.trim()?.takeIf { it.isNotEmpty() }
 
         val root = buildJsonObject {
@@ -94,11 +99,14 @@ object AetherExitJson {
                         // streamSettings.sockopt and the finalMask in
                         // streamSettings.finalmask, where the core reads
                         // them; under freedom settings both were ignored.
-                        if (dial != null || maskObj != null) {
+                        if (dial != null || maskObj != null || tcpUserTimeout > 0) {
                             putJsonObject("streamSettings") {
                                 if (maskObj != null) put("finalmask", maskObj)
-                                if (dial != null) {
-                                    putJsonObject("sockopt") { put("dialMode", dial) }
+                                if (dial != null || tcpUserTimeout > 0) {
+                                    putJsonObject("sockopt") {
+                                        if (dial != null) put("dialMode", dial)
+                                        if (tcpUserTimeout > 0) put("tcpUserTimeout", tcpUserTimeout)
+                                    }
                                 }
                             }
                         }

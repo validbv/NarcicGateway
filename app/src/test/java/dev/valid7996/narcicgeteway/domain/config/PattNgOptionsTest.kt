@@ -40,6 +40,16 @@ class PattNgOptionsTest {
             .map { it.jsonObject }
             .first { it["protocol"]?.jsonPrimitive?.content == "vless" }["streamSettings"]!!.jsonObject
 
+    private fun expectedMask(dial: String, mask: String): JsonObject? {
+        if (mask.isBlank()) return null
+        val parsed = json.parseToJsonElement(mask).jsonObject
+        return if (Decoy222Config.isDecoy222(dial)) {
+            Decoy222Config.withoutFragmentMasks(parsed)
+        } else {
+            parsed
+        }
+    }
+
     private fun withDial(c: ServerConfig, v: String) =
         c.copy(transport = c.transport.copy(dialMode = v.ifBlank { null }))
 
@@ -57,11 +67,9 @@ class PattNgOptionsTest {
         val sec = if (c.tls.security == "reality") "realitySettings" else "tlsSettings"
         if (dial.isBlank()) assertNull(stream["sockopt"]?.jsonObject?.get("dialMode"))
         else assertEquals(dial, stream["sockopt"]!!.jsonObject["dialMode"]!!.jsonPrimitive.content)
-        if (mask.isBlank()) assertNull(stream["finalmask"])
-        else assertEquals(
-            json.parseToJsonElement(mask),
-            stream["finalmask"],
-        )
+        val expected = expectedMask(dial, mask)
+        if (expected == null) assertNull(stream["finalmask"])
+        else assertEquals(expected, stream["finalmask"])
         val tls = stream[sec]!!.jsonObject
         if (curve.isBlank()) assertNull(tls["curvePreferences"])
         else assertEquals(
@@ -182,6 +190,70 @@ class PattNgOptionsTest {
         assertFalse(XrayEditPresets.tlsPicksNeedUnsafe("", "chrome", "x", "X25519"))
     }
 
+    @Test
+    fun `global fragment does not sit in front of Decoy222`() {
+        val options = XrayJsonBuilder.BuildOptions(fragmentEnabled = true)
+        val decoy = withDial(base(), "Decoy222.auto.chatgpt.com")
+        val decoyStream = json.parseToJsonElement(XrayJsonBuilder.build(decoy, options = options))
+            .jsonObject["outbounds"]!!.jsonArray.map { it.jsonObject }
+            .first { it["protocol"]?.jsonPrimitive?.content == "vless" }["streamSettings"]!!.jsonObject
+        assertEquals(
+            "Decoy222.auto.chatgpt.com",
+            decoyStream["sockopt"]!!.jsonObject["dialMode"]!!.jsonPrimitive.content,
+        )
+        assertNull(decoyStream["sockopt"]!!.jsonObject["dialerProxy"])
+
+        val plainStream = json.parseToJsonElement(XrayJsonBuilder.build(base(), options = options))
+            .jsonObject["outbounds"]!!.jsonArray.map { it.jsonObject }
+            .first { it["protocol"]?.jsonPrimitive?.content == "vless" }["streamSettings"]!!.jsonObject
+        assertEquals(
+            "fragment",
+            plainStream["sockopt"]!!.jsonObject["dialerProxy"]!!.jsonPrimitive.content,
+        )
+    }
+
+    @Test
+    fun `Decoy222 drops only fragment finalmasks`() {
+        val mask = """{"tcp":[{"type":"fragment","settings":{"packets":"tlshello"}},{"type":"merge","settings":{}}],"udp":[{"type":"noise","settings":{}}]}"""
+        val stream = streamOf(withMask(withDial(base(), "Decoy222.auto.chatgpt.com"), mask))
+        val tcp = stream["finalmask"]!!.jsonObject["tcp"]!!.jsonArray
+        assertEquals(1, tcp.size)
+        assertEquals("merge", tcp[0].jsonObject["type"]!!.jsonPrimitive.content)
+        assertNotNull(stream["finalmask"]!!.jsonObject["udp"])
+    }
+
+    @Test
+    fun `tcpUserTimeout browserDialerMode sessionResumption and targetStrategy round-trip and reach config`() {
+        val c = base().copy(
+            transport = base().transport.copy(
+                dialMode = "Decoy222.auto.chatgpt.com",
+                tcpUserTimeout = 12345,
+                browserDialerMode = "OkHttp",
+            ),
+            tls = base().tls.copy(enableSessionResumption = true),
+            targetStrategy = "ForceIPv4",
+        )
+        val root = json.parseToJsonElement(XrayJsonBuilder.build(c)).jsonObject
+        val outbound = root["outbounds"]!!.jsonArray.map { it.jsonObject }
+            .first { it["protocol"]?.jsonPrimitive?.content == "vless" }
+        assertEquals("ForceIPv4", outbound["targetStrategy"]!!.jsonPrimitive.content)
+        val stream = outbound["streamSettings"]!!.jsonObject
+        assertEquals("12345", stream["sockopt"]!!.jsonObject["tcpUserTimeout"]!!.jsonPrimitive.content)
+        assertEquals("true", stream["tlsSettings"]!!.jsonObject["enableSessionResumption"]!!.jsonPrimitive.content)
+        val back = ConfigParser.parse(ShareLink.build(c))
+        assertEquals(12345, back.transport.tcpUserTimeout)
+        assertEquals("OkHttp", back.transport.browserDialerMode)
+        assertTrue(back.tls.enableSessionResumption)
+        assertEquals("ForceIPv4", back.targetStrategy)
+        // VMess JSON carries the same PattNG members.
+        val vmess = c.copy(protocol = Protocol.VMESS)
+        val vmessBack = ConfigParser.parse(ShareLink.build(vmess))
+        assertEquals(12345, vmessBack.transport.tcpUserTimeout)
+        assertEquals("OkHttp", vmessBack.transport.browserDialerMode)
+        assertTrue(vmessBack.tls.enableSessionResumption)
+        assertEquals("ForceIPv4", vmessBack.targetStrategy)
+    }
+
     // ---- Aether ----
 
     private fun aether(
@@ -199,20 +271,27 @@ class PattNgOptionsTest {
 
     private fun exitOutbound(p: AetherProfile): JsonObject =
         json.parseToJsonElement(
-            AetherExitJson.exitConfig(p.finalMask, p.dialMode, p.targetStrategy),
+            AetherExitJson.exitConfig(p.finalMask, p.dialMode, p.targetStrategy, p.tcpUserTimeout),
         ).jsonObject["outbounds"]!!.jsonArray[0].jsonObject
 
     private fun assertAether(p: AetherProfile) {
         // Exit JSON: dialMode in sockopt, finalMask (merge included) in finalmask.
         val exit = exitOutbound(p)
         val stream = exit["streamSettings"]?.jsonObject
-        if (p.dialMode.isBlank()) assertNull(stream?.get("sockopt"))
-        else assertEquals(
-            p.dialMode,
-            stream!!["sockopt"]!!.jsonObject["dialMode"]!!.jsonPrimitive.content,
-        )
-        if (p.finalMask.isBlank()) assertNull(stream?.get("finalmask"))
-        else assertEquals(json.parseToJsonElement(p.finalMask), stream!!["finalmask"])
+        if (p.dialMode.isBlank() && p.tcpUserTimeout <= 0) assertNull(stream?.get("sockopt"))
+        else {
+            if (p.dialMode.isNotBlank()) assertEquals(
+                p.dialMode,
+                stream!!["sockopt"]!!.jsonObject["dialMode"]!!.jsonPrimitive.content,
+            )
+            if (p.tcpUserTimeout > 0) assertEquals(
+                p.tcpUserTimeout.toString(),
+                stream!!["sockopt"]!!.jsonObject["tcpUserTimeout"]!!.jsonPrimitive.content,
+            )
+        }
+        val expected = expectedMask(p.dialMode, p.finalMask)
+        if (expected == null) assertNull(stream?.get("finalmask"))
+        else assertEquals(expected, stream!!["finalmask"])
         assertNull(exit["settings"]?.jsonObject?.get("dialMode"))
         assertNull(exit["settings"]?.jsonObject?.get("finalMask"))
         // Core arguments: curve/cipher override the fingerprint's groups/suites.
@@ -238,6 +317,7 @@ class PattNgOptionsTest {
         assertEquals(p.finalMask, back.finalMask)
         assertEquals(p.curvePreferences, back.curvePreferences)
         assertEquals(p.cipherSuites, back.cipherSuites)
+        assertEquals(p.tcpUserTimeout, back.tcpUserTimeout)
     }
 
     @Test

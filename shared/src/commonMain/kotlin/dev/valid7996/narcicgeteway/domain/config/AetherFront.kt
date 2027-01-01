@@ -44,6 +44,6 @@ object AetherFront {
             resolvedServerHosts = emptyMap(),
         )
         val front = XrayJsonBuilder.build(core, socksPort, local)
-        return AetherExitJson.mergeExit(front, profile.finalMask, profile.dialMode, profile.targetStrategy)
+        return AetherExitJson.mergeExit(front, profile.finalMask, profile.dialMode, profile.targetStrategy, profile.tcpUserTimeout)
     }
 }
