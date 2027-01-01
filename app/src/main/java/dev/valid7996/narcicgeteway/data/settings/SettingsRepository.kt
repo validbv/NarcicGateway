@@ -88,6 +88,7 @@ class SettingsRepository(context: Context) {
             connectButtonStyle = prefs.enum("connect_button_style", d.connectButtonStyle),
             navBarStyle = prefs.enum("nav_bar_style", d.navBarStyle),
             settingsTileLayout = prefs.enum("settings_tile_layout", d.settingsTileLayout),
+            enginesLayout = prefs.enum("engines_layout", d.enginesLayout),
             alwaysShowDashboard = prefs.getBoolean("always_show_dashboard", d.alwaysShowDashboard),
             themeProfileId = prefs.getString("theme_profile_id", null) ?: "noir",
             cardCornerStyle = prefs.enum("card_corner_style", d.cardCornerStyle),
@@ -332,6 +333,7 @@ class SettingsRepository(context: Context) {
             putString("connect_button_style", s.connectButtonStyle.name)
             putString("nav_bar_style", s.navBarStyle.name)
             putString("settings_tile_layout", s.settingsTileLayout.name)
+            putString("engines_layout", s.enginesLayout.name)
             putBoolean("always_show_dashboard", s.alwaysShowDashboard)
             putString("theme_profile_id", s.themeProfileId)
             putString("card_corner_style", s.cardCornerStyle.name)

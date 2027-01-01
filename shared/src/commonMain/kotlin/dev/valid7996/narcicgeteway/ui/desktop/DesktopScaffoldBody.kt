@@ -205,6 +205,10 @@ fun DesktopScaffoldBody(
                             repository = configRepository,
                             contentPadding = PaddingValues(0.dp),
                             personalization = personalization,
+                            enginesLayout = settings.enginesLayout,
+                            onEnginesLayoutChange = { layout ->
+                                onUpdateSettings { it.copy(enginesLayout = layout) }
+                            },
                             onServerActivated = {
                                 if (settings.homeAfterSelect) onSelectDestination(TopDestination.Home)
                                 onActiveServerChanged()

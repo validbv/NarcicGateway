@@ -163,6 +163,11 @@ enum class SettingsTileLayout {
     SingleColumn,
 }
 
+enum class EnginesLayout {
+    SingleColumn,
+    TwoColumns,
+}
+
 @Serializable(with = AnimationModeSerializer::class)
 enum class AnimationMode {
     Normal,
@@ -316,6 +321,7 @@ data class AppSettings(
 
     val navBarStyle: NavBarStyle = NavBarStyle.IosInteractive,
     val settingsTileLayout: SettingsTileLayout = SettingsTileLayout.SingleColumn,
+    val enginesLayout: EnginesLayout = EnginesLayout.TwoColumns,
     val alwaysShowDashboard: Boolean = false,
 
     val themeProfileId: String? = "noir",

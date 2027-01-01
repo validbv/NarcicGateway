@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.valid7996.narcicgeteway.domain.model.EnginesLayout
 import dev.valid7996.narcicgeteway.shared.resources.Res
 import dev.valid7996.narcicgeteway.shared.resources.ic_arrow_back
 import dev.valid7996.narcicgeteway.shared.resources.ic_chevron_right
@@ -210,6 +212,146 @@ internal fun EngineSectionTitle(
             .padding(top = 18.dp, bottom = 10.dp, start = 4.dp, end = 4.dp)
             .semantics { heading() },
     )
+}
+
+@Composable
+internal fun EngineManualHeader(
+    title: String,
+    palette: NaturalPalette,
+    motion: MotionPolicy,
+    layout: EnginesLayout,
+    onLayoutChange: (EnginesLayout) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 18.dp, bottom = 10.dp, start = 4.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            fontSize = 16.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.textPrimary,
+            modifier = Modifier
+                .weight(1f)
+                .semantics { heading() },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.width(10.dp))
+        EnginesLayoutToggle(
+            palette = palette,
+            motion = motion,
+            layout = layout,
+            onLayoutChange = onLayoutChange,
+        )
+    }
+}
+
+@Composable
+private fun EnginesLayoutToggle(
+    palette: NaturalPalette,
+    motion: MotionPolicy,
+    layout: EnginesLayout,
+    onLayoutChange: (EnginesLayout) -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(palette.cardSurface)
+            .border(1.dp, palette.hairline.copy(alpha = 0.8f), shape)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        EnginesLayoutOption(
+            columns = 1,
+            label = dev.valid7996.narcicgeteway.domain.i18n.tr(
+                en = "1 column",
+                fa = "1 ستون",
+                ar = "1 عمود",
+                es = "1 columna",
+                ru = "1 колонка",
+                zh = "1 列",
+            ),
+            selected = layout == EnginesLayout.SingleColumn,
+            palette = palette,
+            motion = motion,
+            onClick = { onLayoutChange(EnginesLayout.SingleColumn) },
+        )
+        EnginesLayoutOption(
+            columns = 2,
+            label = dev.valid7996.narcicgeteway.domain.i18n.tr(
+                en = "2 columns",
+                fa = "2 ستون",
+                ar = "2 عمود",
+                es = "2 columnas",
+                ru = "2 колонки",
+                zh = "2 列",
+            ),
+            selected = layout == EnginesLayout.TwoColumns,
+            palette = palette,
+            motion = motion,
+            onClick = { onLayoutChange(EnginesLayout.TwoColumns) },
+        )
+    }
+}
+
+@Composable
+private fun EnginesLayoutOption(
+    columns: Int,
+    label: String,
+    selected: Boolean,
+    palette: NaturalPalette,
+    motion: MotionPolicy,
+    onClick: () -> Unit,
+) {
+    val bg by animateColorAsState(
+        targetValue = if (selected) palette.accent else Color.Transparent,
+        animationSpec = motion.easeSpec(),
+        label = "enginesLayoutOptionBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) palette.onAccentColor() else palette.textSecondary,
+        animationSpec = motion.easeSpec(),
+        label = "enginesLayoutOptionFg",
+    )
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(bg)
+            .tactilePressClick(motion = motion, role = Role.RadioButton, onClick = onClick)
+            .semantics {
+                this.selected = selected
+                contentDescription = label
+            }
+            .padding(horizontal = 9.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            repeat(columns) {
+                Box(
+                    Modifier
+                        .width(if (columns == 1) 13.dp else 6.dp)
+                        .height(13.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .border(1.5.dp, fg, RoundedCornerShape(2.dp)),
+                )
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = fg,
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable
@@ -652,6 +794,255 @@ internal fun BlackdeyChoiceRow(
                 tint = palette.textSecondary,
                 modifier = Modifier.size(22.dp),
             )
+        }
+    }
+}
+
+@Composable
+internal fun BlackdeyChoiceCard(
+    choice: EngineChoiceKind,
+    icon: ImageVector,
+    accent: Color,
+    selected: Boolean,
+    running: Boolean,
+    ready: Boolean,
+    palette: NaturalPalette,
+    motion: MotionPolicy,
+    rtl: Boolean,
+    twoColumns: Boolean,
+    modifier: Modifier = Modifier,
+    onSettings: () -> Unit,
+    onClick: () -> Unit,
+    needsSetup: Boolean = false,
+    needsDownload: Boolean = false,
+    downloadProgress: Int? = null,
+    downloadError: String? = null,
+) {
+    val statusText = when {
+        running -> dev.valid7996.narcicgeteway.domain.i18n.tr(
+            en = "Connected",
+            fa = "متصل",
+            ar = "متصل",
+            es = "Conectado",
+            ru = "Подключено",
+            zh = "已连接",
+        )
+        needsDownload && downloadError != null && downloadProgress == null -> dev.valid7996.narcicgeteway.domain.i18n.tr(
+            en = "Download failed - tap to retry",
+            fa = "دانلود نشد - بزن دوباره",
+            ar = "فشل التنزيل - اضغط للمحاولة",
+            es = "Descarga fallida - toca para reintentar",
+            ru = "Ошибка загрузки - нажмите ещё раз",
+            zh = "下载失败 - 点击重试",
+        )
+        needsDownload && downloadProgress != null -> dev.valid7996.narcicgeteway.domain.i18n.tr(
+            en = "Downloading $downloadProgress%",
+            fa = "در حال دانلود $downloadProgress%",
+            ar = "جارٍ التنزيل $downloadProgress%",
+            es = "Descargando $downloadProgress%",
+            ru = "Загрузка $downloadProgress%",
+            zh = "下载中 $downloadProgress%",
+        )
+        needsDownload -> dev.valid7996.narcicgeteway.domain.i18n.tr(
+            en = "Download needed",
+            fa = "نیاز به دانلود",
+            ar = "يلزم التنزيل",
+            es = "Requiere descarga",
+            ru = "Нужна загрузка",
+            zh = "需要下载",
+        )
+        needsSetup -> dev.valid7996.narcicgeteway.domain.i18n.tr(
+            en = "Setup needed",
+            fa = "نیاز به راه‌اندازی",
+            ar = "يلزم الإعداد",
+            es = "Requiere configuración",
+            ru = "Нужна настройка",
+            zh = "需要设置",
+        )
+        ready -> dev.valid7996.narcicgeteway.domain.i18n.tr(
+            en = "Ready",
+            fa = "آماده",
+            ar = "جاهز",
+            es = "Listo",
+            ru = "Готово",
+            zh = "就绪",
+        )
+        else -> dev.valid7996.narcicgeteway.domain.i18n.tr(
+            en = "Not ready",
+            fa = "آماده نیست",
+            ar = "غير جاهز",
+            es = "No listo",
+            ru = "Не готово",
+            zh = "未就绪",
+        )
+    }
+    val statusColor = when {
+        running -> palette.connectBeamGreen
+        needsDownload || needsSetup || !ready -> palette.warning
+        else -> palette.textSecondary
+    }
+    val settingsDescription = dev.valid7996.narcicgeteway.domain.i18n.tr(
+        en = "${choice.title} settings",
+        fa = "تنظیمات ${choice.title}",
+        ar = "إعدادات ${choice.title}",
+        es = "Ajustes de ${choice.title}",
+        ru = "Настройки ${choice.title}",
+        zh = "${choice.title} 设置",
+    )
+
+    if (twoColumns) {
+        Column(
+            modifier = modifier
+                .blackdeyCard(palette = palette, highlight = selected)
+                .tactilePressClick(motion = motion, role = Role.RadioButton, onClick = onClick)
+                .semantics { this.selected = selected }
+                .heightIn(min = 178.dp)
+                .padding(16.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                EngineIconBox(
+                    icon = icon,
+                    size = 48.dp,
+                    tint = accent,
+                    filled = selected,
+                    palette = palette,
+                    motion = motion,
+                )
+                Spacer(Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .tactilePressClick(
+                            motion = motion,
+                            pressedScale = 0.90f,
+                            role = Role.Button,
+                            onClick = onSettings,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_settings),
+                        contentDescription = settingsDescription,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                EngineRadio(selected = selected, palette = palette, motion = motion)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = choice.localizedTitle(),
+                    fontSize = 17.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary,
+                    style = TextStyle(textDirection = TextDirection.Ltr),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(5.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(statusColor),
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = statusText,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = statusColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = choice.subtitle(rtl),
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                color = palette.textSecondary,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    } else {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .blackdeyCard(palette = palette, highlight = selected)
+                .tactilePressClick(motion = motion, role = Role.RadioButton, onClick = onClick)
+                .semantics { this.selected = selected }
+                .padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            EngineIconBox(
+                icon = icon,
+                size = 48.dp,
+                tint = accent,
+                filled = selected,
+                palette = palette,
+                motion = motion,
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    EngineRadio(selected = selected, palette = palette, motion = motion)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = choice.localizedTitle(),
+                        fontSize = 16.sp,
+                        lineHeight = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
+                        style = TextStyle(textDirection = TextDirection.Ltr),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    EngineTag(text = statusText, color = statusColor)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = choice.subtitle(rtl),
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    color = palette.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .tactilePressClick(
+                        motion = motion,
+                        pressedScale = 0.90f,
+                        role = Role.Button,
+                        onClick = onSettings,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_settings),
+                    contentDescription = settingsDescription,
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
     }
 }
