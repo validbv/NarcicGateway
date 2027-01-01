@@ -266,7 +266,8 @@ object PerAppTunConfig {
     /**
      * Structural validation of a generated config before it is handed to the
      * elevated helper. Returns the list of problems; empty means valid.
-     * (The bundled core is a patched Xray whose `singbox` subcommand has no
+     * (The bundled desktop core is the combined xray-core-desktop pin whose
+     * `singbox` subcommand has no
      * documented `check` verb, so validation stays in-process instead of
      * guessing at a CLI that might start the TUN instead of checking it.)
      */
