@@ -25,7 +25,6 @@
 -keepclasseswithmembers,includedescriptorclasses class dev.zeptun.Zeptun {
     native <methods>;
 }
--keep class libv2ray.** { *; }
 -keep class go.** { *; }
 
 -keep class org.bouncycastle.crypto.** { *; }

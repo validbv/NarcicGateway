@@ -16,9 +16,12 @@ last healthy build is preserved and the way back is never lost.
 
 ## Separation branch
 
-All separation work happens on `feat/xray-separation-patterniha`.
-`main` is only updated by merging that branch's PR after hard terminal
-tests pass; the final proof is the owner's device test.
+All separation work happens on `feat/xray-separation-patterniha`
+(draft PR #41). That branch pins the merged fork
+`validbv/Xray-core@042aa0bb60a92c775280c91b17dec085b156cee2`;
+`main` and the backup branch above do not. `main` is only updated by
+merging that branch's PR after hard terminal tests pass; the final
+proof is the owner's device test.
 
 ## Rollback
 
