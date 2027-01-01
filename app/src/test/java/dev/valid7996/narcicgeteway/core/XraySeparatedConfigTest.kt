@@ -19,13 +19,18 @@ class XraySeparatedConfigTest {
         return { iterator.next() }
     }
 
+    private fun secrets(): () -> String {
+        var next = 0
+        return { "secret-${next++}" }
+    }
+
     private fun obj(text: String): JsonObject = json.parseToJsonElement(text).jsonObject
     private fun JsonObject.tag() = this["tag"]?.jsonPrimitive?.content
     private fun JsonObject.protocol() = this["protocol"]?.jsonPrimitive?.content
     private fun outbounds(root: JsonObject) = root["outbounds"]!!.jsonArray.map { it.jsonObject }
 
     @Test
-    fun `raw PattNG options pass through and API stats are added`() {
+    fun `raw PattNG options pass through and no API or metrics listener is opened`() {
         val config = """
             {
               "inbounds":[{"tag":"socks-in","listen":"127.0.0.1","port":10808,"protocol":"socks"}],
@@ -51,15 +56,14 @@ class XraySeparatedConfigTest {
             }
         """.trimIndent()
 
-        val prepared = XraySeparatedConfig.prepare(config, ports(19001, 19002))
+        val prepared = XraySeparatedConfig.prepare(config, ports(19001), newSecret = secrets())
         val root = obj(prepared.configJson)
         val outbound = outbounds(root).single()
         val stream = outbound["streamSettings"]!!.jsonObject
         val tls = stream["tlsSettings"]!!.jsonObject
         val sockopt = stream["sockopt"]!!.jsonObject
 
-        assertEquals(19001, prepared.apiPort)
-        assertEquals(19002, prepared.metricsPort)
+        assertEquals(19001, prepared.metricsSocksPort)
         assertEquals(10808, prepared.socksPort)
         assertNull(prepared.singBox)
         assertEquals("ForceIPv4", outbound["targetStrategy"]!!.jsonPrimitive.content)
@@ -75,12 +79,21 @@ class XraySeparatedConfigTest {
         assertEquals("Decoy222.auto.chatgpt.com", sockopt["dialMode"]!!.jsonPrimitive.content)
         assertEquals("12345", sockopt["tcpUserTimeout"]!!.jsonPrimitive.content)
         assertNotNull(stream["finalmask"])
-        assertEquals("127.0.0.1:19001", root["api"]!!.jsonObject["listen"]!!.jsonPrimitive.content)
-        assertEquals("127.0.0.1:19002", root["metrics"]!!.jsonObject["listen"]!!.jsonPrimitive.content)
-        assertTrue(
-            root["api"]!!.jsonObject["services"]!!.jsonArray
-                .any { it.jsonPrimitive.content == "StatsService" },
-        )
+        // No API listener, and metrics is tag-only (no listen => no pprof
+        // port); the only way in is the authenticated metrics SOCKS.
+        assertNull(root["api"])
+        assertEquals("narcic-metrics", root["metrics"]!!.jsonObject["tag"]!!.jsonPrimitive.content)
+        assertNull(root["metrics"]!!.jsonObject["listen"])
+        val metricsInbound = root["inbounds"]!!.jsonArray.map { it.jsonObject }
+            .single { it.tag() == "narcic-metrics-in" }
+        assertEquals(19001, metricsInbound["port"]!!.jsonPrimitive.content.toInt())
+        val metricsSettings = metricsInbound["settings"]!!.jsonObject
+        assertEquals("password", metricsSettings["auth"]!!.jsonPrimitive.content)
+        val account = metricsSettings["accounts"]!!.jsonArray.single().jsonObject
+        assertEquals(prepared.metricsUser, account["user"]!!.jsonPrimitive.content)
+        assertEquals(prepared.metricsPass, account["pass"]!!.jsonPrimitive.content)
+        val firstRule = root["routing"]!!.jsonObject["rules"]!!.jsonArray.first().jsonObject
+        assertEquals("narcic-metrics", firstRule["outboundTag"]!!.jsonPrimitive.content)
         assertEquals(
             "true",
             root["policy"]!!.jsonObject["system"]!!.jsonObject["statsOutboundDownlink"]!!
@@ -113,7 +126,7 @@ class XraySeparatedConfigTest {
             }
         """.trimIndent()
 
-        val prepared = XraySeparatedConfig.prepare(config, ports(19101, 19102, 19103, 19104))
+        val prepared = XraySeparatedConfig.prepare(config, ports(19101, 19102, 19103), newSecret = secrets())
         val root = obj(prepared.configJson)
         val proxy = outbounds(root).single { it.tag() == "proxy" }
         assertEquals("socks", proxy.protocol())
@@ -127,8 +140,13 @@ class XraySeparatedConfigTest {
         val carrierInbound = root["inbounds"]!!.jsonArray.map { it.jsonObject }
             .single { it.tag() == "narcic-singbox-carrier-proxy" }
         assertEquals(19102, carrierInbound["port"]!!.jsonPrimitive.content.toInt())
-        val firstRule = root["routing"]!!.jsonObject["rules"]!!.jsonArray.first().jsonObject
-        assertEquals("fragment", firstRule["outboundTag"]!!.jsonPrimitive.content)
+        val rules = root["routing"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
+        assertEquals("narcic-metrics", rules[0]["outboundTag"]!!.jsonPrimitive.content)
+        assertEquals("fragment", rules[1]["outboundTag"]!!.jsonPrimitive.content)
+        // Bridge/carrier SOCKS hops carry matching per-session credentials.
+        val bridgeServer = proxy["settings"]!!.jsonObject["servers"]!!.jsonArray.single().jsonObject
+        val bridgeUser = bridgeServer["users"]!!.jsonArray.single().jsonObject
+        assertEquals("password", carrierInbound["settings"]!!.jsonObject["auth"]!!.jsonPrimitive.content)
 
         val bridge = obj(prepared.singBox!!.configJson)
         val bridgeOutbounds = bridge["outbounds"]!!.jsonArray.map { it.jsonObject }
@@ -144,6 +162,13 @@ class XraySeparatedConfigTest {
         assertEquals("narcic-sb0-dns-remote", dnsRule["server"]!!.jsonPrimitive.content)
         val bridgeInbound = bridge["inbounds"]!!.jsonArray.single().jsonObject
         assertEquals(19101, bridgeInbound["listen_port"]!!.jsonPrimitive.content.toInt())
+        val bridgeAccount = bridgeInbound["users"]!!.jsonArray.single().jsonObject
+        assertEquals(bridgeUser["user"]!!.jsonPrimitive.content, bridgeAccount["username"]!!.jsonPrimitive.content)
+        assertEquals(bridgeUser["pass"]!!.jsonPrimitive.content, bridgeAccount["password"]!!.jsonPrimitive.content)
+        val carrierAccount = carrierInbound["settings"]!!.jsonObject["accounts"]!!
+            .jsonArray.single().jsonObject
+        assertEquals(carrierAccount["user"]!!.jsonPrimitive.content, carrier["username"]!!.jsonPrimitive.content)
+        assertEquals(carrierAccount["pass"]!!.jsonPrimitive.content, carrier["password"]!!.jsonPrimitive.content)
         val bridgeRule = bridge["route"]!!.jsonObject["rules"]!!.jsonArray.first().jsonObject
         assertEquals("narcic-sb0-DE", bridgeRule["outbound"]!!.jsonPrimitive.content)
     }
@@ -163,7 +188,7 @@ class XraySeparatedConfigTest {
                           {"tag":"proxy","protocol":"autoselect","settings":{"outbounds":["proxy@0","proxy@1"]}}]}
         """.trimIndent()
 
-        val prepared = XraySeparatedConfig.prepare(config, ports(19201, 19202, 19203, 19204))
+        val prepared = XraySeparatedConfig.prepare(config, ports(19201, 19202, 19203), newSecret = secrets())
         val root = obj(prepared.configJson)
         assertEquals(listOf("socks", "socks", "autoselect"), outbounds(root).map { it.protocol() })
 
@@ -182,27 +207,122 @@ class XraySeparatedConfigTest {
     fun `probe config gets a SOCKS inbound`() {
         val prepared = XraySeparatedConfig.prepare(
             """{"outbounds":[{"tag":"proxy","protocol":"freedom"}]}""",
-            ports(19301, 19303),
+            ports(19301),
             ensureSocksPort = 19302,
+            newSecret = secrets(),
         )
         assertEquals(19302, prepared.socksPort)
         val inbounds = obj(prepared.configJson)["inbounds"]!!.jsonArray.map { it.jsonObject }
-        assertTrue(inbounds.any { it.protocol() == "socks" && it["port"]!!.jsonPrimitive.content == "19302" })
+        val probe = inbounds.single { it.protocol() == "socks" && it["port"]!!.jsonPrimitive.content == "19302" }
+        val account = probe["settings"]!!.jsonObject["accounts"]!!.jsonArray.single().jsonObject
+        assertEquals(prepared.socksUser, account["user"]!!.jsonPrimitive.content)
+        assertEquals(prepared.socksPass, account["pass"]!!.jsonPrimitive.content)
     }
 
     @Test
-    fun `API stats JSON becomes traffic delta raw format`() {
-        val raw = XraySeparatedConfig.statsRawFromApiJson(
-            """
-            {"stat":[
-              {"name":"outbound>>>proxy>>>traffic>>>downlink","value":"1200"},
-              {"name":"outbound>>>proxy>>>traffic>>>uplink","value":300},
-              {"name":"inbound>>>socks-in>>>traffic>>>downlink","value":999}
-            ]}
-            """.trimIndent(),
+    fun `metrics counters diff into traffic delta without a subprocess`() {
+        val first = XraySeparatedConfig.outboundCountersFromMetricsJson(
+            """{"stats":{"outbound":{"proxy":{"uplink":300,"downlink":1200}}}}""",
         )
-        assertEquals("proxy,downlink,1200;proxy,uplink,300", raw)
-        assertEquals(1200L to 300L, XrayController.trafficDeltaOf(raw))
+        val second = XraySeparatedConfig.outboundCountersFromMetricsJson(
+            """{"stats":{"outbound":{"proxy":{"uplink":450,"downlink":2000}}}}""",
+        )
+        val raw = XraySeparatedConfig.trafficDeltaRaw(first, second)
+        assertEquals("proxy,uplink,150;proxy,downlink,800", raw)
+        assertEquals(800L to 150L, XrayController.trafficDeltaOf(raw))
+        // Counter reset (core restart) never yields a negative delta.
+        val reset = XraySeparatedConfig.trafficDeltaRaw(second, first)
+        assertEquals("proxy,uplink,300;proxy,downlink,1200", reset)
+        assertEquals("", XraySeparatedConfig.trafficDeltaRaw(first, first))
+    }
+
+    @Test
+    fun `raw api and metrics sections and colliding tags are neutralized`() {
+        val config = """
+            {
+              "api":{"tag":"narcic-metrics","listen":"0.0.0.0:10085","services":["StatsService","HandlerService"]},
+              "metrics":{"tag":"proxy","listen":"0.0.0.0:11111"},
+              "inbounds":[{"tag":"narcic-metrics-in","listen":"127.0.0.1","port":10808,"protocol":"socks"}],
+              "outbounds":[
+                {"tag":"proxy","protocol":"freedom"},
+                {"tag":"narcic-metrics","protocol":"blackhole"}
+              ],
+              "routing":{"rules":[{"type":"field","outboundTag":"proxy","network":"tcp"}]}
+            }
+        """.trimIndent()
+        val prepared = XraySeparatedConfig.prepare(config, ports(19401), newSecret = secrets())
+        val root = obj(prepared.configJson)
+        assertNull(root["api"])
+        val metricsTag = root["metrics"]!!.jsonObject["tag"]!!.jsonPrimitive.content
+        assertNull(root["metrics"]!!.jsonObject["listen"])
+        // Metrics tag must not collide with an existing outbound/inbound,
+        // or the core would replace that handler.
+        assertTrue(metricsTag !in setOf("proxy", "narcic-metrics", "narcic-metrics-in"))
+        assertEquals(
+            listOf("proxy", "narcic-metrics"),
+            outbounds(root).map { it.tag() },
+        )
+        val rules = root["routing"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(metricsTag, rules.first()["outboundTag"]!!.jsonPrimitive.content)
+        assertEquals("proxy", rules.last()["outboundTag"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `wireguard split allowed ips route only those cidrs to the endpoint`() {
+        val config = """
+            {"inbounds":[{"tag":"socks-in","listen":"127.0.0.1","port":10808,"protocol":"socks"}],
+             "outbounds":[{"tag":"proxy","protocol":"singbox","settings":{"use":"wg","viaXray":true,
+               "config":{"endpoints":[{"type":"wireguard","tag":"wg","address":["172.16.0.2/32"],
+                 "peers":[{"address":"wg.example","port":51820,"allowed_ips":["10.0.0.0/8","fd00::/8"]}]}],
+                 "route":{"final":"wg"}}}}]}
+        """.trimIndent()
+        val prepared = XraySeparatedConfig.prepare(config, ports(19501, 19502), newSecret = secrets())
+        val bridge = obj(prepared.singBox!!.configJson)
+        val rules = bridge["route"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
+        val split = rules.single { it["ip_cidr"] != null }
+        assertEquals(
+            listOf("10.0.0.0/8", "fd00::/8"),
+            split["ip_cidr"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+        assertEquals("narcic-sb0-wg", split["outbound"]!!.jsonPrimitive.content)
+        val fallback = rules.single { it["ip_cidr"] == null && it["inbound"] != null }
+        assertEquals("narcic-sb0-split-direct", fallback["outbound"]!!.jsonPrimitive.content)
+        assertTrue(
+            bridge["outbounds"]!!.jsonArray.map { it.jsonObject }
+                .any { it.tag() == "narcic-sb0-split-direct" },
+        )
+    }
+
+    @Test
+    fun `wireguard full allowed ips keep the plain inbound rule`() {
+        val config = """
+            {"inbounds":[{"tag":"socks-in","listen":"127.0.0.1","port":10808,"protocol":"socks"}],
+             "outbounds":[{"tag":"proxy","protocol":"singbox","settings":{"use":"wg","viaXray":true,
+               "config":{"endpoints":[{"type":"wireguard","tag":"wg","address":["172.16.0.2/32"],
+                 "peers":[{"address":"wg.example","port":51820,"allowed_ips":["0.0.0.0/0","::/0"]}]}],
+                 "route":{"final":"wg"}}}}]}
+        """.trimIndent()
+        val prepared = XraySeparatedConfig.prepare(config, ports(19601, 19602), newSecret = secrets())
+        val bridge = obj(prepared.singBox!!.configJson)
+        val rules = bridge["route"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(rules.none { it["ip_cidr"] != null })
+        assertEquals("narcic-sb0-wg", rules.first()["outbound"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `libbox owner rejects a second holder explicitly`() {
+        val main = Any()
+        val bridge = Any()
+        assertTrue(LibboxSessionOwner.acquire(main, "main sing-box"))
+        try {
+            assertTrue(!LibboxSessionOwner.acquire(bridge, "bridge"))
+            assertEquals("main sing-box", LibboxSessionOwner.currentOwnerLabel())
+            assertTrue(LibboxSessionOwner.acquire(main, "main sing-box"))
+        } finally {
+            LibboxSessionOwner.release(main)
+        }
+        assertTrue(LibboxSessionOwner.acquire(bridge, "bridge"))
+        LibboxSessionOwner.release(bridge)
     }
 
     @Test

@@ -6,7 +6,8 @@ import java.io.File
 /**
  * App-layer replacement for libv2ray's runtimeReport/cryptoAcceleration.
  * The separated core is a process, so the report is built from process
- * state, the Xray StatsService system counters and CPU features instead of
+ * state, metrics memstats (through the authenticated metrics SOCKS) and
+ * CPU features instead of
  * Go runtime internals inside the app process.
  */
 internal object XrayRuntimeReport {
@@ -16,7 +17,7 @@ internal object XrayRuntimeReport {
         val pid: Int?,
         val startedAtMs: Long?,
         val version: String?,
-        val apiPort: Int?,
+        val metricsSocksPort: Int?,
         val socksPort: Int?,
         val lastError: String?,
         val sysStatsJson: String?,
@@ -29,7 +30,7 @@ internal object XrayRuntimeReport {
             (snapshot.pid?.let { " pid=$it" } ?: "") +
             (snapshot.startedAtMs?.let { " uptimeMs=${(System.currentTimeMillis() - it).coerceAtLeast(0)}" } ?: "")
         snapshot.version?.takeIf { it.isNotBlank() }?.let { lines += "version=$it" }
-        lines += "api=${snapshot.apiPort?.let { "127.0.0.1:$it" } ?: "none"} " +
+        lines += "metricsSocks=${snapshot.metricsSocksPort?.let { "127.0.0.1:$it" } ?: "none"} " +
             "socks=${snapshot.socksPort?.let { "127.0.0.1:$it" } ?: "none"}"
         lines += "abi=${Build.SUPPORTED_ABIS.joinToString(",")}"
         lines += "crypto=${cryptoAcceleration()}"
@@ -69,5 +70,17 @@ internal object XrayRuntimeReport {
             }
         }
         return features
+    }
+
+    /** Compact memstats subset of a metrics /debug/vars payload. */
+    fun sysStatsFromMetricsJson(metricsJson: String): String? {
+        val memstats = Regex("\"memstats\"\\s*:\\s*(\\{[^}]*\\})")
+            .find(metricsJson)?.groupValues?.get(1) ?: return null
+        val fields = listOf("Alloc", "Sys", "NumGC", "PauseTotalNs")
+        val picked = fields.mapNotNull { field ->
+            Regex("\"$field\"\\s*:\\s*([0-9]+)").find(memstats)
+                ?.let { "$field=${it.groupValues[1]}" }
+        }
+        return picked.takeIf { it.isNotEmpty() }?.joinToString(" ")
     }
 }

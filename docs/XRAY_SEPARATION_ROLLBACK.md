@@ -41,10 +41,12 @@ proof is the owner's device test.
 - sing-box stays in nrgcore; Xray reaches it through a local SOCKS
   bridge (no singbox outbound inside the separated core).
 - `runtimeReport` / `cryptoAcceleration` rebuilt in the app layer
-  from process state, Xray API stats and CPU features.
+  from process state, metrics memstats and CPU features.
 - Xray runs as standalone `libxray.so` in jniLibs; libv2ray leaves the
   nrgcore gomobile bind; sing-box/cronet/Lantern/Psiphon stay.
 - TUN always through the hev/zeptun bridge to the Xray SOCKS inbound;
-  stats through the Xray API inbound; delay through the SOCKS inbound.
+  stats/autoselect through tag-only metrics behind an authenticated
+  loopback SOCKS inbound (no API/metrics listener, no pprof port);
+  delay through the SOCKS inbound.
 - The app itself stays `addDisallowedApplication` so the child process
   (same UID) never routes into its own TUN.

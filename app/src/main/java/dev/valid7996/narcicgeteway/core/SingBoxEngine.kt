@@ -77,8 +77,12 @@ class SingBoxEngine(
     val isRunning: Boolean get() = active.get()
 
     fun start(configJson: String) {
-        if (!LibboxSessionOwner.acquire(this)) {
-            throw IllegalStateException("sing-box libbox is already in use by another engine")
+        if (!LibboxSessionOwner.acquire(this, session)) {
+            throw IllegalStateException(
+                "sing-box libbox is already in use by " +
+                    "${LibboxSessionOwner.currentOwnerLabel() ?: "another engine"}; " +
+                    "main sing-box and the separated-Xray bridge cannot run at the same time",
+            )
         }
         try {
             startLocked(configJson)

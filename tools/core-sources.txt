@@ -7,6 +7,12 @@ vendor/AndroidLibXrayLite       https://github.com/CluvexStudio/AndroidLibXrayLi
 # Last-good rollback pin was valid7996/Xray-core@5cc0cdebad47b4d45e9ecc747a415855da5fbc9e
 # on main/backup/last-good-871cf9a; this branch pins the fork merge.
 vendor/xray-core                https://github.com/validbv/Xray-core.git                  042aa0bb60a92c775280c91b17dec085b156cee2
+# Desktop keeps the old combined core: desktop sing-box, per-app TUN and
+# probe run the `singbox` subcommand (and cronet) that the patterniha core
+# does not have. Desktop natives must be built from this pin, not from
+# vendor/xray-core; the shipped desktop binary is the prebuilt xray-r9
+# from tools/cores.txt until that workflow fetches this path.
+vendor/xray-core-desktop        https://github.com/valid7996/Xray-core.git                5cc0cdebad47b4d45e9ecc747a415855da5fbc9e
 vendor/qpack-patched            https://github.com/CluvexStudio/qpack.git                 9442fc625d9485b450bc7f4c0e314b3648a0c4d4
 reference/psiphon-tunnel-core   https://github.com/CluvexStudio/psiphon-tunnel-core.git   83aa73b9b982e7421e00117f5b0c5aceb5dda452
 reference/sing-openvpn          https://github.com/CluvexStudio/sing-openvpn.git          ed30b77b666c13ad4e882e3527e2ef7e2c5011d3

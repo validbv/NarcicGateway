@@ -16,18 +16,32 @@ import java.net.Socket
  */
 internal object LibboxSessionOwner {
     private var owner: Any? = null
+    private var ownerLabel: String? = null
 
+    /**
+     * Explicit fail, never a silent takeover: when the main sing-box
+     * engine holds libbox, a separated-Xray bridge start (and vice versa)
+     * is rejected and the holder is named in the error. Running both at
+     * once would need a second libbox process/bind, which does not exist.
+     */
     @Synchronized
-    fun acquire(candidate: Any): Boolean {
+    fun acquire(candidate: Any, label: String = "sing-box"): Boolean {
         if (owner === candidate) return true
         if (owner != null) return false
         owner = candidate
+        ownerLabel = label
         return true
     }
 
     @Synchronized
+    fun currentOwnerLabel(): String? = ownerLabel
+
+    @Synchronized
     fun release(candidate: Any) {
-        if (owner === candidate) owner = null
+        if (owner === candidate) {
+            owner = null
+            ownerLabel = null
+        }
     }
 
     @Synchronized

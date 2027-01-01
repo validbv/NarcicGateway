@@ -53,8 +53,12 @@ Implemented on `feat/xray-separation-patterniha` (draft PR #41):
 Xray runs as a standalone native executable (`libxray.so` in jniLibs,
 built per ABI by `tools/build-libxray.sh` and the `xray` natives CI
 job), config file + loopback SOCKS inbound, TUN always through the
-hev/zeptun bridge, traffic stats through the StatsService API,
-autoselect status/pin/kick through loopback metrics HTTP, delay
+hev/zeptun bridge, traffic stats and autoselect status/pin/kick
+through tag-only metrics (no API/metrics TCP listener and no pprof
+port; the only way in is a per-session authenticated loopback SOCKS
+inbound routed exclusively to the metrics outbound, and stats are
+cumulative-counter diffs throttled to one request per 900 ms instead
+of a statsquery subprocess per tick), delay
 through the SOCKS inbound, and runtimeReport/cryptoAcceleration in
 the app layer. `libv2ray` is removed from the nrgcore gomobile bind;
 sing-box/cronet/Lantern/Psiphon stay in nrgcore.
@@ -70,7 +74,15 @@ Migrated Narcic features that lived in the Cluvex core:
   sing-box DNS transport inside the separated core.
 - libv2ray extras: runtimeReport/cryptoAcceleration rebuilt from
   process state, Xray API system stats and CPU features; delay and
-  autoselect helpers go through SOCKS/metrics as above.
+  autoselect helpers go through SOCKS/metrics as above. Bridge,
+  carrier and probe SOCKS hops use random per-session credentials.
+  A raw-JSON `api` section is dropped and a raw `metrics` section is
+  replaced by the tag-only metrics above, so raw configs cannot open
+  an unauthenticated listener; internal tags are made collision-free
+  against user inbound/outbound/api/metrics tags. WireGuard endpoints
+  with split peer `allowed_ips` get route rules sending only those
+  CIDRs to the endpoint and the rest direct, matching the old singbox
+  outbound instead of blackholing non-allowed destinations.
 
 Known limitations, stated plainly:
 
@@ -85,8 +97,15 @@ Known limitations, stated plainly:
 - Final connection proof is the owner's device test; terminal tests
   and a green build do not prove phone connection.
 
-Desktop already runs Xray as a separate binary from
-`vendor/xray-core`, so only the pin changes there.
+Desktop does not move to the patterniha pin: desktop sing-box,
+per-app TUN and probe run the combined core's `singbox` subcommand
+(and cronet), which patterniha does not have. `tools/core-sources.txt`
+therefore keeps a separate `vendor/xray-core-desktop` pin on the old
+combined core (`valid7996/Xray-core@5cc0cde`); the shipped desktop
+binary is still the prebuilt xray-r9 from `tools/cores.txt`, and the
+desktop-natives workflow must fetch the desktop pin when it is next
+rebuilt. If that core is missing, desktop sing-box fails explicitly
+instead of silently starting the wrong binary.
 
 ## Update procedure
 
