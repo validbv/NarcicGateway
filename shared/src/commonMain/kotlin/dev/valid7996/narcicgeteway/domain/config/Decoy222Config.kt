@@ -11,7 +11,7 @@ import kotlinx.serialization.json.contentOrNull
  * the decoy inert, so generated configs drop only those fragment pieces for
  * Decoy222 profiles. The saved profile itself is left untouched.
  */
-internal object Decoy222Config {
+object Decoy222Config {
     fun isDecoy222(dialMode: String?): Boolean =
         dialMode
             ?.split(';')
