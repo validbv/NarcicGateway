@@ -98,26 +98,39 @@ class MitmController(
      *  #156 verified cp.cloudflare.com as DIRECT with poisoned system DNS,
      *  so verify failed even though it proved nothing about MITM. */
     private fun verifyThroughSocks(port: Int, ca: MitmCa): Boolean {
-        for (host in listOf("connectivitycheck.gstatic.com", "cp.cloudflare.com")) {
-            val ok = runCatching {
-                val socket = socksConnect(port, host, 443) ?: return@runCatching false
-                socket.soTimeout = 20_000
-                val tls = tlsOver(socket, host, ca)
-                val out = tls.outputStream
-                out.write(
-                    "GET /generate_204 HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n"
-                        .toByteArray(Charsets.US_ASCII),
+        for (host in listOf("cp.cloudflare.com", "connectivitycheck.gstatic.com")) {
+            val ok = try {
+                val socket = socksConnect(port, host, 443)
+                if (socket == null) {
+                    LogBus.append("W/Mitm verify https://$host/generate_204 socks connect failed")
+                    false
+                } else {
+                    socket.soTimeout = 20_000
+                    val tls = tlsOver(socket, host, ca)
+                    val out = tls.outputStream
+                    out.write(
+                        "GET /generate_204 HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n"
+                            .toByteArray(Charsets.US_ASCII),
+                    )
+                    out.flush()
+                    val head = readHead(tls.inputStream)
+                    runCatching { tls.close() }
+                    isHttp204(head)
+                }
+            } catch (e: Exception) {
+                LogBus.append(
+                    "W/Mitm verify https://$host/generate_204 error: ${e.javaClass.simpleName}: ${e.message}",
                 )
-                out.flush()
-                val head = readHead(tls.inputStream)
-                runCatching { tls.close() }
-                head.contains("204")
-            }.getOrDefault(false)
+                false
+            }
             LogBus.append("I/Mitm verify https://$host/generate_204 through socks=$ok")
             if (ok) return true
         }
         return false
     }
+
+    private fun isHttp204(head: String): Boolean =
+        head.lineSequence().firstOrNull()?.contains(" 204") == true
 
     private fun tlsOver(socket: Socket, host: String, ca: MitmCa): SSLSocket {
         val settings = MitmRuntime.settings.value.normalized()
@@ -146,8 +159,9 @@ class MitmController(
     /** UDP ASSOCIATE DNS -> fake IP -> CONNECT to the fake IP, as the TUN does. */
     private fun verifyVirtualDns(server: MitmSocksServer, port: Int): Boolean {
         val host = "cp.cloudflare.com"
-        return runCatching {
-            val control = Socket(InetAddress.getLoopbackAddress(), port)
+        return try {
+            val loopback = InetAddress.getByName("127.0.0.1")
+            val control = Socket(loopback, port)
             control.soTimeout = 15_000
             val input = BufferedInputStream(control.inputStream)
             val output = control.outputStream
@@ -167,7 +181,7 @@ class MitmController(
             udp.soTimeout = 10_000
             udp.send(
                 DatagramPacket(
-                    packet, packet.size, InetAddress.getLoopbackAddress(), udpPort,
+                    packet, packet.size, loopback, udpPort,
                 ),
             )
             val buffer = ByteArray(2048)
@@ -182,11 +196,14 @@ class MitmController(
             val socket = socksConnect(port, fakeIp, 443) ?: return false
             runCatching { socket.close() }
             true
-        }.getOrDefault(false)
+        } catch (e: Exception) {
+            LogBus.append("W/Mitm verify virtual-dns error: ${e.javaClass.simpleName}: ${e.message}")
+            false
+        }
     }
 
     private fun socksConnect(port: Int, host: String, targetPort: Int): Socket? {
-        val socket = Socket(InetAddress.getLoopbackAddress(), port)
+        val socket = Socket(InetAddress.getByName("127.0.0.1"), port)
         socket.soTimeout = 20_000
         val input = BufferedInputStream(socket.inputStream)
         val output = socket.outputStream

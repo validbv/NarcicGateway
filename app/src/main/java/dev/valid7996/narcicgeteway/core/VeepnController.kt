@@ -144,65 +144,94 @@ class VeepnController(
      */
     private fun verifyThroughSocks(port: Int): Boolean {
         // Plain HTTP first (reference verify): proves SOCKS + proxy CONNECT.
-        val httpOk = runCatching {
+        val httpOk = try {
             val socket = socksConnect(port, "cp.cloudflare.com", 80)
-                ?: return@runCatching false
-            socket.soTimeout = 15_000
-            socket.outputStream.write(
-                "GET /generate_204 HTTP/1.1\r\nHost: cp.cloudflare.com\r\nConnection: close\r\n\r\n"
-                    .toByteArray(Charsets.US_ASCII),
+            if (socket == null) {
+                LogBus.append("W/Veepn verify http://cp.cloudflare.com/generate_204 socks connect failed")
+                false
+            } else {
+                socket.soTimeout = 15_000
+                socket.outputStream.write(
+                    "GET /generate_204 HTTP/1.1\r\nHost: cp.cloudflare.com\r\nConnection: close\r\n\r\n"
+                        .toByteArray(Charsets.US_ASCII),
+                )
+                socket.outputStream.flush()
+                val head = readHead(socket.inputStream)
+                runCatching { socket.close() }
+                isHttp204(head)
+            }
+        } catch (e: Exception) {
+            LogBus.append(
+                "W/Veepn verify http://cp.cloudflare.com/generate_204 error: ${e.javaClass.simpleName}: ${e.message}",
             )
-            socket.outputStream.flush()
-            val head = readHead(socket.inputStream)
-            runCatching { socket.close() }
-            head.contains("204")
-        }.getOrDefault(false)
+            false
+        }
         LogBus.append("I/Veepn verify http://cp.cloudflare.com/generate_204 through socks=$httpOk")
         for (host in listOf(
             "cp.cloudflare.com", "connectivitycheck.gstatic.com", "www.google.com",
         )) {
-            val ok = runCatching {
-                val socket = socksConnect(port, host, 443) ?: return@runCatching false
-                socket.soTimeout = 20_000
-                val context = javax.net.ssl.SSLContext.getDefault()
-                val tls = context.socketFactory
-                    .createSocket(socket, host, 443, true) as javax.net.ssl.SSLSocket
-                val params = tls.sslParameters
-                params.serverNames = listOf(javax.net.ssl.SNIHostName(host))
-                params.endpointIdentificationAlgorithm = "HTTPS"
-                runCatching { params.applicationProtocols = arrayOf("http/1.1") }
-                tls.sslParameters = params
-                tls.startHandshake()
-                tls.outputStream.write(
-                    "GET /generate_204 HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n"
-                        .toByteArray(Charsets.US_ASCII),
+            val ok = try {
+                val socket = socksConnect(port, host, 443)
+                if (socket == null) {
+                    LogBus.append("W/Veepn verify https://$host/generate_204 socks connect failed")
+                    false
+                } else {
+                    socket.soTimeout = 20_000
+                    val context = javax.net.ssl.SSLContext.getDefault()
+                    val tls = context.socketFactory
+                        .createSocket(socket, host, 443, true) as javax.net.ssl.SSLSocket
+                    val params = tls.sslParameters
+                    params.serverNames = listOf(javax.net.ssl.SNIHostName(host))
+                    params.endpointIdentificationAlgorithm = "HTTPS"
+                    runCatching { params.applicationProtocols = arrayOf("http/1.1") }
+                    tls.sslParameters = params
+                    tls.startHandshake()
+                    tls.outputStream.write(
+                        "GET /generate_204 HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n"
+                            .toByteArray(Charsets.US_ASCII),
+                    )
+                    tls.outputStream.flush()
+                    val head = readHead(tls.inputStream)
+                    runCatching { tls.close() }
+                    isHttp204(head)
+                }
+            } catch (e: Exception) {
+                LogBus.append(
+                    "W/Veepn verify https://$host/generate_204 error: ${e.javaClass.simpleName}: ${e.message}",
                 )
-                tls.outputStream.flush()
-                val head = readHead(tls.inputStream)
-                runCatching { tls.close() }
-                head.contains("204")
-            }.getOrDefault(false)
+                false
+            }
             LogBus.append("I/Veepn verify https://$host/generate_204 through socks=$ok")
             if (ok) return true
         }
         return false
     }
 
+    private fun isHttp204(head: String): Boolean =
+        head.lineSequence().firstOrNull()?.contains(" 204") == true
+
     /** UDP ASSOCIATE DNS -> fake IP -> CONNECT to fake IP, as the TUN does. */
     private fun verifyVirtualDns(server: VeepnSocksServer, port: Int): Boolean {
         val host = "cp.cloudflare.com"
-        val ok = runCatching {
+        val loopback = java.net.InetAddress.getByName("127.0.0.1")
+        val ok = try {
             val control = Socket()
-            control.connect(InetSocketAddress("127.0.0.1", port), 5_000)
+            control.connect(InetSocketAddress(loopback, port), 5_000)
             control.soTimeout = 15_000
             val input = BufferedInputStream(control.inputStream)
             val output = control.outputStream
             output.write(byteArrayOf(5, 1, 0)); output.flush()
             val greeting = ByteArray(2)
-            if (!readFully(input, greeting) || greeting[1].toInt() != 0) return@runCatching false
+            if (!readFully(input, greeting) || greeting[1].toInt() != 0) {
+                LogBus.append("W/Veepn verify virtual-dns greeting failed")
+                return false
+            }
             output.write(byteArrayOf(5, 3, 0, 1, 0, 0, 0, 0, 0, 0)); output.flush()
             val reply = ByteArray(10)
-            if (!readFully(input, reply) || reply[1].toInt() != 0) return@runCatching false
+            if (!readFully(input, reply) || reply[1].toInt() != 0) {
+                LogBus.append("W/Veepn verify virtual-dns udp-associate failed")
+                return false
+            }
             val udpPort = ((reply[8].toInt() and 0xFF) shl 8) or (reply[9].toInt() and 0xFF)
 
             val query = buildDnsQuery(host)
@@ -211,7 +240,7 @@ class VeepnController(
             udp.soTimeout = 10_000
             udp.send(
                 java.net.DatagramPacket(
-                    packet, packet.size, java.net.InetAddress.getLoopbackAddress(), udpPort,
+                    packet, packet.size, loopback, udpPort,
                 ),
             )
             val buffer = ByteArray(2048)
@@ -220,13 +249,22 @@ class VeepnController(
             udp.close()
             runCatching { control.close() }
 
-            val fakeIp = parseDnsAnswer(buffer, response.length) ?: return@runCatching false
-            if (!server.virtualDns.isFakeIp(fakeIp)) return@runCatching false
-            if (server.virtualDns.domainFor(fakeIp) != host) return@runCatching false
-            val socket = socksConnect(port, fakeIp, 443) ?: return@runCatching false
+            val fakeIp = parseDnsAnswer(buffer, response.length)
+            if (fakeIp == null || !server.virtualDns.isFakeIp(fakeIp) || server.virtualDns.domainFor(fakeIp) != host) {
+                LogBus.append("W/Veepn verify virtual-dns bad answer fakeIp=$fakeIp")
+                return false
+            }
+            val socket = socksConnect(port, fakeIp, 443)
+            if (socket == null) {
+                LogBus.append("W/Veepn verify virtual-dns fake-ip connect failed")
+                return false
+            }
             runCatching { socket.close() }
             true
-        }.getOrDefault(false)
+        } catch (e: Exception) {
+            LogBus.append("W/Veepn verify virtual-dns error: ${e.javaClass.simpleName}: ${e.message}")
+            false
+        }
         LogBus.append("I/Veepn verify virtual-dns $host fake-ip connect=$ok")
         return ok
     }

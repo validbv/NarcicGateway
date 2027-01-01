@@ -20,9 +20,11 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509ExtendedTrustManager
 import javax.net.ssl.X509TrustManager
 
 enum class MitmAction { BLOCK, DIRECT, REPACK }
@@ -389,7 +391,7 @@ class MitmSocksServer(
     fun start(): Int {
         val socket = ServerSocket()
         socket.reuseAddress = true
-        socket.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), requestedPort))
+        socket.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), requestedPort))
         serverSocket = socket
         port = socket.localPort
         pool.execute {
@@ -682,7 +684,7 @@ class MitmSocksServer(
                 }
             if (system.isNotEmpty()) return system
         }
-        return VeepnClient.resolveHost(host)
+        return VeepnClient.resolveHost(host, preferDoh = (mode == "doh"))
     }
 
     private fun connectDirect(host: String, port: Int, settings: MitmSettings): Socket? {
@@ -824,15 +826,17 @@ class MitmSocksServer(
         settings: MitmSettings,
     ): SSLSocket {
         var lastError: Exception? = null
+        val context = upstreamContext(host, sni, route)
         for (ip in ips.take(4)) {
+            var plain: Socket? = null
+            var tls: SSLSocket? = null
             try {
-                val plain = Socket()
+                plain = Socket()
                 plain.tcpNoDelay = true
                 plain.connect(InetSocketAddress(ip, 443), settings.connectTimeoutMs)
                 plain.soTimeout = settings.handshakeTimeoutMs
                 val fragmented = FragmentingSocket(plain, shape, enableUrgent = settings.oobUrgent)
-                val context = upstreamContext(host, sni, route)
-                val tls = context.socketFactory.createSocket(fragmented, sni, 443, true) as SSLSocket
+                tls = context.socketFactory.createSocket(fragmented, sni, 443, true) as SSLSocket
                 tls.soTimeout = settings.handshakeTimeoutMs
                 val params = tls.sslParameters
                 if (!isIpLiteral(sni)) {
@@ -844,6 +848,8 @@ class MitmSocksServer(
                 tls.soTimeout = 0
                 return tls
             } catch (e: Exception) {
+                runCatching { tls?.close() }
+                runCatching { plain?.close() }
                 lastError = e
             }
         }
@@ -860,47 +866,149 @@ class MitmSocksServer(
      */
     private fun upstreamContext(host: String, sni: String, route: MitmRoute): SSLContext {
         val default = defaultTrustManager
-        val allowed = (listOf(host, sni) + route.certNames).map { it.lowercase() }.toSet()
-        val checker = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-                default.checkClientTrusted(chain, authType)
-            }
-
-            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-                default.checkServerTrusted(chain, authType)
-                val leaf = chain?.firstOrNull() ?: throw CertificateException("no certificate")
-                val names = ArrayList<String>()
-                leaf.subjectAlternativeNames?.forEach { entry ->
-                    if (entry.size >= 2 && entry[0] == 2) names += entry[1].toString().lowercase()
-                }
-                if (names.isEmpty()) {
-                    Regex("""CN=([^,]+)""").find(leaf.subjectX500Principal.name)
-                        ?.groupValues?.get(1)?.let { names += it.lowercase() }
-                }
-                val ok = names.any { name ->
-                    allowed.any { want ->
-                        name == want || (name.startsWith("*.") && want.endsWith(name.substring(1)))
-                    }
-                }
-                if (!ok) {
-                    throw CertificateException(
-                        "upstream certificate names $names do not cover $host/$sni",
-                    )
-                }
-            }
-
-            override fun getAcceptedIssuers(): Array<X509Certificate> = default.acceptedIssuers
-        }
+        val allowed = (listOf(host, sni) + route.certNames)
+            .map { it.trim().trimEnd('.').lowercase() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val checker = hostnameAwareTrustManager(
+            delegate = default,
+            host = host,
+            sni = sni,
+            allowed = allowed,
+        )
         val context = SSLContext.getInstance("TLS")
         context.init(null, arrayOf(checker), null)
         return context
     }
 
-    private companion object {
-        val defaultTrustManager: X509TrustManager by lazy {
+    companion object {
+        internal val defaultTrustManager: X509TrustManager by lazy {
             val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
             tmf.init(null as java.security.KeyStore?)
             tmf.trustManagers.filterIsInstance<X509TrustManager>().first()
+        }
+
+        fun matchAllowedHostname(leaf: X509Certificate, allowed: List<String>): String? {
+            val names = ArrayList<String>()
+            leaf.subjectAlternativeNames?.forEach { entry ->
+                if (entry.size >= 2 && entry[0] == 2) {
+                    names += entry[1].toString().trim().trimEnd('.').lowercase()
+                }
+            }
+            if (names.isEmpty()) {
+                Regex("""CN=([^,]+)""").find(leaf.subjectX500Principal.name)
+                    ?.groupValues?.get(1)?.trim()?.trimEnd('.')?.lowercase()
+                    ?.let { if (it.isNotEmpty()) names += it }
+            }
+            return allowed.firstOrNull { want ->
+                names.any { name ->
+                    if (name == want) return@any true
+                    if (name.startsWith("*.")) {
+                        val suffix = name.substring(1) // ".example.com"
+                        val label = want.removeSuffix(suffix)
+                        want.endsWith(suffix) && label.isNotEmpty() && !label.contains('.')
+                    } else {
+                        false
+                    }
+                }
+            }
+        }
+
+        fun invokeCheckServerTrusted(
+            delegate: X509TrustManager,
+            chain: Array<X509Certificate>,
+            authType: String,
+            hostname: String,
+        ) {
+            // Android's RootTrustManager (used whenever network_security_config.xml
+            // has any <domain-config>) requires the 3-arg hostname-aware overload
+            // checkServerTrusted(X509Certificate[], String, String), which is the
+            // same method android.net.http.X509TrustManagerExtensions calls.
+            val hostnameAware = runCatching {
+                delegate.javaClass.getMethod(
+                    "checkServerTrusted",
+                    Array<X509Certificate>::class.java,
+                    String::class.java,
+                    String::class.java,
+                )
+            }.getOrNull()
+            if (hostnameAware != null) {
+                runCatching { hostnameAware.isAccessible = true }
+                try {
+                    hostnameAware.invoke(delegate, chain, authType, hostname)
+                } catch (e: java.lang.reflect.InvocationTargetException) {
+                    throw (e.cause ?: e)
+                }
+            } else {
+                delegate.checkServerTrusted(chain, authType)
+            }
+        }
+
+        fun hostnameAwareTrustManager(
+            delegate: X509TrustManager,
+            host: String,
+            sni: String,
+            allowed: List<String>,
+        ): X509ExtendedTrustManager = object : X509ExtendedTrustManager() {
+            private fun verifyServer(chain: Array<out X509Certificate>?, authType: String?) {
+                val leaf = chain?.firstOrNull() ?: throw CertificateException("no certificate")
+                val typedChain = Array(chain.size) { chain[it] }
+                val matched = matchAllowedHostname(leaf, allowed)
+                    ?: throw CertificateException(
+                        "upstream certificate does not cover allowed hosts $allowed ($host/$sni)",
+                    )
+                invokeCheckServerTrusted(delegate, typedChain, authType ?: "RSA", matched)
+            }
+
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                delegate.checkClientTrusted(chain, authType)
+            }
+
+            override fun checkClientTrusted(
+                chain: Array<out X509Certificate>?,
+                authType: String?,
+                socket: Socket?,
+            ) {
+                if (delegate is X509ExtendedTrustManager) {
+                    delegate.checkClientTrusted(chain, authType, socket)
+                } else {
+                    delegate.checkClientTrusted(chain, authType)
+                }
+            }
+
+            override fun checkClientTrusted(
+                chain: Array<out X509Certificate>?,
+                authType: String?,
+                engine: SSLEngine?,
+            ) {
+                if (delegate is X509ExtendedTrustManager) {
+                    delegate.checkClientTrusted(chain, authType, engine)
+                } else {
+                    delegate.checkClientTrusted(chain, authType)
+                }
+            }
+
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                verifyServer(chain, authType)
+            }
+
+            override fun checkServerTrusted(
+                chain: Array<out X509Certificate>?,
+                authType: String?,
+                socket: Socket?,
+            ) {
+                verifyServer(chain, authType)
+            }
+
+            override fun checkServerTrusted(
+                chain: Array<out X509Certificate>?,
+                authType: String?,
+                engine: SSLEngine?,
+            ) {
+                verifyServer(chain, authType)
+            }
+
+            override fun getAcceptedIssuers(): Array<X509Certificate> = delegate.acceptedIssuers
         }
     }
 

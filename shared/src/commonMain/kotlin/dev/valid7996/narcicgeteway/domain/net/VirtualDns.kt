@@ -114,9 +114,9 @@ class SocksUdpDnsRelay(
 
     val isRunning: Boolean get() = socket?.isClosed == false
 
-    /** Binds the UDP socket; returns its loopback port. */
+    /** Binds the UDP socket; returns its IPv4 loopback port. */
     fun bind(): Int {
-        val udp = DatagramSocket(0, InetAddress.getLoopbackAddress())
+        val udp = DatagramSocket(0, InetAddress.getByName("127.0.0.1"))
         socket = udp
         return udp.localPort
     }

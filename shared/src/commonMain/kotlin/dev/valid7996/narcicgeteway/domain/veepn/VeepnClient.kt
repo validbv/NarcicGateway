@@ -481,25 +481,36 @@ object VeepnClient {
     }
 
     /** IPv4 first. IP literals pass through. With a bootstrap SOCKS only DoH is used. */
-    fun resolveHost(host: String, socksPort: Int? = null): List<String> {
+    fun resolveHost(host: String, socksPort: Int? = null, preferDoh: Boolean = false): List<String> {
         val clean = host.trim('[', ']')
         if (isIpLiteral(clean)) return listOf(clean)
+        val cacheKey = if (preferDoh) "$clean|doh" else clean
         if (socksPort == null) {
-            resolveCache[clean]?.let { (at, ips) ->
+            resolveCache[cacheKey]?.let { (at, ips) ->
                 if (System.currentTimeMillis() - at < RESOLVE_TTL_MS && ips.isNotEmpty()) return ips
             }
         }
         var out: List<String> = emptyList()
-        if (socksPort == null) {
-            out = runCatching {
-                InetAddress.getAllByName(clean).mapNotNull { it.hostAddress }
-            }.getOrDefault(emptyList()).filter { isPublicIp(it) }
+        if (preferDoh && socksPort == null) {
+            out = dohResolve(clean, socksPort = null)
+            if (out.isEmpty()) out = dnsTcpResolve(clean)
+            if (out.isEmpty()) {
+                out = runCatching {
+                    InetAddress.getAllByName(clean).mapNotNull { it.hostAddress }
+                }.getOrDefault(emptyList()).filter { isPublicIp(it) }
+            }
+        } else {
+            if (socksPort == null) {
+                out = runCatching {
+                    InetAddress.getAllByName(clean).mapNotNull { it.hostAddress }
+                }.getOrDefault(emptyList()).filter { isPublicIp(it) }
+            }
+            if (out.isEmpty() && socksPort == null) out = dnsTcpResolve(clean)
+            if (out.isEmpty()) out = dohResolve(clean, socksPort)
         }
-        if (out.isEmpty() && socksPort == null) out = dnsTcpResolve(clean)
-        if (out.isEmpty()) out = dohResolve(clean, socksPort)
         val result = out.distinct().sortedBy { it.contains(':') }
         if (socksPort == null && result.isNotEmpty()) {
-            resolveCache[clean] = System.currentTimeMillis() to result
+            resolveCache[cacheKey] = System.currentTimeMillis() to result
         }
         return result
     }
@@ -955,7 +966,7 @@ class VeepnSocksServer(
 
     private fun refillIdle() {
         val server = bestServer ?: return
-        val want = 8 - idle.size - idlePending.get()
+        val want = 4 - idle.size - idlePending.get()
         repeat(want.coerceAtLeast(0)) {
             idlePending.incrementAndGet()
             pool.execute {
@@ -988,7 +999,7 @@ class VeepnSocksServer(
     fun start(): Int {
         val socket = ServerSocket()
         socket.reuseAddress = true
-        socket.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), requestedPort))
+        socket.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), requestedPort))
         serverSocket = socket
         port = socket.localPort
         // Prime the warm pool so the first page does not pay full setup.
@@ -1126,8 +1137,10 @@ class VeepnSocksServer(
             reply(output, 0)
             client.soTimeout = 0
             relay(client, input, output, upstream)
-        } catch (_: Exception) {
-            // Client or upstream went away; nothing credential-bearing to log.
+        } catch (e: Exception) {
+            if (dialLog.get() <= 10) {
+                LogBus.append("W/Veepn socks handle error: ${e.javaClass.simpleName}: ${e.message}")
+            }
         } finally {
             runCatching { upstream?.close() }
             runCatching { client.close() }
