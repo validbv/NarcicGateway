@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import libv2ray.Libv2ray
 
 class AppContainer(context: Context) {
     val settingsRepository: SettingsRepository = SettingsRepository(context)
@@ -242,8 +243,7 @@ class AppContainer(context: Context) {
         CoreProbe.measureDelay = { url -> XrayController.measureDelay(url) }
         CoreProbe.measureDelayDetailed = { url -> XrayController.measureDelayDetailed(url) }
         CoreProbe.measureOutboundDelay = { cfg, url ->
-            XrayController.init(appContext)
-            runCatching { XrayController.measureOutboundDelay(cfg, url) }.getOrDefault(-1L)
+            runCatching { Libv2ray.measureOutboundDelay(cfg, url) }.getOrDefault(-1L)
         }
         CoreProbe.startSocksCore = { cfg, port ->
             startEphemeralSocksCore(appContext, cfg, port)
@@ -320,13 +320,13 @@ class AppContainer(context: Context) {
         }
 
         dev.valid7996.narcicgeteway.core.AutoSelect.readStatus = {
-            runCatching { XrayController.autoSelectStatus() }.getOrNull()
+            runCatching { Libv2ray.autoSelectStatus() }.getOrNull()
         }
         dev.valid7996.narcicgeteway.core.AutoSelect.pinMember = { group, member ->
-            runCatching { XrayController.autoSelectPin(group, member) }.getOrDefault(false)
+            runCatching { Libv2ray.autoSelectPin(group, member) }.getOrDefault(false)
         }
         dev.valid7996.narcicgeteway.core.AutoSelect.networkChanged = {
-            runCatching { XrayController.autoSelectNetworkChanged() }
+            runCatching { Libv2ray.autoSelectNetworkChanged() }
         }
         dev.valid7996.narcicgeteway.core.AutoSelect.supportsPinning = true
         TrafficAccountant(configRepository, scope)
@@ -552,19 +552,22 @@ private fun startEphemeralSocksCore(
     configJson: String,
     port: Int,
 ): (() -> Unit)? {
-    XrayController.init(appContext)
-    val process = dev.valid7996.narcicgeteway.core.XrayProcess("ephemeral-$port")
-    val running = process.start(
-        context = appContext,
-        configJson = configJson,
-        ensureSocksPort = port,
-    )
+    dev.valid7996.narcicgeteway.core.XrayController.init(appContext)
+    val controller = Libv2ray.newCoreController(object : libv2ray.CoreCallbackHandler {
+        override fun onEmitStatus(status: Long, message: String?): Long = 0
+        override fun startup(): Long = 0
+        override fun shutdown(): Long = 0
+    })
+    val running = runCatching {
+        controller.startLoop(configJson, 0)
+        controller.isRunning
+    }.getOrDefault(false)
     if (!running) {
-        process.stop()
+        runCatching { controller.stopLoop() }
         return null
     }
     val deadline = System.currentTimeMillis() + 4_000L
-    while (process.isRunning && System.currentTimeMillis() < deadline) {
+    while (controller.isRunning && System.currentTimeMillis() < deadline) {
         val open = runCatching {
             java.net.Socket(java.net.Proxy.NO_PROXY).use { sock ->
                 sock.connect(java.net.InetSocketAddress("127.0.0.1", port), 120)
@@ -572,7 +575,7 @@ private fun startEphemeralSocksCore(
             true
         }.getOrDefault(false)
         if (open) {
-            return { process.stop() }
+            return { runCatching { controller.stopLoop() } }
         }
         try {
             Thread.sleep(25L)
@@ -580,6 +583,6 @@ private fun startEphemeralSocksCore(
             break
         }
     }
-    process.stop()
+    runCatching { controller.stopLoop() }
     return null
 }

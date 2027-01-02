@@ -2,17 +2,15 @@
 # as comments: to go back, put a line's old commit in place of HEAD.
 vendor/AndroidLibXrayLite       https://github.com/CluvexStudio/AndroidLibXrayLite.git    fa362ccbef0536051c237aea366b86b452b4a01a
 # Xray separation (owner decision 2027-01-01, docs/XRAY_CORE.md):
-# complete patterniha core from the validbv fork (upstream patterniha
-# for sync), with Narcic autoselect ported and metrics pin/kick.
-# Last-good rollback pin was valid7996/Xray-core@5cc0cdebad47b4d45e9ecc747a415855da5fbc9e
-# on main/backup/last-good-871cf9a; this branch pins the fork merge.
-vendor/xray-core                https://github.com/validbv/Xray-core.git                  042aa0bb60a92c775280c91b17dec085b156cee2
-# Desktop keeps the old combined core: desktop sing-box, per-app TUN and
-# probe run the `singbox` subcommand (and cronet) that the patterniha core
-# does not have. Desktop natives must be built from this pin, not from
-# vendor/xray-core; the shipped desktop binary is the prebuilt xray-r9
-# from tools/cores.txt until that workflow fetches this path.
-vendor/xray-core-desktop        https://github.com/valid7996/Xray-core.git                5cc0cdebad47b4d45e9ecc747a415855da5fbc9e
+# the complete patterniha core is to come from a validbv fork of
+# patterniha/Xray-core (upstream stays patterniha for sync). The fork
+# does not exist yet (connector fork: 403), so the pin below stays on
+# the current core until the fork is created and autoselect/singbox
+# are migrated; tools/update-xray-core.sh performs the sync + pin bump.
+vendor/xray-core                https://github.com/valid7996/Xray-core.git                5cc0cdebad47b4d45e9ecc747a415855da5fbc9e
+# patterniha's AndroidLibXrayLite at the revision PattNG ships; its
+# go.mod replaces xray-core with patterniha/Xray-core 0ede5d30.
+vendor/patterniha-AndroidLibXrayLite https://github.com/patterniha/AndroidLibXrayLite.git b20ccb2015c5856dd9e3c1b2c2718c84949e8179
 vendor/qpack-patched            https://github.com/CluvexStudio/qpack.git                 9442fc625d9485b450bc7f4c0e314b3648a0c4d4
 reference/psiphon-tunnel-core   https://github.com/CluvexStudio/psiphon-tunnel-core.git   83aa73b9b982e7421e00117f5b0c5aceb5dda452
 reference/sing-openvpn          https://github.com/CluvexStudio/sing-openvpn.git          ed30b77b666c13ad4e882e3527e2ef7e2c5011d3

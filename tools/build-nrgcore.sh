@@ -66,10 +66,7 @@ RAW="$ROOT/app/libs/nrgcore-raw.aar"
 OUT="$ROOT/app/libs/nrgcore.aar"
 mkdir -p "$ROOT/app/libs"
 
-echo ">>> gomobile bind (sing-box + Psiphon + Lantern + DNSTT + VayDNS + MasterDNS; Xray is separate libxray.so) with $(go version)"
-# AndroidLibXrayLite is only the host Go module whose dependency graph already
-# carries libbox/Psiphon/Lantern. Its libv2ray package is deliberately not in
-# the bind list below, so no libv2ray classes reach nrgcore.aar.
+echo ">>> gomobile bind (Xray + sing-box + Psiphon + Lantern + DNSTT + VayDNS + MasterDNS) with $(go version)"
 cd "$ROOT/vendor/AndroidLibXrayLite"
 
 # The newest AndroidLibXrayLite go.mod no longer lists golang.org/x/mobile, and gomobile bind
@@ -220,7 +217,15 @@ p.write_text(t)
 PYEOF
 go mod edit -replace=github.com/Psiphon-Labs/pion-webrtc/v4="$PSI_WEBRTC_PATCH_DIR"
 
+# The Xray fork's singbox DNS transport implements the newer sing-box
+# lifecycle signature Start(StartStage, *adapter.Scope); sing-box-minimal
+# has no adapter.Scope and its Lifecycle is Start(StartStage). Adjust the
+# fetched clone in place (idempotent: a no-op once patched / on retry).
+sed -i 's/func (t \*lookupTransport) Start(adapter.StartStage, \*adapter.Scope) error/func (t *lookupTransport) Start(adapter.StartStage) error/' \
+  "$ROOT/vendor/xray-core/proxy/singbox/dns.go"
+
 gomobile bind -v -x -trimpath -androidapi "$ANDROID_API" -target="$TARGETS" -tags="$SINGBOX_TAGS,novpn" -ldflags="$LDFLAGS" -o "$RAW" \
+  github.com/2dust/AndroidLibXrayLite \
   github.com/sagernet/sing-box/experimental/libbox \
   github.com/Psiphon-Labs/psiphon-tunnel-core/MobileLibrary/psi \
   github.com/getlantern/lantern/lantern-core/mobile \
