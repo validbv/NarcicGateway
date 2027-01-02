@@ -426,7 +426,7 @@ class DesktopPlanner(
         // Decoy222 needs the Linux kernel zero-copy path; the Windows core
         // cannot run it. Fail with the reason instead of a silent no-traffic
         // connection (finalMask/fragment options still work on Windows).
-        val dialMode = profile.linkServer?.dialMode
+        val dialMode = profile.linkServer?.transport?.dialMode
         if (HostOs.current == HostOs.WINDOWS &&
             dialMode?.split(';')?.any { it.trim().startsWith("Decoy222.") } == true
         ) {
