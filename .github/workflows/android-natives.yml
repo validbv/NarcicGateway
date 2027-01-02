@@ -15,27 +15,6 @@ env:
   ZEPTUN_RELEASE: "v1.1.3"
 
 jobs:
-  xray:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with: { go-version: "1.27.3" }
-      - name: Separated patterniha Xray core (libxray.so) for every ABI
-        run: |
-          set -e
-          bash tools/fetch-cores.sh vendor/xray-core
-          OUT="$PWD/out" bash tools/build-libxray.sh
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            so="out/$abi/libxray.so"
-            [ -x "$so" ] || { echo "::error::$abi libxray.so was not built"; exit 1; }
-            readelf -h "$so" | grep -Eq '^[[:space:]]*Type:[[:space:]]+DYN \(' || { echo "::error::$abi libxray.so is not a PIE/shared object"; exit 1; }
-            if readelf -d "$so" | grep -qE '\(RELR\)|0x0*6fffe000 '; then echo "::error::$so uses RELR relocations"; exit 1; fi
-          done
-          ls -lR out
-      - uses: actions/upload-artifact@v4
-        with: { name: native-xray, path: "out/*", retention-days: 5 }
-
   tor:
     runs-on: ubuntu-latest
     steps:
