@@ -78,6 +78,8 @@ class DesktopConnectionManager(
     @Volatile private var tunnelBearRelay: dev.valid7996.narcicgeteway.domain.tunnelbear.OpenVpnSplitRelay? = null
     @Volatile private var protonRelay: dev.valid7996.narcicgeteway.domain.proton.ProtonRelayHandle? = null
     @Volatile private var argoKeepaliveJob: Job? = null
+    @Volatile private var veepnServer: dev.valid7996.narcicgeteway.domain.veepn.VeepnSocksServer? = null
+    @Volatile private var mitmServer: dev.valid7996.narcicgeteway.domain.mitm.MitmSocksServer? = null
 
     private val tunController = TunController()
     private var monitorJob: Job? = null
@@ -689,6 +691,106 @@ class DesktopConnectionManager(
                 }
             }
 
+            is DesktopPlanner.Plan.Veepn -> {
+                VpnManager.setActiveKind(VpnManager.KIND_VEEPN)
+                // Same path as Android: load the region's free servers, rank
+                // by a real HTTPS CONNECT, expose the SOCKS front, then hard
+                // verify real traffic through it before Connected.
+                val servers = dev.valid7996.narcicgeteway.domain.veepn.VeepnClient
+                    .ensureServers(plan.profile.region, socksPort = null)
+                val ranked = dev.valid7996.narcicgeteway.domain.veepn.VeepnClient
+                    .rankRegionServers(plan.profile.region)
+                val bestPing = ranked.firstOrNull()?.second ?: -1L
+                if (bestPing <= 0) {
+                    Result.failure(
+                        IllegalStateException(
+                            trRuntime(
+                                "VeePN free servers for ${plan.profile.locationName} did not answer. Sync as guest and try another country.",
+                                "سرورهای رایگان VeePN برای ${plan.profile.locationName} جواب ندادند. به‌عنوان مهمان همگام کنید و کشور دیگری را امتحان کنید.",
+                                "لم تستجب خوادم VeePN المجانية لـ ${plan.profile.locationName}. زامن كضيف وجرّب دولة أخرى.",
+                                "Los servidores gratis de VeePN para ${plan.profile.locationName} no respondieron. Sincroniza como invitado y prueba otro país.",
+                                "Бесплатные серверы VeePN для ${plan.profile.locationName} не ответили. Синхронизируйтесь как гость и попробуйте другую страну.",
+                                "VeePN ${plan.profile.locationName} 免费服务器无响应。以访客同步后换一个国家试试。",
+                            ),
+                        ),
+                    )
+                } else {
+                    val proven = ranked.map { it.first }
+                    val provenSet = proven.toSet()
+                    val ordered = proven + servers.filter { it !in provenSet }
+                    val backendPort = PortAllocator.allocateTcp()
+                    val server = dev.valid7996.narcicgeteway.domain.veepn.VeepnSocksServer(
+                        region = plan.profile.region,
+                        requestedPort = backendPort,
+                        initialServers = ordered,
+                    )
+                    val bound = server.start()
+                    veepnServer = server
+                    LogBus.append(
+                        "I/Veepn desktop region=${plan.profile.region} servers=${servers.size} " +
+                            "proven=${proven.size} ping=${bestPing}ms socks=$bound",
+                    )
+                    if (!dev.valid7996.narcicgeteway.desktop.engines.DesktopSocksVerify
+                            .https204ThroughSocks(bound)
+                    ) {
+                        server.stop()
+                        veepnServer = null
+                        Result.failure(
+                            IllegalStateException(
+                                trRuntime(
+                                    "VeePN connected but carried no traffic. Try another country.",
+                                    "VeePN وصل شد ولی ترافیک رد نکرد. کشور دیگری را امتحان کنید.",
+                                    "اتصل VeePN لكنه لم يمرر حركة. جرّب دولة أخرى.",
+                                    "VeePN conectó pero no pasó tráfico. Prueba otro país.",
+                                    "VeePN подключился, но трафик не пошёл. Попробуйте другую страну.",
+                                    "VeePN 已连接但没有流量。换一个国家试试。",
+                                ),
+                            ),
+                        )
+                    } else {
+                        wrapWithHttpAndStatsBridge(
+                            plan.remark,
+                            bound,
+                            plan.socksPort,
+                            settings,
+                            bypassHosts = ordered.mapNotNull { it.address.takeIf { h -> h.isNotBlank() } }.toSet(),
+                        )
+                    }
+                }
+            }
+
+            is DesktopPlanner.Plan.Mitm -> {
+                VpnManager.setActiveKind(VpnManager.KIND_MITM)
+                val ca = dev.valid7996.narcicgeteway.domain.mitm.MitmCa.loadOrCreate(
+                    dev.valid7996.narcicgeteway.desktop.engines.DesktopMitmCa.dir(),
+                )
+                val installed = dev.valid7996.narcicgeteway.desktop.engines.DesktopMitmCa.isInstalled(ca)
+                LogBus.append("I/Mitm desktop CA fingerprint=${ca.fingerprintHex} installed=$installed")
+                if (!installed) {
+                    LogBus.append(
+                        "W/Mitm CA is not in the OS trust store; apps that do not trust it " +
+                            "use the plain tunnel. Install it from the MITM panel.",
+                    )
+                }
+                val backendPort = PortAllocator.allocateTcp()
+                val server = dev.valid7996.narcicgeteway.domain.mitm.MitmSocksServer(backendPort, ca) {
+                    dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.settings.value
+                }
+                dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.resetStats(running = true)
+                val bound = server.start()
+                mitmServer = server
+                if (!dev.valid7996.narcicgeteway.desktop.engines.DesktopSocksVerify
+                        .https204ThroughSocks(bound, ca)
+                ) {
+                    server.stop()
+                    mitmServer = null
+                    dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.resetStats(running = false)
+                    Result.failure(IllegalStateException("MITM upstream verification failed"))
+                } else {
+                    wrapWithHttpAndStatsBridge(plan.remark, bound, plan.socksPort, settings)
+                }
+            }
+
             is DesktopPlanner.Plan.CrossChain -> {
                 VpnManager.setActiveKind(VpnManager.KIND_CROSS_CHAIN)
                 executeCrossChain(plan, settings)
@@ -938,6 +1040,8 @@ class DesktopConnectionManager(
                     VpnManager.KIND_GEPH -> !gephDriver.isAlive() || !bridgeXrayDriver.isAlive()
                     VpnManager.KIND_WARP -> !warpDriver.isAlive() || !bridgeXrayDriver.isAlive()
                     VpnManager.KIND_GOLE_NARGES -> !goleNargesDriver.isAlive()
+                    VpnManager.KIND_VEEPN -> veepnServer?.isRunning != true || !bridgeXrayDriver.isAlive()
+                    VpnManager.KIND_MITM -> mitmServer?.isRunning != true || !bridgeXrayDriver.isAlive()
                     VpnManager.KIND_DNS_TUNNEL, VpnManager.KIND_MASTERDNS, VpnManager.KIND_WHITEDNS ->
                         !dnsTunnelDriver.isAlive() || !bridgeXrayDriver.isAlive()
                     VpnManager.KIND_IKEV2 -> {
@@ -1001,6 +1105,11 @@ class DesktopConnectionManager(
         protonRelay = null
         argoKeepaliveJob?.cancel()
         argoKeepaliveJob = null
+        runCatching { veepnServer?.stop() }
+        veepnServer = null
+        runCatching { mitmServer?.stop() }
+        mitmServer = null
+        dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.resetStats(running = false)
         dev.valid7996.narcicgeteway.domain.argo.ArgoRuntime.setActiveSession(null)
         runCatching { outerTorDriver.stop() }
         runCatching { outerXrayDriver.stop() }
