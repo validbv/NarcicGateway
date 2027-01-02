@@ -265,12 +265,7 @@ class SingBoxDriver {
     fun start(prepared: PreparedConfig): Result<Unit> {
         stop()
         val bin = EngineWorkspace.ensureXraySet()
-            ?: return Result.failure(
-                IllegalStateException(
-                    "desktop sing-box core is not bundled: it needs the combined " +
-                        "xray-core-desktop pin (singbox subcommand), not the patterniha core",
-                ),
-            )
+            ?: return Result.failure(IllegalStateException("xray/singbox binary is not available"))
 
         clashPort = prepared.clashPort
         clashSecret = prepared.clashSecret

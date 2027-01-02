@@ -35,77 +35,54 @@ is to be forked into the validbv account so future updates can be synced:
   Sync order: first sync `patterniha/Xray-core`, then optionally merge
   the newest XTLS tag and resolve those conflicts with Decoy222 tests.
 
-## Fork
+## Fork blocker
 
-`validbv/Xray-core` exists as a fork of `patterniha/Xray-core`
-(created 2027-01-01). Narcic's `autoselect` outbound was ported onto
-it in `validbv/Xray-core#1`, with autoselect status in metrics
-`/debug/vars` and pin/kick on metrics HTTP
-(`/autoselect/pin`, `/autoselect/kick`) for the separated process.
-That PR merged as `042aa0bb60a92c775280c91b17dec085b156cee2`; the
-separation branch pins that merge in `tools/core-sources.txt`.
-Last-good `main`/`backup/last-good-871cf9a` still pins
-`valid7996/Xray-core@5cc0cde` and is the rollback state.
+Creating the fork through the GitHub connector failed on 2027-01-01:
+
+```text
+POST https://api.github.com/repos/patterniha/Xray-core/forks:
+403 Resource not accessible by integration
+```
+
+`validbv/Xray-core` does not exist yet and no duplicate was created.
+The owner (or a browser session on the validbv account) must fork
+`patterniha/Xray-core` into `validbv` once, keeping the name
+`Xray-core`; GitHub then keeps `patterniha/Xray-core` as upstream and
+the "Sync fork" button / `tools/update-xray-core.sh` can update it.
+Until the fork exists, `tools/core-sources.txt` must not point at
+`validbv/Xray-core`, because every core fetch would fail.
 
 ## Separation architecture
 
-Implemented on `feat/xray-separation-patterniha` (draft PR #41):
-Xray runs as a standalone native executable (`libxray.so` in jniLibs,
-built per ABI by `tools/build-libxray.sh` and the `xray` natives CI
-job), config file + loopback SOCKS inbound, TUN always through the
-hev/zeptun bridge, traffic stats and autoselect status/pin/kick
-through tag-only metrics (no API/metrics TCP listener and no pprof
-port; the only way in is a per-session authenticated loopback SOCKS
-inbound routed exclusively to the metrics outbound, and stats are
-cumulative-counter diffs throttled to one request per 900 ms instead
-of a statsquery subprocess per tick), delay
-through the SOCKS inbound, and runtimeReport/cryptoAcceleration in
-the app layer. `libv2ray` is removed from the nrgcore gomobile bind;
-sing-box/cronet/Lantern/Psiphon stay in nrgcore.
+Today Android has one gomobile AAR, `nrgcore.aar`, binding
+AndroidLibXrayLite (libv2ray) + sing-box libbox + Psiphon + Lantern +
+DNSTT/VayDNS/MasterDNS. A second gomobile AAR in the same APK would
+duplicate the `go.*` classes and `libgojni.so`, so separation is one of:
 
-Migrated Narcic features that lived in the Cluvex core:
+1. Xray as a standalone native executable (`libxray.so` in jniLibs, run
+   through the system linker like Tor/WARP), config file + SOCKS
+   inbound, TUN through the existing hev bridge, stats through the
+   Xray API inbound, delay through the SOCKS inbound. This is the
+   cleanest update path: the fork builds one binary per ABI and
+   nrgcore keeps sing-box/cronet/Lantern/Psiphon untouched.
+2. Xray as a downloadable gomobile pack loaded with DexClassLoader
+   (the stage-2 plan in `docs/ENGINE_MODULES.md`), keeping the
+   libv2ray API and TUN fd passing.
 
-- `autoselect` outbound: ported into the fork (above).
-- `singbox` outbound: rewritten by `XraySeparatedConfig` to loopback
-  SOCKS outbounds into `SingBoxBridge`; all sing-box fragments in one
-  Xray config merge into one libbox instance with namespaced tags,
-  and `dialerProxy` carriers become Xray SOCKS inbounds that the
-  sing-box leaves detour through. There is no `singbox` outbound or
-  sing-box DNS transport inside the separated core.
-- libv2ray extras: runtimeReport/cryptoAcceleration rebuilt from
-  process state, Xray API system stats and CPU features; delay and
-  autoselect helpers go through SOCKS/metrics as above. Bridge,
-  carrier and probe SOCKS hops use random per-session credentials.
-  A raw-JSON `api` section is dropped and a raw `metrics` section is
-  replaced by the tag-only metrics above, so raw configs cannot open
-  an unauthenticated listener; internal tags are made collision-free
-  against user inbound/outbound/api/metrics tags. WireGuard endpoints
-  with split peer `allowed_ips` get route rules sending only those
-  CIDRs to the endpoint and the rest direct, matching the old singbox
-  outbound instead of blackholing non-allowed destinations.
+Either way these Narcic features, which today live inside the Cluvex
+core and do not exist in patterniha's core, must be migrated first or
+they break silently:
 
-Known limitations, stated plainly:
+- `autoselect` outbound (AutoSelect groups in XrayJsonBuilder).
+- `singbox` outbound (sing-box servers/chains inside Xray, and the
+  sing-box DNS transport `proxy/singbox/dns.go`).
+- libv2ray extras: runtimeReport, cryptoAcceleration, autoselect
+  delay helpers, browser-dialer reconcile (patterniha's
+  AndroidLibXrayLite has reconcileBrowserDialer; the OkHttp/WebView
+  dialer services themselves still have to be implemented in Narcic).
 
-- Real browser-dialer runtime services (OkHttp/WebView) are still
-  not implemented; `browserDialerMode` is preserved in
-  profile/link/UI and raw JSON, but does not change dial behavior.
-- libbox has one global command socket/service, so the main sing-box
-  engine and a sing-box bridge cannot run at the same time; the
-  second start fails explicitly (`LibboxSessionOwner`).
-- Direct TUN fd passing to Xray is gone: Xray always bridges TUN
-  through hev/zeptun, even if `useHevTun` is off.
-- Final connection proof is the owner's device test; terminal tests
-  and a green build do not prove phone connection.
-
-Desktop does not move to the patterniha pin: desktop sing-box,
-per-app TUN and probe run the combined core's `singbox` subcommand
-(and cronet), which patterniha does not have. `tools/core-sources.txt`
-therefore keeps a separate `vendor/xray-core-desktop` pin on the old
-combined core (`valid7996/Xray-core@5cc0cde`); the shipped desktop
-binary is still the prebuilt xray-r9 from `tools/cores.txt`, and the
-desktop-natives workflow must fetch the desktop pin when it is next
-rebuilt. If that core is missing, desktop sing-box fails explicitly
-instead of silently starting the wrong binary.
+Desktop already runs Xray as a separate binary from
+`vendor/xray-core`, so only the pin changes there.
 
 ## Update procedure
 
@@ -114,11 +91,11 @@ bash tools/update-xray-core.sh            # sync fork, update pin, run core test
 bash tools/update-xray-core.sh --check    # only report fork/upstream/XTLS relation
 ```
 
-The script merges `patterniha/Xray-core` into a local clone of the
-fork, prints the exact commit to pin in `tools/core-sources.txt`, and
-runs build/vet plus autoselect/proxyman/metrics/infra/conf and
-Decoy222/TLS tests. Pushing the synced fork and bumping the pin stay
-explicit owner-approved steps.
+The script refuses to run while `validbv/Xray-core` does not exist,
+merges `patterniha/Xray-core` into a local clone of the fork, prints
+the exact commit to pin in `tools/core-sources.txt`, and runs the
+Decoy222/dialMode test packages. Pushing the synced fork and bumping
+the pin stay explicit owner-approved steps.
 
 ## Core option inventory
 

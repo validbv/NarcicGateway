@@ -480,7 +480,7 @@ private var bentoCard: Boolean = false
                 writeProxyOutbound(xray, "127.0.0.1", listenPort, realHost, fakeSni)
 
                 VpnManager.onStage(ConnectStage.Dial)
-                if (!startSeparatedXray(xray.toString())) {
+                if (!XrayController.start(xray.toString())) {
                     VpnManager.onError(coreStartError())
                     stopEverything(); return@launch
                 }
@@ -1292,13 +1292,6 @@ private var bentoCard: Boolean = false
         }
     }
 
-    private fun startSeparatedXray(configJson: String): Boolean =
-        XrayController.start(
-            configJson = configJson,
-            service = this,
-            settings = SettingsRepository(this).settings.value,
-        )
-
     private fun bridgeEngine(
         descriptor: ParcelFileDescriptor?,
         enginePort: Int,
@@ -1315,7 +1308,7 @@ private var bentoCard: Boolean = false
             .onFailure { Log.e(TAG, "the routing front could not be built", it) }
             .getOrNull()
         val port = freePairFor(localProxyPort)
-        if (front == null || !FrontCore.start(this, ported(front, port), service = this, settings = SettingsRepository(this).settings.value)) {
+        if (front == null || !FrontCore.start(this, ported(front, port))) {
             VpnManager.onError(coreStartError(FrontCore.lastError))
             stopEverything(); return
         }
@@ -1415,7 +1408,7 @@ private var bentoCard: Boolean = false
         advance(VpnNotifications.Stage.Engine)
         VpnManager.onStage(ConnectStage.CoreStart)
         val effectiveConfig = prepareTunnelBearRuntimeConfig(ported(configJson, socksPort))
-        if (!startSeparatedXray(effectiveConfig)) {
+        if (!XrayController.start(effectiveConfig)) {
             VpnManager.onError(coreStartError())
             stopEverything()
             return
@@ -1455,16 +1448,17 @@ private var bentoCard: Boolean = false
         VpnManager.onStage(
             if (kind == VpnManager.KIND_PROTON) ConnectStage.Dial else ConnectStage.CoreStart,
         )
-        // Separated Xray is a child process and cannot take the TUN fd;
-        // TUN always goes through the hev/zeptun bridge to its SOCKS inbound.
-        if (!startSeparatedXray(effectiveConfig)) {
+        val tunFd = if (useHevTun) 0 else descriptor.fd
+        if (!XrayController.start(effectiveConfig, tunFd)) {
             VpnManager.onError(coreStartError())
             stopEverything()
             return
         }
         onXrayStarted()
 
-        if (!bridge(descriptor, socksPort, tunMtu, pipeline = true)) return
+        if (useHevTun) {
+            if (!bridge(descriptor, socksPort, tunMtu, pipeline = true)) return
+        }
         VpnManager.activeSocksPort = socksPort
         finishConnected()
     }
@@ -1548,7 +1542,7 @@ private var bentoCard: Boolean = false
         // starts on its own only when it finds none.
         val dialPort = if (front != null) {
             VpnManager.onStage(ConnectStage.CoreStart)
-            if (!startSeparatedXray(front)) {
+            if (!XrayController.start(front)) {
                 VpnManager.onError(coreStartError())
                 stopEverything()
                 return
@@ -2823,7 +2817,7 @@ private var bentoCard: Boolean = false
             }
 
             else -> {
-                if (!startSeparatedXray(config)) {
+                if (!XrayController.start(config)) {
                     VpnManager.onError(coreStartError())
                     onReady(-1)
                 } else {
@@ -2972,7 +2966,7 @@ private var bentoCard: Boolean = false
                 // Proton's WireGuard lives behind its local Stealth relay; starting it with
                 // the carrier port makes every TLS lane dial through the WARP SOCKS.
                 val prepared = prepareProtonRuntimeConfig(config, carrierPort) ?: return
-                if (!startSeparatedXray(prepared)) {
+                if (!XrayController.start(prepared)) {
                     VpnManager.onError(coreStartError()); stopEverything(); return
                 }
                 if (bridge(descriptor, LocalPorts.XRAY_SOCKS, tunMtu, pipeline = true)) {
@@ -3026,7 +3020,7 @@ private var bentoCard: Boolean = false
                 if (patched == null) {
                     VpnManager.onError(getString(R.string.config_invalid)); stopEverything(); return
                 }
-                if (!startSeparatedXray(patched)) {
+                if (!XrayController.start(patched)) {
                     VpnManager.onError(coreStartError()); stopEverything(); return
                 }
 

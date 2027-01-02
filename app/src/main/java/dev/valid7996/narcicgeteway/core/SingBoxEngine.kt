@@ -49,21 +49,12 @@ import libbox.TunOptions
 import libbox.WIFIState
 
 class SingBoxEngine(
-    private val context: Context,
-    private val service: VpnService?,
+    private val service: VpnService,
     private val session: String,
     private val settings: AppSettings,
     private val onLog: (String) -> Unit,
     private val onStopped: (String?) -> Unit,
-    private val protectFd: ((Int) -> Boolean)? = null,
 ) {
-    constructor(
-        service: VpnService,
-        session: String,
-        settings: AppSettings,
-        onLog: (String) -> Unit,
-        onStopped: (String?) -> Unit,
-    ) : this(service, service, session, settings, onLog, onStopped)
     private val active = AtomicBoolean(false)
 
     @Volatile private var server: CommandServer? = null
@@ -77,23 +68,7 @@ class SingBoxEngine(
     val isRunning: Boolean get() = active.get()
 
     fun start(configJson: String) {
-        if (!LibboxSessionOwner.acquire(this, session)) {
-            throw IllegalStateException(
-                "sing-box libbox is already in use by " +
-                    "${LibboxSessionOwner.currentOwnerLabel() ?: "another engine"}; " +
-                    "main sing-box and the separated-Xray bridge cannot run at the same time",
-            )
-        }
-        try {
-            startLocked(configJson)
-        } catch (e: Exception) {
-            LibboxSessionOwner.release(this)
-            throw e
-        }
-    }
-
-    private fun startLocked(configJson: String) {
-        setUp(context)
+        setUp(service)
         val commandServer = CommandServer(serverHandler, platform)
         server = commandServer
         try {
@@ -144,7 +119,6 @@ class SingBoxEngine(
             runCatching { s.close() }
         }
         server = null
-        LibboxSessionOwner.release(this)
         stopInterfaceMonitor()
         runCatching { tun?.close() }
         tun = null
@@ -161,8 +135,7 @@ class SingBoxEngine(
         override fun usePlatformAutoDetectInterfaceControl(): Boolean = true
 
         override fun autoDetectInterfaceControl(fd: Int) {
-            val protected = protectFd?.invoke(fd) ?: service?.protect(fd) ?: true
-            if (!protected) throw IOException("protect($fd) failed")
+            if (!service.protect(fd)) throw IOException("protect($fd) failed")
         }
 
         override fun openTun(options: TunOptions): Int = openTunInterface(options)
@@ -177,7 +150,7 @@ class SingBoxEngine(
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                 throw UnsupportedOperationException("finding a connection's app needs Android 10")
             }
-            val cm = context.getSystemService(ConnectivityManager::class.java)
+            val cm = service.getSystemService(ConnectivityManager::class.java)
                 ?: throw IOException("no connectivity service")
             val uid = cm.getConnectionOwnerUid(
                 ipProtocol,
@@ -185,7 +158,7 @@ class SingBoxEngine(
                 InetSocketAddress(destinationAddress, destinationPort),
             )
             if (uid == Process.INVALID_UID) throw IOException("connection owner not found")
-            val packages = context.packageManager.getPackagesForUid(uid)?.toList().orEmpty()
+            val packages = service.packageManager.getPackagesForUid(uid)?.toList().orEmpty()
             return ConnectionOwner().apply {
                 userId = uid
                 userName = packages.firstOrNull().orEmpty()
@@ -210,7 +183,7 @@ class SingBoxEngine(
         override fun sendNotification(notification: Notification) = postNotification(notification)
 
         override fun cancelNotification(identifier: String, typeID: Int) {
-            context.getSystemService(NotificationManager::class.java)?.cancel(identifier, typeID)
+            service.getSystemService(NotificationManager::class.java)?.cancel(identifier, typeID)
         }
 
         override fun startNeighborMonitor(listener: NeighborUpdateListener?) = Unit
@@ -246,9 +219,8 @@ class SingBoxEngine(
     }
 
     private fun openTunInterface(options: TunOptions): Int {
-        val vpnService = service ?: throw IOException("sing-box TUN needs the VPN service")
-        if (VpnService.prepare(context) != null) throw IOException("the VPN permission was revoked")
-        val builder = vpnService.Builder()
+        if (VpnService.prepare(service) != null) throw IOException("the VPN permission was revoked")
+        val builder = service.Builder()
             .setSession(session.ifBlank { "Narcic Getway" })
             .setMtu(options.mtu)
 
@@ -298,7 +270,7 @@ class SingBoxEngine(
     }
 
     private fun applyAppLists(builder: VpnService.Builder, include: List<String>, exclude: List<String>) {
-        val self = context.packageName
+        val self = service.packageName
         val userInclude = settings.perAppProxyEnabled && !settings.perAppBypassMode
         val userExclude = settings.perAppProxyEnabled && settings.perAppBypassMode
         val allowed = (include + if (userInclude) settings.perAppPackages else emptySet())
@@ -313,7 +285,7 @@ class SingBoxEngine(
     }
 
     private fun startInterfaceMonitor(listener: InterfaceUpdateListener) {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
+        val cm = service.getSystemService(ConnectivityManager::class.java) ?: return
         stopInterfaceMonitor()
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = report(cm, network, listener)
@@ -345,12 +317,12 @@ class SingBoxEngine(
     private fun stopInterfaceMonitor() {
         val callback = networkCallback ?: return
         networkCallback = null
-        runCatching { context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) }
+        runCatching { service.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) }
     }
 
     @Suppress("DEPRECATION")
     private fun networkInterfaces(): NetworkInterfaceIterator {
-        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val cm = service.getSystemService(ConnectivityManager::class.java)
         val result = mutableListOf<libbox.NetworkInterface>()
         cm?.allNetworks?.forEach { network ->
             val lp = cm.getLinkProperties(network) ?: return@forEach
@@ -393,8 +365,8 @@ class SingBoxEngine(
     }.getOrDefault(0)
 
     private fun postNotification(notification: Notification) {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val built = NotificationCompat.Builder(context, VpnNotifications.CHANNEL_ID)
+        val manager = service.getSystemService(NotificationManager::class.java) ?: return
+        val built = NotificationCompat.Builder(service, VpnNotifications.CHANNEL_ID)
             .setSmallIcon(dev.valid7996.narcicgeteway.R.drawable.ic_tile_nrg)
             .setContentTitle(notification.title)
             .setContentText(notification.body.ifBlank { notification.subtitle })
