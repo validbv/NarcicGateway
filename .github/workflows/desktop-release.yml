@@ -289,7 +289,7 @@ jobs:
           APP=$(ls -d desktop/build/compose/binaries/main/app/*/ | head -1)
           for jar in "$APP"/lib/app/*.jar; do
             [ -f "$jar" ] || continue
-            if unzip -p "$jar" 2>/dev/null | grep -aEiq 'nargesbv|Narcic_APK|windscribewg|windscribe_openvpn|windscribe_ikev2|surfshark_ikev2_locked|surfshark_openvpn|surfshark_wireguard|hamedvpns|hamedp-71|default-surfshark|default-windscribe|default-narcic'; then
+            if unzip -p "$jar" 2>/dev/null | grep -aEiq '(^|[^A-Za-z0-9_-])(nargesbv|Narcic_APK|windscribewg|windscribe_openvpn|windscribe_ikev2|surfshark_ikev2_locked|surfshark_openvpn|surfshark_wireguard|hamedvpns|hamedp-71|default-surfshark|default-windscribe|default-narcic)([^A-Za-z0-9]|$)'; then
               echo "::error::Clean desktop JAR $jar contains default subscription markers"
               exit 1
             fi
@@ -566,19 +566,24 @@ jobs:
           cp desktop/build/compose/binaries/main/msi/*.msi "dist/NarcicGetway-$V-x86_64-clean.msi"
           app=$(ls -d desktop/build/compose/binaries/main/app/*/ | head -1)
           # windows-latest has no unzip; scan the jars with python zipfile.
+          # Marker must not be glued to a following letter/digit: icon names like
+          # default-NarcicShieldCheck are not subscription ids, while real ids
+          # (default-narcic-irancell, default-windscribe-wg) still match.
           # (The old unzip pipe failed silently inside the if and skipped this check.)
           python - "$app" <<'PY'
           import glob, re, sys, zipfile
-          pat = re.compile(rb'nargesbv|Narcic_APK|windscribewg|windscribe_openvpn|windscribe_ikev2|surfshark_ikev2_locked|surfshark_openvpn|surfshark_wireguard|hamedvpns|hamedp-71|default-surfshark|default-windscribe|default-narcic', re.I)
+          pat = re.compile(rb'(?<![A-Za-z0-9_-])(?:nargesbv|Narcic_APK|windscribewg|windscribe_openvpn|windscribe_ikev2|surfshark_ikev2_locked|surfshark_openvpn|surfshark_wireguard|hamedvpns|hamedp-71|default-surfshark|default-windscribe|default-narcic)(?![A-Za-z0-9])', re.I)
           bad = []
           for jar in glob.glob(sys.argv[1] + 'app/*.jar') + glob.glob(sys.argv[1] + 'lib/app/*.jar'):
               with zipfile.ZipFile(jar) as z:
                   for name in z.namelist():
-                      m = pat.search(z.read(name))
+                      data = z.read(name)
+                      m = pat.search(data)
                       if m:
-                          bad.append((jar, name, m.group(0).decode('ascii', 'replace')))
-          for jar, name, marker in bad:
-              print(f"::error::Clean Windows JAR {jar} entry {name} contains default subscription marker {marker}")
+                          ctx = data[max(0, m.start() - 40):m.end() + 40]
+                          bad.append((jar, name, m.group(0).decode('ascii', 'replace'), ctx))
+          for jar, name, marker, ctx in bad:
+              print(f"::error::Clean Windows JAR {jar} entry {name} contains default subscription marker {marker} context={ctx!r}")
           sys.exit(1 if bad else 0)
           PY
           ( cd "$(dirname "$app")" && 7z a -tzip -mx=9 "$OLDPWD/dist/NarcicGetway-$V-windows-x86_64-clean.zip" "$(basename "$app")" >/dev/null )
