@@ -141,6 +141,33 @@ class DesktopContainer {
         dev.valid7996.narcicgeteway.domain.cloud.JvmCloudActions(
             socksPortProvider = { VpnManager.activeSocksPort ?: settingsRepository.settings.value.effectiveLocalProxyPort },
         ).installHooks()
+        // Engines added after 4.3.9: VeePN guest + MITM. Same shared
+        // runtimes as Android; desktop supplies encrypted guest storage
+        // and the OS CA install flow.
+        dev.valid7996.narcicgeteway.domain.veepn.VeepnRuntime.encryptAction = { plain ->
+            dev.valid7996.narcicgeteway.desktop.engines.DesktopVeepnSecureStore.encrypt(plain)
+        }
+        dev.valid7996.narcicgeteway.domain.veepn.VeepnRuntime.decryptAction = { cipherText ->
+            dev.valid7996.narcicgeteway.desktop.engines.DesktopVeepnSecureStore.decrypt(cipherText)
+        }
+        dev.valid7996.narcicgeteway.domain.veepn.VeepnRuntime.install(store)
+        dev.valid7996.narcicgeteway.domain.veepn.VeepnActions(configRepository).installHooks()
+        dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.refreshCaAction = {
+            dev.valid7996.narcicgeteway.desktop.engines.DesktopMitmCa.status()
+        }
+        dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.installCaAction = {
+            dev.valid7996.narcicgeteway.desktop.engines.DesktopMitmCa.install()
+        }
+        dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.exportCaAction = {
+            dev.valid7996.narcicgeteway.desktop.engines.DesktopMitmCa.export()
+        }
+        dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.regenerateCaAction = {
+            dev.valid7996.narcicgeteway.desktop.engines.DesktopMitmCa.regenerate()
+        }
+        dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.deleteCaAction = {
+            dev.valid7996.narcicgeteway.desktop.engines.DesktopMitmCa.delete()
+        }
+        dev.valid7996.narcicgeteway.domain.mitm.MitmRuntime.install(store)
         dev.valid7996.narcicgeteway.domain.tgproxy.TgProxyRuntime.install(store)
         dev.valid7996.narcicgeteway.domain.tgproxy.JvmTgProxyManager(
             scope = scope,
@@ -163,6 +190,8 @@ class DesktopContainer {
         configRepository.ensureBuiltInSoftEtherServers()
         configRepository.ensureBuiltInTorServers()
         configRepository.ensureBuiltInUrnetworkServers()
+        configRepository.ensureBuiltInVeepnServers()
+        configRepository.ensureBuiltInMitmServers()
         if (DesktopBuildConfig.INCLUDE_DEFAULT_SUBSCRIPTIONS) {
             val workerUrl = DesktopBuildConfig.vaultWorkerUrl()
             if (workerUrl.isNotEmpty()) {
@@ -319,6 +348,14 @@ class DesktopContainer {
                 },
             ),
         )
+        // Real VeePN ping: rank the region's free servers by an actual
+        // HTTPS CONNECT (same probe Android uses), never a placeholder.
+        PingService.veepnProbe = { profile ->
+            val region = profile.veepnSettings()?.region ?: "nl"
+            val ranked = dev.valid7996.narcicgeteway.domain.veepn.VeepnClient
+                .rankRegionServers(region)
+            ranked.firstOrNull()?.second ?: -1L
+        }
         PingService.softEtherProbe = { profile ->
             val se = profile.softEtherSettings()
             if (se == null) {

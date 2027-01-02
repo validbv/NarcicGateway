@@ -137,6 +137,12 @@ class DesktopPlanner(
             val socksPort: Int,
             val httpPort: Int,
         ) : Plan
+        data class Veepn(
+            val remark: String,
+            val profile: dev.valid7996.narcicgeteway.domain.veepn.VeepnProfile,
+            val socksPort: Int,
+        ) : Plan
+        data class Mitm(val remark: String, val socksPort: Int) : Plan
         data class CrossChain(val remark: String, val inner: Plan, val outer: Plan) : Plan
         data class Failure(val message: String) : Plan
     }
@@ -336,17 +342,13 @@ class DesktopPlanner(
             return Plan.GoleNarges(displayName, gn, socksPort, httpPort)
         }
 
-        profile.veepnSettings()?.let {
-            return Plan.Failure(
-                trRuntime(
-                    "VeePN guest is Android-only in this build",
-                    "مهمان VeePN در این نسخه فقط اندروید است",
-                    "ضيف VeePN لأندرويد فقط في هذه النسخة",
-                    "El invitado de VeePN es solo Android en esta versión",
-                    "Гость VeePN в этой сборке только для Android",
-                    "此版本 VeePN 访客仅限 Android",
-                ),
-            )
+        profile.veepnSettings()?.let { veepn ->
+            if (!veepn.isValid) return Plan.Failure("VeePN profile has no region")
+            return Plan.Veepn(displayName, veepn, socksPort)
+        }
+
+        profile.mitmSettings()?.let {
+            return Plan.Mitm(displayName, socksPort)
         }
 
         profile.softEtherSettings()?.let { se ->
@@ -419,6 +421,25 @@ class DesktopPlanner(
             )
             AutoSelect.prepare(profile.id, build.memberProfiles)
             return Plan.Xray("Auto · ${profile.name}", build.json, socksPort, httpPort, VpnManager.KIND_XRAY)
+        }
+
+        // Decoy222 needs the Linux kernel zero-copy path; the Windows core
+        // cannot run it. Fail with the reason instead of a silent no-traffic
+        // connection (finalMask/fragment options still work on Windows).
+        val dialMode = profile.linkServer?.dialMode
+        if (HostOs.current == HostOs.WINDOWS &&
+            dialMode?.split(';')?.any { it.trim().startsWith("Decoy222.") } == true
+        ) {
+            return Plan.Failure(
+                trRuntime(
+                    "Decoy222 (dialMode) needs Linux/Android and cannot run on Windows. Remove dialMode or use finalMask/fragment on this PC.",
+                    "Decoy222 (dialMode) به لینوکس/اندروید نیاز دارد و روی ویندوز اجرا نمی‌شود. dialMode را بردارید یا روی این کامپیوتر از finalMask/fragment استفاده کنید.",
+                    "يحتاج Decoy222 (dialMode) إلى لينكس/أندرويد ولا يعمل على ويندوز. أزل dialMode أو استخدم finalMask/fragment على هذا الجهاز.",
+                    "Decoy222 (dialMode) necesita Linux/Android y no funciona en Windows. Quita dialMode o usa finalMask/fragment en este PC.",
+                    "Decoy222 (dialMode) требует Linux/Android и не работает на Windows. Уберите dialMode или используйте finalMask/fragment на этом ПК.",
+                    "Decoy222（dialMode）需要 Linux/Android，无法在 Windows 上运行。请移除 dialMode，或在此电脑上使用 finalMask/fragment。",
+                ),
+            )
         }
 
         val options = settings.buildOptions(geoReady, isCarrier, profile)
