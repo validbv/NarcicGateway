@@ -108,7 +108,12 @@ val generateDesktopBuildConfig = tasks.register<GenerateDesktopBuildConfigTask>(
             ?: System.getenv("VAULT_WORKER_URL")
             ?: "",
     )
-    outputDir.set(layout.buildDirectory.dir("generated/source/buildConfig/main/kotlin"))
+    // Separate clean/withSubs output and never restore from build cache, so a
+    // stale variant cannot leak into the clean desktop build.
+    val variant = if (includeDefaultSubsProp) "withSubs" else "clean"
+    outputDir.set(layout.buildDirectory.dir("generated/source/buildConfig/$variant/main/kotlin"))
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
 }
 
 val copyDesktopCommonAssets = tasks.register<Copy>("copyDesktopCommonAssets") {
