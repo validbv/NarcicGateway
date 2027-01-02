@@ -279,6 +279,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Restore desktop core sources (removed by engine separation)
+        shell: bash
+        run: bash tools/restore-desktop-cores.sh
       - uses: actions/setup-go@v5
         with: { go-version: "1.27.3" }
       - name: Build Narcissus Firefox VPN core for desktop
@@ -476,6 +479,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+      - name: Restore desktop core sources (removed by engine separation)
+        shell: bash
+        run: bash tools/restore-desktop-cores.sh
       - uses: actions/cache@v4
         id: warp-cache
         with:
@@ -586,6 +592,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+      - name: Restore desktop core sources (removed by engine separation)
+        shell: bash
+        run: bash tools/restore-desktop-cores.sh
       - uses: actions/setup-go@v5
         with: { go-version: "1.27.4" }
       - name: MinGW gcc for the Windows CGO build

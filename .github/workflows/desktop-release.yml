@@ -94,6 +94,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Restore desktop core sources (removed by engine separation)
+        shell: bash
+        run: bash tools/restore-desktop-cores.sh
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
       - uses: actions/setup-go@v5
@@ -378,6 +381,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Restore desktop core sources (removed by engine separation)
+        shell: bash
+        run: bash tools/restore-desktop-cores.sh
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
       - uses: actions/setup-go@v5
@@ -628,6 +634,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Restore desktop core sources (removed by engine separation)
+        shell: bash
+        run: bash tools/restore-desktop-cores.sh
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
       - uses: actions/setup-go@v5
