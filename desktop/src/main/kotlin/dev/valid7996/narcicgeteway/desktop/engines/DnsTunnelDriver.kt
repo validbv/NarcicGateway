@@ -289,6 +289,26 @@ class DnsTunnelDriver(
                 IllegalStateException("$label failed: $failure" + (detail?.let { "\n$it" } ?: "")),
             )
         }
+        // The SOCKS listener can accept before the log reader has fed the Accepted lines
+        // (MasterDNS/StormDNS do not require the session marker), and an empty accepted set
+        // would fall back to bypassing every configured resolver, rejected ones included.
+        // Give the reader a short grace window to name the accepted resolvers first; the
+        // all-entries fallback stays for engines that never name them.
+        val graceDeadline = System.currentTimeMillis() + ACCEPTED_GRACE_MS
+        while (
+            entries.size > 1 &&
+            track.acceptedResolvers().isEmpty() &&
+            !track.tunnelReady &&
+            proc.isAlive &&
+            System.currentTimeMillis() < graceDeadline
+        ) {
+            try {
+                Thread.sleep(25)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            }
+        }
         val bypass = bypassRoutes(entries, track.acceptedResolvers())
         LogBus.append("I/$tag $label SOCKS5 ready on 127.0.0.1:$port (TUN bypass routes: ${bypass.size})")
         return Result.success(DnsEngineStart(socksPort = port, bypassRoutes = bypass, resolverEntries = entries))
@@ -411,6 +431,7 @@ class DnsTunnelDriver(
         const val PROBE_MAX_TIMEOUT_MS = 150_000L
 
         private const val SESSION_FAILURES_TO_GIVE_UP = 3
+        private const val ACCEPTED_GRACE_MS = 2_000L
         private const val PRESCREEN_KEEP = 32
         private const val STALE_MS = 24L * 60L * 60L * 1_000L
         private val STALE_FILE = Regex("""\.dns-[A-Za-z0-9-]+\.(toml|json|resolvers)""")
