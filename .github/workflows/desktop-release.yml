@@ -533,13 +533,22 @@ jobs:
           mkdir -p dist
           cp desktop/build/compose/binaries/main/msi/*.msi "dist/NarcicGetway-$V-x86_64-clean.msi"
           app=$(ls -d desktop/build/compose/binaries/main/app/*/ | head -1)
-          for jar in "$app"/app/*.jar "$app"/lib/app/*.jar; do
-            [ -f "$jar" ] || continue
-            if unzip -p "$jar" 2>/dev/null | grep -aEiq 'nargesbv|Narcic_APK|windscribewg|windscribe_openvpn|windscribe_ikev2|surfshark_ikev2_locked|surfshark_openvpn|surfshark_wireguard|hamedvpns|hamedp-71|default-surfshark|default-windscribe|default-narcic'; then
-              echo "::error::Clean Windows JAR $jar contains default subscription markers"
-              exit 1
-            fi
-          done
+          # windows-latest has no unzip; scan the jars with python zipfile.
+          # (The old unzip pipe failed silently inside the if and skipped this check.)
+          python - "$app" <<'PY'
+          import glob, re, sys, zipfile
+          pat = re.compile(rb'nargesbv|Narcic_APK|windscribewg|windscribe_openvpn|windscribe_ikev2|surfshark_ikev2_locked|surfshark_openvpn|surfshark_wireguard|hamedvpns|hamedp-71|default-surfshark|default-windscribe|default-narcic', re.I)
+          bad = []
+          for jar in glob.glob(sys.argv[1] + 'app/*.jar') + glob.glob(sys.argv[1] + 'lib/app/*.jar'):
+              with zipfile.ZipFile(jar) as z:
+                  for name in z.namelist():
+                      if pat.search(z.read(name)):
+                          bad.append(jar)
+                          break
+          for jar in bad:
+              print(f"::error::Clean Windows JAR {jar} contains default subscription markers")
+          sys.exit(1 if bad else 0)
+          PY
           ( cd "$(dirname "$app")" && 7z a -tzip -mx=9 "$OLDPWD/dist/NarcicGetway-$V-windows-x86_64-clean.zip" "$(basename "$app")" >/dev/null )
           rm -rf desktop/build/compose/binaries/main
 
@@ -580,10 +589,11 @@ jobs:
           set -e
           V='${{ steps.v.outputs.name }}'
           rm -rf /tmp/zs-win && mkdir -p /tmp/zs-win
-          unzip -q "dist/NarcicGetway-$V-windows-x86_64.zip" -d /tmp/zs-win
+          # windows-latest has no unzip; python zipfile does both jobs.
+          python -m zipfile -e "dist/NarcicGetway-$V-windows-x86_64.zip" /tmp/zs-win
           listing=$(mktemp)
           find /tmp/zs-win -name '*.jar' -print0 | while IFS= read -r -d '' jar; do
-            unzip -l "$jar" >> "$listing" || true
+            python -m zipfile -l "$jar" >> "$listing" || true
           done
           for bin in xray.exe libcronet.dll hev-socks5-tunnel.exe zeptun.exe wintun.dll warp.exe aether.exe geph.exe gole-narges.exe narcissus.exe zeddns.exe psiphon.exe urnetwork.exe; do
             grep -q "bin/windows/$bin" "$listing" || { echo "::error::engine '$bin' is missing from the Windows app"; exit 1; }
