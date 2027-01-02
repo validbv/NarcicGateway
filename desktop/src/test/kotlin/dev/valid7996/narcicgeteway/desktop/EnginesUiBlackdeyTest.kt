@@ -62,7 +62,6 @@ import org.jetbrains.skiko.MainUIDispatcher
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -298,7 +297,12 @@ class EnginesUiBlackdeyTest {
             assertTrue(rootText.contains("Auto"))
             assertTrue(rootText.contains("پیشنهادی"))
             assertTrue(rootText.contains("انتخاب دستی"))
-            assertFalse(rootText.contains("Cloudflare WARP"))
+            assertTrue(rootText.contains("1 ستون"))
+            assertTrue(rootText.contains("2 ستون"))
+            assertTrue(rootText.contains("Narcic TG"))
+            // WARP returned as a downloadable engine pack; its card and download
+            // badge must stay reachable from the manual list.
+            assertTrue(rootText.contains("Cloudflare WARP"))
             assertTrue(rootText.contains("Firefox VPN"))
             assertTrue(rootText.contains("Geph"))
             assertTrue(rootText.contains("Windscribe"))
@@ -307,25 +311,35 @@ class EnginesUiBlackdeyTest {
             assertTrue(rootText.contains("Outline"))
             assertTrue(rootText.contains("Proton VPN"))
             assertTrue(rootText.contains("Argo VPN"))
+            assertTrue(rootText.contains("VeePN"))
+            assertTrue(rootText.contains("MITM"))
 
             // Scroll LazyColumn down to verify Tools section below the manual engines card
             val scrollable = allNodes(scene).firstOrNull { it.config.getOrNull(SemanticsActions.ScrollBy) != null }
             assertNotNull(scrollable)
-            scrollable.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, 1600f)
+            // Two-column cards plus VeePN/MITM made the manual list much taller;
+            // scroll in bounded steps until the Tools item is composed.
+            var bottomText = ""
+            repeat(10) {
+                if (!bottomText.contains("هوشمندی و ابزارها")) {
+                    scrollable.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, 1600f)
+                    renderFrame(scene)
+                    bottomText = allNodes(scene).joinToString(" ") { it.allText() }
+                }
+            }
             renderFrame(scene, File(outDir, "engines_scrolled_dark.png"))
-            val bottomText = allNodes(scene).joinToString(" ") { it.allText() }
             assertTrue(bottomText.contains("هوشمندی و ابزارها"))
             assertTrue(bottomText.contains("اسکنر آی‌پی تمیز"))
             assertTrue(bottomText.contains("ساخت پروکسی تلگرام روی کلادفلر"))
-            scrollable.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, -1600f)
+            scrollable.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, -16000f)
             renderFrame(scene)
 
             dark = false
             renderFrame(scene, File(outDir, "engines_light.png"))
             dark = true
 
-            // The retired Cloudflare WARP card must not be reachable from the manual list.
-            assertFalse(allNodes(scene).any { it.allText().contains("تنظیمات Cloudflare WARP") })
+            // The downloadable WARP pack keeps its settings entry reachable.
+            assertTrue(allNodes(scene).any { it.allText().contains("تنظیمات Cloudflare WARP") })
 
             // Drill into Auto settings subpage & return
             assertTrue(clickNode(scene, "ترتیب و گزینه‌های Auto"))
