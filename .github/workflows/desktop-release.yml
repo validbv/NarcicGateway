@@ -4,11 +4,16 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag (empty = <version>-desk, currently 4.3.9-desk)"
+        description: "Release tag (empty = <version>-desk, currently 4.4.3-desk)"
         required: false
         default: ""
       build_macos:
         description: "Build macOS (uncheck to publish Windows/Linux now)"
+        type: boolean
+        required: false
+        default: true
+      build_linux:
+        description: "Build Linux (uncheck for a Windows-only release)"
         type: boolean
         required: false
         default: true
@@ -19,6 +24,10 @@ on:
         required: false
         default: ""
       build_macos:
+        type: boolean
+        required: false
+        default: true
+      build_linux:
         type: boolean
         required: false
         default: true
@@ -39,6 +48,7 @@ jobs:
     uses: ./.github/workflows/desktop-natives.yml
     with:
       build_macos: ${{ inputs.build_macos != false }}
+      build_linux: ${{ inputs.build_linux != false }}
 
   prepare-release:
     # Run even if the macOS natives were cancelled/failed: Windows/Linux artifacts
@@ -78,6 +88,7 @@ jobs:
           fi
 
   linux:
+    if: ${{ inputs.build_linux != false }}
     needs: prepare-release
     runs-on: ubuntu-22.04
     timeout-minutes: 60
@@ -556,6 +567,27 @@ jobs:
           ( cd "$(dirname "$app")" && 7z a -tzip -mx=9 "$OLDPWD/dist/NarcicGetway-$V-windows-x86_64.zip" "$(basename "$app")" >/dev/null )
           ( cd dist && sha256sum NarcicGetway-* > SHA256SUMS-windows.txt )
           ls -l dist
+
+      - name: The portable zip carries the engines and starts
+        shell: bash
+        run: |
+          set -e
+          V='${{ steps.v.outputs.name }}'
+          rm -rf /tmp/zs-win && mkdir -p /tmp/zs-win
+          unzip -q "dist/NarcicGetway-$V-windows-x86_64.zip" -d /tmp/zs-win
+          listing=$(mktemp)
+          find /tmp/zs-win -name '*.jar' -print0 | while IFS= read -r -d '' jar; do
+            unzip -l "$jar" >> "$listing" || true
+          done
+          for bin in xray.exe libcronet.dll hev-socks5-tunnel.exe zeptun.exe wintun.dll warp.exe aether.exe geph.exe gole-narges.exe narcissus.exe zeddns.exe psiphon.exe urnetwork.exe; do
+            grep -q "bin/windows/$bin" "$listing" || { echo "::error::engine '$bin' is missing from the Windows app"; exit 1; }
+          done
+          grep -q "bin/windows/tor/" "$listing" || { echo "::error::tor tree is missing from the Windows app"; exit 1; }
+          exe=$(find /tmp/zs-win -maxdepth 3 -name '*.exe' | head -1)
+          [ -n "$exe" ] || { echo "::error::no .exe in the portable zip"; exit 1; }
+          got=$("$exe" --version)
+          echo "Windows app: $got"
+          [ "$got" = "Narcic Getway $V" ]
 
       - name: Upload desktop release assets
         shell: bash

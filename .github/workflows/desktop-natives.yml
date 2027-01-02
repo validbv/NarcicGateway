@@ -8,9 +8,18 @@ on:
         type: boolean
         required: false
         default: true
+      build_linux:
+        description: "Build Linux natives (uncheck for Windows-only)"
+        type: boolean
+        required: false
+        default: true
   workflow_call:
     inputs:
       build_macos:
+        type: boolean
+        required: false
+        default: true
+      build_linux:
         type: boolean
         required: false
         default: true
@@ -47,12 +56,15 @@ jobs:
       - id: matrix
         env:
           BUILD_MACOS: ${{ inputs.build_macos }}
+          BUILD_LINUX: ${{ inputs.build_linux }}
         run: |
           python3 - <<'EOF'
           import json, os
           mac = os.environ.get("BUILD_MACOS", "true").lower() == "true"
-          rust = lambda runner_linux: [
+          linux = os.environ.get("BUILD_LINUX", "true").lower() == "true"
+          rust = lambda runner_linux: ([
               {"runner": runner_linux, "name": "linux", "bin": "BIN", "target": ""},
+          ] if linux else []) + [
               {"runner": "windows-latest", "name": "windows", "bin": "BIN.exe", "target": ""},
           ] + ([
               {"runner": "macos-15-intel", "name": "macos-arm64", "bin": "BIN", "target": "aarch64-apple-darwin"},
@@ -66,9 +78,10 @@ jobs:
               "aether": named(rust("ubuntu-latest"), "aether"),
               "geph": named(rust("ubuntu-22.04"), "geph"),
               "warp": named(rust("ubuntu-22.04"), "warp"),
-              "gole-narges": [
+              "gole-narges": ([
                   {"runner": "ubuntu-22.04", "name": "linux", "bin": "gole-narges", "goos": "linux", "goarch": "amd64"},
                   {"runner": "ubuntu-22.04", "name": "linux-arm64", "bin": "gole-narges", "goos": "linux", "goarch": "arm64"},
+              ] if linux else []) + [
                   {"runner": "windows-latest", "name": "windows", "bin": "gole-narges.exe", "goos": "windows", "goarch": "amd64"},
               ] + ([
                   {"runner": "macos-15-intel", "name": "macos-arm64", "bin": "gole-narges", "goos": "darwin", "goarch": "arm64"},
@@ -78,8 +91,9 @@ jobs:
               # the same core Android ships as liburnetwork.so (see NOTICE).
               # Windows and macOS build with CGO (native resolver/interface
               # listing); Linux is a static pure-Go binary.
-              "urnetwork": [
+              "urnetwork": ([
                   {"runner": "ubuntu-latest", "name": "linux", "bin": "urnetwork", "goos": "linux", "goarch": "amd64", "cgo": "0", "cc": "", "smoke": "1"},
+              ] if linux else []) + [
                   {"runner": "windows-latest", "name": "windows", "bin": "urnetwork.exe", "goos": "windows", "goarch": "amd64", "cgo": "1", "cc": "gcc", "smoke": "1"},
               ] + ([
                   {"runner": "macos-15-intel", "name": "macos-arm64", "bin": "urnetwork", "goos": "darwin", "goarch": "arm64", "cgo": "1", "cc": "clang -arch arm64", "smoke": ""},
