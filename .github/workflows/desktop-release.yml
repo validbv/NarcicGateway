@@ -229,10 +229,10 @@ jobs:
 
       - name: Run clean desktop unit tests
         shell: bash
-        run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=false
+        run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=false --no-build-cache --no-configuration-cache
 
       - name: Build clean .deb, .rpm and the clean application directory
-        run: bash gradlew --no-daemon :desktop:packageDeb :desktop:packageRpm :desktop:createDistributable -Pnarcicgeteway.includeDefaultSubs=false
+        run: bash gradlew --no-daemon :desktop:packageDeb :desktop:packageRpm :desktop:createDistributable -Pnarcicgeteway.includeDefaultSubs=false --no-build-cache --no-configuration-cache
 
       - name: Assemble clean Linux release files
         run: |
@@ -512,13 +512,13 @@ jobs:
 
       - name: Run clean desktop unit tests
         shell: bash
-        run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=false
+        run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=false --no-build-cache --no-configuration-cache
 
       - name: Build clean Windows installer and portable zip
         shell: bash
         run: |
           for i in 1 2 3; do
-            ./gradlew --no-daemon :desktop:packageMsi :desktop:createDistributable -Pnarcicgeteway.includeDefaultSubs=false && break || {
+            ./gradlew --no-daemon :desktop:packageMsi :desktop:createDistributable -Pnarcicgeteway.includeDefaultSubs=false --no-build-cache --no-configuration-cache && break || {
               if [ "$i" -eq 3 ]; then exit 1; fi
               echo "Retrying clean gradle build (attempt $i failed)..."
               sleep 10
@@ -542,11 +542,11 @@ jobs:
           for jar in glob.glob(sys.argv[1] + 'app/*.jar') + glob.glob(sys.argv[1] + 'lib/app/*.jar'):
               with zipfile.ZipFile(jar) as z:
                   for name in z.namelist():
-                      if pat.search(z.read(name)):
-                          bad.append(jar)
-                          break
-          for jar in bad:
-              print(f"::error::Clean Windows JAR {jar} contains default subscription markers")
+                      m = pat.search(z.read(name))
+                      if m:
+                          bad.append((jar, name, m.group(0).decode('ascii', 'replace')))
+          for jar, name, marker in bad:
+              print(f"::error::Clean Windows JAR {jar} entry {name} contains default subscription marker {marker}")
           sys.exit(1 if bad else 0)
           PY
           ( cd "$(dirname "$app")" && 7z a -tzip -mx=9 "$OLDPWD/dist/NarcicGetway-$V-windows-x86_64-clean.zip" "$(basename "$app")" >/dev/null )
@@ -779,10 +779,10 @@ jobs:
 
       - name: Run clean desktop unit tests
         shell: bash
-        run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=false
+        run: bash gradlew --no-daemon :desktop:test -Pnarcicgeteway.includeDefaultSubs=false --no-build-cache --no-configuration-cache
 
       - name: Build and pack clean disk image
-        run: bash gradlew --no-daemon :desktop:packageDmg -Pnarcicgeteway.includeDefaultSubs=false
+        run: bash gradlew --no-daemon :desktop:packageDmg -Pnarcicgeteway.includeDefaultSubs=false --no-build-cache --no-configuration-cache
 
       - name: Assemble and verify clean macOS release file
         run: |
