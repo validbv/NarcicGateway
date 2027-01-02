@@ -174,7 +174,13 @@ val generateDefaultSubscriptionCatalog = tasks.register<GenerateDefaultSubscript
     "generateDefaultSubscriptionCatalog",
 ) {
     includeDefaultSubs.set(includeDefaultSubsProp)
-    outputDir.set(layout.buildDirectory.dir("generated/source/defaultSubs/jvmMain/kotlin"))
+    // Keep clean and withSubs generated catalogs in separate directories and
+    // never restore them from the build cache: a stale withSubs catalog must
+    // not leak default-subscription markers into the clean variant.
+    val variant = if (includeDefaultSubsProp) "withSubs" else "clean"
+    outputDir.set(layout.buildDirectory.dir("generated/source/defaultSubs/$variant/jvmMain/kotlin"))
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
 }
 
 kotlin {
